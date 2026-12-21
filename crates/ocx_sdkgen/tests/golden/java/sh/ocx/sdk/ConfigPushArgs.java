@@ -21,10 +21,9 @@ public final class ConfigPushArgs {
     private final java.nio.file.@Nullable Path identityTokenFile;
     private final @Nullable Secret identityTokenStdin;
     private final boolean noTty;
-    private final @Nullable String signatureFormat;
+    private final @Nullable SignatureFormatChoice signatureFormat;
     private final @Nullable String key;
-    private final boolean rekorUpload;
-    private final boolean noRekorUpload;
+    private final @Nullable Boolean rekorUpload;
     private final @Nullable String platform;
     private final java.nio.file.Path config;
 
@@ -45,8 +44,7 @@ public final class ConfigPushArgs {
                 false,
                 null,
                 null,
-                false,
-                false,
+                null,
                 null,
                 config
         );
@@ -63,10 +61,9 @@ public final class ConfigPushArgs {
             java.nio.file.@Nullable Path identityTokenFile,
             @Nullable Secret identityTokenStdin,
             boolean noTty,
-            @Nullable String signatureFormat,
+            @Nullable SignatureFormatChoice signatureFormat,
             @Nullable String key,
-            boolean rekorUpload,
-            boolean noRekorUpload,
+            @Nullable Boolean rekorUpload,
             @Nullable String platform,
             java.nio.file.Path config
     ) {
@@ -83,7 +80,6 @@ public final class ConfigPushArgs {
         this.signatureFormat = signatureFormat;
         this.key = key;
         this.rekorUpload = rekorUpload;
-        this.noRekorUpload = noRekorUpload;
         this.platform = platform;
         this.config = config;
     }
@@ -106,7 +102,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -130,7 +125,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -154,7 +148,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -178,7 +171,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -202,7 +194,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -226,7 +217,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -250,7 +240,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -274,7 +263,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -298,7 +286,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -308,7 +295,7 @@ public final class ConfigPushArgs {
      * Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
      * never replacing one; <code>attest</code> with no signing identity refuses it (exit 64)
      */
-    public ConfigPushArgs withSignatureFormat(String value) {
+    public ConfigPushArgs withSignatureFormat(SignatureFormatChoice value) {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
@@ -323,7 +310,6 @@ public final class ConfigPushArgs {
                 value,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
@@ -347,14 +333,16 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 value,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.config
         );
     }
 
     /**
-     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]
+     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload].
+     * <code>true</code> passes <code>--rekor-upload</code>. <code>false</code> passes
+     * <code>--no-rekor-upload</code>. Skip the Rekor entry [config: sigstore.{name}.rekor_upload].
+     * <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public ConfigPushArgs withRekorUpload(boolean value) {
         return new ConfigPushArgs(
@@ -370,31 +358,6 @@ public final class ConfigPushArgs {
                 this.noTty,
                 this.signatureFormat,
                 this.key,
-                value,
-                this.noRekorUpload,
-                this.platform,
-                this.config
-        );
-    }
-
-    /**
-     * Skip the Rekor entry [config: sigstore.{name}.rekor_upload]
-     */
-    public ConfigPushArgs withNoRekorUpload(boolean value) {
-        return new ConfigPushArgs(
-                this.identifier,
-                this.cascade,
-                this.legacyPackage,
-                this.denyNotices,
-                this.sign,
-                this.fulcioUrl,
-                this.rekorUrl,
-                this.identityTokenFile,
-                this.identityTokenStdin,
-                this.noTty,
-                this.signatureFormat,
-                this.key,
-                this.rekorUpload,
                 value,
                 this.platform,
                 this.config
@@ -419,7 +382,6 @@ public final class ConfigPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 value,
                 this.config
         );
@@ -458,7 +420,7 @@ public final class ConfigPushArgs {
         argv.switchFlag("no-tty", this.noTty);
         argv.flag(
                 "signature-format",
-                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat),
+                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("bundle", "simplesigning", "both")
         );
@@ -468,8 +430,8 @@ public final class ConfigPushArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("rekor-upload", this.rekorUpload);
-        argv.switchFlag("no-rekor-upload", this.noRekorUpload);
+        argv.switchFlag("rekor-upload", this.rekorUpload != null && this.rekorUpload);
+        argv.switchFlag("no-rekor-upload", this.rekorUpload != null && !this.rekorUpload);
         argv.flag(
                 "platform",
                 this.platform == null ? java.util.List.of() : java.util.List.of(this.platform),

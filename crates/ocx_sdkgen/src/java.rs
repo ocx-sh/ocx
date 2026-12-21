@@ -31,6 +31,7 @@
 //!             types_type(simple: &str, arms: &[&str]) -> String
 //! types.rs    emit(ir: &Ir) -> Result<Vec<GeneratedFile>, String>   one file per contract type, in `types/`
 //! args.rs     emit(ir: &Ir) -> Result<Vec<GeneratedFile>, String>   `<Words>Args` and `GlobalOptions`
+//! choices.rs  emit(ir: &Ir) -> Result<Vec<GeneratedFile>, String>   one `enum <Id>Choice` per choice type
 //! tables.rs   emit(ir: &Ir) -> Result<Vec<GeneratedFile>, String>   `Contract`, `Roots`, `PublicEnv`
 //! client.rs   emit(ir: &Ir) -> Result<String, String>               the text spliced at `COMMANDS_MARKER`
 //! tpl_*.rs    TEMPLATES: &[(&str, &str)]                            rows of (path, template text)
@@ -196,6 +197,7 @@ use crate::ir::Ir;
 use crate::shape::GeneratedFile;
 
 mod args;
+mod choices;
 mod client;
 mod names;
 mod tables;
@@ -492,6 +494,7 @@ pub fn generate(ir: &Ir) -> Result<Vec<GeneratedFile>, String> {
     let mut files = assemble(&templates, &client_text)?;
     files.extend(types::emit(ir)?);
     files.extend(args::emit(ir)?);
+    files.extend(choices::emit(ir)?);
     files.extend(tables::emit(ir)?);
     sorted_unique(files)
 }
@@ -585,7 +588,7 @@ mod tests {
     fn the_driver_emits_the_whole_sdk_sorted_by_path() {
         let files = generate(&crate::ir::load(&crate::ir::tests::documents()).expect("the IR loads"))
             .expect("the templates and emitters are consistent");
-        assert_eq!(files.len(), 415);
+        assert_eq!(files.len(), 431);
         assert!(
             files.windows(2).all(|pair| pair[0].path < pair[1].path),
             "the files are sorted by path and no path repeats"
@@ -798,7 +801,7 @@ mod tests {
         let ir = crate::ir::load(&crate::ir::tests::documents()).expect("the IR loads");
         let first = generate(&ir).expect("first run");
         let second = generate(&ir).expect("second run");
-        assert_eq!(first.len(), 415);
+        assert_eq!(first.len(), 431);
         assert_eq!(first.len(), second.len());
         for (left, right) in first.iter().zip(&second) {
             assert_eq!(left.path, right.path);
@@ -812,7 +815,7 @@ mod tests {
 
     #[test]
     fn every_java_file_carries_the_generated_header() {
-        assert_eq!(whole().len(), 415);
+        assert_eq!(whole().len(), 431);
         for file in whole() {
             let path = path_of(file);
             let text = &file.contents;

@@ -12,8 +12,8 @@ import org.jspecify.annotations.Nullable;
 @Generated
 public final class PackageClaimArgs {
     private final @Nullable String indexRepo;
-    private final @Nullable String forge;
-    private final @Nullable String transport;
+    private final @Nullable ForgeChoice forge;
+    private final @Nullable TransportChoice transport;
     private final @Nullable String fork;
     private final java.nio.file.@Nullable Path output;
     private final String repository;
@@ -44,8 +44,8 @@ public final class PackageClaimArgs {
 
     private PackageClaimArgs(
             @Nullable String indexRepo,
-            @Nullable String forge,
-            @Nullable String transport,
+            @Nullable ForgeChoice forge,
+            @Nullable TransportChoice transport,
             @Nullable String fork,
             java.nio.file.@Nullable Path output,
             String repository,
@@ -90,7 +90,7 @@ public final class PackageClaimArgs {
     /**
      * Which forge hosts the index repository
      */
-    public PackageClaimArgs withForge(String value) {
+    public PackageClaimArgs withForge(ForgeChoice value) {
         return new PackageClaimArgs(
                 this.indexRepo,
                 value,
@@ -109,7 +109,7 @@ public final class PackageClaimArgs {
     /**
      * How the request is written
      */
-    public PackageClaimArgs withTransport(String value) {
+    public PackageClaimArgs withTransport(TransportChoice value) {
         return new PackageClaimArgs(
                 this.indexRepo,
                 this.forge,
@@ -252,13 +252,13 @@ public final class PackageClaimArgs {
         );
         argv.flag(
                 "forge",
-                this.forge == null ? java.util.List.of() : java.util.List.of(this.forge),
+                this.forge == null ? java.util.List.of() : java.util.List.of(this.forge.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("github", "gitlab")
         );
         argv.flag(
                 "transport",
-                this.transport == null ? java.util.List.of() : java.util.List.of(this.transport),
+                this.transport == null ? java.util.List.of() : java.util.List.of(this.transport.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("api", "git")
         );

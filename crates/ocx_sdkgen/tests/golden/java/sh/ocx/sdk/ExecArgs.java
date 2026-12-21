@@ -15,14 +15,12 @@ public final class ExecArgs {
     private final boolean isolate;
     private final boolean clean;
     private final java.util.List<String> env;
-    private final @Nullable String lazyMode;
-    private final boolean pinned;
-    private final boolean noPinned;
+    private final @Nullable LazyModeChoice lazyMode;
+    private final @Nullable Boolean pinned;
     private final java.nio.file.@Nullable Path dir;
     private final @Nullable String name;
     private final java.util.List<String> with;
-    private final boolean consent;
-    private final boolean noConsent;
+    private final @Nullable Boolean consent;
     private final java.util.List<String> names;
     private final java.util.List<String> argv;
 
@@ -36,13 +34,11 @@ public final class ExecArgs {
                 false,
                 java.util.List.of(),
                 null,
-                false,
-                false,
+                null,
                 null,
                 null,
                 java.util.List.of(),
-                false,
-                false,
+                null,
                 java.util.List.of(),
                 java.util.List.copyOf(argv)
         );
@@ -53,14 +49,12 @@ public final class ExecArgs {
             boolean isolate,
             boolean clean,
             java.util.List<String> env,
-            @Nullable String lazyMode,
-            boolean pinned,
-            boolean noPinned,
+            @Nullable LazyModeChoice lazyMode,
+            @Nullable Boolean pinned,
             java.nio.file.@Nullable Path dir,
             @Nullable String name,
             java.util.List<String> with,
-            boolean consent,
-            boolean noConsent,
+            @Nullable Boolean consent,
             java.util.List<String> names,
             java.util.List<String> argv
     ) {
@@ -70,12 +64,10 @@ public final class ExecArgs {
         this.env = env;
         this.lazyMode = lazyMode;
         this.pinned = pinned;
-        this.noPinned = noPinned;
         this.dir = dir;
         this.name = name;
         this.with = with;
         this.consent = consent;
-        this.noConsent = noConsent;
         this.names = names;
         this.argv = argv;
     }
@@ -91,12 +83,10 @@ public final class ExecArgs {
                 this.env,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.dir,
                 this.name,
                 this.with,
                 this.consent,
-                this.noConsent,
                 this.names,
                 this.argv
         );
@@ -113,12 +103,10 @@ public final class ExecArgs {
                 this.env,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.dir,
                 this.name,
                 this.with,
                 this.consent,
-                this.noConsent,
                 this.names,
                 this.argv
         );
@@ -136,12 +124,10 @@ public final class ExecArgs {
                 this.env,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.dir,
                 this.name,
                 this.with,
                 this.consent,
-                this.noConsent,
                 this.names,
                 this.argv
         );
@@ -159,12 +145,10 @@ public final class ExecArgs {
                 java.util.List.copyOf(value),
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.dir,
                 this.name,
                 this.with,
                 this.consent,
-                this.noConsent,
                 this.names,
                 this.argv
         );
@@ -173,7 +157,7 @@ public final class ExecArgs {
     /**
      * Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]
      */
-    public ExecArgs withLazyMode(String value) {
+    public ExecArgs withLazyMode(LazyModeChoice value) {
         return new ExecArgs(
                 this.groups,
                 this.isolate,
@@ -181,19 +165,20 @@ public final class ExecArgs {
                 this.env,
                 value,
                 this.pinned,
-                this.noPinned,
                 this.dir,
                 this.name,
                 this.with,
                 this.consent,
-                this.noConsent,
                 this.names,
                 this.argv
         );
     }
 
     /**
-     * Compose digest paths instead of the toolchain links
+     * Compose digest paths instead of the toolchain links. <code>true</code> passes
+     * <code>--pinned</code>. <code>false</code> passes <code>--no-pinned</code>. Compose through
+     * the toolchain links instead of digest paths. <code>unset</code> passes neither flag and
+     * leaves the choice to ocx.
      */
     public ExecArgs withPinned(boolean value) {
         return new ExecArgs(
@@ -203,34 +188,10 @@ public final class ExecArgs {
                 this.env,
                 this.lazyMode,
                 value,
-                this.noPinned,
                 this.dir,
                 this.name,
                 this.with,
                 this.consent,
-                this.noConsent,
-                this.names,
-                this.argv
-        );
-    }
-
-    /**
-     * Compose through the toolchain links instead of digest paths
-     */
-    public ExecArgs withNoPinned(boolean value) {
-        return new ExecArgs(
-                this.groups,
-                this.isolate,
-                this.clean,
-                this.env,
-                this.lazyMode,
-                this.pinned,
-                value,
-                this.dir,
-                this.name,
-                this.with,
-                this.consent,
-                this.noConsent,
                 this.names,
                 this.argv
         );
@@ -248,12 +209,10 @@ public final class ExecArgs {
                 this.env,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 value,
                 this.name,
                 this.with,
                 this.consent,
-                this.noConsent,
                 this.names,
                 this.argv
         );
@@ -271,12 +230,10 @@ public final class ExecArgs {
                 this.env,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.dir,
                 value,
                 this.with,
                 this.consent,
-                this.noConsent,
                 this.names,
                 this.argv
         );
@@ -293,19 +250,20 @@ public final class ExecArgs {
                 this.env,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.dir,
                 this.name,
                 java.util.List.copyOf(value),
                 this.consent,
-                this.noConsent,
                 this.names,
                 this.argv
         );
     }
 
     /**
-     * Record a consent stamp (the default unless OCX_NO_CONSENT is set)
+     * Record a consent stamp (the default unless OCX_NO_CONSENT is set). <code>true</code> passes
+     * <code>--consent</code>. <code>false</code> passes <code>--no-consent</code>. Run without
+     * consenting to this project's shell activation [env: OCX_NO_CONSENT]. <code>unset</code>
+     * passes neither flag and leaves the choice to ocx.
      */
     public ExecArgs withConsent(boolean value) {
         return new ExecArgs(
@@ -315,33 +273,9 @@ public final class ExecArgs {
                 this.env,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.dir,
                 this.name,
                 this.with,
-                value,
-                this.noConsent,
-                this.names,
-                this.argv
-        );
-    }
-
-    /**
-     * Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]
-     */
-    public ExecArgs withNoConsent(boolean value) {
-        return new ExecArgs(
-                this.groups,
-                this.isolate,
-                this.clean,
-                this.env,
-                this.lazyMode,
-                this.pinned,
-                this.noPinned,
-                this.dir,
-                this.name,
-                this.with,
-                this.consent,
                 value,
                 this.names,
                 this.argv
@@ -362,12 +296,10 @@ public final class ExecArgs {
                 this.env,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.dir,
                 this.name,
                 this.with,
                 this.consent,
-                this.noConsent,
                 java.util.List.copyOf(value),
                 this.argv
         );
@@ -380,12 +312,12 @@ public final class ExecArgs {
         argv.flag("env", this.env, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.flag(
                 "lazy-mode",
-                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode),
+                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("never", "always")
         );
-        argv.switchFlag("pinned", this.pinned);
-        argv.switchFlag("no-pinned", this.noPinned);
+        argv.switchFlag("pinned", this.pinned != null && this.pinned);
+        argv.switchFlag("no-pinned", this.pinned != null && !this.pinned);
         argv.flag(
                 "records-dir",
                 this.dir == null ? java.util.List.of() : java.util.List.of(this.dir.toString()),
@@ -399,8 +331,8 @@ public final class ExecArgs {
                 java.util.List.of()
         );
         argv.flag("with", this.with, Argv.Presence.OPTIONAL, java.util.List.of());
-        argv.switchFlag("consent", this.consent);
-        argv.switchFlag("no-consent", this.noConsent);
+        argv.switchFlag("consent", this.consent != null && this.consent);
+        argv.switchFlag("no-consent", this.consent != null && !this.consent);
         argv.positional("names", this.names, Argv.Presence.OPTIONAL, Argv.Hyphen.REFUSE);
         argv.operand("argv", this.argv, Argv.Presence.REQUIRED);
     }

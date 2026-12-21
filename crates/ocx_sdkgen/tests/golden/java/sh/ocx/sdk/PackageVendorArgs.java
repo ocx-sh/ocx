@@ -14,29 +14,27 @@ public final class PackageVendorArgs {
     private final @Nullable String platform;
     private final java.nio.file.Path output;
     private final boolean manifestOnly;
-    private final @Nullable String linkMode;
-    private final @Nullable String symlinkMode;
-    private final @Nullable String hardlinkMode;
-    private final boolean vendorPatches;
-    private final boolean noVendorPatches;
+    private final @Nullable LinkModeChoice linkMode;
+    private final @Nullable SymlinkModeChoice symlinkMode;
+    private final @Nullable HardlinkModeChoice hardlinkMode;
+    private final @Nullable Boolean vendorPatches;
     private final java.util.List<String> packages;
 
     /**
      * The required arguments, every other one unset.
      */
     public PackageVendorArgs(java.nio.file.Path output, java.util.List<String> packages) {
-        this(null, output, false, null, null, null, false, false, java.util.List.copyOf(packages));
+        this(null, output, false, null, null, null, null, java.util.List.copyOf(packages));
     }
 
     private PackageVendorArgs(
             @Nullable String platform,
             java.nio.file.Path output,
             boolean manifestOnly,
-            @Nullable String linkMode,
-            @Nullable String symlinkMode,
-            @Nullable String hardlinkMode,
-            boolean vendorPatches,
-            boolean noVendorPatches,
+            @Nullable LinkModeChoice linkMode,
+            @Nullable SymlinkModeChoice symlinkMode,
+            @Nullable HardlinkModeChoice hardlinkMode,
+            @Nullable Boolean vendorPatches,
             java.util.List<String> packages
     ) {
         this.platform = platform;
@@ -46,7 +44,6 @@ public final class PackageVendorArgs {
         this.symlinkMode = symlinkMode;
         this.hardlinkMode = hardlinkMode;
         this.vendorPatches = vendorPatches;
-        this.noVendorPatches = noVendorPatches;
         this.packages = packages;
     }
 
@@ -62,7 +59,6 @@ public final class PackageVendorArgs {
                 this.symlinkMode,
                 this.hardlinkMode,
                 this.vendorPatches,
-                this.noVendorPatches,
                 this.packages
         );
     }
@@ -79,7 +75,6 @@ public final class PackageVendorArgs {
                 this.symlinkMode,
                 this.hardlinkMode,
                 this.vendorPatches,
-                this.noVendorPatches,
                 this.packages
         );
     }
@@ -87,7 +82,7 @@ public final class PackageVendorArgs {
     /**
      * How links are written: keep, copy or skip. Default: keep
      */
-    public PackageVendorArgs withLinkMode(String value) {
+    public PackageVendorArgs withLinkMode(LinkModeChoice value) {
         return new PackageVendorArgs(
                 this.platform,
                 this.output,
@@ -96,7 +91,6 @@ public final class PackageVendorArgs {
                 this.symlinkMode,
                 this.hardlinkMode,
                 this.vendorPatches,
-                this.noVendorPatches,
                 this.packages
         );
     }
@@ -104,7 +98,7 @@ public final class PackageVendorArgs {
     /**
      * Mode for symbolic links; overrides <code>--link-mode</code>
      */
-    public PackageVendorArgs withSymlinkMode(String value) {
+    public PackageVendorArgs withSymlinkMode(SymlinkModeChoice value) {
         return new PackageVendorArgs(
                 this.platform,
                 this.output,
@@ -113,7 +107,6 @@ public final class PackageVendorArgs {
                 value,
                 this.hardlinkMode,
                 this.vendorPatches,
-                this.noVendorPatches,
                 this.packages
         );
     }
@@ -121,7 +114,7 @@ public final class PackageVendorArgs {
     /**
      * Mode for hard links; overrides <code>--link-mode</code>
      */
-    public PackageVendorArgs withHardlinkMode(String value) {
+    public PackageVendorArgs withHardlinkMode(HardlinkModeChoice value) {
         return new PackageVendorArgs(
                 this.platform,
                 this.output,
@@ -130,13 +123,15 @@ public final class PackageVendorArgs {
                 this.symlinkMode,
                 value,
                 this.vendorPatches,
-                this.noVendorPatches,
                 this.packages
         );
     }
 
     /**
-     * Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]
+     * Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]. <code>true</code>
+     * passes <code>--vendor-patches</code>. <code>false</code> passes
+     * <code>--no-vendor-patches</code>. Write the packages as published, without site patches.
+     * <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public PackageVendorArgs withVendorPatches(boolean value) {
         return new PackageVendorArgs(
@@ -146,24 +141,6 @@ public final class PackageVendorArgs {
                 this.linkMode,
                 this.symlinkMode,
                 this.hardlinkMode,
-                value,
-                this.noVendorPatches,
-                this.packages
-        );
-    }
-
-    /**
-     * Write the packages as published, without site patches
-     */
-    public PackageVendorArgs withNoVendorPatches(boolean value) {
-        return new PackageVendorArgs(
-                this.platform,
-                this.output,
-                this.manifestOnly,
-                this.linkMode,
-                this.symlinkMode,
-                this.hardlinkMode,
-                this.vendorPatches,
                 value,
                 this.packages
         );
@@ -185,24 +162,24 @@ public final class PackageVendorArgs {
         argv.switchFlag("manifest-only", this.manifestOnly);
         argv.flag(
                 "link-mode",
-                this.linkMode == null ? java.util.List.of() : java.util.List.of(this.linkMode),
+                this.linkMode == null ? java.util.List.of() : java.util.List.of(this.linkMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("keep", "copy", "skip")
         );
         argv.flag(
                 "symlink-mode",
-                this.symlinkMode == null ? java.util.List.of() : java.util.List.of(this.symlinkMode),
+                this.symlinkMode == null ? java.util.List.of() : java.util.List.of(this.symlinkMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("keep", "copy", "skip")
         );
         argv.flag(
                 "hardlink-mode",
-                this.hardlinkMode == null ? java.util.List.of() : java.util.List.of(this.hardlinkMode),
+                this.hardlinkMode == null ? java.util.List.of() : java.util.List.of(this.hardlinkMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("keep", "copy", "skip")
         );
-        argv.switchFlag("vendor-patches", this.vendorPatches);
-        argv.switchFlag("no-vendor-patches", this.noVendorPatches);
+        argv.switchFlag("vendor-patches", this.vendorPatches != null && this.vendorPatches);
+        argv.switchFlag("no-vendor-patches", this.vendorPatches != null && !this.vendorPatches);
         argv.positional("packages", this.packages, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
     }
 

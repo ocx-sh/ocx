@@ -4,6 +4,8 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx upgrade</code>.
  */
@@ -14,14 +16,13 @@ public final class UpgradeArgs {
     private final boolean verbose;
     private final java.util.List<String> groups;
     private final java.util.List<String> names;
-    private final boolean purge;
-    private final boolean noPurge;
+    private final @Nullable Boolean purge;
 
     /**
      * Every argument unset.
      */
     public UpgradeArgs() {
-        this(false, false, false, java.util.List.of(), java.util.List.of(), false, false);
+        this(false, false, false, java.util.List.of(), java.util.List.of(), null);
     }
 
     private UpgradeArgs(
@@ -30,8 +31,7 @@ public final class UpgradeArgs {
             boolean verbose,
             java.util.List<String> groups,
             java.util.List<String> names,
-            boolean purge,
-            boolean noPurge
+            @Nullable Boolean purge
     ) {
         this.check = check;
         this.major = major;
@@ -39,7 +39,6 @@ public final class UpgradeArgs {
         this.groups = groups;
         this.names = names;
         this.purge = purge;
-        this.noPurge = noPurge;
     }
 
     /**
@@ -52,8 +51,7 @@ public final class UpgradeArgs {
                 this.verbose,
                 this.groups,
                 this.names,
-                this.purge,
-                this.noPurge
+                this.purge
         );
     }
 
@@ -67,8 +65,7 @@ public final class UpgradeArgs {
                 this.verbose,
                 this.groups,
                 this.names,
-                this.purge,
-                this.noPurge
+                this.purge
         );
     }
 
@@ -76,15 +73,7 @@ public final class UpgradeArgs {
      * List the bindings that were left alone as well as the ones that moved
      */
     public UpgradeArgs withVerbose(boolean value) {
-        return new UpgradeArgs(
-                this.check,
-                this.major,
-                value,
-                this.groups,
-                this.names,
-                this.purge,
-                this.noPurge
-        );
+        return new UpgradeArgs(this.check, this.major, value, this.groups, this.names, this.purge);
     }
 
     /**
@@ -97,8 +86,7 @@ public final class UpgradeArgs {
                 this.verbose,
                 java.util.List.copyOf(value),
                 this.names,
-                this.purge,
-                this.noPurge
+                this.purge
         );
     }
 
@@ -112,13 +100,15 @@ public final class UpgradeArgs {
                 this.verbose,
                 this.groups,
                 java.util.List.copyOf(value),
-                this.purge,
-                this.noPurge
+                this.purge
         );
     }
 
     /**
-     * Also delete each package this command unlinks, when nothing else references it
+     * Also delete each package this command unlinks, when nothing else references it.
+     * <code>true</code> passes <code>--purge</code>. <code>false</code> passes
+     * <code>--no-purge</code>. Leave unlinked packages on disk for <code>ocx clean</code>. The
+     * default. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public UpgradeArgs withPurge(boolean value) {
         return new UpgradeArgs(
@@ -127,22 +117,6 @@ public final class UpgradeArgs {
                 this.verbose,
                 this.groups,
                 this.names,
-                value,
-                this.noPurge
-        );
-    }
-
-    /**
-     * Leave unlinked packages on disk for <code>ocx clean</code>. The default
-     */
-    public UpgradeArgs withNoPurge(boolean value) {
-        return new UpgradeArgs(
-                this.check,
-                this.major,
-                this.verbose,
-                this.groups,
-                this.names,
-                this.purge,
                 value
         );
     }
@@ -153,8 +127,8 @@ public final class UpgradeArgs {
         argv.switchFlag("verbose", this.verbose);
         argv.flag("group", this.groups, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.positional("names", this.names, Argv.Presence.OPTIONAL, Argv.Hyphen.REFUSE);
-        argv.switchFlag("purge", this.purge);
-        argv.switchFlag("no-purge", this.noPurge);
+        argv.switchFlag("purge", this.purge != null && this.purge);
+        argv.switchFlag("no-purge", this.purge != null && !this.purge);
     }
 
     @Override

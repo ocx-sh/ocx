@@ -13,26 +13,26 @@ import org.jspecify.annotations.Nullable;
 public final class PackagePushArgs {
     private final boolean cascade;
     private final boolean default_;
-    private final boolean noKeepTag;
-    private final @Nullable String buildTimestamp;
+    private final @Nullable BuildTimestampChoice buildTimestamp;
+    private final boolean buildTimestampBare;
     private final java.nio.file.@Nullable Path metadata;
     private final java.util.List<String> annotation;
     private final boolean noDefaultAnnotations;
-    private final @Nullable String ciAnnotations;
+    private final @Nullable CiAnnotationsChoice ciAnnotations;
+    private final boolean ciAnnotationsBare;
     private final java.nio.file.@Nullable Path tagsFile;
     private final java.nio.file.@Nullable Path sbom;
     private final boolean sign;
     private final @Nullable String fulcioUrl;
     private final @Nullable String rekorUrl;
-    private final @Nullable String signatureFormat;
+    private final @Nullable SignatureFormatChoice signatureFormat;
     private final @Nullable String key;
-    private final boolean rekorUpload;
-    private final boolean noRekorUpload;
+    private final @Nullable Boolean rekorUpload;
     private final @Nullable String platform;
     private final @Nullable String identifier;
     private final java.util.List<String> layers;
     private final java.nio.file.@Nullable Path layersFrom;
-    private final boolean keepTag;
+    private final @Nullable Boolean keepTag;
 
     /**
      * Every argument unset.
@@ -41,12 +41,13 @@ public final class PackagePushArgs {
         this(
                 false,
                 false,
-                false,
                 null,
+                false,
                 null,
                 java.util.List.of(),
                 false,
                 null,
+                false,
                 null,
                 null,
                 false,
@@ -54,48 +55,48 @@ public final class PackagePushArgs {
                 null,
                 null,
                 null,
-                false,
-                false,
+                null,
                 null,
                 null,
                 java.util.List.of(),
                 null,
-                false
+                null
         );
     }
 
     private PackagePushArgs(
             boolean cascade,
             boolean default_,
-            boolean noKeepTag,
-            @Nullable String buildTimestamp,
+            @Nullable BuildTimestampChoice buildTimestamp,
+            boolean buildTimestampBare,
             java.nio.file.@Nullable Path metadata,
             java.util.List<String> annotation,
             boolean noDefaultAnnotations,
-            @Nullable String ciAnnotations,
+            @Nullable CiAnnotationsChoice ciAnnotations,
+            boolean ciAnnotationsBare,
             java.nio.file.@Nullable Path tagsFile,
             java.nio.file.@Nullable Path sbom,
             boolean sign,
             @Nullable String fulcioUrl,
             @Nullable String rekorUrl,
-            @Nullable String signatureFormat,
+            @Nullable SignatureFormatChoice signatureFormat,
             @Nullable String key,
-            boolean rekorUpload,
-            boolean noRekorUpload,
+            @Nullable Boolean rekorUpload,
             @Nullable String platform,
             @Nullable String identifier,
             java.util.List<String> layers,
             java.nio.file.@Nullable Path layersFrom,
-            boolean keepTag
+            @Nullable Boolean keepTag
     ) {
         this.cascade = cascade;
         this.default_ = default_;
-        this.noKeepTag = noKeepTag;
         this.buildTimestamp = buildTimestamp;
+        this.buildTimestampBare = buildTimestampBare;
         this.metadata = metadata;
         this.annotation = annotation;
         this.noDefaultAnnotations = noDefaultAnnotations;
         this.ciAnnotations = ciAnnotations;
+        this.ciAnnotationsBare = ciAnnotationsBare;
         this.tagsFile = tagsFile;
         this.sbom = sbom;
         this.sign = sign;
@@ -104,7 +105,6 @@ public final class PackagePushArgs {
         this.signatureFormat = signatureFormat;
         this.key = key;
         this.rekorUpload = rekorUpload;
-        this.noRekorUpload = noRekorUpload;
         this.platform = platform;
         this.identifier = identifier;
         this.layers = layers;
@@ -119,12 +119,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 value,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -133,7 +134,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -149,12 +149,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 value,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -163,37 +164,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
-                this.platform,
-                this.identifier,
-                this.layers,
-                this.layersFrom,
-                this.keepTag
-        );
-    }
-
-    /**
-     * Skip the keep tag
-     */
-    public PackagePushArgs withNoKeepTag(boolean value) {
-        return new PackagePushArgs(
-                this.cascade,
-                this.default_,
-                value,
-                this.buildTimestamp,
-                this.metadata,
-                this.annotation,
-                this.noDefaultAnnotations,
-                this.ciAnnotations,
-                this.tagsFile,
-                this.sbom,
-                this.sign,
-                this.fulcioUrl,
-                this.rekorUrl,
-                this.signatureFormat,
-                this.key,
-                this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -205,16 +175,17 @@ public final class PackagePushArgs {
     /**
      * Append a UTC build-metadata segment to the published tag
      */
-    public PackagePushArgs withBuildTimestamp(String value) {
+    public PackagePushArgs withBuildTimestamp(BuildTimestampChoice value) {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 value,
+                false,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -223,7 +194,37 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
+                this.platform,
+                this.identifier,
+                this.layers,
+                this.layersFrom,
+                this.keepTag
+        );
+    }
+
+    /**
+     * Passes <code>--build-timestamp</code> with no value, replacing any value set before. Append a
+     * UTC build-metadata segment to the published tag.
+     */
+    public PackagePushArgs withBuildTimestamp() {
+        return new PackagePushArgs(
+                this.cascade,
+                this.default_,
+                null,
+                true,
+                this.metadata,
+                this.annotation,
+                this.noDefaultAnnotations,
+                this.ciAnnotations,
+                this.ciAnnotationsBare,
+                this.tagsFile,
+                this.sbom,
+                this.sign,
+                this.fulcioUrl,
+                this.rekorUrl,
+                this.signatureFormat,
+                this.key,
+                this.rekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -241,12 +242,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 value,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -255,7 +257,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -271,12 +272,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 java.util.List.copyOf(value),
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -285,7 +287,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -301,12 +302,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 value,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -315,7 +317,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -327,16 +328,17 @@ public final class PackagePushArgs {
     /**
      * Stamp OCI annotations from the CI environment
      */
-    public PackagePushArgs withCiAnnotations(String value) {
+    public PackagePushArgs withCiAnnotations(CiAnnotationsChoice value) {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 value,
+                false,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -345,7 +347,37 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
+                this.platform,
+                this.identifier,
+                this.layers,
+                this.layersFrom,
+                this.keepTag
+        );
+    }
+
+    /**
+     * Passes <code>--ci-annotations</code> with no value, replacing any value set before. Stamp OCI
+     * annotations from the CI environment.
+     */
+    public PackagePushArgs withCiAnnotations() {
+        return new PackagePushArgs(
+                this.cascade,
+                this.default_,
+                this.buildTimestamp,
+                this.buildTimestampBare,
+                this.metadata,
+                this.annotation,
+                this.noDefaultAnnotations,
+                null,
+                true,
+                this.tagsFile,
+                this.sbom,
+                this.sign,
+                this.fulcioUrl,
+                this.rekorUrl,
+                this.signatureFormat,
+                this.key,
+                this.rekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -363,12 +395,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 value,
                 this.sbom,
                 this.sign,
@@ -377,7 +410,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -393,12 +425,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 value,
                 this.sign,
@@ -407,7 +440,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -423,12 +455,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 value,
@@ -437,7 +470,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -453,12 +485,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -467,7 +500,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -483,12 +515,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -497,7 +530,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -510,16 +542,17 @@ public final class PackagePushArgs {
      * Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
      * never replacing one; <code>attest</code> with no signing identity refuses it (exit 64)
      */
-    public PackagePushArgs withSignatureFormat(String value) {
+    public PackagePushArgs withSignatureFormat(SignatureFormatChoice value) {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -528,7 +561,6 @@ public final class PackagePushArgs {
                 value,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -544,12 +576,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -558,7 +591,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 value,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -568,18 +600,22 @@ public final class PackagePushArgs {
     }
 
     /**
-     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]
+     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload].
+     * <code>true</code> passes <code>--rekor-upload</code>. <code>false</code> passes
+     * <code>--no-rekor-upload</code>. Skip the Rekor entry [config: sigstore.{name}.rekor_upload].
+     * <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public PackagePushArgs withRekorUpload(boolean value) {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -587,37 +623,6 @@ public final class PackagePushArgs {
                 this.rekorUrl,
                 this.signatureFormat,
                 this.key,
-                value,
-                this.noRekorUpload,
-                this.platform,
-                this.identifier,
-                this.layers,
-                this.layersFrom,
-                this.keepTag
-        );
-    }
-
-    /**
-     * Skip the Rekor entry [config: sigstore.{name}.rekor_upload]
-     */
-    public PackagePushArgs withNoRekorUpload(boolean value) {
-        return new PackagePushArgs(
-                this.cascade,
-                this.default_,
-                this.noKeepTag,
-                this.buildTimestamp,
-                this.metadata,
-                this.annotation,
-                this.noDefaultAnnotations,
-                this.ciAnnotations,
-                this.tagsFile,
-                this.sbom,
-                this.sign,
-                this.fulcioUrl,
-                this.rekorUrl,
-                this.signatureFormat,
-                this.key,
-                this.rekorUpload,
                 value,
                 this.platform,
                 this.identifier,
@@ -635,12 +640,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -649,7 +655,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 value,
                 this.identifier,
                 this.layers,
@@ -665,12 +670,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -679,7 +685,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 value,
                 this.layers,
@@ -695,12 +700,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -709,7 +715,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 java.util.List.copyOf(value),
@@ -725,12 +730,13 @@ public final class PackagePushArgs {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -739,7 +745,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -750,18 +755,21 @@ public final class PackagePushArgs {
 
     /**
      * Write a <code>__ocx.keep.sha256-&lt;hex&gt;</code> tag for each platform manifest published
-     * (default)
+     * (default). <code>true</code> passes <code>--keep-tag</code>. <code>false</code> passes
+     * <code>--no-keep-tag</code>. Skip the keep tag. <code>unset</code> passes neither flag and
+     * leaves the choice to ocx.
      */
     public PackagePushArgs withKeepTag(boolean value) {
         return new PackagePushArgs(
                 this.cascade,
                 this.default_,
-                this.noKeepTag,
                 this.buildTimestamp,
+                this.buildTimestampBare,
                 this.metadata,
                 this.annotation,
                 this.noDefaultAnnotations,
                 this.ciAnnotations,
+                this.ciAnnotationsBare,
                 this.tagsFile,
                 this.sbom,
                 this.sign,
@@ -770,7 +778,6 @@ public final class PackagePushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.platform,
                 this.identifier,
                 this.layers,
@@ -782,10 +789,10 @@ public final class PackagePushArgs {
     void push(Argv argv) {
         argv.switchFlag("cascade", this.cascade);
         argv.switchFlag("default", this.default_);
-        argv.switchFlag("no-keep-tag", this.noKeepTag);
+        argv.switchFlag("build-timestamp", this.buildTimestampBare);
         argv.flag(
                 "build-timestamp",
-                this.buildTimestamp == null ? java.util.List.of() : java.util.List.of(this.buildTimestamp),
+                this.buildTimestamp == null ? java.util.List.of() : java.util.List.of(this.buildTimestamp.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("datetime", "date", "none")
         );
@@ -797,9 +804,10 @@ public final class PackagePushArgs {
         );
         argv.flag("annotation", this.annotation, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.switchFlag("no-default-annotations", this.noDefaultAnnotations);
+        argv.switchFlag("ci-annotations", this.ciAnnotationsBare);
         argv.flag(
                 "ci-annotations",
-                this.ciAnnotations == null ? java.util.List.of() : java.util.List.of(this.ciAnnotations),
+                this.ciAnnotations == null ? java.util.List.of() : java.util.List.of(this.ciAnnotations.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("github", "gitlab")
         );
@@ -830,7 +838,7 @@ public final class PackagePushArgs {
         );
         argv.flag(
                 "signature-format",
-                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat),
+                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("bundle", "simplesigning", "both")
         );
@@ -840,8 +848,8 @@ public final class PackagePushArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("rekor-upload", this.rekorUpload);
-        argv.switchFlag("no-rekor-upload", this.noRekorUpload);
+        argv.switchFlag("rekor-upload", this.rekorUpload != null && this.rekorUpload);
+        argv.switchFlag("no-rekor-upload", this.rekorUpload != null && !this.rekorUpload);
         argv.flag(
                 "platform",
                 this.platform == null ? java.util.List.of() : java.util.List.of(this.platform),
@@ -861,7 +869,8 @@ public final class PackagePushArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("keep-tag", this.keepTag);
+        argv.switchFlag("keep-tag", this.keepTag != null && this.keepTag);
+        argv.switchFlag("no-keep-tag", this.keepTag != null && !this.keepTag);
     }
 
     @Override

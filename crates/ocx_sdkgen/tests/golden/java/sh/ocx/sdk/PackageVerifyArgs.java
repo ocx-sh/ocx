@@ -23,7 +23,7 @@ public final class PackageVerifyArgs {
     private final boolean noCache;
     private final java.nio.file.@Nullable Path trustedRoot;
     private final String identifier;
-    private final @Nullable String signatureFormat;
+    private final @Nullable SignatureFormatChoice signatureFormat;
 
     /**
      * The required arguments, every other one unset.
@@ -45,7 +45,7 @@ public final class PackageVerifyArgs {
             boolean noCache,
             java.nio.file.@Nullable Path trustedRoot,
             String identifier,
-            @Nullable String signatureFormat
+            @Nullable SignatureFormatChoice signatureFormat
     ) {
         this.platform = platform;
         this.certificateIdentity = certificateIdentity;
@@ -299,7 +299,7 @@ public final class PackageVerifyArgs {
     /**
      * Signature wire format to accept: bundle or simplesigning
      */
-    public PackageVerifyArgs withSignatureFormat(String value) {
+    public PackageVerifyArgs withSignatureFormat(SignatureFormatChoice value) {
         return new PackageVerifyArgs(
                 this.platform,
                 this.certificateIdentity,
@@ -377,7 +377,7 @@ public final class PackageVerifyArgs {
         );
         argv.flag(
                 "signature-format",
-                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat),
+                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("bundle", "simplesigning", "both")
         );

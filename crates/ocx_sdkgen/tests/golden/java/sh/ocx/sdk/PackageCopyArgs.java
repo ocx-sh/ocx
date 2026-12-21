@@ -15,10 +15,8 @@ public final class PackageCopyArgs {
     private final @Nullable String identifier;
     private final java.util.List<String> platform;
     private final boolean cascade;
-    private final boolean keepTag;
-    private final boolean noKeepTag;
-    private final boolean referrers;
-    private final boolean noReferrers;
+    private final @Nullable Boolean keepTag;
+    private final @Nullable Boolean referrers;
     private final boolean withDescription;
     private final java.util.List<String> annotation;
     private final boolean dryRun;
@@ -33,10 +31,8 @@ public final class PackageCopyArgs {
                 null,
                 java.util.List.of(),
                 false,
-                false,
-                false,
-                false,
-                false,
+                null,
+                null,
                 false,
                 java.util.List.of(),
                 false,
@@ -49,10 +45,8 @@ public final class PackageCopyArgs {
             @Nullable String identifier,
             java.util.List<String> platform,
             boolean cascade,
-            boolean keepTag,
-            boolean noKeepTag,
-            boolean referrers,
-            boolean noReferrers,
+            @Nullable Boolean keepTag,
+            @Nullable Boolean referrers,
             boolean withDescription,
             java.util.List<String> annotation,
             boolean dryRun,
@@ -63,9 +57,7 @@ public final class PackageCopyArgs {
         this.platform = platform;
         this.cascade = cascade;
         this.keepTag = keepTag;
-        this.noKeepTag = noKeepTag;
         this.referrers = referrers;
-        this.noReferrers = noReferrers;
         this.withDescription = withDescription;
         this.annotation = annotation;
         this.dryRun = dryRun;
@@ -83,9 +75,7 @@ public final class PackageCopyArgs {
                 this.platform,
                 this.cascade,
                 this.keepTag,
-                this.noKeepTag,
                 this.referrers,
-                this.noReferrers,
                 this.withDescription,
                 this.annotation,
                 this.dryRun,
@@ -104,9 +94,7 @@ public final class PackageCopyArgs {
                 this.platform,
                 this.cascade,
                 this.keepTag,
-                this.noKeepTag,
                 this.referrers,
-                this.noReferrers,
                 this.withDescription,
                 this.annotation,
                 this.dryRun,
@@ -124,9 +112,7 @@ public final class PackageCopyArgs {
                 java.util.List.copyOf(value),
                 this.cascade,
                 this.keepTag,
-                this.noKeepTag,
                 this.referrers,
-                this.noReferrers,
                 this.withDescription,
                 this.annotation,
                 this.dryRun,
@@ -145,9 +131,7 @@ public final class PackageCopyArgs {
                 this.platform,
                 value,
                 this.keepTag,
-                this.noKeepTag,
                 this.referrers,
-                this.noReferrers,
                 this.withDescription,
                 this.annotation,
                 this.dryRun,
@@ -157,7 +141,9 @@ public final class PackageCopyArgs {
 
     /**
      * Write a <code>__ocx.keep.sha256-&lt;hex&gt;</code> tag for each platform manifest published
-     * (default)
+     * (default). <code>true</code> passes <code>--keep-tag</code>. <code>false</code> passes
+     * <code>--no-keep-tag</code>. Skip the keep tag. <code>unset</code> passes neither flag and
+     * leaves the choice to ocx.
      */
     public PackageCopyArgs withKeepTag(boolean value) {
         return new PackageCopyArgs(
@@ -166,9 +152,7 @@ public final class PackageCopyArgs {
                 this.platform,
                 this.cascade,
                 value,
-                this.noKeepTag,
                 this.referrers,
-                this.noReferrers,
                 this.withDescription,
                 this.annotation,
                 this.dryRun,
@@ -177,27 +161,10 @@ public final class PackageCopyArgs {
     }
 
     /**
-     * Skip the keep tag
-     */
-    public PackageCopyArgs withNoKeepTag(boolean value) {
-        return new PackageCopyArgs(
-                this.to,
-                this.identifier,
-                this.platform,
-                this.cascade,
-                this.keepTag,
-                value,
-                this.referrers,
-                this.noReferrers,
-                this.withDescription,
-                this.annotation,
-                this.dryRun,
-                this.source
-        );
-    }
-
-    /**
-     * Carry the signatures, SBOMs and attestations anchored to each manifest (default)
+     * Carry the signatures, SBOMs and attestations anchored to each manifest (default).
+     * <code>true</code> passes <code>--referrers</code>. <code>false</code> passes
+     * <code>--no-referrers</code>. Leave the signatures, SBOMs and attestations behind.
+     * <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public PackageCopyArgs withReferrers(boolean value) {
         return new PackageCopyArgs(
@@ -206,28 +173,6 @@ public final class PackageCopyArgs {
                 this.platform,
                 this.cascade,
                 this.keepTag,
-                this.noKeepTag,
-                value,
-                this.noReferrers,
-                this.withDescription,
-                this.annotation,
-                this.dryRun,
-                this.source
-        );
-    }
-
-    /**
-     * Leave the signatures, SBOMs and attestations behind
-     */
-    public PackageCopyArgs withNoReferrers(boolean value) {
-        return new PackageCopyArgs(
-                this.to,
-                this.identifier,
-                this.platform,
-                this.cascade,
-                this.keepTag,
-                this.noKeepTag,
-                this.referrers,
                 value,
                 this.withDescription,
                 this.annotation,
@@ -246,9 +191,7 @@ public final class PackageCopyArgs {
                 this.platform,
                 this.cascade,
                 this.keepTag,
-                this.noKeepTag,
                 this.referrers,
-                this.noReferrers,
                 value,
                 this.annotation,
                 this.dryRun,
@@ -266,9 +209,7 @@ public final class PackageCopyArgs {
                 this.platform,
                 this.cascade,
                 this.keepTag,
-                this.noKeepTag,
                 this.referrers,
-                this.noReferrers,
                 this.withDescription,
                 java.util.List.copyOf(value),
                 this.dryRun,
@@ -287,9 +228,7 @@ public final class PackageCopyArgs {
                 this.platform,
                 this.cascade,
                 this.keepTag,
-                this.noKeepTag,
                 this.referrers,
-                this.noReferrers,
                 this.withDescription,
                 this.annotation,
                 value,
@@ -312,10 +251,10 @@ public final class PackageCopyArgs {
         );
         argv.flag("platform", this.platform, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.switchFlag("cascade", this.cascade);
-        argv.switchFlag("keep-tag", this.keepTag);
-        argv.switchFlag("no-keep-tag", this.noKeepTag);
-        argv.switchFlag("referrers", this.referrers);
-        argv.switchFlag("no-referrers", this.noReferrers);
+        argv.switchFlag("keep-tag", this.keepTag != null && this.keepTag);
+        argv.switchFlag("no-keep-tag", this.keepTag != null && !this.keepTag);
+        argv.switchFlag("referrers", this.referrers != null && this.referrers);
+        argv.switchFlag("no-referrers", this.referrers != null && !this.referrers);
         argv.switchFlag("with-description", this.withDescription);
         argv.flag("annotation", this.annotation, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.switchFlag("dry-run", this.dryRun);

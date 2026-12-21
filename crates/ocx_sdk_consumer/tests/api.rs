@@ -7,15 +7,18 @@
 use std::time::Duration;
 
 use ocx_sdk_consumer::env::{self, EnvName, EnvPattern};
-use ocx_sdk_consumer::{EnvArgs, Error, GlobalOptions, Limits, Ocx, Outcome, PackagePullArgs, VersionArgs, contract};
+use ocx_sdk_consumer::{
+    CiChoice, EnvArgs, Error, GlobalOptions, LazyModeChoice, Limits, Ocx, Outcome, PackagePullArgs, VersionArgs,
+    contract,
+};
 
 #[test]
 fn required_arguments_go_into_new_and_optional_ones_into_setters() {
     let args = PackagePullArgs::new(["cmake:3.28", "ninja:1.12"])
         .with_platform("linux/amd64")
-        .with_no_verify(true);
+        .with_verify(false);
     let same = PackagePullArgs::new(vec!["cmake:3.28".to_owned(), "ninja:1.12".to_owned()])
-        .with_no_verify(true)
+        .with_verify(false)
         .with_platform("linux/amd64");
     // Setters commute and the value compares: argument structs derive `PartialEq`.
     assert_eq!(args, same);
@@ -107,4 +110,17 @@ fn each_item_has_one_public_path() {
     let _: Option<ocx_sdk_consumer::types::ExitCode> = None;
     assert_eq!(ocx_sdk_consumer::env::OCX_OFFLINE.as_str(), "OCX_OFFLINE");
     assert_eq!(ocx_sdk_consumer::contract::ERRORS, contract::ERRORS);
+}
+
+#[test]
+fn a_choice_flag_takes_its_typed_enum_and_a_bare_flag_has_its_own_setter() {
+    let never = EnvArgs::new().with_lazy_mode(LazyModeChoice::Never);
+    assert_ne!(never, EnvArgs::new().with_lazy_mode(LazyModeChoice::Always));
+    assert_eq!(LazyModeChoice::Never.as_str(), "never");
+    // The bare form is not the valued one: `--ci` alone versus `--ci=github`.
+    let bare = EnvArgs::new().with_ci_bare();
+    assert_ne!(bare, EnvArgs::new());
+    assert_ne!(bare, EnvArgs::new().with_ci(CiChoice::Github));
+    // The last call decides.
+    assert_eq!(EnvArgs::new().with_ci(CiChoice::Github).with_ci_bare(), bare);
 }

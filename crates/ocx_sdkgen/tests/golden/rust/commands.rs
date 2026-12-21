@@ -16,6 +16,402 @@ use super::types::{
 };
 use super::wire::{Argv, Hyphen, Presence, Secret};
 
+/// The values `--build-timestamp` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum BuildTimestampChoice {
+    /// The `datetime` value.
+    Datetime,
+    /// The `date` value.
+    Date,
+    /// The `none` value.
+    None,
+}
+
+impl BuildTimestampChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Datetime => "datetime",
+            Self::Date => "date",
+            Self::None => "none",
+        }
+    }
+}
+
+/// The values `--ci-annotations` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CiAnnotationsChoice {
+    /// The `github` value.
+    Github,
+    /// The `gitlab` value.
+    Gitlab,
+}
+
+impl CiAnnotationsChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Github => "github",
+            Self::Gitlab => "gitlab",
+        }
+    }
+}
+
+/// The values `--ci` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CiChoice {
+    /// The `github` value.
+    Github,
+    /// The `gitlab` value.
+    Gitlab,
+}
+
+impl CiChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Github => "github",
+            Self::Gitlab => "gitlab",
+        }
+    }
+}
+
+/// The values `--color` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ColorChoice {
+    /// The `auto` value.
+    Auto,
+    /// The `always` value.
+    Always,
+    /// The `never` value.
+    Never,
+}
+
+impl ColorChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Always => "always",
+            Self::Never => "never",
+        }
+    }
+}
+
+/// The values `--compression-level` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CompressionLevelChoice {
+    /// The `fast` value.
+    Fast,
+    /// The `best` value.
+    Best,
+    /// The `default` value.
+    Default,
+}
+
+impl CompressionLevelChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Best => "best",
+            Self::Default => "default",
+        }
+    }
+}
+
+/// The values `--forge` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ForgeChoice {
+    /// The `github` value.
+    Github,
+    /// The `gitlab` value.
+    Gitlab,
+}
+
+impl ForgeChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Github => "github",
+            Self::Gitlab => "gitlab",
+        }
+    }
+}
+
+/// The values `--hardlink-mode` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum HardlinkModeChoice {
+    /// The `keep` value.
+    Keep,
+    /// The `copy` value.
+    Copy,
+    /// The `skip` value.
+    Skip,
+}
+
+impl HardlinkModeChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Keep => "keep",
+            Self::Copy => "copy",
+            Self::Skip => "skip",
+        }
+    }
+}
+
+/// The values `--lazy-mode` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LazyModeChoice {
+    /// The `never` value.
+    Never,
+    /// The `always` value.
+    Always,
+}
+
+impl LazyModeChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Always => "always",
+        }
+    }
+}
+
+/// The values `--lazy-report` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LazyReportChoice {
+    /// The `silent` value.
+    Silent,
+    /// The `progress` value.
+    Progress,
+}
+
+impl LazyReportChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Silent => "silent",
+            Self::Progress => "progress",
+        }
+    }
+}
+
+/// The values `--link-mode` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LinkModeChoice {
+    /// The `keep` value.
+    Keep,
+    /// The `copy` value.
+    Copy,
+    /// The `skip` value.
+    Skip,
+}
+
+impl LinkModeChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Keep => "keep",
+            Self::Copy => "copy",
+            Self::Skip => "skip",
+        }
+    }
+}
+
+/// The values `--log-level` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LogLevelChoice {
+    /// The `trace` value.
+    Trace,
+    /// The `debug` value.
+    Debug,
+    /// The `info` value.
+    Info,
+    /// The `warn` value.
+    Warn,
+    /// The `error` value.
+    Error,
+    /// The `off` value.
+    Off,
+}
+
+impl LogLevelChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Trace => "trace",
+            Self::Debug => "debug",
+            Self::Info => "info",
+            Self::Warn => "warn",
+            Self::Error => "error",
+            Self::Off => "off",
+        }
+    }
+}
+
+/// The values `--shell` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ShellChoice {
+    /// The `ash` value.
+    Ash,
+    /// The `ksh` value.
+    Ksh,
+    /// The `dash` value.
+    Dash,
+    /// The `bash` value.
+    Bash,
+    /// The `elvish` value.
+    Elvish,
+    /// The `fish` value.
+    Fish,
+    /// The `batch` value.
+    Batch,
+    /// The `powershell` value.
+    Powershell,
+    /// The `zsh` value.
+    Zsh,
+    /// The `nushell` value.
+    Nushell,
+}
+
+impl ShellChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ash => "ash",
+            Self::Ksh => "ksh",
+            Self::Dash => "dash",
+            Self::Bash => "bash",
+            Self::Elvish => "elvish",
+            Self::Fish => "fish",
+            Self::Batch => "batch",
+            Self::Powershell => "powershell",
+            Self::Zsh => "zsh",
+            Self::Nushell => "nushell",
+        }
+    }
+}
+
+/// The values `--signature-format` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SignatureFormatChoice {
+    /// The `bundle` value.
+    Bundle,
+    /// The `simplesigning` value.
+    Simplesigning,
+    /// The `both` value.
+    Both,
+}
+
+impl SignatureFormatChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bundle => "bundle",
+            Self::Simplesigning => "simplesigning",
+            Self::Both => "both",
+        }
+    }
+}
+
+/// The values `--symlink-mode` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SymlinkModeChoice {
+    /// The `keep` value.
+    Keep,
+    /// The `copy` value.
+    Copy,
+    /// The `skip` value.
+    Skip,
+}
+
+impl SymlinkModeChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Keep => "keep",
+            Self::Copy => "copy",
+            Self::Skip => "skip",
+        }
+    }
+}
+
+/// The values `--toolchain-activate` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ToolchainActivateChoice {
+    /// The `env` value.
+    Env,
+    /// The `bin` value.
+    Bin,
+    /// The `none` value.
+    None,
+}
+
+impl ToolchainActivateChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Env => "env",
+            Self::Bin => "bin",
+            Self::None => "none",
+        }
+    }
+}
+
+/// The values `--transport` accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TransportChoice {
+    /// The `api` value.
+    Api,
+    /// The `git` value.
+    Git,
+}
+
+impl TransportChoice {
+    /// The text `ocx` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Api => "api",
+            Self::Git => "git",
+        }
+    }
+}
+
 /// The options `ocx` takes before its subcommand. The SDK sets `--format` itself and never passes
 /// `--quiet`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,9 +443,9 @@ pub struct GlobalOptions {
     /// `OCX_BLOB_CACHE_DIR`\] \[config: `blobs.cache_dir`\]
     blob_cache_dir: Option<PathBuf>,
     /// The log level to use \[env: `OCX_LOG_LEVEL`\]
-    log_level: Option<String>,
+    log_level: Option<LogLevelChoice>,
     /// When to use ANSI colors in output
-    color: Option<String>,
+    color: Option<ColorChoice>,
 }
 
 impl GlobalOptions {
@@ -136,15 +532,15 @@ impl GlobalOptions {
 
     /// The log level to use \[env: `OCX_LOG_LEVEL`\]
     #[must_use]
-    pub fn with_log_level(mut self, value: impl Into<String>) -> Self {
-        self.log_level = Some(value.into());
+    pub fn with_log_level(mut self, value: LogLevelChoice) -> Self {
+        self.log_level = Some(value);
         self
     }
 
     /// When to use ANSI colors in output
     #[must_use]
-    pub fn with_color(mut self, value: impl Into<String>) -> Self {
-        self.color = Some(value.into());
+    pub fn with_color(mut self, value: ColorChoice) -> Self {
+        self.color = Some(value);
         self
     }
 
@@ -167,29 +563,33 @@ impl GlobalOptions {
         argv.flag("blob-cache-dir", &self.blob_cache_dir, Presence::Optional, &[]);
         argv.flag(
             "log-level",
-            &self.log_level,
+            self.log_level.map(LogLevelChoice::as_str),
             Presence::Optional,
             &["trace", "debug", "info", "warn", "error", "off"],
         );
-        argv.flag("color", &self.color, Presence::Optional, &["auto", "always", "never"]);
+        argv.flag(
+            "color",
+            self.color.map(ColorChoice::as_str),
+            Presence::Optional,
+            &["auto", "always", "never"],
+        );
     }
 }
 
 /// The arguments of `ocx add`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct AddArgs {
     /// Named group to add the bindings to. Defaults to the implicit `\[tools\]` table when omitted
     group: Option<String>,
-    /// Materialize resolved packages into the object store, installing on a local miss
-    pull: bool,
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    no_pull: bool,
-    /// Also delete each package this command unlinks, when nothing else references it
-    purge: bool,
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    no_purge: bool,
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
+    pull: Option<bool>,
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    purge: Option<bool>,
     /// Target platform to resolve packages against
     platform: Option<String>,
     /// Tool identifiers to add, each optionally prefixed with `NAME=` (e.g.
@@ -203,10 +603,8 @@ impl AddArgs {
     pub fn new(identifiers: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             group: None,
-            pull: false,
-            no_pull: false,
-            purge: false,
-            no_purge: false,
+            pull: None,
+            purge: None,
             platform: None,
             identifiers: identifiers.into_iter().map(Into::into).collect(),
         }
@@ -219,32 +617,22 @@ impl AddArgs {
         self
     }
 
-    /// Materialize resolved packages into the object store, installing on a local miss
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
-        self.pull = value;
+        self.pull = Some(value);
         self
     }
 
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    #[must_use]
-    pub fn with_no_pull(mut self, value: bool) -> Self {
-        self.no_pull = value;
-        self
-    }
-
-    /// Also delete each package this command unlinks, when nothing else references it
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
-        self.purge = value;
-        self
-    }
-
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    #[must_use]
-    pub fn with_no_purge(mut self, value: bool) -> Self {
-        self.no_purge = value;
+        self.purge = Some(value);
         self
     }
 
@@ -258,10 +646,10 @@ impl AddArgs {
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.group, Presence::Optional, &[]);
-        argv.switch("pull", self.pull);
-        argv.switch("no-pull", self.no_pull);
-        argv.switch("purge", self.purge);
-        argv.switch("no-purge", self.no_purge);
+        argv.switch("pull", self.pull == Some(true));
+        argv.switch("no-pull", self.pull == Some(false));
+        argv.switch("purge", self.purge == Some(true));
+        argv.switch("no-purge", self.purge == Some(false));
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.positional("identifiers", &self.identifiers, Presence::Required, Hyphen::Refuse);
     }
@@ -332,14 +720,14 @@ pub struct ConfigPushArgs {
     no_tty: bool,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    signature_format: Option<String>,
+    signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
-    rekor_upload: bool,
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    no_rekor_upload: bool,
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    rekor_upload: Option<bool>,
     /// Platform entry written into the package index. Defaults to `any`
     platform: Option<String>,
     /// The config file to publish (its content is staged as `config.toml`)
@@ -363,8 +751,7 @@ impl ConfigPushArgs {
             no_tty: false,
             signature_format: None,
             key: None,
-            rekor_upload: false,
-            no_rekor_upload: false,
+            rekor_upload: None,
             platform: None,
             config: config.into(),
         }
@@ -436,8 +823,8 @@ impl ConfigPushArgs {
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
     #[must_use]
-    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
-        self.signature_format = Some(value.into());
+    pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
+        self.signature_format = Some(value);
         self
     }
 
@@ -449,17 +836,12 @@ impl ConfigPushArgs {
     }
 
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
-        self.rekor_upload = value;
-        self
-    }
-
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    #[must_use]
-    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
-        self.no_rekor_upload = value;
+        self.rekor_upload = Some(value);
         self
     }
 
@@ -489,13 +871,13 @@ impl ConfigPushArgs {
         argv.switch("no-tty", self.no_tty);
         argv.flag(
             "signature-format",
-            &self.signature_format,
+            self.signature_format.map(SignatureFormatChoice::as_str),
             Presence::Optional,
             &["bundle", "simplesigning", "both"],
         );
         argv.flag("key", &self.key, Presence::Optional, &[]);
-        argv.switch("rekor-upload", self.rekor_upload);
-        argv.switch("no-rekor-upload", self.no_rekor_upload);
+        argv.switch("rekor-upload", self.rekor_upload == Some(true));
+        argv.switch("no-rekor-upload", self.rekor_upload == Some(false));
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.positional("config", [&self.config], Presence::Required, Hyphen::Refuse);
     }
@@ -712,13 +1094,13 @@ pub struct DirenvExportArgs {
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
     env: Vec<String>,
-    /// Materialize resolved packages into the object store, installing on a local miss
-    pull: bool,
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    no_pull: bool,
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
+    pull: Option<bool>,
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
-    lazy_mode: Option<String>,
+    lazy_mode: Option<LazyModeChoice>,
 }
 
 impl DirenvExportArgs {
@@ -743,25 +1125,20 @@ impl DirenvExportArgs {
         self
     }
 
-    /// Materialize resolved packages into the object store, installing on a local miss
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
-        self.pull = value;
-        self
-    }
-
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    #[must_use]
-    pub fn with_no_pull(mut self, value: bool) -> Self {
-        self.no_pull = value;
+        self.pull = Some(value);
         self
     }
 
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
     #[must_use]
-    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
-        self.lazy_mode = Some(value.into());
+    pub fn with_lazy_mode(mut self, value: LazyModeChoice) -> Self {
+        self.lazy_mode = Some(value);
         self
     }
 
@@ -769,9 +1146,14 @@ impl DirenvExportArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("env", &self.env, Presence::Optional, &[]);
-        argv.switch("pull", self.pull);
-        argv.switch("no-pull", self.no_pull);
-        argv.flag("lazy-mode", &self.lazy_mode, Presence::Optional, &["never", "always"]);
+        argv.switch("pull", self.pull == Some(true));
+        argv.switch("no-pull", self.pull == Some(false));
+        argv.flag(
+            "lazy-mode",
+            self.lazy_mode.map(LazyModeChoice::as_str),
+            Presence::Optional,
+            &["never", "always"],
+        );
     }
 }
 
@@ -806,7 +1188,6 @@ impl DirenvInitArgs {
 
 /// The arguments of `ocx env`.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct EnvArgs {
     /// Restrict to the named group(s)
     groups: Vec<String>,
@@ -815,27 +1196,29 @@ pub struct EnvArgs {
     env: Vec<String>,
     /// Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or
     /// the parent process and exits 64 when undetectable
-    shell: Option<String>,
+    #[allow(clippy::option_option, reason = "unset, flag alone and flag with a value")]
+    shell: Option<Option<ShellChoice>>,
     /// Write the composed environment into a CI system's persistence channel. Bare `--ci`
     /// autodetects the provider and exits 64 when none is found
-    ci: Option<String>,
+    #[allow(clippy::option_option, reason = "unset, flag alone and flag with a value")]
+    ci: Option<Option<CiChoice>>,
     /// Write the `GitLab` export to this file instead of stdout
     export_file: Option<PathBuf>,
     /// Target platform to resolve packages against
     platform: Option<String>,
-    /// Materialize resolved packages into the object store, installing on a local miss
-    pull: bool,
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    no_pull: bool,
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
+    pull: Option<bool>,
     /// Add a package that `ocx.toml` does not pin to the composed environment
     with: Vec<String>,
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
-    lazy_mode: Option<String>,
-    /// Compose digest paths instead of the toolchain links
-    pinned: bool,
-    /// Compose through the toolchain links instead of digest paths
-    no_pinned: bool,
+    lazy_mode: Option<LazyModeChoice>,
+    /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
+    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    pinned: Option<bool>,
     /// Annotate each entry with its origin package or companion identifier
     show_patches: bool,
 }
@@ -865,16 +1248,34 @@ impl EnvArgs {
     /// Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or
     /// the parent process and exits 64 when undetectable
     #[must_use]
-    pub fn with_shell(mut self, value: impl Into<String>) -> Self {
-        self.shell = Some(value.into());
+    pub fn with_shell(mut self, value: ShellChoice) -> Self {
+        self.shell = Some(Some(value));
+        self
+    }
+
+    /// Passes `--shell` with no value, replacing any value set before. Target shell for eval-safe
+    /// export lines. A bare `--shell` autodetects it from `$SHELL` or the parent process and exits
+    /// 64 when undetectable.
+    #[must_use]
+    pub fn with_shell_bare(mut self) -> Self {
+        self.shell = Some(None);
         self
     }
 
     /// Write the composed environment into a CI system's persistence channel. Bare `--ci`
     /// autodetects the provider and exits 64 when none is found
     #[must_use]
-    pub fn with_ci(mut self, value: impl Into<String>) -> Self {
-        self.ci = Some(value.into());
+    pub fn with_ci(mut self, value: CiChoice) -> Self {
+        self.ci = Some(Some(value));
+        self
+    }
+
+    /// Passes `--ci` with no value, replacing any value set before. Write the composed environment
+    /// into a CI system's persistence channel. Bare `--ci` autodetects the provider and exits 64
+    /// when none is found.
+    #[must_use]
+    pub fn with_ci_bare(mut self) -> Self {
+        self.ci = Some(None);
         self
     }
 
@@ -892,18 +1293,13 @@ impl EnvArgs {
         self
     }
 
-    /// Materialize resolved packages into the object store, installing on a local miss
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
-        self.pull = value;
-        self
-    }
-
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    #[must_use]
-    pub fn with_no_pull(mut self, value: bool) -> Self {
-        self.no_pull = value;
+        self.pull = Some(value);
         self
     }
 
@@ -916,22 +1312,17 @@ impl EnvArgs {
 
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
     #[must_use]
-    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
-        self.lazy_mode = Some(value.into());
+    pub fn with_lazy_mode(mut self, value: LazyModeChoice) -> Self {
+        self.lazy_mode = Some(value);
         self
     }
 
-    /// Compose digest paths instead of the toolchain links
+    /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
+    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_pinned(mut self, value: bool) -> Self {
-        self.pinned = value;
-        self
-    }
-
-    /// Compose through the toolchain links instead of digest paths
-    #[must_use]
-    pub fn with_no_pinned(mut self, value: bool) -> Self {
-        self.no_pinned = value;
+        self.pinned = Some(value);
         self
     }
 
@@ -946,9 +1337,10 @@ impl EnvArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("env", &self.env, Presence::Optional, &[]);
+        argv.switch("shell", self.shell == Some(None));
         argv.flag(
             "shell",
-            &self.shell,
+            self.shell.iter().flatten().copied().map(ShellChoice::as_str),
             Presence::Optional,
             &[
                 "ash",
@@ -963,22 +1355,32 @@ impl EnvArgs {
                 "nushell",
             ],
         );
-        argv.flag("ci", &self.ci, Presence::Optional, &["github", "gitlab"]);
+        argv.switch("ci", self.ci == Some(None));
+        argv.flag(
+            "ci",
+            self.ci.iter().flatten().copied().map(CiChoice::as_str),
+            Presence::Optional,
+            &["github", "gitlab"],
+        );
         argv.flag("export-file", &self.export_file, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
-        argv.switch("pull", self.pull);
-        argv.switch("no-pull", self.no_pull);
+        argv.switch("pull", self.pull == Some(true));
+        argv.switch("no-pull", self.pull == Some(false));
         argv.flag("with", &self.with, Presence::Optional, &[]);
-        argv.flag("lazy-mode", &self.lazy_mode, Presence::Optional, &["never", "always"]);
-        argv.switch("pinned", self.pinned);
-        argv.switch("no-pinned", self.no_pinned);
+        argv.flag(
+            "lazy-mode",
+            self.lazy_mode.map(LazyModeChoice::as_str),
+            Presence::Optional,
+            &["never", "always"],
+        );
+        argv.switch("pinned", self.pinned == Some(true));
+        argv.switch("no-pinned", self.pinned == Some(false));
         argv.switch("show-patches", self.show_patches);
     }
 }
 
 /// The arguments of `ocx exec`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct ExecArgs {
     /// Restrict to the named group(s)
     groups: Vec<String>,
@@ -991,11 +1393,11 @@ pub struct ExecArgs {
     /// a value exits 64
     env: Vec<String>,
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
-    lazy_mode: Option<String>,
-    /// Compose digest paths instead of the toolchain links
-    pinned: bool,
-    /// Compose through the toolchain links instead of digest paths
-    no_pinned: bool,
+    lazy_mode: Option<LazyModeChoice>,
+    /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
+    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    pinned: Option<bool>,
     /// Directory to write this invocation's execution record into \[env: `OCX_RECORDS_DIR`\]
     /// \[config: records.dir\]
     dir: Option<PathBuf>,
@@ -1004,10 +1406,11 @@ pub struct ExecArgs {
     name: Option<String>,
     /// Add a package that `ocx.toml` does not pin to the composed environment
     with: Vec<String>,
-    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set)
-    consent: bool,
-    /// Run without consenting to this project's shell activation \[env: `OCX_NO_CONSENT`\]
-    no_consent: bool,
+    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
+    /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
+    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
+    consent: Option<bool>,
     /// Binding names to compose into the child env. Each name must resolve unambiguously inside the
     /// selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in
     /// scope that ships no leaf for this host does not block the run. An empty list means "every
@@ -1028,13 +1431,11 @@ impl ExecArgs {
             clean: false,
             env: Vec::new(),
             lazy_mode: None,
-            pinned: false,
-            no_pinned: false,
+            pinned: None,
             dir: None,
             name: None,
             with: Vec::new(),
-            consent: false,
-            no_consent: false,
+            consent: None,
             names: Vec::new(),
             argv: argv.into_iter().map(Into::into).collect(),
         }
@@ -1072,22 +1473,17 @@ impl ExecArgs {
 
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
     #[must_use]
-    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
-        self.lazy_mode = Some(value.into());
+    pub fn with_lazy_mode(mut self, value: LazyModeChoice) -> Self {
+        self.lazy_mode = Some(value);
         self
     }
 
-    /// Compose digest paths instead of the toolchain links
+    /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
+    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_pinned(mut self, value: bool) -> Self {
-        self.pinned = value;
-        self
-    }
-
-    /// Compose through the toolchain links instead of digest paths
-    #[must_use]
-    pub fn with_no_pinned(mut self, value: bool) -> Self {
-        self.no_pinned = value;
+        self.pinned = Some(value);
         self
     }
 
@@ -1114,17 +1510,13 @@ impl ExecArgs {
         self
     }
 
-    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set)
+    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
+    /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
+    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
     #[must_use]
     pub fn with_consent(mut self, value: bool) -> Self {
-        self.consent = value;
-        self
-    }
-
-    /// Run without consenting to this project's shell activation \[env: `OCX_NO_CONSENT`\]
-    #[must_use]
-    pub fn with_no_consent(mut self, value: bool) -> Self {
-        self.no_consent = value;
+        self.consent = Some(value);
         self
     }
 
@@ -1144,14 +1536,19 @@ impl ExecArgs {
         argv.switch("isolate", self.isolate);
         argv.switch("clean", self.clean);
         argv.flag("env", &self.env, Presence::Optional, &[]);
-        argv.flag("lazy-mode", &self.lazy_mode, Presence::Optional, &["never", "always"]);
-        argv.switch("pinned", self.pinned);
-        argv.switch("no-pinned", self.no_pinned);
+        argv.flag(
+            "lazy-mode",
+            self.lazy_mode.map(LazyModeChoice::as_str),
+            Presence::Optional,
+            &["never", "always"],
+        );
+        argv.switch("pinned", self.pinned == Some(true));
+        argv.switch("no-pinned", self.pinned == Some(false));
         argv.flag("records-dir", &self.dir, Presence::Optional, &[]);
         argv.flag("records-name", &self.name, Presence::Optional, &[]);
         argv.flag("with", &self.with, Presence::Optional, &[]);
-        argv.switch("consent", self.consent);
-        argv.switch("no-consent", self.no_consent);
+        argv.switch("consent", self.consent == Some(true));
+        argv.switch("no-consent", self.consent == Some(false));
         argv.positional("names", &self.names, Presence::Optional, Hyphen::Refuse);
         argv.operand("argv", &self.argv, Presence::Required);
     }
@@ -1169,10 +1566,11 @@ pub struct ExportArgs {
     groups: Vec<String>,
     /// Export only this platform; repeat for several. Defaults to every platform the lock records
     platforms: Vec<String>,
-    /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default)
-    referrers: bool,
-    /// Leave the signatures, `SBOMs` and attestations out; an offline import cannot verify them
-    no_referrers: bool,
+    /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default). `true`
+    /// passes `--referrers`. `false` passes `--no-referrers`. Leave the signatures, `SBOMs` and
+    /// attestations out; an offline import cannot verify them. `None` passes neither flag and
+    /// leaves the choice to ocx.
+    referrers: Option<bool>,
 }
 
 impl ExportArgs {
@@ -1184,8 +1582,7 @@ impl ExportArgs {
             archive: false,
             groups: Vec::new(),
             platforms: Vec::new(),
-            referrers: false,
-            no_referrers: false,
+            referrers: None,
         }
     }
 
@@ -1210,17 +1607,13 @@ impl ExportArgs {
         self
     }
 
-    /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default)
+    /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default). `true`
+    /// passes `--referrers`. `false` passes `--no-referrers`. Leave the signatures, `SBOMs` and
+    /// attestations out; an offline import cannot verify them. `None` passes neither flag and
+    /// leaves the choice to ocx.
     #[must_use]
     pub fn with_referrers(mut self, value: bool) -> Self {
-        self.referrers = value;
-        self
-    }
-
-    /// Leave the signatures, `SBOMs` and attestations out; an offline import cannot verify them
-    #[must_use]
-    pub fn with_no_referrers(mut self, value: bool) -> Self {
-        self.no_referrers = value;
+        self.referrers = Some(value);
         self
     }
 
@@ -1230,8 +1623,8 @@ impl ExportArgs {
         argv.switch("archive", self.archive);
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("platform", &self.platforms, Presence::Optional, &[]);
-        argv.switch("referrers", self.referrers);
-        argv.switch("no-referrers", self.no_referrers);
+        argv.switch("referrers", self.referrers == Some(true));
+        argv.switch("no-referrers", self.referrers == Some(false));
     }
 }
 
@@ -1287,10 +1680,10 @@ pub struct IndexCatalogArgs {
     with_tags: bool,
     /// Registries to list repositories from (defaults to `OCX_DEFAULT_REGISTRY`)
     registries: Vec<String>,
-    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
-    verify: bool,
-    /// Skip the signed index catalog check for this run \[env: `OCX_NO_VERIFY`\]
-    no_verify: bool,
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
+    /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    verify: Option<bool>,
 }
 
 impl IndexCatalogArgs {
@@ -1314,17 +1707,12 @@ impl IndexCatalogArgs {
         self
     }
 
-    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
+    /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
-        self.verify = value;
-        self
-    }
-
-    /// Skip the signed index catalog check for this run \[env: `OCX_NO_VERIFY`\]
-    #[must_use]
-    pub fn with_no_verify(mut self, value: bool) -> Self {
-        self.no_verify = value;
+        self.verify = Some(value);
         self
     }
 
@@ -1332,14 +1720,13 @@ impl IndexCatalogArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("with-tags", self.with_tags);
         argv.positional("registries", &self.registries, Presence::Optional, Hyphen::Refuse);
-        argv.switch("verify", self.verify);
-        argv.switch("no-verify", self.no_verify);
+        argv.switch("verify", self.verify == Some(true));
+        argv.switch("no-verify", self.verify == Some(false));
     }
 }
 
 /// The arguments of `ocx index list`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct IndexListArgs {
     /// Shows which platforms are available for each package. Uses the tag from the identifier, or
     /// `latest` if none specified
@@ -1348,10 +1735,10 @@ pub struct IndexListArgs {
     variants: bool,
     /// Package identifiers to list the available versions for
     packages: Vec<String>,
-    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
-    verify: bool,
-    /// Skip the signed index catalog check for this run \[env: `OCX_NO_VERIFY`\]
-    no_verify: bool,
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
+    /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    verify: Option<bool>,
 }
 
 impl IndexListArgs {
@@ -1362,8 +1749,7 @@ impl IndexListArgs {
             platforms: false,
             variants: false,
             packages: packages.into_iter().map(Into::into).collect(),
-            verify: false,
-            no_verify: false,
+            verify: None,
         }
     }
 
@@ -1382,17 +1768,12 @@ impl IndexListArgs {
         self
     }
 
-    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
+    /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
-        self.verify = value;
-        self
-    }
-
-    /// Skip the signed index catalog check for this run \[env: `OCX_NO_VERIFY`\]
-    #[must_use]
-    pub fn with_no_verify(mut self, value: bool) -> Self {
-        self.no_verify = value;
+        self.verify = Some(value);
         self
     }
 
@@ -1401,8 +1782,8 @@ impl IndexListArgs {
         argv.switch("platforms", self.platforms);
         argv.switch("variants", self.variants);
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
-        argv.switch("verify", self.verify);
-        argv.switch("no-verify", self.no_verify);
+        argv.switch("verify", self.verify == Some(true));
+        argv.switch("no-verify", self.verify == Some(false));
     }
 }
 
@@ -1448,10 +1829,10 @@ pub struct IndexSignArgs {
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
-    rekor_upload: bool,
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    no_rekor_upload: bool,
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    rekor_upload: Option<bool>,
     /// Index directory holding `c/index.json`
     index_dir: PathBuf,
 }
@@ -1469,8 +1850,7 @@ impl IndexSignArgs {
             identity_token_stdin: None,
             no_tty: false,
             key: None,
-            rekor_upload: false,
-            no_rekor_upload: false,
+            rekor_upload: None,
             index_dir: index_dir.into(),
         }
     }
@@ -1525,17 +1905,12 @@ impl IndexSignArgs {
     }
 
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
-        self.rekor_upload = value;
-        self
-    }
-
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    #[must_use]
-    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
-        self.no_rekor_upload = value;
+        self.rekor_upload = Some(value);
         self
     }
 
@@ -1554,8 +1929,8 @@ impl IndexSignArgs {
         argv.secret("identity-token-stdin", self.identity_token_stdin.as_ref());
         argv.switch("no-tty", self.no_tty);
         argv.flag("key", &self.key, Presence::Optional, &[]);
-        argv.switch("rekor-upload", self.rekor_upload);
-        argv.switch("no-rekor-upload", self.no_rekor_upload);
+        argv.switch("rekor-upload", self.rekor_upload == Some(true));
+        argv.switch("no-rekor-upload", self.rekor_upload == Some(false));
         argv.positional("index_dir", [&self.index_dir], Presence::Required, Hyphen::Refuse);
     }
 }
@@ -1568,10 +1943,10 @@ pub struct IndexSyncArgs {
     /// Print the packages this would refresh and refresh none; nothing is written, not even
     /// `config.json`, and no `\[patches\]` sync runs
     dry_run: bool,
-    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
-    verify: bool,
-    /// Skip the signed index catalog check for this run \[env: `OCX_NO_VERIFY`\]
-    no_verify: bool,
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
+    /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    verify: Option<bool>,
 }
 
 impl IndexSyncArgs {
@@ -1581,8 +1956,7 @@ impl IndexSyncArgs {
         Self {
             registries: registries.into_iter().map(Into::into).collect(),
             dry_run: false,
-            verify: false,
-            no_verify: false,
+            verify: None,
         }
     }
 
@@ -1594,17 +1968,12 @@ impl IndexSyncArgs {
         self
     }
 
-    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
+    /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
-        self.verify = value;
-        self
-    }
-
-    /// Skip the signed index catalog check for this run \[env: `OCX_NO_VERIFY`\]
-    #[must_use]
-    pub fn with_no_verify(mut self, value: bool) -> Self {
-        self.no_verify = value;
+        self.verify = Some(value);
         self
     }
 
@@ -1612,8 +1981,8 @@ impl IndexSyncArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("registries", &self.registries, Presence::Required, Hyphen::Refuse);
         argv.switch("dry-run", self.dry_run);
-        argv.switch("verify", self.verify);
-        argv.switch("no-verify", self.no_verify);
+        argv.switch("verify", self.verify == Some(true));
+        argv.switch("no-verify", self.verify == Some(false));
     }
 }
 
@@ -1622,10 +1991,10 @@ impl IndexSyncArgs {
 pub struct IndexUpdateArgs {
     /// Packages to refresh; a bare name resolves against the default registry
     packages: Vec<String>,
-    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
-    verify: bool,
-    /// Skip the signed index catalog check for this run \[env: `OCX_NO_VERIFY`\]
-    no_verify: bool,
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
+    /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    verify: Option<bool>,
 }
 
 impl IndexUpdateArgs {
@@ -1634,40 +2003,35 @@ impl IndexUpdateArgs {
     pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             packages: packages.into_iter().map(Into::into).collect(),
-            verify: false,
-            no_verify: false,
+            verify: None,
         }
     }
 
-    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
+    /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
-        self.verify = value;
-        self
-    }
-
-    /// Skip the signed index catalog check for this run \[env: `OCX_NO_VERIFY`\]
-    #[must_use]
-    pub fn with_no_verify(mut self, value: bool) -> Self {
-        self.no_verify = value;
+        self.verify = Some(value);
         self
     }
 
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
-        argv.switch("verify", self.verify);
-        argv.switch("no-verify", self.no_verify);
+        argv.switch("verify", self.verify == Some(true));
+        argv.switch("no-verify", self.verify == Some(false));
     }
 }
 
 /// The arguments of `ocx init`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InitArgs {
-    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set)
-    consent: bool,
-    /// Run without consenting to this project's shell activation \[env: `OCX_NO_CONSENT`\]
-    no_consent: bool,
+    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
+    /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
+    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
+    consent: Option<bool>,
 }
 
 impl InitArgs {
@@ -1677,24 +2041,20 @@ impl InitArgs {
         Self::default()
     }
 
-    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set)
+    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
+    /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
+    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
     #[must_use]
     pub fn with_consent(mut self, value: bool) -> Self {
-        self.consent = value;
-        self
-    }
-
-    /// Run without consenting to this project's shell activation \[env: `OCX_NO_CONSENT`\]
-    #[must_use]
-    pub fn with_no_consent(mut self, value: bool) -> Self {
-        self.no_consent = value;
+        self.consent = Some(value);
         self
     }
 
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
-        argv.switch("consent", self.consent);
-        argv.switch("no-consent", self.no_consent);
+        argv.switch("consent", self.consent == Some(true));
+        argv.switch("no-consent", self.consent == Some(false));
     }
 }
 
@@ -1809,7 +2169,7 @@ impl LauncherExecArgs {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LauncherShimArgs {
     /// Show progress while a deferred package downloads on first use \[env: `OCX_LAZY_REPORT`\]
-    lazy_report: Option<String>,
+    lazy_report: Option<LazyReportChoice>,
     /// Pinned identifier of the deferred tool, baked into the shim
     identifier: String,
     /// The shim's own filename (argv0 passed after `--`), then the user's arguments. The filename
@@ -1830,8 +2190,8 @@ impl LauncherShimArgs {
 
     /// Show progress while a deferred package downloads on first use \[env: `OCX_LAZY_REPORT`\]
     #[must_use]
-    pub fn with_lazy_report(mut self, value: impl Into<String>) -> Self {
-        self.lazy_report = Some(value.into());
+    pub fn with_lazy_report(mut self, value: LazyReportChoice) -> Self {
+        self.lazy_report = Some(value);
         self
     }
 
@@ -1839,7 +2199,7 @@ impl LauncherShimArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag(
             "lazy-report",
-            &self.lazy_report,
+            self.lazy_report.map(LazyReportChoice::as_str),
             Presence::Optional,
             &["silent", "progress"],
         );
@@ -1850,19 +2210,18 @@ impl LauncherShimArgs {
 
 /// The arguments of `ocx lock`.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct LockArgs {
     /// Verify `ocx.lock` is current relative to `ocx.toml` and exit
     check: bool,
-    /// Materialize resolved packages into the object store, installing on a local miss
-    pull: bool,
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    no_pull: bool,
-    /// Also delete each package this command unlinks, when nothing else references it
-    purge: bool,
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    no_purge: bool,
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
+    pull: Option<bool>,
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    purge: Option<bool>,
     /// Target platform to resolve packages against
     platform: Option<String>,
 }
@@ -1881,32 +2240,22 @@ impl LockArgs {
         self
     }
 
-    /// Materialize resolved packages into the object store, installing on a local miss
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
-        self.pull = value;
+        self.pull = Some(value);
         self
     }
 
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    #[must_use]
-    pub fn with_no_pull(mut self, value: bool) -> Self {
-        self.no_pull = value;
-        self
-    }
-
-    /// Also delete each package this command unlinks, when nothing else references it
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
-        self.purge = value;
-        self
-    }
-
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    #[must_use]
-    pub fn with_no_purge(mut self, value: bool) -> Self {
-        self.no_purge = value;
+        self.purge = Some(value);
         self
     }
 
@@ -1920,10 +2269,10 @@ impl LockArgs {
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
-        argv.switch("pull", self.pull);
-        argv.switch("no-pull", self.no_pull);
-        argv.switch("purge", self.purge);
-        argv.switch("no-purge", self.no_purge);
+        argv.switch("pull", self.pull == Some(true));
+        argv.switch("no-pull", self.pull == Some(false));
+        argv.switch("purge", self.purge == Some(true));
+        argv.switch("no-purge", self.purge == Some(false));
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
     }
 }
@@ -1938,10 +2287,10 @@ pub struct LoginArgs {
     /// Allow plaintext fallback to `~/.docker/config.json` `auths` when no native helper is
     /// configured. Default: refuse, exit `ConfigError(78)` with install hint
     allow_insecure_store: bool,
-    /// Probe the registry with the credentials before storing them (default)
-    probe: bool,
-    /// Store the credentials without probing the registry
-    no_probe: bool,
+    /// Probe the registry with the credentials before storing them (default). `true` passes
+    /// `--probe`. `false` passes `--no-probe`. Store the credentials without probing the registry.
+    /// `None` passes neither flag and leaves the choice to ocx.
+    probe: Option<bool>,
     /// Registry hostname (e.g. `ghcr.io`, `registry.example.com`). Optional - falls back to
     /// `OCX_DEFAULT_REGISTRY`
     registry: Option<String>,
@@ -1976,17 +2325,12 @@ impl LoginArgs {
         self
     }
 
-    /// Probe the registry with the credentials before storing them (default)
+    /// Probe the registry with the credentials before storing them (default). `true` passes
+    /// `--probe`. `false` passes `--no-probe`. Store the credentials without probing the registry.
+    /// `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_probe(mut self, value: bool) -> Self {
-        self.probe = value;
-        self
-    }
-
-    /// Store the credentials without probing the registry
-    #[must_use]
-    pub fn with_no_probe(mut self, value: bool) -> Self {
-        self.no_probe = value;
+        self.probe = Some(value);
         self
     }
 
@@ -2003,8 +2347,8 @@ impl LoginArgs {
         argv.flag("username", &self.username, Presence::Optional, &[]);
         argv.secret("password-stdin", self.password_stdin.as_ref());
         argv.switch("allow-insecure-store", self.allow_insecure_store);
-        argv.switch("probe", self.probe);
-        argv.switch("no-probe", self.no_probe);
+        argv.switch("probe", self.probe == Some(true));
+        argv.switch("no-probe", self.probe == Some(false));
         argv.positional("registry", &self.registry, Presence::Optional, Hyphen::Refuse);
     }
 }
@@ -2060,9 +2404,9 @@ pub struct PackageAnnounceArgs {
     /// Index repository the request targets, as `\[HOST/\]NAMESPACE/PROJECT`
     index_repo: Option<String>,
     /// Which forge hosts the index repository
-    forge: Option<String>,
+    forge: Option<ForgeChoice>,
     /// How the request is written
-    transport: Option<String>,
+    transport: Option<TransportChoice>,
     /// Open (or update) the request from this fork, as `\[HOST/\]NAMESPACE/PROJECT`
     fork: Option<String>,
     /// Write the rendered index entry under this directory instead of opening a request. Works
@@ -2149,15 +2493,15 @@ impl PackageAnnounceArgs {
 
     /// Which forge hosts the index repository
     #[must_use]
-    pub fn with_forge(mut self, value: impl Into<String>) -> Self {
-        self.forge = Some(value.into());
+    pub fn with_forge(mut self, value: ForgeChoice) -> Self {
+        self.forge = Some(value);
         self
     }
 
     /// How the request is written
     #[must_use]
-    pub fn with_transport(mut self, value: impl Into<String>) -> Self {
-        self.transport = Some(value.into());
+    pub fn with_transport(mut self, value: TransportChoice) -> Self {
+        self.transport = Some(value);
         self
     }
 
@@ -2207,8 +2551,18 @@ impl PackageAnnounceArgs {
         argv.switch("refresh", self.refresh);
         argv.switch("ephemeral", self.ephemeral);
         argv.flag("index-repo", &self.index_repo, Presence::Optional, &[]);
-        argv.flag("forge", &self.forge, Presence::Optional, &["github", "gitlab"]);
-        argv.flag("transport", &self.transport, Presence::Optional, &["api", "git"]);
+        argv.flag(
+            "forge",
+            self.forge.map(ForgeChoice::as_str),
+            Presence::Optional,
+            &["github", "gitlab"],
+        );
+        argv.flag(
+            "transport",
+            self.transport.map(TransportChoice::as_str),
+            Presence::Optional,
+            &["api", "git"],
+        );
         argv.flag("fork", &self.fork, Presence::Optional, &[]);
         argv.flag("output", &self.output, Presence::Optional, &[]);
         argv.flag("yank", &self.yank, Presence::Optional, &[]);
@@ -2219,7 +2573,6 @@ impl PackageAnnounceArgs {
 
 /// The arguments of `ocx package attest`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct PackageAttestArgs {
     /// Narrow into one platform of an image index
     platform: Option<String>,
@@ -2244,14 +2597,14 @@ pub struct PackageAttestArgs {
     no_cache: bool,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    signature_format: Option<String>,
+    signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
-    rekor_upload: bool,
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    no_rekor_upload: bool,
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    rekor_upload: Option<bool>,
     /// Tags to sweep. Repeatable, and accepts a comma-separated list
     tags: Vec<String>,
     /// Read tags from a file, one per line or comma-separated
@@ -2280,8 +2633,7 @@ impl PackageAttestArgs {
             no_cache: false,
             signature_format: None,
             key: None,
-            rekor_upload: false,
-            no_rekor_upload: false,
+            rekor_upload: None,
             tags: Vec::new(),
             tags_file: None,
             identifier: identifier.into(),
@@ -2340,8 +2692,8 @@ impl PackageAttestArgs {
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
     #[must_use]
-    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
-        self.signature_format = Some(value.into());
+    pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
+        self.signature_format = Some(value);
         self
     }
 
@@ -2353,17 +2705,12 @@ impl PackageAttestArgs {
     }
 
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
-        self.rekor_upload = value;
-        self
-    }
-
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    #[must_use]
-    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
-        self.no_rekor_upload = value;
+        self.rekor_upload = Some(value);
         self
     }
 
@@ -2399,13 +2746,13 @@ impl PackageAttestArgs {
         argv.switch("no-cache", self.no_cache);
         argv.flag(
             "signature-format",
-            &self.signature_format,
+            self.signature_format.map(SignatureFormatChoice::as_str),
             Presence::Optional,
             &["bundle", "simplesigning", "both"],
         );
         argv.flag("key", &self.key, Presence::Optional, &[]);
-        argv.switch("rekor-upload", self.rekor_upload);
-        argv.switch("no-rekor-upload", self.no_rekor_upload);
+        argv.switch("rekor-upload", self.rekor_upload == Some(true));
+        argv.switch("no-rekor-upload", self.rekor_upload == Some(false));
         argv.flag("tags", &self.tags, Presence::Optional, &[]);
         argv.flag("tags-file", &self.tags_file, Presence::Optional, &[]);
         argv.positional("identifier", [&self.identifier], Presence::Required, Hyphen::Refuse);
@@ -2490,9 +2837,9 @@ pub struct PackageClaimArgs {
     /// Index repository the request targets, as `\[HOST/\]NAMESPACE/PROJECT`
     index_repo: Option<String>,
     /// Which forge hosts the index repository
-    forge: Option<String>,
+    forge: Option<ForgeChoice>,
     /// How the request is written
-    transport: Option<String>,
+    transport: Option<TransportChoice>,
     /// Open (or update) the request from this fork, as `\[HOST/\]NAMESPACE/PROJECT`
     fork: Option<String>,
     /// Write the rendered index entry under this directory instead of opening a request. Works
@@ -2543,15 +2890,15 @@ impl PackageClaimArgs {
 
     /// Which forge hosts the index repository
     #[must_use]
-    pub fn with_forge(mut self, value: impl Into<String>) -> Self {
-        self.forge = Some(value.into());
+    pub fn with_forge(mut self, value: ForgeChoice) -> Self {
+        self.forge = Some(value);
         self
     }
 
     /// How the request is written
     #[must_use]
-    pub fn with_transport(mut self, value: impl Into<String>) -> Self {
-        self.transport = Some(value.into());
+    pub fn with_transport(mut self, value: TransportChoice) -> Self {
+        self.transport = Some(value);
         self
     }
 
@@ -2604,8 +2951,18 @@ impl PackageClaimArgs {
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("index-repo", &self.index_repo, Presence::Optional, &[]);
-        argv.flag("forge", &self.forge, Presence::Optional, &["github", "gitlab"]);
-        argv.flag("transport", &self.transport, Presence::Optional, &["api", "git"]);
+        argv.flag(
+            "forge",
+            self.forge.map(ForgeChoice::as_str),
+            Presence::Optional,
+            &["github", "gitlab"],
+        );
+        argv.flag(
+            "transport",
+            self.transport.map(TransportChoice::as_str),
+            Presence::Optional,
+            &["api", "git"],
+        );
         argv.flag("fork", &self.fork, Presence::Optional, &[]);
         argv.flag("output", &self.output, Presence::Optional, &[]);
         argv.flag("repository", [&self.repository], Presence::Required, &[]);
@@ -2629,7 +2986,6 @@ impl PackageClaimArgs {
 
 /// The arguments of `ocx package copy`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct PackageCopyArgs {
     /// Rewrite only the registry host, keeping the repository path and tag. Conflicts with
     /// `--identifier`
@@ -2641,14 +2997,14 @@ pub struct PackageCopyArgs {
     platform: Vec<String>,
     /// Recompute the rolling tags (`1.4`, `1`, `latest`) at the target
     cascade: bool,
-    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)
-    keep_tag: bool,
-    /// Skip the keep tag
-    no_keep_tag: bool,
-    /// Carry the signatures, `SBOMs` and attestations anchored to each manifest (default)
-    referrers: bool,
-    /// Leave the signatures, `SBOMs` and attestations behind
-    no_referrers: bool,
+    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default). `true`
+    /// passes `--keep-tag`. `false` passes `--no-keep-tag`. Skip the keep tag. `None` passes
+    /// neither flag and leaves the choice to ocx.
+    keep_tag: Option<bool>,
+    /// Carry the signatures, `SBOMs` and attestations anchored to each manifest (default). `true`
+    /// passes `--referrers`. `false` passes `--no-referrers`. Leave the signatures, `SBOMs` and
+    /// attestations behind. `None` passes neither flag and leaves the choice to ocx.
+    referrers: Option<bool>,
     /// Also copy the repository description (`__ocx.desc`): README and logo
     with_description: bool,
     /// Record an OCI annotation on the target's image index. Repeatable
@@ -2669,10 +3025,8 @@ impl PackageCopyArgs {
             identifier: None,
             platform: Vec::new(),
             cascade: false,
-            keep_tag: false,
-            no_keep_tag: false,
-            referrers: false,
-            no_referrers: false,
+            keep_tag: None,
+            referrers: None,
             with_description: false,
             annotation: Vec::new(),
             dry_run: false,
@@ -2710,31 +3064,21 @@ impl PackageCopyArgs {
         self
     }
 
-    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)
+    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default). `true`
+    /// passes `--keep-tag`. `false` passes `--no-keep-tag`. Skip the keep tag. `None` passes
+    /// neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_keep_tag(mut self, value: bool) -> Self {
-        self.keep_tag = value;
+        self.keep_tag = Some(value);
         self
     }
 
-    /// Skip the keep tag
-    #[must_use]
-    pub fn with_no_keep_tag(mut self, value: bool) -> Self {
-        self.no_keep_tag = value;
-        self
-    }
-
-    /// Carry the signatures, `SBOMs` and attestations anchored to each manifest (default)
+    /// Carry the signatures, `SBOMs` and attestations anchored to each manifest (default). `true`
+    /// passes `--referrers`. `false` passes `--no-referrers`. Leave the signatures, `SBOMs` and
+    /// attestations behind. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_referrers(mut self, value: bool) -> Self {
-        self.referrers = value;
-        self
-    }
-
-    /// Leave the signatures, `SBOMs` and attestations behind
-    #[must_use]
-    pub fn with_no_referrers(mut self, value: bool) -> Self {
-        self.no_referrers = value;
+        self.referrers = Some(value);
         self
     }
 
@@ -2766,10 +3110,10 @@ impl PackageCopyArgs {
         argv.flag("identifier", &self.identifier, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.switch("cascade", self.cascade);
-        argv.switch("keep-tag", self.keep_tag);
-        argv.switch("no-keep-tag", self.no_keep_tag);
-        argv.switch("referrers", self.referrers);
-        argv.switch("no-referrers", self.no_referrers);
+        argv.switch("keep-tag", self.keep_tag == Some(true));
+        argv.switch("no-keep-tag", self.keep_tag == Some(false));
+        argv.switch("referrers", self.referrers == Some(true));
+        argv.switch("no-referrers", self.referrers == Some(false));
         argv.switch("with-description", self.with_description);
         argv.flag("annotation", &self.annotation, Presence::Optional, &[]);
         argv.switch("dry-run", self.dry_run);
@@ -2779,7 +3123,6 @@ impl PackageCopyArgs {
 
 /// The arguments of `ocx package create`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct PackageCreateArgs {
     /// Path to the package to bundle
     path: PathBuf,
@@ -2794,15 +3137,14 @@ pub struct PackageCreateArgs {
     /// Path to a `metadata.json` file to validate, resolve, and write alongside the output bundle
     metadata: Option<PathBuf>,
     /// Compression level to use for the package bundle
-    compression_level: Option<String>,
+    compression_level: Option<CompressionLevelChoice>,
     /// Number of compression threads (0 = auto-detect, 1 = single-threaded)
     threads: Option<i64>,
     /// Scan the content tree for executables the package puts on `PATH`, verifying a declared
-    /// `binaries` claim or filling an absent one
-    bin_scan: bool,
-    /// Skip the executable scan; the `binaries` field passes through unchanged, whether declared or
-    /// absent
-    no_bin_scan: bool,
+    /// `binaries` claim or filling an absent one. `true` passes `--bin-scan`. `false` passes
+    /// `--no-bin-scan`. Skip the executable scan; the `binaries` field passes through unchanged,
+    /// whether declared or absent. `None` passes neither flag and leaves the choice to ocx.
+    bin_scan: Option<bool>,
     /// Skip the libc check on the packaged binaries
     no_libc_lint: bool,
     /// Treat PATH as an archive (tar family or zip) and bundle its contents
@@ -2824,8 +3166,7 @@ impl PackageCreateArgs {
             metadata: None,
             compression_level: None,
             threads: None,
-            bin_scan: false,
-            no_bin_scan: false,
+            bin_scan: None,
             no_libc_lint: false,
             extract: false,
             strip_components: None,
@@ -2869,8 +3210,8 @@ impl PackageCreateArgs {
 
     /// Compression level to use for the package bundle
     #[must_use]
-    pub fn with_compression_level(mut self, value: impl Into<String>) -> Self {
-        self.compression_level = Some(value.into());
+    pub fn with_compression_level(mut self, value: CompressionLevelChoice) -> Self {
+        self.compression_level = Some(value);
         self
     }
 
@@ -2882,18 +3223,12 @@ impl PackageCreateArgs {
     }
 
     /// Scan the content tree for executables the package puts on `PATH`, verifying a declared
-    /// `binaries` claim or filling an absent one
+    /// `binaries` claim or filling an absent one. `true` passes `--bin-scan`. `false` passes
+    /// `--no-bin-scan`. Skip the executable scan; the `binaries` field passes through unchanged,
+    /// whether declared or absent. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_bin_scan(mut self, value: bool) -> Self {
-        self.bin_scan = value;
-        self
-    }
-
-    /// Skip the executable scan; the `binaries` field passes through unchanged, whether declared or
-    /// absent
-    #[must_use]
-    pub fn with_no_bin_scan(mut self, value: bool) -> Self {
-        self.no_bin_scan = value;
+        self.bin_scan = Some(value);
         self
     }
 
@@ -2928,7 +3263,7 @@ impl PackageCreateArgs {
         argv.flag("metadata", &self.metadata, Presence::Optional, &[]);
         argv.flag(
             "compression-level",
-            &self.compression_level,
+            self.compression_level.map(CompressionLevelChoice::as_str),
             Presence::Optional,
             &["fast", "best", "default"],
         );
@@ -2938,8 +3273,8 @@ impl PackageCreateArgs {
             Presence::Optional,
             &[],
         );
-        argv.switch("bin-scan", self.bin_scan);
-        argv.switch("no-bin-scan", self.no_bin_scan);
+        argv.switch("bin-scan", self.bin_scan == Some(true));
+        argv.switch("no-bin-scan", self.bin_scan == Some(false));
         argv.switch("no-libc-lint", self.no_libc_lint);
         argv.switch("extract", self.extract);
         argv.flag(
@@ -3216,15 +3551,17 @@ pub struct PackageEnvArgs {
     /// Resolve the content path via a link written by `ocx package install --link <PATH>`
     link: Option<PathBuf>,
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
-    lazy_mode: Option<String>,
+    lazy_mode: Option<LazyModeChoice>,
     /// Package identifiers to resolve the environment for
     packages: Vec<String>,
     /// Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or
     /// the parent process and exits 64 when undetectable
-    shell: Option<String>,
+    #[allow(clippy::option_option, reason = "unset, flag alone and flag with a value")]
+    shell: Option<Option<ShellChoice>>,
     /// Write the composed environment into a CI system's persistence channel. Bare `--ci`
     /// autodetects the provider and exits 64 when none is found
-    ci: Option<String>,
+    #[allow(clippy::option_option, reason = "unset, flag alone and flag with a value")]
+    ci: Option<Option<CiChoice>>,
     /// Write the `GitLab` export to this file instead of stdout
     export_file: Option<PathBuf>,
     /// Annotate each entry with its origin package or companion identifier
@@ -3299,24 +3636,42 @@ impl PackageEnvArgs {
 
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
     #[must_use]
-    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
-        self.lazy_mode = Some(value.into());
+    pub fn with_lazy_mode(mut self, value: LazyModeChoice) -> Self {
+        self.lazy_mode = Some(value);
         self
     }
 
     /// Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or
     /// the parent process and exits 64 when undetectable
     #[must_use]
-    pub fn with_shell(mut self, value: impl Into<String>) -> Self {
-        self.shell = Some(value.into());
+    pub fn with_shell(mut self, value: ShellChoice) -> Self {
+        self.shell = Some(Some(value));
+        self
+    }
+
+    /// Passes `--shell` with no value, replacing any value set before. Target shell for eval-safe
+    /// export lines. A bare `--shell` autodetects it from `$SHELL` or the parent process and exits
+    /// 64 when undetectable.
+    #[must_use]
+    pub fn with_shell_bare(mut self) -> Self {
+        self.shell = Some(None);
         self
     }
 
     /// Write the composed environment into a CI system's persistence channel. Bare `--ci`
     /// autodetects the provider and exits 64 when none is found
     #[must_use]
-    pub fn with_ci(mut self, value: impl Into<String>) -> Self {
-        self.ci = Some(value.into());
+    pub fn with_ci(mut self, value: CiChoice) -> Self {
+        self.ci = Some(Some(value));
+        self
+    }
+
+    /// Passes `--ci` with no value, replacing any value set before. Write the composed environment
+    /// into a CI system's persistence channel. Bare `--ci` autodetects the provider and exits 64
+    /// when none is found.
+    #[must_use]
+    pub fn with_ci_bare(mut self) -> Self {
+        self.ci = Some(None);
         self
     }
 
@@ -3342,11 +3697,17 @@ impl PackageEnvArgs {
         argv.switch("candidate", self.candidate);
         argv.switch("current", self.current);
         argv.flag("link", &self.link, Presence::Optional, &[]);
-        argv.flag("lazy-mode", &self.lazy_mode, Presence::Optional, &["never", "always"]);
+        argv.flag(
+            "lazy-mode",
+            self.lazy_mode.map(LazyModeChoice::as_str),
+            Presence::Optional,
+            &["never", "always"],
+        );
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
+        argv.switch("shell", self.shell == Some(None));
         argv.flag(
             "shell",
-            &self.shell,
+            self.shell.iter().flatten().copied().map(ShellChoice::as_str),
             Presence::Optional,
             &[
                 "ash",
@@ -3361,7 +3722,13 @@ impl PackageEnvArgs {
                 "nushell",
             ],
         );
-        argv.flag("ci", &self.ci, Presence::Optional, &["github", "gitlab"]);
+        argv.switch("ci", self.ci == Some(None));
+        argv.flag(
+            "ci",
+            self.ci.iter().flatten().copied().map(CiChoice::as_str),
+            Presence::Optional,
+            &["github", "gitlab"],
+        );
         argv.flag("export-file", &self.export_file, Presence::Optional, &[]);
         argv.switch("show-patches", self.show_patches);
     }
@@ -3396,7 +3763,7 @@ pub struct PackageExecArgs {
     /// Resolve the content path via a link written by `ocx package install --link <PATH>`
     link: Option<PathBuf>,
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
-    lazy_mode: Option<String>,
+    lazy_mode: Option<LazyModeChoice>,
     /// Directory to write this invocation's execution record into \[env: `OCX_RECORDS_DIR`\]
     /// \[config: records.dir\]
     dir: Option<PathBuf>,
@@ -3506,8 +3873,8 @@ impl PackageExecArgs {
 
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
     #[must_use]
-    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
-        self.lazy_mode = Some(value.into());
+    pub fn with_lazy_mode(mut self, value: LazyModeChoice) -> Self {
+        self.lazy_mode = Some(value);
         self
     }
 
@@ -3538,7 +3905,12 @@ impl PackageExecArgs {
         argv.switch("candidate", self.candidate);
         argv.switch("current", self.current);
         argv.flag("link", &self.link, Presence::Optional, &[]);
-        argv.flag("lazy-mode", &self.lazy_mode, Presence::Optional, &["never", "always"]);
+        argv.flag(
+            "lazy-mode",
+            self.lazy_mode.map(LazyModeChoice::as_str),
+            Presence::Optional,
+            &["never", "always"],
+        );
         argv.flag("records-dir", &self.dir, Presence::Optional, &[]);
         argv.flag("records-name", &self.name, Presence::Optional, &[]);
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
@@ -3557,10 +3929,11 @@ pub struct PackageExportArgs {
     /// Export only this platform; repeat for several. Defaults to every platform the package
     /// publishes
     platforms: Vec<String>,
-    /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default)
-    referrers: bool,
-    /// Leave the signatures, `SBOMs` and attestations out; an offline import cannot verify them
-    no_referrers: bool,
+    /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default). `true`
+    /// passes `--referrers`. `false` passes `--no-referrers`. Leave the signatures, `SBOMs` and
+    /// attestations out; an offline import cannot verify them. `None` passes neither flag and
+    /// leaves the choice to ocx.
+    referrers: Option<bool>,
     /// Packages to export, as `registry/repository:tag` or `registry/repository@sha256:<hex>`
     packages: Vec<String>,
 }
@@ -3573,8 +3946,7 @@ impl PackageExportArgs {
             output: output.into(),
             archive: false,
             platforms: Vec::new(),
-            referrers: false,
-            no_referrers: false,
+            referrers: None,
             packages: packages.into_iter().map(Into::into).collect(),
         }
     }
@@ -3594,17 +3966,13 @@ impl PackageExportArgs {
         self
     }
 
-    /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default)
+    /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default). `true`
+    /// passes `--referrers`. `false` passes `--no-referrers`. Leave the signatures, `SBOMs` and
+    /// attestations out; an offline import cannot verify them. `None` passes neither flag and
+    /// leaves the choice to ocx.
     #[must_use]
     pub fn with_referrers(mut self, value: bool) -> Self {
-        self.referrers = value;
-        self
-    }
-
-    /// Leave the signatures, `SBOMs` and attestations out; an offline import cannot verify them
-    #[must_use]
-    pub fn with_no_referrers(mut self, value: bool) -> Self {
-        self.no_referrers = value;
+        self.referrers = Some(value);
         self
     }
 
@@ -3613,8 +3981,8 @@ impl PackageExportArgs {
         argv.flag("output", [&self.output], Presence::Required, &[]);
         argv.switch("archive", self.archive);
         argv.flag("platform", &self.platforms, Presence::Optional, &[]);
-        argv.switch("referrers", self.referrers);
-        argv.switch("no-referrers", self.no_referrers);
+        argv.switch("referrers", self.referrers == Some(true));
+        argv.switch("no-referrers", self.referrers == Some(false));
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -3748,10 +4116,10 @@ pub struct PackageInstallArgs {
     link: Option<PathBuf>,
     /// Target platform to resolve packages against
     platform: Option<String>,
-    /// Verify the package's Sigstore signature before installing (default)
-    verify: bool,
-    /// Skip Sigstore signature verification \[env: `OCX_NO_VERIFY`\]
-    no_verify: bool,
+    /// Verify the package's Sigstore signature before installing (default). `true` passes
+    /// `--verify`. `false` passes `--no-verify`. Skip Sigstore signature verification \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    verify: Option<bool>,
     /// Package identifiers to install
     packages: Vec<String>,
 }
@@ -3764,8 +4132,7 @@ impl PackageInstallArgs {
             select: false,
             link: None,
             platform: None,
-            verify: false,
-            no_verify: false,
+            verify: None,
             packages: packages.into_iter().map(Into::into).collect(),
         }
     }
@@ -3792,17 +4159,12 @@ impl PackageInstallArgs {
         self
     }
 
-    /// Verify the package's Sigstore signature before installing (default)
+    /// Verify the package's Sigstore signature before installing (default). `true` passes
+    /// `--verify`. `false` passes `--no-verify`. Skip Sigstore signature verification \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
-        self.verify = value;
-        self
-    }
-
-    /// Skip Sigstore signature verification \[env: `OCX_NO_VERIFY`\]
-    #[must_use]
-    pub fn with_no_verify(mut self, value: bool) -> Self {
-        self.no_verify = value;
+        self.verify = Some(value);
         self
     }
 
@@ -3811,8 +4173,8 @@ impl PackageInstallArgs {
         argv.switch("select", self.select);
         argv.flag("link", &self.link, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
-        argv.switch("verify", self.verify);
-        argv.switch("no-verify", self.no_verify);
+        argv.switch("verify", self.verify == Some(true));
+        argv.switch("no-verify", self.verify == Some(false));
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -3833,7 +4195,7 @@ pub struct PackagePruneArgs {
     /// A forced delete of a tag the index does not list writes nothing
     tags_file: Option<PathBuf>,
     /// Delete through this forge's package API, for a registry that has no tag DELETE (`github`)
-    forge: Option<String>,
+    forge: Option<ForgeChoice>,
     /// Run the safeguard and report; delete nothing, write nothing
     dry_run: bool,
     /// Package whose tags to delete, e.g. `ocx.acme.example/acme/tool`
@@ -3892,8 +4254,8 @@ impl PackagePruneArgs {
 
     /// Delete through this forge's package API, for a registry that has no tag DELETE (`github`)
     #[must_use]
-    pub fn with_forge(mut self, value: impl Into<String>) -> Self {
-        self.forge = Some(value.into());
+    pub fn with_forge(mut self, value: ForgeChoice) -> Self {
+        self.forge = Some(value);
         self
     }
 
@@ -3922,7 +4284,12 @@ impl PackagePruneArgs {
         );
         argv.switch("force", self.force);
         argv.flag("tags-file", &self.tags_file, Presence::Optional, &[]);
-        argv.flag("forge", &self.forge, Presence::Optional, &["github", "gitlab"]);
+        argv.flag(
+            "forge",
+            self.forge.map(ForgeChoice::as_str),
+            Presence::Optional,
+            &["github", "gitlab"],
+        );
         argv.switch("dry-run", self.dry_run);
         argv.positional("package", [&self.package], Presence::Required, Hyphen::Refuse);
         argv.positional("tags", &self.tags, Presence::Optional, Hyphen::Refuse);
@@ -3934,10 +4301,10 @@ impl PackagePruneArgs {
 pub struct PackagePullArgs {
     /// Target platform to resolve packages against
     platform: Option<String>,
-    /// Verify the package's Sigstore signature before installing (default)
-    verify: bool,
-    /// Skip Sigstore signature verification \[env: `OCX_NO_VERIFY`\]
-    no_verify: bool,
+    /// Verify the package's Sigstore signature before installing (default). `true` passes
+    /// `--verify`. `false` passes `--no-verify`. Skip Sigstore signature verification \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    verify: Option<bool>,
     /// Package identifiers to pull
     packages: Vec<String>,
 }
@@ -3948,8 +4315,7 @@ impl PackagePullArgs {
     pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             platform: None,
-            verify: false,
-            no_verify: false,
+            verify: None,
             packages: packages.into_iter().map(Into::into).collect(),
         }
     }
@@ -3961,25 +4327,20 @@ impl PackagePullArgs {
         self
     }
 
-    /// Verify the package's Sigstore signature before installing (default)
+    /// Verify the package's Sigstore signature before installing (default). `true` passes
+    /// `--verify`. `false` passes `--no-verify`. Skip Sigstore signature verification \[env:
+    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
-        self.verify = value;
-        self
-    }
-
-    /// Skip Sigstore signature verification \[env: `OCX_NO_VERIFY`\]
-    #[must_use]
-    pub fn with_no_verify(mut self, value: bool) -> Self {
-        self.no_verify = value;
+        self.verify = Some(value);
         self
     }
 
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
-        argv.switch("verify", self.verify);
-        argv.switch("no-verify", self.no_verify);
+        argv.switch("verify", self.verify == Some(true));
+        argv.switch("no-verify", self.verify == Some(false));
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -3992,10 +4353,9 @@ pub struct PackagePushArgs {
     cascade: bool,
     /// Let the pushed tag's variant also own the un-prefixed version track
     default: bool,
-    /// Skip the keep tag
-    no_keep_tag: bool,
     /// Append a UTC build-metadata segment to the published tag
-    build_timestamp: Option<String>,
+    #[allow(clippy::option_option, reason = "unset, flag alone and flag with a value")]
+    build_timestamp: Option<Option<BuildTimestampChoice>>,
     /// Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g.
     /// `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided
     metadata: Option<PathBuf>,
@@ -4004,7 +4364,8 @@ pub struct PackagePushArgs {
     /// Skip the annotations a push writes on the platform manifest by default
     no_default_annotations: bool,
     /// Stamp OCI annotations from the CI environment
-    ci_annotations: Option<String>,
+    #[allow(clippy::option_option, reason = "unset, flag alone and flag with a value")]
+    ci_annotations: Option<Option<CiAnnotationsChoice>>,
     /// After a successful push, append the pushed tag and any cascade tags to this file, one per
     /// line (creating it if absent), so `ocx package announce --tags-file` can pick them up
     tags_file: Option<PathBuf>,
@@ -4018,14 +4379,14 @@ pub struct PackagePushArgs {
     rekor_url: Option<String>,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    signature_format: Option<String>,
+    signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
-    rekor_upload: bool,
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    no_rekor_upload: bool,
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    rekor_upload: Option<bool>,
     /// Target platform (e.g. `linux/amd64`, or `any` for platform-agnostic content)
     platform: Option<String>,
     /// Identifier under which the package is published (e.g. `repo:2.0.0`)
@@ -4034,8 +4395,10 @@ pub struct PackagePushArgs {
     layers: Vec<String>,
     /// Read more layers from a file, or from stdin with `-`
     layers_from: Option<PathBuf>,
-    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)
-    keep_tag: bool,
+    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default). `true`
+    /// passes `--keep-tag`. `false` passes `--no-keep-tag`. Skip the keep tag. `None` passes
+    /// neither flag and leaves the choice to ocx.
+    keep_tag: Option<bool>,
 }
 
 impl PackagePushArgs {
@@ -4059,17 +4422,18 @@ impl PackagePushArgs {
         self
     }
 
-    /// Skip the keep tag
+    /// Append a UTC build-metadata segment to the published tag
     #[must_use]
-    pub fn with_no_keep_tag(mut self, value: bool) -> Self {
-        self.no_keep_tag = value;
+    pub fn with_build_timestamp(mut self, value: BuildTimestampChoice) -> Self {
+        self.build_timestamp = Some(Some(value));
         self
     }
 
-    /// Append a UTC build-metadata segment to the published tag
+    /// Passes `--build-timestamp` with no value, replacing any value set before. Append a UTC
+    /// build-metadata segment to the published tag.
     #[must_use]
-    pub fn with_build_timestamp(mut self, value: impl Into<String>) -> Self {
-        self.build_timestamp = Some(value.into());
+    pub fn with_build_timestamp_bare(mut self) -> Self {
+        self.build_timestamp = Some(None);
         self
     }
 
@@ -4097,8 +4461,16 @@ impl PackagePushArgs {
 
     /// Stamp OCI annotations from the CI environment
     #[must_use]
-    pub fn with_ci_annotations(mut self, value: impl Into<String>) -> Self {
-        self.ci_annotations = Some(value.into());
+    pub fn with_ci_annotations(mut self, value: CiAnnotationsChoice) -> Self {
+        self.ci_annotations = Some(Some(value));
+        self
+    }
+
+    /// Passes `--ci-annotations` with no value, replacing any value set before. Stamp OCI
+    /// annotations from the CI environment.
+    #[must_use]
+    pub fn with_ci_annotations_bare(mut self) -> Self {
+        self.ci_annotations = Some(None);
         self
     }
 
@@ -4141,8 +4513,8 @@ impl PackagePushArgs {
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
     #[must_use]
-    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
-        self.signature_format = Some(value.into());
+    pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
+        self.signature_format = Some(value);
         self
     }
 
@@ -4154,17 +4526,12 @@ impl PackagePushArgs {
     }
 
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
-        self.rekor_upload = value;
-        self
-    }
-
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    #[must_use]
-    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
-        self.no_rekor_upload = value;
+        self.rekor_upload = Some(value);
         self
     }
 
@@ -4196,10 +4563,12 @@ impl PackagePushArgs {
         self
     }
 
-    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)
+    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default). `true`
+    /// passes `--keep-tag`. `false` passes `--no-keep-tag`. Skip the keep tag. `None` passes
+    /// neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_keep_tag(mut self, value: bool) -> Self {
-        self.keep_tag = value;
+        self.keep_tag = Some(value);
         self
     }
 
@@ -4207,19 +4576,28 @@ impl PackagePushArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("cascade", self.cascade);
         argv.switch("default", self.default);
-        argv.switch("no-keep-tag", self.no_keep_tag);
+        argv.switch("build-timestamp", self.build_timestamp == Some(None));
         argv.flag(
             "build-timestamp",
-            &self.build_timestamp,
+            self.build_timestamp
+                .iter()
+                .flatten()
+                .copied()
+                .map(BuildTimestampChoice::as_str),
             Presence::Optional,
             &["datetime", "date", "none"],
         );
         argv.flag("metadata", &self.metadata, Presence::Optional, &[]);
         argv.flag("annotation", &self.annotation, Presence::Optional, &[]);
         argv.switch("no-default-annotations", self.no_default_annotations);
+        argv.switch("ci-annotations", self.ci_annotations == Some(None));
         argv.flag(
             "ci-annotations",
-            &self.ci_annotations,
+            self.ci_annotations
+                .iter()
+                .flatten()
+                .copied()
+                .map(CiAnnotationsChoice::as_str),
             Presence::Optional,
             &["github", "gitlab"],
         );
@@ -4230,18 +4608,19 @@ impl PackagePushArgs {
         argv.flag("rekor-url", &self.rekor_url, Presence::Optional, &[]);
         argv.flag(
             "signature-format",
-            &self.signature_format,
+            self.signature_format.map(SignatureFormatChoice::as_str),
             Presence::Optional,
             &["bundle", "simplesigning", "both"],
         );
         argv.flag("key", &self.key, Presence::Optional, &[]);
-        argv.switch("rekor-upload", self.rekor_upload);
-        argv.switch("no-rekor-upload", self.no_rekor_upload);
+        argv.switch("rekor-upload", self.rekor_upload == Some(true));
+        argv.switch("no-rekor-upload", self.rekor_upload == Some(false));
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("identifier", &self.identifier, Presence::Optional, &[]);
         argv.positional("layers", &self.layers, Presence::Optional, Hyphen::Refuse);
         argv.flag("layers-from", &self.layers_from, Presence::Optional, &[]);
-        argv.switch("keep-tag", self.keep_tag);
+        argv.switch("keep-tag", self.keep_tag == Some(true));
+        argv.switch("no-keep-tag", self.keep_tag == Some(false));
     }
 }
 
@@ -4267,7 +4646,6 @@ impl PackageReceiptArgs {
 
 /// The arguments of `ocx package sbom`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct PackageSbomArgs {
     /// Platform of an image index to act on; defaults to the host platform
     platform: Option<String>,
@@ -4285,10 +4663,10 @@ pub struct PackageSbomArgs {
     certificate_oidc_issuer: Option<String>,
     /// Sigstore instance the signer used, named by the host of its Fulcio (`host\[:port\]`)
     sigstore: Option<String>,
-    /// Cover the named package and every package in its dependency closure
-    dependencies: bool,
-    /// Cover the named package alone
-    no_dependencies: bool,
+    /// Cover the named package and every package in its dependency closure. `true` passes
+    /// `--dependencies`. `false` passes `--no-dependencies`. Cover the named package alone. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    dependencies: Option<bool>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
     /// Trust-root override: a Sigstore trusted-root JSON (or a directory holding
@@ -4300,15 +4678,15 @@ pub struct PackageSbomArgs {
     rekor_url: Option<String>,
     /// Bypass the referrers-capability cache for this invocation
     no_cache: bool,
-    /// Require a verified signature; refuse unsigned attachments
-    verify: bool,
-    /// List documents without verifying anything; `--output` still writes the document, with one
-    /// stderr warning naming the referrer digest \[env: `OCX_NO_VERIFY`\]
-    no_verify: bool,
+    /// Require a verified signature; refuse unsigned attachments. `true` passes `--verify`. `false`
+    /// passes `--no-verify`. List documents without verifying anything; `--output` still writes the
+    /// document, with one stderr warning naming the referrer digest \[env: `OCX_NO_VERIFY`\].
+    /// `None` passes neither flag and leaves the choice to ocx.
+    verify: Option<bool>,
     /// Package identifier to read (`registry/repo:tag\[@digest\]`)
     identifier: String,
     /// Signature wire format to accept: bundle or simplesigning
-    signature_format: Option<String>,
+    signature_format: Option<SignatureFormatChoice>,
 }
 
 impl PackageSbomArgs {
@@ -4323,14 +4701,12 @@ impl PackageSbomArgs {
             certificate_identity: None,
             certificate_oidc_issuer: None,
             sigstore: None,
-            dependencies: false,
-            no_dependencies: false,
+            dependencies: None,
             key: None,
             trusted_root: None,
             rekor_url: None,
             no_cache: false,
-            verify: false,
-            no_verify: false,
+            verify: None,
             identifier: identifier.into(),
             signature_format: None,
         }
@@ -4387,17 +4763,12 @@ impl PackageSbomArgs {
         self
     }
 
-    /// Cover the named package and every package in its dependency closure
+    /// Cover the named package and every package in its dependency closure. `true` passes
+    /// `--dependencies`. `false` passes `--no-dependencies`. Cover the named package alone. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_dependencies(mut self, value: bool) -> Self {
-        self.dependencies = value;
-        self
-    }
-
-    /// Cover the named package alone
-    #[must_use]
-    pub fn with_no_dependencies(mut self, value: bool) -> Self {
-        self.no_dependencies = value;
+        self.dependencies = Some(value);
         self
     }
 
@@ -4432,25 +4803,20 @@ impl PackageSbomArgs {
         self
     }
 
-    /// Require a verified signature; refuse unsigned attachments
+    /// Require a verified signature; refuse unsigned attachments. `true` passes `--verify`. `false`
+    /// passes `--no-verify`. List documents without verifying anything; `--output` still writes the
+    /// document, with one stderr warning naming the referrer digest \[env: `OCX_NO_VERIFY`\].
+    /// `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
-        self.verify = value;
-        self
-    }
-
-    /// List documents without verifying anything; `--output` still writes the document, with one
-    /// stderr warning naming the referrer digest \[env: `OCX_NO_VERIFY`\]
-    #[must_use]
-    pub fn with_no_verify(mut self, value: bool) -> Self {
-        self.no_verify = value;
+        self.verify = Some(value);
         self
     }
 
     /// Signature wire format to accept: bundle or simplesigning
     #[must_use]
-    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
-        self.signature_format = Some(value.into());
+    pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
+        self.signature_format = Some(value);
         self
     }
 
@@ -4473,18 +4839,18 @@ impl PackageSbomArgs {
             &[],
         );
         argv.flag("sigstore", &self.sigstore, Presence::Optional, &[]);
-        argv.switch("dependencies", self.dependencies);
-        argv.switch("no-dependencies", self.no_dependencies);
+        argv.switch("dependencies", self.dependencies == Some(true));
+        argv.switch("no-dependencies", self.dependencies == Some(false));
         argv.flag("key", &self.key, Presence::Optional, &[]);
         argv.flag("sigstore-trusted-root", &self.trusted_root, Presence::Optional, &[]);
         argv.flag("rekor-url", &self.rekor_url, Presence::Optional, &[]);
         argv.switch("no-cache", self.no_cache);
-        argv.switch("verify", self.verify);
-        argv.switch("no-verify", self.no_verify);
+        argv.switch("verify", self.verify == Some(true));
+        argv.switch("no-verify", self.verify == Some(false));
         argv.positional("identifier", [&self.identifier], Presence::Required, Hyphen::Refuse);
         argv.flag(
             "signature-format",
-            &self.signature_format,
+            self.signature_format.map(SignatureFormatChoice::as_str),
             Presence::Optional,
             &["bundle", "simplesigning", "both"],
         );
@@ -4526,7 +4892,6 @@ impl PackageSelectArgs {
 
 /// The arguments of `ocx package sign`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct PackageSignArgs {
     /// Narrow into one platform of an image index
     platform: Option<String>,
@@ -4544,14 +4909,14 @@ pub struct PackageSignArgs {
     no_cache: bool,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    signature_format: Option<String>,
+    signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
-    rekor_upload: bool,
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    no_rekor_upload: bool,
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    rekor_upload: Option<bool>,
     /// Tags to sweep. Repeatable, and accepts a comma-separated list
     tags: Vec<String>,
     /// Read tags from a file, one per line or comma-separated
@@ -4574,8 +4939,7 @@ impl PackageSignArgs {
             no_cache: false,
             signature_format: None,
             key: None,
-            rekor_upload: false,
-            no_rekor_upload: false,
+            rekor_upload: None,
             tags: Vec::new(),
             tags_file: None,
             identifier: identifier.into(),
@@ -4634,8 +4998,8 @@ impl PackageSignArgs {
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
     #[must_use]
-    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
-        self.signature_format = Some(value.into());
+    pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
+        self.signature_format = Some(value);
         self
     }
 
@@ -4647,17 +5011,12 @@ impl PackageSignArgs {
     }
 
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
-        self.rekor_upload = value;
-        self
-    }
-
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    #[must_use]
-    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
-        self.no_rekor_upload = value;
+        self.rekor_upload = Some(value);
         self
     }
 
@@ -4691,13 +5050,13 @@ impl PackageSignArgs {
         argv.switch("no-cache", self.no_cache);
         argv.flag(
             "signature-format",
-            &self.signature_format,
+            self.signature_format.map(SignatureFormatChoice::as_str),
             Presence::Optional,
             &["bundle", "simplesigning", "both"],
         );
         argv.flag("key", &self.key, Presence::Optional, &[]);
-        argv.switch("rekor-upload", self.rekor_upload);
-        argv.switch("no-rekor-upload", self.no_rekor_upload);
+        argv.switch("rekor-upload", self.rekor_upload == Some(true));
+        argv.switch("no-rekor-upload", self.rekor_upload == Some(false));
         argv.flag("tags", &self.tags, Presence::Optional, &[]);
         argv.flag("tags-file", &self.tags_file, Presence::Optional, &[]);
         argv.positional("identifier", [&self.identifier], Presence::Required, Hyphen::Refuse);
@@ -4909,10 +5268,10 @@ impl PackageTestArgs {
 pub struct PackageUninstallArgs {
     /// Also remove the current symlink (equivalent to also running `ocx package deselect`)
     deselect: bool,
-    /// Also delete each package this command unlinks, when nothing else references it
-    purge: bool,
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    no_purge: bool,
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    purge: Option<bool>,
     /// Package identifiers to uninstall
     packages: Vec<String>,
 }
@@ -4923,8 +5282,7 @@ impl PackageUninstallArgs {
     pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             deselect: false,
-            purge: false,
-            no_purge: false,
+            purge: None,
             packages: packages.into_iter().map(Into::into).collect(),
         }
     }
@@ -4936,25 +5294,20 @@ impl PackageUninstallArgs {
         self
     }
 
-    /// Also delete each package this command unlinks, when nothing else references it
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
-        self.purge = value;
-        self
-    }
-
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    #[must_use]
-    pub fn with_no_purge(mut self, value: bool) -> Self {
-        self.no_purge = value;
+        self.purge = Some(value);
         self
     }
 
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("deselect", self.deselect);
-        argv.switch("purge", self.purge);
-        argv.switch("no-purge", self.no_purge);
+        argv.switch("purge", self.purge == Some(true));
+        argv.switch("no-purge", self.purge == Some(false));
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -4969,15 +5322,15 @@ pub struct PackageVendorArgs {
     /// Write `manifest.json` only: no package content and no launcher
     manifest_only: bool,
     /// How links are written: keep, copy or skip. Default: keep
-    link_mode: Option<String>,
+    link_mode: Option<LinkModeChoice>,
     /// Mode for symbolic links; overrides `--link-mode`
-    symlink_mode: Option<String>,
+    symlink_mode: Option<SymlinkModeChoice>,
     /// Mode for hard links; overrides `--link-mode`
-    hardlink_mode: Option<String>,
-    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]
-    vendor_patches: bool,
-    /// Write the packages as published, without site patches
-    no_vendor_patches: bool,
+    hardlink_mode: Option<HardlinkModeChoice>,
+    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]. `true` passes
+    /// `--vendor-patches`. `false` passes `--no-vendor-patches`. Write the packages as published,
+    /// without site patches. `None` passes neither flag and leaves the choice to ocx.
+    vendor_patches: Option<bool>,
     /// Packages to vendor, as `registry/repository:tag` or `registry/repository@sha256:<hex>`
     packages: Vec<String>,
 }
@@ -4993,8 +5346,7 @@ impl PackageVendorArgs {
             link_mode: None,
             symlink_mode: None,
             hardlink_mode: None,
-            vendor_patches: false,
-            no_vendor_patches: false,
+            vendor_patches: None,
             packages: packages.into_iter().map(Into::into).collect(),
         }
     }
@@ -5015,36 +5367,31 @@ impl PackageVendorArgs {
 
     /// How links are written: keep, copy or skip. Default: keep
     #[must_use]
-    pub fn with_link_mode(mut self, value: impl Into<String>) -> Self {
-        self.link_mode = Some(value.into());
+    pub fn with_link_mode(mut self, value: LinkModeChoice) -> Self {
+        self.link_mode = Some(value);
         self
     }
 
     /// Mode for symbolic links; overrides `--link-mode`
     #[must_use]
-    pub fn with_symlink_mode(mut self, value: impl Into<String>) -> Self {
-        self.symlink_mode = Some(value.into());
+    pub fn with_symlink_mode(mut self, value: SymlinkModeChoice) -> Self {
+        self.symlink_mode = Some(value);
         self
     }
 
     /// Mode for hard links; overrides `--link-mode`
     #[must_use]
-    pub fn with_hardlink_mode(mut self, value: impl Into<String>) -> Self {
-        self.hardlink_mode = Some(value.into());
+    pub fn with_hardlink_mode(mut self, value: HardlinkModeChoice) -> Self {
+        self.hardlink_mode = Some(value);
         self
     }
 
-    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]
+    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]. `true` passes
+    /// `--vendor-patches`. `false` passes `--no-vendor-patches`. Write the packages as published,
+    /// without site patches. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_vendor_patches(mut self, value: bool) -> Self {
-        self.vendor_patches = value;
-        self
-    }
-
-    /// Write the packages as published, without site patches
-    #[must_use]
-    pub fn with_no_vendor_patches(mut self, value: bool) -> Self {
-        self.no_vendor_patches = value;
+        self.vendor_patches = Some(value);
         self
     }
 
@@ -5055,24 +5402,24 @@ impl PackageVendorArgs {
         argv.switch("manifest-only", self.manifest_only);
         argv.flag(
             "link-mode",
-            &self.link_mode,
+            self.link_mode.map(LinkModeChoice::as_str),
             Presence::Optional,
             &["keep", "copy", "skip"],
         );
         argv.flag(
             "symlink-mode",
-            &self.symlink_mode,
+            self.symlink_mode.map(SymlinkModeChoice::as_str),
             Presence::Optional,
             &["keep", "copy", "skip"],
         );
         argv.flag(
             "hardlink-mode",
-            &self.hardlink_mode,
+            self.hardlink_mode.map(HardlinkModeChoice::as_str),
             Presence::Optional,
             &["keep", "copy", "skip"],
         );
-        argv.switch("vendor-patches", self.vendor_patches);
-        argv.switch("no-vendor-patches", self.no_vendor_patches);
+        argv.switch("vendor-patches", self.vendor_patches == Some(true));
+        argv.switch("no-vendor-patches", self.vendor_patches == Some(false));
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -5108,7 +5455,7 @@ pub struct PackageVerifyArgs {
     /// Package identifier to verify (`registry/repo:tag\[@digest\]`)
     identifier: String,
     /// Signature wire format to accept: bundle or simplesigning
-    signature_format: Option<String>,
+    signature_format: Option<SignatureFormatChoice>,
 }
 
 impl PackageVerifyArgs {
@@ -5214,8 +5561,8 @@ impl PackageVerifyArgs {
 
     /// Signature wire format to accept: bundle or simplesigning
     #[must_use]
-    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
-        self.signature_format = Some(value.into());
+    pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
+        self.signature_format = Some(value);
         self
     }
 
@@ -5245,7 +5592,7 @@ impl PackageVerifyArgs {
         argv.positional("identifier", [&self.identifier], Presence::Required, Hyphen::Refuse);
         argv.flag(
             "signature-format",
-            &self.signature_format,
+            self.signature_format.map(SignatureFormatChoice::as_str),
             Presence::Optional,
             &["bundle", "simplesigning", "both"],
         );
@@ -5266,7 +5613,7 @@ pub struct PackageWhichArgs {
     /// Resolve the content path via a link written by `ocx package install --link <PATH>`
     link: Option<PathBuf>,
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
-    lazy_mode: Option<String>,
+    lazy_mode: Option<LazyModeChoice>,
     /// Package identifiers to resolve
     packages: Vec<String>,
 }
@@ -5317,8 +5664,8 @@ impl PackageWhichArgs {
 
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
     #[must_use]
-    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
-        self.lazy_mode = Some(value.into());
+    pub fn with_lazy_mode(mut self, value: LazyModeChoice) -> Self {
+        self.lazy_mode = Some(value);
         self
     }
 
@@ -5328,7 +5675,12 @@ impl PackageWhichArgs {
         argv.switch("candidate", self.candidate);
         argv.switch("current", self.current);
         argv.flag("link", &self.link, Presence::Optional, &[]);
-        argv.flag("lazy-mode", &self.lazy_mode, Presence::Optional, &["never", "always"]);
+        argv.flag(
+            "lazy-mode",
+            self.lazy_mode.map(LazyModeChoice::as_str),
+            Presence::Optional,
+            &["never", "always"],
+        );
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -5398,7 +5750,6 @@ impl PatchPublishArgs {
 
 /// The arguments of `ocx patch push`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct PatchPushArgs {
     /// Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`)
     identifier: String,
@@ -5418,14 +5769,14 @@ pub struct PatchPushArgs {
     no_tty: bool,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    signature_format: Option<String>,
+    signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
-    rekor_upload: bool,
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    no_rekor_upload: bool,
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    rekor_upload: Option<bool>,
     /// The authored rule document to publish
     rules: PathBuf,
 }
@@ -5445,8 +5796,7 @@ impl PatchPushArgs {
             no_tty: false,
             signature_format: None,
             key: None,
-            rekor_upload: false,
-            no_rekor_upload: false,
+            rekor_upload: None,
             rules: rules.into(),
         }
     }
@@ -5503,8 +5853,8 @@ impl PatchPushArgs {
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
     #[must_use]
-    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
-        self.signature_format = Some(value.into());
+    pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
+        self.signature_format = Some(value);
         self
     }
 
@@ -5516,17 +5866,12 @@ impl PatchPushArgs {
     }
 
     /// Record the signature in the Rekor transparency log \[config:
-    /// `sigstore.{name}.rekor_upload`\]
+    /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
-        self.rekor_upload = value;
-        self
-    }
-
-    /// Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]
-    #[must_use]
-    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
-        self.no_rekor_upload = value;
+        self.rekor_upload = Some(value);
         self
     }
 
@@ -5547,13 +5892,13 @@ impl PatchPushArgs {
         argv.switch("no-tty", self.no_tty);
         argv.flag(
             "signature-format",
-            &self.signature_format,
+            self.signature_format.map(SignatureFormatChoice::as_str),
             Presence::Optional,
             &["bundle", "simplesigning", "both"],
         );
         argv.flag("key", &self.key, Presence::Optional, &[]);
-        argv.switch("rekor-upload", self.rekor_upload);
-        argv.switch("no-rekor-upload", self.no_rekor_upload);
+        argv.switch("rekor-upload", self.rekor_upload == Some(true));
+        argv.switch("no-rekor-upload", self.rekor_upload == Some(false));
         argv.positional("rules", [&self.rules], Presence::Required, Hyphen::Refuse);
     }
 }
@@ -5807,11 +6152,12 @@ pub struct PullArgs {
     /// Target platform to resolve packages against
     platform: Option<String>,
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
-    lazy_mode: Option<String>,
-    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set)
-    consent: bool,
-    /// Run without consenting to this project's shell activation \[env: `OCX_NO_CONSENT`\]
-    no_consent: bool,
+    lazy_mode: Option<LazyModeChoice>,
+    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
+    /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
+    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
+    consent: Option<bool>,
     /// Pull only these bindings, from within the selected groups
     names: Vec<String>,
 }
@@ -5846,22 +6192,18 @@ impl PullArgs {
 
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
     #[must_use]
-    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
-        self.lazy_mode = Some(value.into());
+    pub fn with_lazy_mode(mut self, value: LazyModeChoice) -> Self {
+        self.lazy_mode = Some(value);
         self
     }
 
-    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set)
+    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
+    /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
+    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
     #[must_use]
     pub fn with_consent(mut self, value: bool) -> Self {
-        self.consent = value;
-        self
-    }
-
-    /// Run without consenting to this project's shell activation \[env: `OCX_NO_CONSENT`\]
-    #[must_use]
-    pub fn with_no_consent(mut self, value: bool) -> Self {
-        self.no_consent = value;
+        self.consent = Some(value);
         self
     }
 
@@ -5877,9 +6219,14 @@ impl PullArgs {
         argv.switch("dry-run", self.dry_run);
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
-        argv.flag("lazy-mode", &self.lazy_mode, Presence::Optional, &["never", "always"]);
-        argv.switch("consent", self.consent);
-        argv.switch("no-consent", self.no_consent);
+        argv.flag(
+            "lazy-mode",
+            self.lazy_mode.map(LazyModeChoice::as_str),
+            Presence::Optional,
+            &["never", "always"],
+        );
+        argv.switch("consent", self.consent == Some(true));
+        argv.switch("no-consent", self.consent == Some(false));
         argv.positional("names", &self.names, Presence::Optional, Hyphen::Refuse);
     }
 }
@@ -5894,10 +6241,10 @@ pub struct RemoveArgs {
     /// group (e.g. `ci`) to target `\[group.ci\]`. Without this flag, all groups are searched; if
     /// the binding appears in more than one group an error is returned
     group: Option<String>,
-    /// Also delete each package this command unlinks, when nothing else references it
-    purge: bool,
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    no_purge: bool,
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    purge: Option<bool>,
 }
 
 impl RemoveArgs {
@@ -5907,8 +6254,7 @@ impl RemoveArgs {
         Self {
             identifiers: identifiers.into_iter().map(Into::into).collect(),
             group: None,
-            purge: false,
-            no_purge: false,
+            purge: None,
         }
     }
 
@@ -5921,17 +6267,12 @@ impl RemoveArgs {
         self
     }
 
-    /// Also delete each package this command unlinks, when nothing else references it
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
-        self.purge = value;
-        self
-    }
-
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    #[must_use]
-    pub fn with_no_purge(mut self, value: bool) -> Self {
-        self.no_purge = value;
+        self.purge = Some(value);
         self
     }
 
@@ -5939,28 +6280,28 @@ impl RemoveArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("identifiers", &self.identifiers, Presence::Required, Hyphen::Refuse);
         argv.flag("group", &self.group, Presence::Optional, &[]);
-        argv.switch("purge", self.purge);
-        argv.switch("no-purge", self.no_purge);
+        argv.switch("purge", self.purge == Some(true));
+        argv.switch("no-purge", self.purge == Some(false));
     }
 }
 
 /// The arguments of `ocx self activate`.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct SelfActivateArgs {
     /// Target shell for activation output (`sh` is `dash`, `pwsh` is `powershell`, `nu` is
     /// `nushell`)
-    shell: Option<String>,
+    #[allow(clippy::option_option, reason = "unset, flag alone and flag with a value")]
+    shell: Option<Option<ShellChoice>>,
     /// Force shell-completion injection on, regardless of session interactivity \[config:
-    /// shell.completions\]
-    completion: bool,
-    /// Force shell-completion injection off \[env: `OCX_NO_COMPLETION`\] \[config:
-    /// shell.completions\]
-    no_completion: bool,
-    /// Force the per-prompt hook on, regardless of session interactivity \[config: shell.hook\]
-    hook: bool,
-    /// Force the per-prompt hook off \[env: `OCX_NO_HOOK`\] \[config: shell.hook\]
-    no_hook: bool,
+    /// shell.completions\]. `true` passes `--completion`. `false` passes `--no-completion`. Force
+    /// shell-completion injection off \[env: `OCX_NO_COMPLETION`\] \[config: shell.completions\].
+    /// `None` passes neither flag and leaves the choice to ocx.
+    completion: Option<bool>,
+    /// Force the per-prompt hook on, regardless of session interactivity \[config: shell.hook\].
+    /// `true` passes `--hook`. `false` passes `--no-hook`. Force the per-prompt hook off \[env:
+    /// `OCX_NO_HOOK`\] \[config: shell.hook\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
+    hook: Option<bool>,
 }
 
 impl SelfActivateArgs {
@@ -5973,46 +6314,45 @@ impl SelfActivateArgs {
     /// Target shell for activation output (`sh` is `dash`, `pwsh` is `powershell`, `nu` is
     /// `nushell`)
     #[must_use]
-    pub fn with_shell(mut self, value: impl Into<String>) -> Self {
-        self.shell = Some(value.into());
+    pub fn with_shell(mut self, value: ShellChoice) -> Self {
+        self.shell = Some(Some(value));
+        self
+    }
+
+    /// Passes `--shell` with no value, replacing any value set before. Target shell for activation
+    /// output (`sh` is `dash`, `pwsh` is `powershell`, `nu` is `nushell`).
+    #[must_use]
+    pub fn with_shell_bare(mut self) -> Self {
+        self.shell = Some(None);
         self
     }
 
     /// Force shell-completion injection on, regardless of session interactivity \[config:
-    /// shell.completions\]
+    /// shell.completions\]. `true` passes `--completion`. `false` passes `--no-completion`. Force
+    /// shell-completion injection off \[env: `OCX_NO_COMPLETION`\] \[config: shell.completions\].
+    /// `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_completion(mut self, value: bool) -> Self {
-        self.completion = value;
+        self.completion = Some(value);
         self
     }
 
-    /// Force shell-completion injection off \[env: `OCX_NO_COMPLETION`\] \[config:
-    /// shell.completions\]
-    #[must_use]
-    pub fn with_no_completion(mut self, value: bool) -> Self {
-        self.no_completion = value;
-        self
-    }
-
-    /// Force the per-prompt hook on, regardless of session interactivity \[config: shell.hook\]
+    /// Force the per-prompt hook on, regardless of session interactivity \[config: shell.hook\].
+    /// `true` passes `--hook`. `false` passes `--no-hook`. Force the per-prompt hook off \[env:
+    /// `OCX_NO_HOOK`\] \[config: shell.hook\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
     #[must_use]
     pub fn with_hook(mut self, value: bool) -> Self {
-        self.hook = value;
-        self
-    }
-
-    /// Force the per-prompt hook off \[env: `OCX_NO_HOOK`\] \[config: shell.hook\]
-    #[must_use]
-    pub fn with_no_hook(mut self, value: bool) -> Self {
-        self.no_hook = value;
+        self.hook = Some(value);
         self
     }
 
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
+        argv.switch("shell", self.shell == Some(None));
         argv.flag(
             "shell",
-            &self.shell,
+            self.shell.iter().flatten().copied().map(ShellChoice::as_str),
             Presence::Optional,
             &[
                 "ash",
@@ -6027,10 +6367,10 @@ impl SelfActivateArgs {
                 "nushell",
             ],
         );
-        argv.switch("completion", self.completion);
-        argv.switch("no-completion", self.no_completion);
-        argv.switch("hook", self.hook);
-        argv.switch("no-hook", self.no_hook);
+        argv.switch("completion", self.completion == Some(true));
+        argv.switch("no-completion", self.completion == Some(false));
+        argv.switch("hook", self.hook == Some(true));
+        argv.switch("no-hook", self.hook == Some(false));
     }
 }
 
@@ -6038,20 +6378,19 @@ impl SelfActivateArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 #[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct SelfSetupArgs {
-    /// Turn the per-prompt shell hook on: writes `\[shell\] hook = true` \[config: shell.hook\]
-    hook: bool,
-    /// Turn the per-prompt shell hook off: writes `\[shell\] hook = false` \[env: `OCX_NO_HOOK`\]
-    /// \[config: shell.hook\]
-    no_hook: bool,
+    /// Turn the per-prompt shell hook on: writes `\[shell\] hook = true` \[config: shell.hook\].
+    /// `true` passes `--hook`. `false` passes `--no-hook`. Turn the per-prompt shell hook off:
+    /// writes `\[shell\] hook = false` \[env: `OCX_NO_HOOK`\] \[config: shell.hook\]. `None` passes
+    /// neither flag and leaves the choice to ocx.
+    hook: Option<bool>,
     /// Turn shell completions on: writes `\[shell\] completions = true` \[config:
-    /// shell.completions\]
-    completion: bool,
-    /// Turn shell completions off: writes `\[shell\] completions = false` \[env:
-    /// `OCX_NO_COMPLETION`\] \[config: shell.completions\]
-    no_completion: bool,
+    /// shell.completions\]. `true` passes `--completion`. `false` passes `--no-completion`. Turn
+    /// shell completions off: writes `\[shell\] completions = false` \[env: `OCX_NO_COMPLETION`\]
+    /// \[config: shell.completions\]. `None` passes neither flag and leaves the choice to ocx.
+    completion: Option<bool>,
     /// Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml` \[env:
     /// `OCX_TOOLCHAIN_ACTIVATE`\]
-    toolchain_activate: Option<String>,
+    toolchain_activate: Option<ToolchainActivateChoice>,
     /// Version to install: tag, `sha256:<hex>`, or `tag@sha256:<hex>`
     version: Option<String>,
     /// Write the env files but touch neither a shell profile nor the session PATH \[env:
@@ -6077,42 +6416,31 @@ impl SelfSetupArgs {
         Self::default()
     }
 
-    /// Turn the per-prompt shell hook on: writes `\[shell\] hook = true` \[config: shell.hook\]
+    /// Turn the per-prompt shell hook on: writes `\[shell\] hook = true` \[config: shell.hook\].
+    /// `true` passes `--hook`. `false` passes `--no-hook`. Turn the per-prompt shell hook off:
+    /// writes `\[shell\] hook = false` \[env: `OCX_NO_HOOK`\] \[config: shell.hook\]. `None` passes
+    /// neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_hook(mut self, value: bool) -> Self {
-        self.hook = value;
-        self
-    }
-
-    /// Turn the per-prompt shell hook off: writes `\[shell\] hook = false` \[env: `OCX_NO_HOOK`\]
-    /// \[config: shell.hook\]
-    #[must_use]
-    pub fn with_no_hook(mut self, value: bool) -> Self {
-        self.no_hook = value;
+        self.hook = Some(value);
         self
     }
 
     /// Turn shell completions on: writes `\[shell\] completions = true` \[config:
-    /// shell.completions\]
+    /// shell.completions\]. `true` passes `--completion`. `false` passes `--no-completion`. Turn
+    /// shell completions off: writes `\[shell\] completions = false` \[env: `OCX_NO_COMPLETION`\]
+    /// \[config: shell.completions\]. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_completion(mut self, value: bool) -> Self {
-        self.completion = value;
-        self
-    }
-
-    /// Turn shell completions off: writes `\[shell\] completions = false` \[env:
-    /// `OCX_NO_COMPLETION`\] \[config: shell.completions\]
-    #[must_use]
-    pub fn with_no_completion(mut self, value: bool) -> Self {
-        self.no_completion = value;
+        self.completion = Some(value);
         self
     }
 
     /// Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml` \[env:
     /// `OCX_TOOLCHAIN_ACTIVATE`\]
     #[must_use]
-    pub fn with_toolchain_activate(mut self, value: impl Into<String>) -> Self {
-        self.toolchain_activate = Some(value.into());
+    pub fn with_toolchain_activate(mut self, value: ToolchainActivateChoice) -> Self {
+        self.toolchain_activate = Some(value);
         self
     }
 
@@ -6169,13 +6497,13 @@ impl SelfSetupArgs {
 
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
-        argv.switch("hook", self.hook);
-        argv.switch("no-hook", self.no_hook);
-        argv.switch("completion", self.completion);
-        argv.switch("no-completion", self.no_completion);
+        argv.switch("hook", self.hook == Some(true));
+        argv.switch("no-hook", self.hook == Some(false));
+        argv.switch("completion", self.completion == Some(true));
+        argv.switch("no-completion", self.completion == Some(false));
         argv.flag(
             "toolchain-activate",
-            &self.toolchain_activate,
+            self.toolchain_activate.map(ToolchainActivateChoice::as_str),
             Presence::Optional,
             &["env", "bin", "none"],
         );
@@ -6218,26 +6546,26 @@ impl SelfUpdateArgs {
 
 /// The arguments of `ocx shell`.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct ShellArgs {
     /// Restrict to the named group(s)
     groups: Vec<String>,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
     env: Vec<String>,
-    /// Compose digest paths instead of the toolchain links
-    pinned: bool,
-    /// Compose through the toolchain links instead of digest paths
-    no_pinned: bool,
+    /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
+    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. `None`
+    /// passes neither flag and leaves the choice to ocx.
+    pinned: Option<bool>,
     /// Remove every value OCX applied to the calling environment before composing
     isolate: bool,
     /// Start the child from an empty environment holding only the composed variables (plus
     /// `SystemRoot` on Windows)
     clean: bool,
-    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set)
-    consent: bool,
-    /// Run without consenting to this project's shell activation \[env: `OCX_NO_CONSENT`\]
-    no_consent: bool,
+    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
+    /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
+    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
+    consent: Option<bool>,
     /// Add a package that `ocx.toml` does not pin to the composed environment
     with: Vec<String>,
 }
@@ -6264,17 +6592,12 @@ impl ShellArgs {
         self
     }
 
-    /// Compose digest paths instead of the toolchain links
+    /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
+    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. `None`
+    /// passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_pinned(mut self, value: bool) -> Self {
-        self.pinned = value;
-        self
-    }
-
-    /// Compose through the toolchain links instead of digest paths
-    #[must_use]
-    pub fn with_no_pinned(mut self, value: bool) -> Self {
-        self.no_pinned = value;
+        self.pinned = Some(value);
         self
     }
 
@@ -6293,17 +6616,13 @@ impl ShellArgs {
         self
     }
 
-    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set)
+    /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
+    /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
+    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
+    /// ocx.
     #[must_use]
     pub fn with_consent(mut self, value: bool) -> Self {
-        self.consent = value;
-        self
-    }
-
-    /// Run without consenting to this project's shell activation \[env: `OCX_NO_CONSENT`\]
-    #[must_use]
-    pub fn with_no_consent(mut self, value: bool) -> Self {
-        self.no_consent = value;
+        self.consent = Some(value);
         self
     }
 
@@ -6318,12 +6637,12 @@ impl ShellArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("env", &self.env, Presence::Optional, &[]);
-        argv.switch("pinned", self.pinned);
-        argv.switch("no-pinned", self.no_pinned);
+        argv.switch("pinned", self.pinned == Some(true));
+        argv.switch("no-pinned", self.pinned == Some(false));
         argv.switch("isolate", self.isolate);
         argv.switch("clean", self.clean);
-        argv.switch("consent", self.consent);
-        argv.switch("no-consent", self.no_consent);
+        argv.switch("consent", self.consent == Some(true));
+        argv.switch("no-consent", self.consent == Some(false));
         argv.flag("with", &self.with, Presence::Optional, &[]);
     }
 }
@@ -6362,7 +6681,7 @@ pub struct ShellCompletionArgs {
     if_enabled: bool,
     /// The shell to generate the completions for: bash, elvish, fish, powershell or zsh. Omitted,
     /// it is detected from the parent shell
-    shell: Option<String>,
+    shell: Option<ShellChoice>,
 }
 
 impl ShellCompletionArgs {
@@ -6382,8 +6701,8 @@ impl ShellCompletionArgs {
     /// The shell to generate the completions for: bash, elvish, fish, powershell or zsh. Omitted,
     /// it is detected from the parent shell
     #[must_use]
-    pub fn with_shell(mut self, value: impl Into<String>) -> Self {
-        self.shell = Some(value.into());
+    pub fn with_shell(mut self, value: ShellChoice) -> Self {
+        self.shell = Some(value);
         self
     }
 
@@ -6392,7 +6711,7 @@ impl ShellCompletionArgs {
         argv.switch("if-enabled", self.if_enabled);
         argv.flag(
             "shell",
-            &self.shell,
+            self.shell.map(ShellChoice::as_str),
             Presence::Optional,
             &[
                 "ash",
@@ -6495,22 +6814,21 @@ impl StatusArgs {
 
 /// The arguments of `ocx update`.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct UpdateArgs {
     /// Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would
     /// change
     check: bool,
     /// List the bindings that did not move as well as the ones that did
     verbose: bool,
-    /// Materialize resolved packages into the object store, installing on a local miss
-    pull: bool,
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    no_pull: bool,
-    /// Also delete each package this command unlinks, when nothing else references it
-    purge: bool,
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    no_purge: bool,
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
+    pull: Option<bool>,
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    purge: Option<bool>,
     /// Target platform to resolve packages against
     platform: Option<String>,
     /// Advance every binding in the named group(s); freeze the rest
@@ -6541,32 +6859,22 @@ impl UpdateArgs {
         self
     }
 
-    /// Materialize resolved packages into the object store, installing on a local miss
+    /// Materialize resolved packages into the object store, installing on a local miss. `true`
+    /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
+    /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
+    /// `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
-        self.pull = value;
+        self.pull = Some(value);
         self
     }
 
-    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
-    /// pull` or the first `ocx exec` / direnv hit
-    #[must_use]
-    pub fn with_no_pull(mut self, value: bool) -> Self {
-        self.no_pull = value;
-        self
-    }
-
-    /// Also delete each package this command unlinks, when nothing else references it
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
-        self.purge = value;
-        self
-    }
-
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    #[must_use]
-    pub fn with_no_purge(mut self, value: bool) -> Self {
-        self.no_purge = value;
+        self.purge = Some(value);
         self
     }
 
@@ -6595,10 +6903,10 @@ impl UpdateArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
         argv.switch("verbose", self.verbose);
-        argv.switch("pull", self.pull);
-        argv.switch("no-pull", self.no_pull);
-        argv.switch("purge", self.purge);
-        argv.switch("no-purge", self.no_purge);
+        argv.switch("pull", self.pull == Some(true));
+        argv.switch("no-pull", self.pull == Some(false));
+        argv.switch("purge", self.purge == Some(true));
+        argv.switch("no-purge", self.purge == Some(false));
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.positional("names", &self.names, Presence::Optional, Hyphen::Refuse);
@@ -6607,7 +6915,6 @@ impl UpdateArgs {
 
 /// The arguments of `ocx upgrade`.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct UpgradeArgs {
     /// Report the tags that would move and exit without writing
     check: bool,
@@ -6619,10 +6926,10 @@ pub struct UpgradeArgs {
     groups: Vec<String>,
     /// Binding names to upgrade; leave every other binding as declared
     names: Vec<String>,
-    /// Also delete each package this command unlinks, when nothing else references it
-    purge: bool,
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    no_purge: bool,
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    purge: Option<bool>,
 }
 
 impl UpgradeArgs {
@@ -6667,17 +6974,12 @@ impl UpgradeArgs {
         self
     }
 
-    /// Also delete each package this command unlinks, when nothing else references it
+    /// Also delete each package this command unlinks, when nothing else references it. `true`
+    /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
+    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
-        self.purge = value;
-        self
-    }
-
-    /// Leave unlinked packages on disk for `ocx clean`. The default
-    #[must_use]
-    pub fn with_no_purge(mut self, value: bool) -> Self {
-        self.no_purge = value;
+        self.purge = Some(value);
         self
     }
 
@@ -6688,8 +6990,8 @@ impl UpgradeArgs {
         argv.switch("verbose", self.verbose);
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.positional("names", &self.names, Presence::Optional, Hyphen::Refuse);
-        argv.switch("purge", self.purge);
-        argv.switch("no-purge", self.no_purge);
+        argv.switch("purge", self.purge == Some(true));
+        argv.switch("no-purge", self.purge == Some(false));
     }
 }
 
@@ -6705,15 +7007,15 @@ pub struct VendorArgs {
     /// Write `manifest.json` only: no package content and no launcher
     manifest_only: bool,
     /// How links are written: keep, copy or skip. Default: keep
-    link_mode: Option<String>,
+    link_mode: Option<LinkModeChoice>,
     /// Mode for symbolic links; overrides `--link-mode`
-    symlink_mode: Option<String>,
+    symlink_mode: Option<SymlinkModeChoice>,
     /// Mode for hard links; overrides `--link-mode`
-    hardlink_mode: Option<String>,
-    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]
-    vendor_patches: bool,
-    /// Write the packages as published, without site patches
-    no_vendor_patches: bool,
+    hardlink_mode: Option<HardlinkModeChoice>,
+    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]. `true` passes
+    /// `--vendor-patches`. `false` passes `--no-vendor-patches`. Write the packages as published,
+    /// without site patches. `None` passes neither flag and leaves the choice to ocx.
+    vendor_patches: Option<bool>,
     /// Tool names to vendor; every tool of the selected groups when omitted
     names: Vec<String>,
 }
@@ -6730,8 +7032,7 @@ impl VendorArgs {
             link_mode: None,
             symlink_mode: None,
             hardlink_mode: None,
-            vendor_patches: false,
-            no_vendor_patches: false,
+            vendor_patches: None,
             names: Vec::new(),
         }
     }
@@ -6759,36 +7060,31 @@ impl VendorArgs {
 
     /// How links are written: keep, copy or skip. Default: keep
     #[must_use]
-    pub fn with_link_mode(mut self, value: impl Into<String>) -> Self {
-        self.link_mode = Some(value.into());
+    pub fn with_link_mode(mut self, value: LinkModeChoice) -> Self {
+        self.link_mode = Some(value);
         self
     }
 
     /// Mode for symbolic links; overrides `--link-mode`
     #[must_use]
-    pub fn with_symlink_mode(mut self, value: impl Into<String>) -> Self {
-        self.symlink_mode = Some(value.into());
+    pub fn with_symlink_mode(mut self, value: SymlinkModeChoice) -> Self {
+        self.symlink_mode = Some(value);
         self
     }
 
     /// Mode for hard links; overrides `--link-mode`
     #[must_use]
-    pub fn with_hardlink_mode(mut self, value: impl Into<String>) -> Self {
-        self.hardlink_mode = Some(value.into());
+    pub fn with_hardlink_mode(mut self, value: HardlinkModeChoice) -> Self {
+        self.hardlink_mode = Some(value);
         self
     }
 
-    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]
+    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]. `true` passes
+    /// `--vendor-patches`. `false` passes `--no-vendor-patches`. Write the packages as published,
+    /// without site patches. `None` passes neither flag and leaves the choice to ocx.
     #[must_use]
     pub fn with_vendor_patches(mut self, value: bool) -> Self {
-        self.vendor_patches = value;
-        self
-    }
-
-    /// Write the packages as published, without site patches
-    #[must_use]
-    pub fn with_no_vendor_patches(mut self, value: bool) -> Self {
-        self.no_vendor_patches = value;
+        self.vendor_patches = Some(value);
         self
     }
 
@@ -6807,24 +7103,24 @@ impl VendorArgs {
         argv.switch("manifest-only", self.manifest_only);
         argv.flag(
             "link-mode",
-            &self.link_mode,
+            self.link_mode.map(LinkModeChoice::as_str),
             Presence::Optional,
             &["keep", "copy", "skip"],
         );
         argv.flag(
             "symlink-mode",
-            &self.symlink_mode,
+            self.symlink_mode.map(SymlinkModeChoice::as_str),
             Presence::Optional,
             &["keep", "copy", "skip"],
         );
         argv.flag(
             "hardlink-mode",
-            &self.hardlink_mode,
+            self.hardlink_mode.map(HardlinkModeChoice::as_str),
             Presence::Optional,
             &["keep", "copy", "skip"],
         );
-        argv.switch("vendor-patches", self.vendor_patches);
-        argv.switch("no-vendor-patches", self.no_vendor_patches);
+        argv.switch("vendor-patches", self.vendor_patches == Some(true));
+        argv.switch("no-vendor-patches", self.vendor_patches == Some(false));
         argv.positional("names", &self.names, Presence::Optional, Hyphen::Refuse);
     }
 }

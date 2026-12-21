@@ -13,10 +13,8 @@ import org.jspecify.annotations.Nullable;
 public final class UpdateArgs {
     private final boolean check;
     private final boolean verbose;
-    private final boolean pull;
-    private final boolean noPull;
-    private final boolean purge;
-    private final boolean noPurge;
+    private final @Nullable Boolean pull;
+    private final @Nullable Boolean purge;
     private final @Nullable String platform;
     private final java.util.List<String> groups;
     private final java.util.List<String> names;
@@ -25,26 +23,14 @@ public final class UpdateArgs {
      * Every argument unset.
      */
     public UpdateArgs() {
-        this(
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                null,
-                java.util.List.of(),
-                java.util.List.of()
-        );
+        this(false, false, null, null, null, java.util.List.of(), java.util.List.of());
     }
 
     private UpdateArgs(
             boolean check,
             boolean verbose,
-            boolean pull,
-            boolean noPull,
-            boolean purge,
-            boolean noPurge,
+            @Nullable Boolean pull,
+            @Nullable Boolean purge,
             @Nullable String platform,
             java.util.List<String> groups,
             java.util.List<String> names
@@ -52,9 +38,7 @@ public final class UpdateArgs {
         this.check = check;
         this.verbose = verbose;
         this.pull = pull;
-        this.noPull = noPull;
         this.purge = purge;
-        this.noPurge = noPurge;
         this.platform = platform;
         this.groups = groups;
         this.names = names;
@@ -69,9 +53,7 @@ public final class UpdateArgs {
                 value,
                 this.verbose,
                 this.pull,
-                this.noPull,
                 this.purge,
-                this.noPurge,
                 this.platform,
                 this.groups,
                 this.names
@@ -86,9 +68,7 @@ public final class UpdateArgs {
                 this.check,
                 value,
                 this.pull,
-                this.noPull,
                 this.purge,
-                this.noPurge,
                 this.platform,
                 this.groups,
                 this.names
@@ -96,16 +76,18 @@ public final class UpdateArgs {
     }
 
     /**
-     * Materialize resolved packages into the object store, installing on a local miss
+     * Materialize resolved packages into the object store, installing on a local miss.
+     * <code>true</code> passes <code>--pull</code>. <code>false</code> passes
+     * <code>--no-pull</code>. Skip materialization; resolve against local state only.
+     * Materialization is deferred to <code>ocx pull</code> or the first <code>ocx exec</code> /
+     * direnv hit. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public UpdateArgs withPull(boolean value) {
         return new UpdateArgs(
                 this.check,
                 this.verbose,
                 value,
-                this.noPull,
                 this.purge,
-                this.noPurge,
                 this.platform,
                 this.groups,
                 this.names
@@ -113,50 +95,16 @@ public final class UpdateArgs {
     }
 
     /**
-     * Skip materialization; resolve against local state only. Materialization is deferred to
-     * <code>ocx pull</code> or the first <code>ocx exec</code> / direnv hit
-     */
-    public UpdateArgs withNoPull(boolean value) {
-        return new UpdateArgs(
-                this.check,
-                this.verbose,
-                this.pull,
-                value,
-                this.purge,
-                this.noPurge,
-                this.platform,
-                this.groups,
-                this.names
-        );
-    }
-
-    /**
-     * Also delete each package this command unlinks, when nothing else references it
+     * Also delete each package this command unlinks, when nothing else references it.
+     * <code>true</code> passes <code>--purge</code>. <code>false</code> passes
+     * <code>--no-purge</code>. Leave unlinked packages on disk for <code>ocx clean</code>. The
+     * default. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public UpdateArgs withPurge(boolean value) {
         return new UpdateArgs(
                 this.check,
                 this.verbose,
                 this.pull,
-                this.noPull,
-                value,
-                this.noPurge,
-                this.platform,
-                this.groups,
-                this.names
-        );
-    }
-
-    /**
-     * Leave unlinked packages on disk for <code>ocx clean</code>. The default
-     */
-    public UpdateArgs withNoPurge(boolean value) {
-        return new UpdateArgs(
-                this.check,
-                this.verbose,
-                this.pull,
-                this.noPull,
-                this.purge,
                 value,
                 this.platform,
                 this.groups,
@@ -172,9 +120,7 @@ public final class UpdateArgs {
                 this.check,
                 this.verbose,
                 this.pull,
-                this.noPull,
                 this.purge,
-                this.noPurge,
                 value,
                 this.groups,
                 this.names
@@ -189,9 +135,7 @@ public final class UpdateArgs {
                 this.check,
                 this.verbose,
                 this.pull,
-                this.noPull,
                 this.purge,
-                this.noPurge,
                 this.platform,
                 java.util.List.copyOf(value),
                 this.names
@@ -206,9 +150,7 @@ public final class UpdateArgs {
                 this.check,
                 this.verbose,
                 this.pull,
-                this.noPull,
                 this.purge,
-                this.noPurge,
                 this.platform,
                 this.groups,
                 java.util.List.copyOf(value)
@@ -218,10 +160,10 @@ public final class UpdateArgs {
     void push(Argv argv) {
         argv.switchFlag("check", this.check);
         argv.switchFlag("verbose", this.verbose);
-        argv.switchFlag("pull", this.pull);
-        argv.switchFlag("no-pull", this.noPull);
-        argv.switchFlag("purge", this.purge);
-        argv.switchFlag("no-purge", this.noPurge);
+        argv.switchFlag("pull", this.pull != null && this.pull);
+        argv.switchFlag("no-pull", this.pull != null && !this.pull);
+        argv.switchFlag("purge", this.purge != null && this.purge);
+        argv.switchFlag("no-purge", this.purge != null && !this.purge);
         argv.flag(
                 "platform",
                 this.platform == null ? java.util.List.of() : java.util.List.of(this.platform),

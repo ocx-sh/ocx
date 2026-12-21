@@ -4,6 +4,8 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx index list</code>.
  */
@@ -12,28 +14,25 @@ public final class IndexListArgs {
     private final boolean platforms;
     private final boolean variants;
     private final java.util.List<String> packages;
-    private final boolean verify;
-    private final boolean noVerify;
+    private final @Nullable Boolean verify;
 
     /**
      * The required arguments, every other one unset.
      */
     public IndexListArgs(java.util.List<String> packages) {
-        this(false, false, java.util.List.copyOf(packages), false, false);
+        this(false, false, java.util.List.copyOf(packages), null);
     }
 
     private IndexListArgs(
             boolean platforms,
             boolean variants,
             java.util.List<String> packages,
-            boolean verify,
-            boolean noVerify
+            @Nullable Boolean verify
     ) {
         this.platforms = platforms;
         this.variants = variants;
         this.packages = packages;
         this.verify = verify;
-        this.noVerify = noVerify;
     }
 
     /**
@@ -41,42 +40,32 @@ public final class IndexListArgs {
      * <code>latest</code> if none specified
      */
     public IndexListArgs withPlatforms(boolean value) {
-        return new IndexListArgs(value, this.variants, this.packages, this.verify, this.noVerify);
+        return new IndexListArgs(value, this.variants, this.packages, this.verify);
     }
 
     /**
      * Lists unique variant names found in the tags
      */
     public IndexListArgs withVariants(boolean value) {
-        return new IndexListArgs(this.platforms, value, this.packages, this.verify, this.noVerify);
+        return new IndexListArgs(this.platforms, value, this.packages, this.verify);
     }
 
     /**
-     * Check the signed index catalog even when <code>OCX_NO_VERIFY</code> is set
+     * Check the signed index catalog even when <code>OCX_NO_VERIFY</code> is set. <code>true</code>
+     * passes <code>--verify</code>. <code>false</code> passes <code>--no-verify</code>. Skip the
+     * signed index catalog check for this run [env: OCX_NO_VERIFY]. <code>unset</code> passes
+     * neither flag and leaves the choice to ocx.
      */
     public IndexListArgs withVerify(boolean value) {
-        return new IndexListArgs(
-                this.platforms,
-                this.variants,
-                this.packages,
-                value,
-                this.noVerify
-        );
-    }
-
-    /**
-     * Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]
-     */
-    public IndexListArgs withNoVerify(boolean value) {
-        return new IndexListArgs(this.platforms, this.variants, this.packages, this.verify, value);
+        return new IndexListArgs(this.platforms, this.variants, this.packages, value);
     }
 
     void push(Argv argv) {
         argv.switchFlag("platforms", this.platforms);
         argv.switchFlag("variants", this.variants);
         argv.positional("packages", this.packages, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
-        argv.switchFlag("verify", this.verify);
-        argv.switchFlag("no-verify", this.noVerify);
+        argv.switchFlag("verify", this.verify != null && this.verify);
+        argv.switchFlag("no-verify", this.verify != null && !this.verify);
     }
 
     @Override

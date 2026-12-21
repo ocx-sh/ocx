@@ -13,26 +13,23 @@ import org.jspecify.annotations.Nullable;
 public final class RemoveArgs {
     private final java.util.List<String> identifiers;
     private final @Nullable String group;
-    private final boolean purge;
-    private final boolean noPurge;
+    private final @Nullable Boolean purge;
 
     /**
      * The required arguments, every other one unset.
      */
     public RemoveArgs(java.util.List<String> identifiers) {
-        this(java.util.List.copyOf(identifiers), null, false, false);
+        this(java.util.List.copyOf(identifiers), null, null);
     }
 
     private RemoveArgs(
             java.util.List<String> identifiers,
             @Nullable String group,
-            boolean purge,
-            boolean noPurge
+            @Nullable Boolean purge
     ) {
         this.identifiers = identifiers;
         this.group = group;
         this.purge = purge;
-        this.noPurge = noPurge;
     }
 
     /**
@@ -42,21 +39,17 @@ public final class RemoveArgs {
      * returned
      */
     public RemoveArgs withGroup(String value) {
-        return new RemoveArgs(this.identifiers, value, this.purge, this.noPurge);
+        return new RemoveArgs(this.identifiers, value, this.purge);
     }
 
     /**
-     * Also delete each package this command unlinks, when nothing else references it
+     * Also delete each package this command unlinks, when nothing else references it.
+     * <code>true</code> passes <code>--purge</code>. <code>false</code> passes
+     * <code>--no-purge</code>. Leave unlinked packages on disk for <code>ocx clean</code>. The
+     * default. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public RemoveArgs withPurge(boolean value) {
-        return new RemoveArgs(this.identifiers, this.group, value, this.noPurge);
-    }
-
-    /**
-     * Leave unlinked packages on disk for <code>ocx clean</code>. The default
-     */
-    public RemoveArgs withNoPurge(boolean value) {
-        return new RemoveArgs(this.identifiers, this.group, this.purge, value);
+        return new RemoveArgs(this.identifiers, this.group, value);
     }
 
     void push(Argv argv) {
@@ -72,8 +65,8 @@ public final class RemoveArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("purge", this.purge);
-        argv.switchFlag("no-purge", this.noPurge);
+        argv.switchFlag("purge", this.purge != null && this.purge);
+        argv.switchFlag("no-purge", this.purge != null && !this.purge);
     }
 
     @Override

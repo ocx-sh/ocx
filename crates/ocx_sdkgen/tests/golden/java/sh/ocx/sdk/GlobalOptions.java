@@ -22,8 +22,8 @@ public final class GlobalOptions {
     private final java.nio.file.@Nullable Path index;
     private final java.util.List<java.nio.file.Path> blobDir;
     private final java.nio.file.@Nullable Path blobCacheDir;
-    private final @Nullable String logLevel;
-    private final @Nullable String color;
+    private final @Nullable LogLevelChoice logLevel;
+    private final @Nullable ColorChoice color;
 
     /**
      * Every argument unset.
@@ -56,8 +56,8 @@ public final class GlobalOptions {
             java.nio.file.@Nullable Path index,
             java.util.List<java.nio.file.Path> blobDir,
             java.nio.file.@Nullable Path blobCacheDir,
-            @Nullable String logLevel,
-            @Nullable String color
+            @Nullable LogLevelChoice logLevel,
+            @Nullable ColorChoice color
     ) {
         this.config = config;
         this.project = project;
@@ -281,7 +281,7 @@ public final class GlobalOptions {
     /**
      * The log level to use [env: OCX_LOG_LEVEL]
      */
-    public GlobalOptions withLogLevel(String value) {
+    public GlobalOptions withLogLevel(LogLevelChoice value) {
         return new GlobalOptions(
                 this.config,
                 this.project,
@@ -301,7 +301,7 @@ public final class GlobalOptions {
     /**
      * When to use ANSI colors in output
      */
-    public GlobalOptions withColor(String value) {
+    public GlobalOptions withColor(ColorChoice value) {
         return new GlobalOptions(
                 this.config,
                 this.project,
@@ -361,13 +361,13 @@ public final class GlobalOptions {
         );
         argv.flag(
                 "log-level",
-                this.logLevel == null ? java.util.List.of() : java.util.List.of(this.logLevel),
+                this.logLevel == null ? java.util.List.of() : java.util.List.of(this.logLevel.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("trace", "debug", "info", "warn", "error", "off")
         );
         argv.flag(
                 "color",
-                this.color == null ? java.util.List.of() : java.util.List.of(this.color),
+                this.color == null ? java.util.List.of() : java.util.List.of(this.color.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("auto", "always", "never")
         );

@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{KEYWORDS, OCX_MEMBERS, PACKAGE_ROOT, RESERVED_TYPES, ocx_template_members};
-use crate::ir::{self, Command, EnumEntry, Field, Ir, Shape, TypeDef};
+use crate::ir::{self, Arg, Command, EnumEntry, Field, Ir, Shape, TypeDef};
 use crate::shape;
 
 /// Name prefixes of the template types of the client and json packages; a contract type with one gets the `Type`
@@ -141,7 +141,7 @@ impl Names {
         for command in &ir.commands {
             let args = args_class(command);
             claims.claim(format!("{PACKAGE_ROOT}/{args}.java"))?;
-            check_setters(&args, command.args.iter().map(|arg| arg.id.as_str()))?;
+            check_setters(&args, command.args.iter())?;
             taken.insert(args);
             let method = method(&command.path);
             let words = command.path.join(" ");
@@ -152,12 +152,15 @@ impl Names {
             }
             methods.insert(command.path.clone(), method);
         }
+        for choice in shape::choice_types(ir) {
+            claims.claim(format!("{PACKAGE_ROOT}/{}.java", choice.name))?;
+            taken.insert(choice.name);
+        }
         check_setters(
             "GlobalOptions",
             ir.globals
                 .iter()
-                .filter(|arg| !shape::OWNED_GLOBALS.contains(&arg.id.as_str()))
-                .map(|arg| arg.id.as_str()),
+                .filter(|arg| !shape::OWNED_GLOBALS.contains(&arg.id.as_str())),
         )?;
 
         let mut types = BTreeMap::new();
@@ -251,15 +254,29 @@ fn check_getters(owner: &str, fields: &[Field], reserved: &[&str]) -> Result<(),
     Ok(())
 }
 
-/// Refuses two arguments of one class that share a setter.
-fn check_setters<'a>(owner: &str, ids: impl Iterator<Item = &'a str>) -> Result<(), String> {
+/// Refuses two arguments of one class that share a setter, or a field: a bare flag's `<field>Bare` boolean is
+/// one. A bare flag's own no-argument overload of its setter is the one overload the class holds.
+fn check_setters<'a>(owner: &str, args: impl Iterator<Item = &'a Arg>) -> Result<(), String> {
     let mut seen: BTreeMap<String, &str> = BTreeMap::new();
-    for id in ids {
+    let mut fields: BTreeMap<String, &str> = BTreeMap::new();
+    for arg in args {
+        let id = arg.id.as_str();
         let setter = setter(id);
         if let Some(other) = seen.insert(setter.clone(), id) {
             return Err(format!(
                 "the arguments `{other}` and `{id}` of {owner} both become the setter {setter}"
             ));
+        }
+        let mut claimed = vec![field(id)];
+        if arg.bare {
+            claimed.push(bare_field(id));
+        }
+        for name in claimed {
+            if let Some(other) = fields.insert(name.clone(), id) {
+                return Err(format!(
+                    "the arguments `{other}` and `{id}` of {owner} both become the field {name}"
+                ));
+            }
         }
     }
     Ok(())
@@ -412,6 +429,11 @@ pub(crate) fn setter(id: &str) -> String {
     format!("with{}", ir::pascal(id))
 }
 
+/// The private boolean beside the field of a bare flag: true after its no-argument setter.
+pub(crate) fn bare_field(id: &str) -> String {
+    format!("{}Bare", field(id))
+}
+
 /// The private field or parameter of a property or argument: lower camel case of its wire name or id, with `_`
 /// appended when the result is a keyword or a package root the emitted code writes in expressions, which a variable
 /// of that name would obscure. It is not API, so the suffix is safe.
@@ -493,6 +515,8 @@ mod tests {
             terminated: false,
             allow_hyphen_values: false,
             stdin_secret: false,
+            negative: None,
+            bare: false,
             help: String::new(),
         }
     }
@@ -546,6 +570,26 @@ mod tests {
             category: None,
             exit_code: None,
         }
+    }
+
+    #[test]
+    fn a_bare_flag_boolean_cannot_take_the_field_of_another_argument() {
+        let mut ci = arg(ValueKind::String, false);
+        ci.id = "ci".to_owned();
+        ci.bare = true;
+        let mut clash = arg(ValueKind::String, false);
+        clash.id = "ci_bare".to_owned();
+        assert!(
+            check_setters("X", [&ci, &clash].into_iter())
+                .unwrap_err()
+                .contains("field ciBare")
+        );
+        assert!(
+            check_setters("X", [&clash, &ci].into_iter())
+                .unwrap_err()
+                .contains("field ciBare")
+        );
+        assert!(check_setters("X", [&ci].into_iter()).is_ok());
     }
 
     #[test]
@@ -687,6 +731,14 @@ mod tests {
         ir.types.push(struct_type("platform", Vec::new()));
         let failed = super::super::generate(&ir).expect_err("two files differ only by case");
         assert!(failed.contains("differ only by case"), "{failed}");
+    }
+
+    #[test]
+    fn a_choice_type_name_that_collides_is_refused() {
+        let mut ir = real();
+        ir.types.push(struct_type("LazyModeChoice", Vec::new()));
+        let failed = super::super::generate(&ir).expect_err("a type named like a choice enum");
+        assert!(failed.contains("LazyModeChoice"), "{failed}");
     }
 
     #[test]

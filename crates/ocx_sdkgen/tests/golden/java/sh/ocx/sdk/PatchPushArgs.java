@@ -19,31 +19,16 @@ public final class PatchPushArgs {
     private final java.nio.file.@Nullable Path identityTokenFile;
     private final @Nullable Secret identityTokenStdin;
     private final boolean noTty;
-    private final @Nullable String signatureFormat;
+    private final @Nullable SignatureFormatChoice signatureFormat;
     private final @Nullable String key;
-    private final boolean rekorUpload;
-    private final boolean noRekorUpload;
+    private final @Nullable Boolean rekorUpload;
     private final java.nio.file.Path rules;
 
     /**
      * The required arguments, every other one unset.
      */
     public PatchPushArgs(String identifier, java.nio.file.Path rules) {
-        this(
-                identifier,
-                false,
-                false,
-                null,
-                null,
-                null,
-                null,
-                false,
-                null,
-                null,
-                false,
-                false,
-                rules
-        );
+        this(identifier, false, false, null, null, null, null, false, null, null, null, rules);
     }
 
     private PatchPushArgs(
@@ -55,10 +40,9 @@ public final class PatchPushArgs {
             java.nio.file.@Nullable Path identityTokenFile,
             @Nullable Secret identityTokenStdin,
             boolean noTty,
-            @Nullable String signatureFormat,
+            @Nullable SignatureFormatChoice signatureFormat,
             @Nullable String key,
-            boolean rekorUpload,
-            boolean noRekorUpload,
+            @Nullable Boolean rekorUpload,
             java.nio.file.Path rules
     ) {
         this.identifier = identifier;
@@ -72,7 +56,6 @@ public final class PatchPushArgs {
         this.signatureFormat = signatureFormat;
         this.key = key;
         this.rekorUpload = rekorUpload;
-        this.noRekorUpload = noRekorUpload;
         this.rules = rules;
     }
 
@@ -92,7 +75,6 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.rules
         );
     }
@@ -113,7 +95,6 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.rules
         );
     }
@@ -134,7 +115,6 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.rules
         );
     }
@@ -155,7 +135,6 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.rules
         );
     }
@@ -176,7 +155,6 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.rules
         );
     }
@@ -197,7 +175,6 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.rules
         );
     }
@@ -218,7 +195,6 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.rules
         );
     }
@@ -227,7 +203,7 @@ public final class PatchPushArgs {
      * Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
      * never replacing one; <code>attest</code> with no signing identity refuses it (exit 64)
      */
-    public PatchPushArgs withSignatureFormat(String value) {
+    public PatchPushArgs withSignatureFormat(SignatureFormatChoice value) {
         return new PatchPushArgs(
                 this.identifier,
                 this.cascade,
@@ -240,7 +216,6 @@ public final class PatchPushArgs {
                 value,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.rules
         );
     }
@@ -261,13 +236,15 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 value,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.rules
         );
     }
 
     /**
-     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]
+     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload].
+     * <code>true</code> passes <code>--rekor-upload</code>. <code>false</code> passes
+     * <code>--no-rekor-upload</code>. Skip the Rekor entry [config: sigstore.{name}.rekor_upload].
+     * <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public PatchPushArgs withRekorUpload(boolean value) {
         return new PatchPushArgs(
@@ -281,28 +258,6 @@ public final class PatchPushArgs {
                 this.noTty,
                 this.signatureFormat,
                 this.key,
-                value,
-                this.noRekorUpload,
-                this.rules
-        );
-    }
-
-    /**
-     * Skip the Rekor entry [config: sigstore.{name}.rekor_upload]
-     */
-    public PatchPushArgs withNoRekorUpload(boolean value) {
-        return new PatchPushArgs(
-                this.identifier,
-                this.cascade,
-                this.sign,
-                this.fulcioUrl,
-                this.rekorUrl,
-                this.identityTokenFile,
-                this.identityTokenStdin,
-                this.noTty,
-                this.signatureFormat,
-                this.key,
-                this.rekorUpload,
                 value,
                 this.rules
         );
@@ -339,7 +294,7 @@ public final class PatchPushArgs {
         argv.switchFlag("no-tty", this.noTty);
         argv.flag(
                 "signature-format",
-                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat),
+                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("bundle", "simplesigning", "both")
         );
@@ -349,8 +304,8 @@ public final class PatchPushArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("rekor-upload", this.rekorUpload);
-        argv.switchFlag("no-rekor-upload", this.noRekorUpload);
+        argv.switchFlag("rekor-upload", this.rekorUpload != null && this.rekorUpload);
+        argv.switchFlag("no-rekor-upload", this.rekorUpload != null && !this.rekorUpload);
         argv.positional(
                 "rules",
                 java.util.List.of(this.rules.toString()),

@@ -4,32 +4,31 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx package uninstall</code>.
  */
 @Generated
 public final class PackageUninstallArgs {
     private final boolean deselect;
-    private final boolean purge;
-    private final boolean noPurge;
+    private final @Nullable Boolean purge;
     private final java.util.List<String> packages;
 
     /**
      * The required arguments, every other one unset.
      */
     public PackageUninstallArgs(java.util.List<String> packages) {
-        this(false, false, false, java.util.List.copyOf(packages));
+        this(false, null, java.util.List.copyOf(packages));
     }
 
     private PackageUninstallArgs(
             boolean deselect,
-            boolean purge,
-            boolean noPurge,
+            @Nullable Boolean purge,
             java.util.List<String> packages
     ) {
         this.deselect = deselect;
         this.purge = purge;
-        this.noPurge = noPurge;
         this.packages = packages;
     }
 
@@ -38,27 +37,23 @@ public final class PackageUninstallArgs {
      * deselect</code>)
      */
     public PackageUninstallArgs withDeselect(boolean value) {
-        return new PackageUninstallArgs(value, this.purge, this.noPurge, this.packages);
+        return new PackageUninstallArgs(value, this.purge, this.packages);
     }
 
     /**
-     * Also delete each package this command unlinks, when nothing else references it
+     * Also delete each package this command unlinks, when nothing else references it.
+     * <code>true</code> passes <code>--purge</code>. <code>false</code> passes
+     * <code>--no-purge</code>. Leave unlinked packages on disk for <code>ocx clean</code>. The
+     * default. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public PackageUninstallArgs withPurge(boolean value) {
-        return new PackageUninstallArgs(this.deselect, value, this.noPurge, this.packages);
-    }
-
-    /**
-     * Leave unlinked packages on disk for <code>ocx clean</code>. The default
-     */
-    public PackageUninstallArgs withNoPurge(boolean value) {
-        return new PackageUninstallArgs(this.deselect, this.purge, value, this.packages);
+        return new PackageUninstallArgs(this.deselect, value, this.packages);
     }
 
     void push(Argv argv) {
         argv.switchFlag("deselect", this.deselect);
-        argv.switchFlag("purge", this.purge);
-        argv.switchFlag("no-purge", this.noPurge);
+        argv.switchFlag("purge", this.purge != null && this.purge);
+        argv.switchFlag("no-purge", this.purge != null && !this.purge);
         argv.positional("packages", this.packages, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
     }
 

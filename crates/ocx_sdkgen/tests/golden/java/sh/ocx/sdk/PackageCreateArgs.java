@@ -17,10 +17,9 @@ public final class PackageCreateArgs {
     private final java.nio.file.@Nullable Path output;
     private final boolean force;
     private final java.nio.file.@Nullable Path metadata;
-    private final @Nullable String compressionLevel;
+    private final @Nullable CompressionLevelChoice compressionLevel;
     private final @Nullable Long threads;
-    private final boolean binScan;
-    private final boolean noBinScan;
+    private final @Nullable Boolean binScan;
     private final boolean noLibcLint;
     private final boolean extract;
     private final @Nullable Long stripComponents;
@@ -29,7 +28,7 @@ public final class PackageCreateArgs {
      * The required arguments, every other one unset.
      */
     public PackageCreateArgs(java.nio.file.Path path) {
-        this(path, null, null, null, false, null, null, null, false, false, false, false, null);
+        this(path, null, null, null, false, null, null, null, null, false, false, null);
     }
 
     private PackageCreateArgs(
@@ -39,10 +38,9 @@ public final class PackageCreateArgs {
             java.nio.file.@Nullable Path output,
             boolean force,
             java.nio.file.@Nullable Path metadata,
-            @Nullable String compressionLevel,
+            @Nullable CompressionLevelChoice compressionLevel,
             @Nullable Long threads,
-            boolean binScan,
-            boolean noBinScan,
+            @Nullable Boolean binScan,
             boolean noLibcLint,
             boolean extract,
             @Nullable Long stripComponents
@@ -56,7 +54,6 @@ public final class PackageCreateArgs {
         this.compressionLevel = compressionLevel;
         this.threads = threads;
         this.binScan = binScan;
-        this.noBinScan = noBinScan;
         this.noLibcLint = noLibcLint;
         this.extract = extract;
         this.stripComponents = stripComponents;
@@ -76,7 +73,6 @@ public final class PackageCreateArgs {
                 this.compressionLevel,
                 this.threads,
                 this.binScan,
-                this.noBinScan,
                 this.noLibcLint,
                 this.extract,
                 this.stripComponents
@@ -98,7 +94,6 @@ public final class PackageCreateArgs {
                 this.compressionLevel,
                 this.threads,
                 this.binScan,
-                this.noBinScan,
                 this.noLibcLint,
                 this.extract,
                 this.stripComponents
@@ -119,7 +114,6 @@ public final class PackageCreateArgs {
                 this.compressionLevel,
                 this.threads,
                 this.binScan,
-                this.noBinScan,
                 this.noLibcLint,
                 this.extract,
                 this.stripComponents
@@ -140,7 +134,6 @@ public final class PackageCreateArgs {
                 this.compressionLevel,
                 this.threads,
                 this.binScan,
-                this.noBinScan,
                 this.noLibcLint,
                 this.extract,
                 this.stripComponents
@@ -162,7 +155,6 @@ public final class PackageCreateArgs {
                 this.compressionLevel,
                 this.threads,
                 this.binScan,
-                this.noBinScan,
                 this.noLibcLint,
                 this.extract,
                 this.stripComponents
@@ -172,7 +164,7 @@ public final class PackageCreateArgs {
     /**
      * Compression level to use for the package bundle
      */
-    public PackageCreateArgs withCompressionLevel(String value) {
+    public PackageCreateArgs withCompressionLevel(CompressionLevelChoice value) {
         return new PackageCreateArgs(
                 this.path,
                 this.identifier,
@@ -183,7 +175,6 @@ public final class PackageCreateArgs {
                 value,
                 this.threads,
                 this.binScan,
-                this.noBinScan,
                 this.noLibcLint,
                 this.extract,
                 this.stripComponents
@@ -204,7 +195,6 @@ public final class PackageCreateArgs {
                 this.compressionLevel,
                 value,
                 this.binScan,
-                this.noBinScan,
                 this.noLibcLint,
                 this.extract,
                 this.stripComponents
@@ -213,7 +203,10 @@ public final class PackageCreateArgs {
 
     /**
      * Scan the content tree for executables the package puts on <code>PATH</code>, verifying a
-     * declared <code>binaries</code> claim or filling an absent one
+     * declared <code>binaries</code> claim or filling an absent one. <code>true</code> passes
+     * <code>--bin-scan</code>. <code>false</code> passes <code>--no-bin-scan</code>. Skip the
+     * executable scan; the <code>binaries</code> field passes through unchanged, whether declared
+     * or absent. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public PackageCreateArgs withBinScan(boolean value) {
         return new PackageCreateArgs(
@@ -225,29 +218,6 @@ public final class PackageCreateArgs {
                 this.metadata,
                 this.compressionLevel,
                 this.threads,
-                value,
-                this.noBinScan,
-                this.noLibcLint,
-                this.extract,
-                this.stripComponents
-        );
-    }
-
-    /**
-     * Skip the executable scan; the <code>binaries</code> field passes through unchanged, whether
-     * declared or absent
-     */
-    public PackageCreateArgs withNoBinScan(boolean value) {
-        return new PackageCreateArgs(
-                this.path,
-                this.identifier,
-                this.platform,
-                this.output,
-                this.force,
-                this.metadata,
-                this.compressionLevel,
-                this.threads,
-                this.binScan,
                 value,
                 this.noLibcLint,
                 this.extract,
@@ -269,7 +239,6 @@ public final class PackageCreateArgs {
                 this.compressionLevel,
                 this.threads,
                 this.binScan,
-                this.noBinScan,
                 value,
                 this.extract,
                 this.stripComponents
@@ -290,7 +259,6 @@ public final class PackageCreateArgs {
                 this.compressionLevel,
                 this.threads,
                 this.binScan,
-                this.noBinScan,
                 this.noLibcLint,
                 value,
                 this.stripComponents
@@ -311,7 +279,6 @@ public final class PackageCreateArgs {
                 this.compressionLevel,
                 this.threads,
                 this.binScan,
-                this.noBinScan,
                 this.noLibcLint,
                 this.extract,
                 value
@@ -352,7 +319,7 @@ public final class PackageCreateArgs {
         );
         argv.flag(
                 "compression-level",
-                this.compressionLevel == null ? java.util.List.of() : java.util.List.of(this.compressionLevel),
+                this.compressionLevel == null ? java.util.List.of() : java.util.List.of(this.compressionLevel.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("fast", "best", "default")
         );
@@ -362,8 +329,8 @@ public final class PackageCreateArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("bin-scan", this.binScan);
-        argv.switchFlag("no-bin-scan", this.noBinScan);
+        argv.switchFlag("bin-scan", this.binScan != null && this.binScan);
+        argv.switchFlag("no-bin-scan", this.binScan != null && !this.binScan);
         argv.switchFlag("no-libc-lint", this.noLibcLint);
         argv.switchFlag("extract", this.extract);
         argv.flag(

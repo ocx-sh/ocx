@@ -14,30 +14,27 @@ public final class LoginArgs {
     private final @Nullable String username;
     private final @Nullable Secret passwordStdin;
     private final boolean allowInsecureStore;
-    private final boolean probe;
-    private final boolean noProbe;
+    private final @Nullable Boolean probe;
     private final @Nullable String registry;
 
     /**
      * Every argument unset.
      */
     public LoginArgs() {
-        this(null, null, false, false, false, null);
+        this(null, null, false, null, null);
     }
 
     private LoginArgs(
             @Nullable String username,
             @Nullable Secret passwordStdin,
             boolean allowInsecureStore,
-            boolean probe,
-            boolean noProbe,
+            @Nullable Boolean probe,
             @Nullable String registry
     ) {
         this.username = username;
         this.passwordStdin = passwordStdin;
         this.allowInsecureStore = allowInsecureStore;
         this.probe = probe;
-        this.noProbe = noProbe;
         this.registry = registry;
     }
 
@@ -50,7 +47,6 @@ public final class LoginArgs {
                 this.passwordStdin,
                 this.allowInsecureStore,
                 this.probe,
-                this.noProbe,
                 this.registry
         );
     }
@@ -64,7 +60,6 @@ public final class LoginArgs {
                 value,
                 this.allowInsecureStore,
                 this.probe,
-                this.noProbe,
                 this.registry
         );
     }
@@ -75,39 +70,20 @@ public final class LoginArgs {
      * hint
      */
     public LoginArgs withAllowInsecureStore(boolean value) {
-        return new LoginArgs(
-                this.username,
-                this.passwordStdin,
-                value,
-                this.probe,
-                this.noProbe,
-                this.registry
-        );
+        return new LoginArgs(this.username, this.passwordStdin, value, this.probe, this.registry);
     }
 
     /**
-     * Probe the registry with the credentials before storing them (default)
+     * Probe the registry with the credentials before storing them (default). <code>true</code>
+     * passes <code>--probe</code>. <code>false</code> passes <code>--no-probe</code>. Store the
+     * credentials without probing the registry. <code>unset</code> passes neither flag and leaves
+     * the choice to ocx.
      */
     public LoginArgs withProbe(boolean value) {
         return new LoginArgs(
                 this.username,
                 this.passwordStdin,
                 this.allowInsecureStore,
-                value,
-                this.noProbe,
-                this.registry
-        );
-    }
-
-    /**
-     * Store the credentials without probing the registry
-     */
-    public LoginArgs withNoProbe(boolean value) {
-        return new LoginArgs(
-                this.username,
-                this.passwordStdin,
-                this.allowInsecureStore,
-                this.probe,
                 value,
                 this.registry
         );
@@ -123,7 +99,6 @@ public final class LoginArgs {
                 this.passwordStdin,
                 this.allowInsecureStore,
                 this.probe,
-                this.noProbe,
                 value
         );
     }
@@ -137,8 +112,8 @@ public final class LoginArgs {
         );
         argv.secret("password-stdin", this.passwordStdin);
         argv.switchFlag("allow-insecure-store", this.allowInsecureStore);
-        argv.switchFlag("probe", this.probe);
-        argv.switchFlag("no-probe", this.noProbe);
+        argv.switchFlag("probe", this.probe != null && this.probe);
+        argv.switchFlag("no-probe", this.probe != null && !this.probe);
         argv.positional(
                 "registry",
                 this.registry == null ? java.util.List.of() : java.util.List.of(this.registry),

@@ -14,30 +14,27 @@ public final class PackageInstallArgs {
     private final boolean select;
     private final java.nio.file.@Nullable Path link;
     private final @Nullable String platform;
-    private final boolean verify;
-    private final boolean noVerify;
+    private final @Nullable Boolean verify;
     private final java.util.List<String> packages;
 
     /**
      * The required arguments, every other one unset.
      */
     public PackageInstallArgs(java.util.List<String> packages) {
-        this(false, null, null, false, false, java.util.List.copyOf(packages));
+        this(false, null, null, null, java.util.List.copyOf(packages));
     }
 
     private PackageInstallArgs(
             boolean select,
             java.nio.file.@Nullable Path link,
             @Nullable String platform,
-            boolean verify,
-            boolean noVerify,
+            @Nullable Boolean verify,
             java.util.List<String> packages
     ) {
         this.select = select;
         this.link = link;
         this.platform = platform;
         this.verify = verify;
-        this.noVerify = noVerify;
         this.packages = packages;
     }
 
@@ -45,14 +42,7 @@ public final class PackageInstallArgs {
      * Also set the installed version as current (creates the current symlink)
      */
     public PackageInstallArgs withSelect(boolean value) {
-        return new PackageInstallArgs(
-                value,
-                this.link,
-                this.platform,
-                this.verify,
-                this.noVerify,
-                this.packages
-        );
+        return new PackageInstallArgs(value, this.link, this.platform, this.verify, this.packages);
     }
 
     /**
@@ -65,7 +55,6 @@ public final class PackageInstallArgs {
                 value,
                 this.platform,
                 this.verify,
-                this.noVerify,
                 this.packages
         );
     }
@@ -74,42 +63,17 @@ public final class PackageInstallArgs {
      * Target platform to resolve packages against
      */
     public PackageInstallArgs withPlatform(String value) {
-        return new PackageInstallArgs(
-                this.select,
-                this.link,
-                value,
-                this.verify,
-                this.noVerify,
-                this.packages
-        );
+        return new PackageInstallArgs(this.select, this.link, value, this.verify, this.packages);
     }
 
     /**
-     * Verify the package's Sigstore signature before installing (default)
+     * Verify the package's Sigstore signature before installing (default). <code>true</code> passes
+     * <code>--verify</code>. <code>false</code> passes <code>--no-verify</code>. Skip Sigstore
+     * signature verification [env: OCX_NO_VERIFY]. <code>unset</code> passes neither flag and
+     * leaves the choice to ocx.
      */
     public PackageInstallArgs withVerify(boolean value) {
-        return new PackageInstallArgs(
-                this.select,
-                this.link,
-                this.platform,
-                value,
-                this.noVerify,
-                this.packages
-        );
-    }
-
-    /**
-     * Skip Sigstore signature verification [env: OCX_NO_VERIFY]
-     */
-    public PackageInstallArgs withNoVerify(boolean value) {
-        return new PackageInstallArgs(
-                this.select,
-                this.link,
-                this.platform,
-                this.verify,
-                value,
-                this.packages
-        );
+        return new PackageInstallArgs(this.select, this.link, this.platform, value, this.packages);
     }
 
     void push(Argv argv) {
@@ -126,8 +90,8 @@ public final class PackageInstallArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("verify", this.verify);
-        argv.switchFlag("no-verify", this.noVerify);
+        argv.switchFlag("verify", this.verify != null && this.verify);
+        argv.switchFlag("no-verify", this.verify != null && !this.verify);
         argv.positional("packages", this.packages, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
     }
 

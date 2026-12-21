@@ -4,6 +4,8 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx package export</code>.
  */
@@ -12,30 +14,27 @@ public final class PackageExportArgs {
     private final java.nio.file.Path output;
     private final boolean archive;
     private final java.util.List<String> platforms;
-    private final boolean referrers;
-    private final boolean noReferrers;
+    private final @Nullable Boolean referrers;
     private final java.util.List<String> packages;
 
     /**
      * The required arguments, every other one unset.
      */
     public PackageExportArgs(java.nio.file.Path output, java.util.List<String> packages) {
-        this(output, false, java.util.List.of(), false, false, java.util.List.copyOf(packages));
+        this(output, false, java.util.List.of(), null, java.util.List.copyOf(packages));
     }
 
     private PackageExportArgs(
             java.nio.file.Path output,
             boolean archive,
             java.util.List<String> platforms,
-            boolean referrers,
-            boolean noReferrers,
+            @Nullable Boolean referrers,
             java.util.List<String> packages
     ) {
         this.output = output;
         this.archive = archive;
         this.platforms = platforms;
         this.referrers = referrers;
-        this.noReferrers = noReferrers;
         this.packages = packages;
     }
 
@@ -48,7 +47,6 @@ public final class PackageExportArgs {
                 value,
                 this.platforms,
                 this.referrers,
-                this.noReferrers,
                 this.packages
         );
     }
@@ -63,34 +61,22 @@ public final class PackageExportArgs {
                 this.archive,
                 java.util.List.copyOf(value),
                 this.referrers,
-                this.noReferrers,
                 this.packages
         );
     }
 
     /**
-     * Carry the signatures, SBOMs and attestations of each exported manifest (default)
+     * Carry the signatures, SBOMs and attestations of each exported manifest (default).
+     * <code>true</code> passes <code>--referrers</code>. <code>false</code> passes
+     * <code>--no-referrers</code>. Leave the signatures, SBOMs and attestations out; an offline
+     * import cannot verify them. <code>unset</code> passes neither flag and leaves the choice to
+     * ocx.
      */
     public PackageExportArgs withReferrers(boolean value) {
         return new PackageExportArgs(
                 this.output,
                 this.archive,
                 this.platforms,
-                value,
-                this.noReferrers,
-                this.packages
-        );
-    }
-
-    /**
-     * Leave the signatures, SBOMs and attestations out; an offline import cannot verify them
-     */
-    public PackageExportArgs withNoReferrers(boolean value) {
-        return new PackageExportArgs(
-                this.output,
-                this.archive,
-                this.platforms,
-                this.referrers,
                 value,
                 this.packages
         );
@@ -105,8 +91,8 @@ public final class PackageExportArgs {
         );
         argv.switchFlag("archive", this.archive);
         argv.flag("platform", this.platforms, Argv.Presence.OPTIONAL, java.util.List.of());
-        argv.switchFlag("referrers", this.referrers);
-        argv.switchFlag("no-referrers", this.noReferrers);
+        argv.switchFlag("referrers", this.referrers != null && this.referrers);
+        argv.switchFlag("no-referrers", this.referrers != null && !this.referrers);
         argv.positional("packages", this.packages, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
     }
 

@@ -18,10 +18,9 @@ public final class PackageSignArgs {
     private final @Nullable Secret identityTokenStdin;
     private final boolean noTty;
     private final boolean noCache;
-    private final @Nullable String signatureFormat;
+    private final @Nullable SignatureFormatChoice signatureFormat;
     private final @Nullable String key;
-    private final boolean rekorUpload;
-    private final boolean noRekorUpload;
+    private final @Nullable Boolean rekorUpload;
     private final java.util.List<String> tags;
     private final java.nio.file.@Nullable Path tagsFile;
     private final String identifier;
@@ -40,8 +39,7 @@ public final class PackageSignArgs {
                 false,
                 null,
                 null,
-                false,
-                false,
+                null,
                 java.util.List.of(),
                 null,
                 identifier
@@ -56,10 +54,9 @@ public final class PackageSignArgs {
             @Nullable Secret identityTokenStdin,
             boolean noTty,
             boolean noCache,
-            @Nullable String signatureFormat,
+            @Nullable SignatureFormatChoice signatureFormat,
             @Nullable String key,
-            boolean rekorUpload,
-            boolean noRekorUpload,
+            @Nullable Boolean rekorUpload,
             java.util.List<String> tags,
             java.nio.file.@Nullable Path tagsFile,
             String identifier
@@ -74,7 +71,6 @@ public final class PackageSignArgs {
         this.signatureFormat = signatureFormat;
         this.key = key;
         this.rekorUpload = rekorUpload;
-        this.noRekorUpload = noRekorUpload;
         this.tags = tags;
         this.tagsFile = tagsFile;
         this.identifier = identifier;
@@ -95,7 +91,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 this.tagsFile,
                 this.identifier
@@ -117,7 +112,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 this.tagsFile,
                 this.identifier
@@ -139,7 +133,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 this.tagsFile,
                 this.identifier
@@ -161,7 +154,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 this.tagsFile,
                 this.identifier
@@ -183,7 +175,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 this.tagsFile,
                 this.identifier
@@ -205,7 +196,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 this.tagsFile,
                 this.identifier
@@ -227,7 +217,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 this.tagsFile,
                 this.identifier
@@ -238,7 +227,7 @@ public final class PackageSignArgs {
      * Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
      * never replacing one; <code>attest</code> with no signing identity refuses it (exit 64)
      */
-    public PackageSignArgs withSignatureFormat(String value) {
+    public PackageSignArgs withSignatureFormat(SignatureFormatChoice value) {
         return new PackageSignArgs(
                 this.platform,
                 this.fulcioUrl,
@@ -250,7 +239,6 @@ public final class PackageSignArgs {
                 value,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 this.tagsFile,
                 this.identifier
@@ -272,7 +260,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 value,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 this.tagsFile,
                 this.identifier
@@ -280,7 +267,10 @@ public final class PackageSignArgs {
     }
 
     /**
-     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]
+     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload].
+     * <code>true</code> passes <code>--rekor-upload</code>. <code>false</code> passes
+     * <code>--no-rekor-upload</code>. Skip the Rekor entry [config: sigstore.{name}.rekor_upload].
+     * <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public PackageSignArgs withRekorUpload(boolean value) {
         return new PackageSignArgs(
@@ -293,29 +283,6 @@ public final class PackageSignArgs {
                 this.noCache,
                 this.signatureFormat,
                 this.key,
-                value,
-                this.noRekorUpload,
-                this.tags,
-                this.tagsFile,
-                this.identifier
-        );
-    }
-
-    /**
-     * Skip the Rekor entry [config: sigstore.{name}.rekor_upload]
-     */
-    public PackageSignArgs withNoRekorUpload(boolean value) {
-        return new PackageSignArgs(
-                this.platform,
-                this.fulcioUrl,
-                this.rekorUrl,
-                this.identityTokenFile,
-                this.identityTokenStdin,
-                this.noTty,
-                this.noCache,
-                this.signatureFormat,
-                this.key,
-                this.rekorUpload,
                 value,
                 this.tags,
                 this.tagsFile,
@@ -338,7 +305,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 java.util.List.copyOf(value),
                 this.tagsFile,
                 this.identifier
@@ -360,7 +326,6 @@ public final class PackageSignArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.tags,
                 value,
                 this.identifier
@@ -397,7 +362,7 @@ public final class PackageSignArgs {
         argv.switchFlag("no-cache", this.noCache);
         argv.flag(
                 "signature-format",
-                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat),
+                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("bundle", "simplesigning", "both")
         );
@@ -407,8 +372,8 @@ public final class PackageSignArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("rekor-upload", this.rekorUpload);
-        argv.switchFlag("no-rekor-upload", this.noRekorUpload);
+        argv.switchFlag("rekor-upload", this.rekorUpload != null && this.rekorUpload);
+        argv.switchFlag("no-rekor-upload", this.rekorUpload != null && !this.rekorUpload);
         argv.flag("tags", this.tags, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.flag(
                 "tags-file",

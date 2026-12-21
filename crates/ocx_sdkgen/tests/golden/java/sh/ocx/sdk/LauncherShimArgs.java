@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  */
 @Generated
 public final class LauncherShimArgs {
-    private final @Nullable String lazyReport;
+    private final @Nullable LazyReportChoice lazyReport;
     private final String identifier;
     private final java.util.List<String> argv;
 
@@ -23,7 +23,7 @@ public final class LauncherShimArgs {
     }
 
     private LauncherShimArgs(
-            @Nullable String lazyReport,
+            @Nullable LazyReportChoice lazyReport,
             String identifier,
             java.util.List<String> argv
     ) {
@@ -35,14 +35,14 @@ public final class LauncherShimArgs {
     /**
      * Show progress while a deferred package downloads on first use [env: OCX_LAZY_REPORT]
      */
-    public LauncherShimArgs withLazyReport(String value) {
+    public LauncherShimArgs withLazyReport(LazyReportChoice value) {
         return new LauncherShimArgs(value, this.identifier, this.argv);
     }
 
     void push(Argv argv) {
         argv.flag(
                 "lazy-report",
-                this.lazyReport == null ? java.util.List.of() : java.util.List.of(this.lazyReport),
+                this.lazyReport == null ? java.util.List.of() : java.util.List.of(this.lazyReport.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("silent", "progress")
         );

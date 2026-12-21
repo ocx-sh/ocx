@@ -13,16 +13,16 @@ import org.jspecify.annotations.Nullable;
 public final class EnvArgs {
     private final java.util.List<String> groups;
     private final java.util.List<String> env;
-    private final @Nullable String shell;
-    private final @Nullable String ci;
+    private final @Nullable ShellChoice shell;
+    private final boolean shellBare;
+    private final @Nullable CiChoice ci;
+    private final boolean ciBare;
     private final java.nio.file.@Nullable Path exportFile;
     private final @Nullable String platform;
-    private final boolean pull;
-    private final boolean noPull;
+    private final @Nullable Boolean pull;
     private final java.util.List<String> with;
-    private final @Nullable String lazyMode;
-    private final boolean pinned;
-    private final boolean noPinned;
+    private final @Nullable LazyModeChoice lazyMode;
+    private final @Nullable Boolean pinned;
     private final boolean showPatches;
 
     /**
@@ -33,15 +33,15 @@ public final class EnvArgs {
                 java.util.List.of(),
                 java.util.List.of(),
                 null,
-                null,
-                null,
+                false,
                 null,
                 false,
-                false,
+                null,
+                null,
+                null,
                 java.util.List.of(),
                 null,
-                false,
-                false,
+                null,
                 false
         );
     }
@@ -49,30 +49,30 @@ public final class EnvArgs {
     private EnvArgs(
             java.util.List<String> groups,
             java.util.List<String> env,
-            @Nullable String shell,
-            @Nullable String ci,
+            @Nullable ShellChoice shell,
+            boolean shellBare,
+            @Nullable CiChoice ci,
+            boolean ciBare,
             java.nio.file.@Nullable Path exportFile,
             @Nullable String platform,
-            boolean pull,
-            boolean noPull,
+            @Nullable Boolean pull,
             java.util.List<String> with,
-            @Nullable String lazyMode,
-            boolean pinned,
-            boolean noPinned,
+            @Nullable LazyModeChoice lazyMode,
+            @Nullable Boolean pinned,
             boolean showPatches
     ) {
         this.groups = groups;
         this.env = env;
         this.shell = shell;
+        this.shellBare = shellBare;
         this.ci = ci;
+        this.ciBare = ciBare;
         this.exportFile = exportFile;
         this.platform = platform;
         this.pull = pull;
-        this.noPull = noPull;
         this.with = with;
         this.lazyMode = lazyMode;
         this.pinned = pinned;
-        this.noPinned = noPinned;
         this.showPatches = showPatches;
     }
 
@@ -84,15 +84,15 @@ public final class EnvArgs {
                 java.util.List.copyOf(value),
                 this.env,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.platform,
                 this.pull,
-                this.noPull,
                 this.with,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.showPatches
         );
     }
@@ -106,15 +106,15 @@ public final class EnvArgs {
                 this.groups,
                 java.util.List.copyOf(value),
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.platform,
                 this.pull,
-                this.noPull,
                 this.with,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.showPatches
         );
     }
@@ -123,20 +123,43 @@ public final class EnvArgs {
      * Target shell for eval-safe export lines. A bare <code>--shell</code> autodetects it from
      * <code>$SHELL</code> or the parent process and exits 64 when undetectable
      */
-    public EnvArgs withShell(String value) {
+    public EnvArgs withShell(ShellChoice value) {
         return new EnvArgs(
                 this.groups,
                 this.env,
                 value,
+                false,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.platform,
                 this.pull,
-                this.noPull,
                 this.with,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
+                this.showPatches
+        );
+    }
+
+    /**
+     * Passes <code>--shell</code> with no value, replacing any value set before. Target shell for
+     * eval-safe export lines. A bare <code>--shell</code> autodetects it from <code>$SHELL</code>
+     * or the parent process and exits 64 when undetectable.
+     */
+    public EnvArgs withShell() {
+        return new EnvArgs(
+                this.groups,
+                this.env,
+                null,
+                true,
+                this.ci,
+                this.ciBare,
+                this.exportFile,
+                this.platform,
+                this.pull,
+                this.with,
+                this.lazyMode,
+                this.pinned,
                 this.showPatches
         );
     }
@@ -145,20 +168,43 @@ public final class EnvArgs {
      * Write the composed environment into a CI system's persistence channel. Bare <code>--ci</code>
      * autodetects the provider and exits 64 when none is found
      */
-    public EnvArgs withCi(String value) {
+    public EnvArgs withCi(CiChoice value) {
         return new EnvArgs(
                 this.groups,
                 this.env,
                 this.shell,
+                this.shellBare,
                 value,
+                false,
                 this.exportFile,
                 this.platform,
                 this.pull,
-                this.noPull,
                 this.with,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
+                this.showPatches
+        );
+    }
+
+    /**
+     * Passes <code>--ci</code> with no value, replacing any value set before. Write the composed
+     * environment into a CI system's persistence channel. Bare <code>--ci</code> autodetects the
+     * provider and exits 64 when none is found.
+     */
+    public EnvArgs withCi() {
+        return new EnvArgs(
+                this.groups,
+                this.env,
+                this.shell,
+                this.shellBare,
+                null,
+                true,
+                this.exportFile,
+                this.platform,
+                this.pull,
+                this.with,
+                this.lazyMode,
+                this.pinned,
                 this.showPatches
         );
     }
@@ -171,15 +217,15 @@ public final class EnvArgs {
                 this.groups,
                 this.env,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 value,
                 this.platform,
                 this.pull,
-                this.noPull,
                 this.with,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.showPatches
         );
     }
@@ -192,58 +238,40 @@ public final class EnvArgs {
                 this.groups,
                 this.env,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 value,
                 this.pull,
-                this.noPull,
                 this.with,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.showPatches
         );
     }
 
     /**
-     * Materialize resolved packages into the object store, installing on a local miss
+     * Materialize resolved packages into the object store, installing on a local miss.
+     * <code>true</code> passes <code>--pull</code>. <code>false</code> passes
+     * <code>--no-pull</code>. Skip materialization; resolve against local state only.
+     * Materialization is deferred to <code>ocx pull</code> or the first <code>ocx exec</code> /
+     * direnv hit. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public EnvArgs withPull(boolean value) {
         return new EnvArgs(
                 this.groups,
                 this.env,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.platform,
-                value,
-                this.noPull,
-                this.with,
-                this.lazyMode,
-                this.pinned,
-                this.noPinned,
-                this.showPatches
-        );
-    }
-
-    /**
-     * Skip materialization; resolve against local state only. Materialization is deferred to
-     * <code>ocx pull</code> or the first <code>ocx exec</code> / direnv hit
-     */
-    public EnvArgs withNoPull(boolean value) {
-        return new EnvArgs(
-                this.groups,
-                this.env,
-                this.shell,
-                this.ci,
-                this.exportFile,
-                this.platform,
-                this.pull,
                 value,
                 this.with,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.showPatches
         );
     }
@@ -256,15 +284,15 @@ public final class EnvArgs {
                 this.groups,
                 this.env,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.platform,
                 this.pull,
-                this.noPull,
                 java.util.List.copyOf(value),
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 this.showPatches
         );
     }
@@ -272,61 +300,43 @@ public final class EnvArgs {
     /**
      * Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]
      */
-    public EnvArgs withLazyMode(String value) {
+    public EnvArgs withLazyMode(LazyModeChoice value) {
         return new EnvArgs(
                 this.groups,
                 this.env,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.platform,
                 this.pull,
-                this.noPull,
                 this.with,
                 value,
                 this.pinned,
-                this.noPinned,
                 this.showPatches
         );
     }
 
     /**
-     * Compose digest paths instead of the toolchain links
+     * Compose digest paths instead of the toolchain links. <code>true</code> passes
+     * <code>--pinned</code>. <code>false</code> passes <code>--no-pinned</code>. Compose through
+     * the toolchain links instead of digest paths. <code>unset</code> passes neither flag and
+     * leaves the choice to ocx.
      */
     public EnvArgs withPinned(boolean value) {
         return new EnvArgs(
                 this.groups,
                 this.env,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.platform,
                 this.pull,
-                this.noPull,
                 this.with,
                 this.lazyMode,
-                value,
-                this.noPinned,
-                this.showPatches
-        );
-    }
-
-    /**
-     * Compose through the toolchain links instead of digest paths
-     */
-    public EnvArgs withNoPinned(boolean value) {
-        return new EnvArgs(
-                this.groups,
-                this.env,
-                this.shell,
-                this.ci,
-                this.exportFile,
-                this.platform,
-                this.pull,
-                this.noPull,
-                this.with,
-                this.lazyMode,
-                this.pinned,
                 value,
                 this.showPatches
         );
@@ -340,15 +350,15 @@ public final class EnvArgs {
                 this.groups,
                 this.env,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.platform,
                 this.pull,
-                this.noPull,
                 this.with,
                 this.lazyMode,
                 this.pinned,
-                this.noPinned,
                 value
         );
     }
@@ -356,15 +366,17 @@ public final class EnvArgs {
     void push(Argv argv) {
         argv.flag("group", this.groups, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.flag("env", this.env, Argv.Presence.OPTIONAL, java.util.List.of());
+        argv.switchFlag("shell", this.shellBare);
         argv.flag(
                 "shell",
-                this.shell == null ? java.util.List.of() : java.util.List.of(this.shell),
+                this.shell == null ? java.util.List.of() : java.util.List.of(this.shell.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("ash", "ksh", "dash", "bash", "elvish", "fish", "batch", "powershell", "zsh", "nushell")
         );
+        argv.switchFlag("ci", this.ciBare);
         argv.flag(
                 "ci",
-                this.ci == null ? java.util.List.of() : java.util.List.of(this.ci),
+                this.ci == null ? java.util.List.of() : java.util.List.of(this.ci.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("github", "gitlab")
         );
@@ -380,17 +392,17 @@ public final class EnvArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("pull", this.pull);
-        argv.switchFlag("no-pull", this.noPull);
+        argv.switchFlag("pull", this.pull != null && this.pull);
+        argv.switchFlag("no-pull", this.pull != null && !this.pull);
         argv.flag("with", this.with, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.flag(
                 "lazy-mode",
-                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode),
+                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("never", "always")
         );
-        argv.switchFlag("pinned", this.pinned);
-        argv.switchFlag("no-pinned", this.noPinned);
+        argv.switchFlag("pinned", this.pinned != null && this.pinned);
+        argv.switchFlag("no-pinned", this.pinned != null && !this.pinned);
         argv.switchFlag("show-patches", this.showPatches);
     }
 
