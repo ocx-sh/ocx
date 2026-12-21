@@ -26,7 +26,7 @@ runs:
   using: composite
   steps:
     - name: Install Rust Toolchain
-      uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       with:
         toolchain: stable
         targets: ${{ inputs.target }}
@@ -39,7 +39,7 @@ runs:
         TARGET: ${{ inputs.target }}
       run: rustup target add "$TARGET"
     - name: Rust Cache
-      uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         save-if: ${{ github.ref == 'refs/heads/main' }}
     # Compile cache in front of the shared Garage store; the calling job sets
@@ -57,7 +57,7 @@ runs:
       uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
     - name: Install cargo-zigbuild
       if: ${{ inputs.use_zigbuild == 'true' }}
-      uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+      uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
       with:
         tool: cargo-zigbuild
     - name: Build (cargo)

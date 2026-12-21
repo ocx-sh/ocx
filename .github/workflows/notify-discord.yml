@@ -55,7 +55,7 @@ jobs:
       # --- PR opened ---
       - name: PR opened
         if: github.event_name == 'pull_request' && github.event.action == 'opened' && env.DISCORD_WEBHOOK != ''
-        uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1.16.0
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
           status: "success"
@@ -70,7 +70,7 @@ jobs:
       # --- PR merged ---
       - name: PR merged
         if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged && env.DISCORD_WEBHOOK != ''
-        uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1.16.0
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
           status: "success"
@@ -88,7 +88,7 @@ jobs:
       # --- Release published ---
       - name: Release published
         if: github.event_name == 'release' && env.DISCORD_WEBHOOK != ''
-        uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1.16.0
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
           status: "success"
@@ -103,7 +103,7 @@ jobs:
       # --- Workflow failure ---
       - name: Workflow failed
         if: github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out') && env.DISCORD_WEBHOOK != ''
-        uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1.16.0
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
           status: "failure"
@@ -120,7 +120,7 @@ jobs:
           github.event.deployment_status.state == 'success' &&
           github.event.deployment.environment == 'ocx.sh' &&
           env.DISCORD_WEBHOOK != ''
-        uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1.16.0
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
           status: "success"
