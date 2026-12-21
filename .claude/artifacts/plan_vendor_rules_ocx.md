@@ -104,7 +104,7 @@ table is the coverage join: every ID → the pipeline that implements it → the
 | C-003 | `--manifest-only` writes one file, no layer GET | P7 | P8 (V-19, V-38) |
 | C-004 | manifest-only equals full minus `content`/`tree` | P7 | P8 (V-19) |
 | C-005 | environments equal `ocx env` after token replacement | P4, P7 | P8 (V-20) |
-| C-006 | patches never reach environments | P4 | P8 (V-20b) |
+| C-006 | patches reach environments on opt-in only (amended 2026-12-20, #822; was: never) | P4 | P8 (V-20b) |
 | C-007 | files and links equal installed `content/`; links contained | P3, P7 | P8 (V-21, V-69) |
 | C-008 | normalised modes and mtimes; host-independent bytes | P3 | P8 (V-09 ocx half, V-46, V-70) |
 | C-009 | staged publish, failure leaves `DIR` as it was | P3, P7 | P3 unit, P8 (V-67) |
@@ -472,7 +472,7 @@ Specify (red) → Implement (green), narrowest test per § Worker rules, its own
 1. `PathLane::Vendor`, `ComposePaths::vendor(token_root)`: install paths rooted at `@VENDOR_DIR@/packages/…`, no filesystem touch, no
    shim slot; `:native` separator renders the target platform's; template resolver accepts the token root (`resolver.rs`). Units: token
    paths, Windows separator for a Windows target from a Linux host (V-46 unit; control = the host separator passed in).
-2. Patches off in the vendor lane (C-006): `resolve.rs` passes no patch set when the lane is `Vendor`. Unit: a matching patch rule leaves
+2. Patches off in the vendor lane unless the run opts in (C-006 (amended 2026-12-20, #822)): `resolve.rs` passes no patch set when the lane is `Vendor`. Unit: a matching patch rule leaves
    the item list unchanged. Commit `feat: environments compose against the vendor directory token`.
 
 ### P5 — the direct launcher (mark `hard`)
