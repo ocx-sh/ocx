@@ -4974,6 +4974,10 @@ pub struct PackageVendorArgs {
     symlink_mode: Option<String>,
     /// Mode for hard links; overrides `--link-mode`
     hardlink_mode: Option<String>,
+    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]
+    vendor_patches: bool,
+    /// Write the packages as published, without site patches
+    no_vendor_patches: bool,
     /// Packages to vendor, as `registry/repository:tag` or `registry/repository@sha256:<hex>`
     packages: Vec<String>,
 }
@@ -4989,6 +4993,8 @@ impl PackageVendorArgs {
             link_mode: None,
             symlink_mode: None,
             hardlink_mode: None,
+            vendor_patches: false,
+            no_vendor_patches: false,
             packages: packages.into_iter().map(Into::into).collect(),
         }
     }
@@ -5028,6 +5034,20 @@ impl PackageVendorArgs {
         self
     }
 
+    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]
+    #[must_use]
+    pub fn with_vendor_patches(mut self, value: bool) -> Self {
+        self.vendor_patches = value;
+        self
+    }
+
+    /// Write the packages as published, without site patches
+    #[must_use]
+    pub fn with_no_vendor_patches(mut self, value: bool) -> Self {
+        self.no_vendor_patches = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -5051,6 +5071,8 @@ impl PackageVendorArgs {
             Presence::Optional,
             &["keep", "copy", "skip"],
         );
+        argv.switch("vendor-patches", self.vendor_patches);
+        argv.switch("no-vendor-patches", self.no_vendor_patches);
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -6688,6 +6710,10 @@ pub struct VendorArgs {
     symlink_mode: Option<String>,
     /// Mode for hard links; overrides `--link-mode`
     hardlink_mode: Option<String>,
+    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]
+    vendor_patches: bool,
+    /// Write the packages as published, without site patches
+    no_vendor_patches: bool,
     /// Tool names to vendor; every tool of the selected groups when omitted
     names: Vec<String>,
 }
@@ -6704,6 +6730,8 @@ impl VendorArgs {
             link_mode: None,
             symlink_mode: None,
             hardlink_mode: None,
+            vendor_patches: false,
+            no_vendor_patches: false,
             names: Vec::new(),
         }
     }
@@ -6750,6 +6778,20 @@ impl VendorArgs {
         self
     }
 
+    /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]
+    #[must_use]
+    pub fn with_vendor_patches(mut self, value: bool) -> Self {
+        self.vendor_patches = value;
+        self
+    }
+
+    /// Write the packages as published, without site patches
+    #[must_use]
+    pub fn with_no_vendor_patches(mut self, value: bool) -> Self {
+        self.no_vendor_patches = value;
+        self
+    }
+
     /// Tool names to vendor; every tool of the selected groups when omitted
     #[must_use]
     pub fn with_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
@@ -6781,6 +6823,8 @@ impl VendorArgs {
             Presence::Optional,
             &["keep", "copy", "skip"],
         );
+        argv.switch("vendor-patches", self.vendor_patches);
+        argv.switch("no-vendor-patches", self.no_vendor_patches);
         argv.positional("names", &self.names, Presence::Optional, Hyphen::Refuse);
     }
 }

@@ -2276,15 +2276,15 @@ mod tests {
     }
 
     #[test]
-    fn public_env_has_57_constants() {
+    fn public_env_has_58_constants() {
         let ir = contract_ir();
         let env = emitted("env.py");
-        assert_eq!(ir.env.len(), 57);
+        assert_eq!(ir.env.len(), 58);
         let constants = env
             .lines()
             .filter(|line| line.contains(": Final = EnvName(") || line.contains(": Final = EnvPattern("))
             .count();
-        assert_eq!(constants, 57);
+        assert_eq!(constants, 58);
         assert!(env.contains("OCX_AUTH_REGISTRY_TOKEN: Final = EnvPattern(\"OCX_AUTH_{REGISTRY}_TOKEN\")"));
     }
 

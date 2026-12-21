@@ -3,7 +3,7 @@
 
 //! `ocx vendor` and `ocx package vendor`: write a relocatable directory of packages, launchers and a manifest.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,12 +28,14 @@ use ocx_store::file_structure::{PackageKey, StagedTree, VendorLayout, normalise_
 use ocx_util::fs::path::RelativePath;
 use ocx_util::fs::{EmptyOrAbsentError, ensure_empty_or_absent};
 
-use super::closure::ClosureNode;
+use super::closure::{ClosureEdge, ClosureNode};
+use super::common::load_object_data;
 use super::inspect::{InspectOptions, InspectResult};
 use super::pull::{SetupGroups, VendorTarget, setup_vendored};
 use super::toolchain_names::{NotEnumerablePolicy, exposed_names, fold_case_insensitive, is_record_name};
 use crate::PackageManager;
-use crate::composer::VendorComposition;
+use crate::composer::{VendorComposition, VendorPatchSet};
+use crate::concurrency::Concurrency;
 use crate::error::{PackageError, PackageErrorKind};
 
 /// What to vendor.
@@ -65,6 +67,20 @@ pub struct VendorRequest {
     pub manifest_only: bool,
     /// How each kind of link is written; ignored under `manifest_only`.
     pub link_modes: LinkModes,
+    /// Whether the site patches that match the selection are written into the directory.
+    pub patches: VendorPatches,
+}
+
+/// Whether a vendor run bakes the matching site patches into its directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VendorPatches {
+    /// The packages as published; the bytes a run without the switch writes.
+    Off,
+    /// Packages plus the companions the patch configuration matches to them.
+    Baked {
+        /// Repositories (`registry/repository`) a project opted out of patching, as `ocx exec` skips them.
+        no_patches: BTreeSet<String>,
+    },
 }
 
 /// Whether the run wrote package content.
@@ -182,6 +198,10 @@ struct Selection {
     closures: ClosureSet,
     /// The vendored name of every package of the run, built once so every path writer agrees.
     keys: BTreeMap<Digest, PackageKey>,
+    /// The companions the patch configuration matched; `None` unless the run bakes patches and writes content.
+    patches: Option<VendorPatchSet>,
+    /// Per package with an entry-point directory, its companions on the private surface; empty without `patches`.
+    entry_patches: Vec<EntryPatches>,
     /// One inspect entry per root, as `ocx inspect --resolve --closure` builds it.
     reports: Vec<PackageInspect>,
 }
@@ -192,8 +212,29 @@ impl std::fmt::Debug for Selection {
         f.debug_struct("Selection")
             .field("closures", &self.closures)
             .field("keys", &self.keys)
+            .field("patches", &self.patches)
+            .field("entry_patches", &self.entry_patches)
             .finish_non_exhaustive()
     }
+}
+
+impl Selection {
+    /// Every patch set of the run: the launchers' first, then each entry point's.
+    fn patch_sets(&self) -> impl Iterator<Item = &VendorPatchSet> {
+        self.patches
+            .iter()
+            .chain(self.entry_patches.iter().map(|entry| &entry.set))
+    }
+}
+
+/// What `ocx launcher exec` composes for the entry points of one package: the package as its own root, and the
+/// companions its private surface matches.
+#[derive(Debug)]
+struct EntryPatches {
+    /// The package without its advisory tag.
+    key: PinnedPackageRef,
+    root: Arc<InstallInfo>,
+    set: VendorPatchSet,
 }
 
 /// The nodes of several closures laid end to end, as `toolchain_surface` merges them, and where each root's own run sits.
@@ -261,13 +302,139 @@ async fn select(manager: &PackageManager, request: &VendorRequest) -> Result<Sel
             .collect(),
     };
     let (closures, reports) = read_closures(manager, picked, &request.platform).await?;
-    verify_selection(manager, &closures).await?;
-    let keys = package_keys_of(&closures.surface)?;
+    let verified = verify_selection(manager, &closures).await?;
+    let (patches, entry_patches) = match &request.patches {
+        // `--manifest-only` writes no content, so it has no companion to place and fetches none.
+        VendorPatches::Baked { no_patches } if !request.manifest_only => {
+            let (patches, entry_patches) = resolve_patches(manager, &closures, no_patches, &request.platform).await?;
+            let sets = std::iter::once(&patches).chain(entry_patches.iter().map(|entry| &entry.set));
+            verify_patches(manager, verified, sets).await?;
+            (Some(patches), entry_patches)
+        }
+        _ => (None, Vec::new()),
+    };
+    let sets = patches.iter().chain(entry_patches.iter().map(|entry| &entry.set));
+    let keys = package_keys_of(&closures.surface, sets)?;
     Ok(Selection {
         closures,
         keys,
+        patches,
+        entry_patches,
         reports,
     })
+}
+
+/// The companions the patch configuration matches to the selection, installed, before any key exists: the set of
+/// the launchers in `l/`, and one per package whose entry points get a launcher.
+///
+/// Every rule or companion that cannot be applied fails the run: a vendored tree never evaluates a rule when it runs.
+async fn resolve_patches(
+    manager: &PackageManager,
+    closures: &ClosureSet,
+    no_patches: &BTreeSet<String>,
+    platform: &Platform,
+) -> Result<(VendorPatchSet, Vec<EntryPatches>), VendorError> {
+    // A vendor run pulls no package, so nothing else has read the descriptors of its roots into the store.
+    let requested: Vec<PackageRef> = closures.roots.iter().map(|root| root.requested.clone()).collect();
+    manager
+        .discover_vendor_patches(&requested, no_patches, platform, Concurrency::cores())
+        .await
+        .map_err(VendorError::Package)?;
+    let roots = compose_roots_of(manager, closures).await?;
+    // Names the packages the patch set must be matched against; the final keys also cover the companions.
+    let base_keys = package_keys_of(&closures.surface, std::iter::empty())?;
+    // Boxed: the patch-set future is large, and unboxed it overflows the compiler's layout depth in callers' tests.
+    let launchers = Box::pin(manager.resolve_vendor_patches(&roots, base_keys, no_patches, platform))
+        .await
+        .map_err(VendorError::Package)?;
+    let entries = resolve_entrypoint_patches(manager, closures, &roots, &launchers, no_patches, platform).await?;
+    Ok((launchers, entries))
+}
+
+/// The patch set of each package that gets entry-point launchers: those of the closure, and those a companion's
+/// dependencies put on `PATH`. A set can name more such packages, so the walk runs until none is new.
+async fn resolve_entrypoint_patches(
+    manager: &PackageManager,
+    closures: &ClosureSet,
+    roots: &[Arc<InstallInfo>],
+    launchers: &VendorPatchSet,
+    no_patches: &BTreeSet<String>,
+    platform: &Platform,
+) -> Result<Vec<EntryPatches>, VendorError> {
+    // Without a launcher blob no `e/` directory is written.
+    if ocx_store::shim::blob_for(platform).is_none() {
+        return Ok(Vec::new());
+    }
+    let mut pending: Vec<(PinnedPackageRef, Option<&ClosureNode>)> = closures
+        .surface
+        .iter()
+        .filter(|node| !node.entrypoints.is_empty())
+        .map(|node| (node.identifier.strip_advisory(), Some(node)))
+        .collect();
+    let keys = package_keys_of(&closures.surface, [launchers])?;
+    let composition = manager
+        .compose_vendor(roots, keys, Some(launchers))
+        .await
+        .map_err(VendorError::Package)?;
+    queue_entrypoint_packages(&mut pending, &composition);
+    let mut done: Vec<EntryPatches> = Vec::new();
+    while let Some((key, node)) = pending.get(done.len()).cloned() {
+        let root = match node {
+            Some(node) => entrypoint_root(manager, roots, node, platform).await?,
+            None => installed_root(manager, &key).await?,
+        };
+        let known = std::iter::once(launchers).chain(done.iter().map(|entry| &entry.set));
+        let set = Box::pin(manager.resolve_vendor_entrypoint_patches(
+            &root,
+            package_keys_of(&closures.surface, known)?,
+            no_patches,
+            platform,
+        ))
+        .await
+        .map_err(VendorError::Package)?;
+        let known = std::iter::once(launchers)
+            .chain(done.iter().map(|entry| &entry.set))
+            .chain([&set]);
+        let composition = manager
+            .compose_vendor_entrypoint(&root, package_keys_of(&closures.surface, known)?, Some(&set))
+            .await
+            .map_err(VendorError::Package)?;
+        queue_entrypoint_packages(&mut pending, &composition);
+        done.push(EntryPatches { key, root, set });
+    }
+    Ok(done)
+}
+
+/// Adds the packages whose entry-point directory `composition` puts on `PATH` to `pending`, once each.
+fn queue_entrypoint_packages(
+    pending: &mut Vec<(PinnedPackageRef, Option<&ClosureNode>)>,
+    composition: &VendorComposition,
+) {
+    for identifier in &composition.entrypoint_packages {
+        let key = identifier.strip_advisory();
+        if !pending.iter().any(|(known, _)| *known == key) {
+            pending.push((key, None));
+        }
+    }
+}
+
+/// `identifier` as the root `ocx launcher exec` composes for it: a package a companion's install left in the store.
+async fn installed_root(
+    manager: &PackageManager,
+    identifier: &PinnedPackageRef,
+) -> Result<Arc<InstallInfo>, VendorError> {
+    let store = &manager.file_structure().packages;
+    let (metadata, resolved) = load_object_data(store, &store.content(identifier))
+        .await
+        .map_err(VendorError::Package)?;
+    Ok(Arc::new(InstallInfo::new(
+        identifier.clone(),
+        metadata,
+        resolved,
+        ocx_store::file_structure::PackageDir {
+            dir: store.path(identifier),
+        },
+    )))
 }
 
 /// Resolves every pick for `platform` and reads its closure from config blobs alone, with each pick's inspect entry.
@@ -327,10 +494,8 @@ fn no_resolved_closure(requested: &PackageRef) -> VendorError {
 /// The trust checks an install runs before it fetches a layer, once per package of the closure.
 ///
 /// Sequential: a closure is a handful of packages and the first refusal must be the same one on every run.
-async fn verify_selection(manager: &PackageManager, closures: &ClosureSet) -> Result<(), VendorError> {
-    // `--index DIR` is a read-only input: a vendor run never grows it.
-    let manager = &manager.read_only_view();
-    let mut verified: Vec<(PinnedPackageRef, bool)> = Vec::new();
+async fn verify_selection(manager: &PackageManager, closures: &ClosureSet) -> Result<Verified, VendorError> {
+    let mut verified = Verified::default();
     for root in &closures.roots {
         for node in closures.nodes(root) {
             // The request that named a root decides which declaration its publisher round reads; a dependency is pinned.
@@ -339,19 +504,60 @@ async fn verify_selection(manager: &PackageManager, closures: &ClosureSet) -> Re
             } else {
                 node.identifier.as_identifier()
             };
-            // A pinned sighting runs a weaker round than a tagged one, so it never stands in for a tagged sighting.
-            let leaf = (node.identifier.strip_advisory(), requested.digest().is_some());
-            if verified.contains(&leaf) {
-                continue;
-            }
-            manager
-                .maybe_auto_verify_requested(node.identifier.as_identifier(), requested)
-                .await
-                .map_err(|kind| failed(node.identifier.as_identifier(), kind))?;
-            verified.push(leaf);
+            verified.check(manager, &node.identifier, requested).await?;
         }
     }
+    Ok(verified)
+}
+
+/// The same checks for what a patch set adds: each companion under the request its rule names, and each package of
+/// its closure as pinned.
+///
+/// A fetched companion passed them inside its pull; one found in the store did not, and a tree that is distributed
+/// must not hold a package its policy would refuse.
+async fn verify_patches<'a>(
+    manager: &PackageManager,
+    mut verified: Verified,
+    sets: impl IntoIterator<Item = &'a VendorPatchSet>,
+) -> Result<(), VendorError> {
+    for companion in sets.into_iter().flat_map(VendorPatchSet::companions) {
+        for identifier in &companion.closure {
+            verified.check(manager, identifier, identifier.as_identifier()).await?;
+        }
+        verified
+            .check(manager, companion.install.identifier(), &companion.identifier)
+            .await?;
+    }
     Ok(())
+}
+
+/// The packages a run has verified, so none is checked twice.
+#[derive(Default)]
+struct Verified {
+    /// A pinned sighting runs a weaker round than a tagged one, so it never stands in for a tagged sighting.
+    seen: Vec<(PinnedPackageRef, bool)>,
+}
+
+impl Verified {
+    async fn check(
+        &mut self,
+        manager: &PackageManager,
+        identifier: &PinnedPackageRef,
+        requested: &PackageRef,
+    ) -> Result<(), VendorError> {
+        let leaf = (identifier.strip_advisory(), requested.digest().is_some());
+        if self.seen.contains(&leaf) {
+            return Ok(());
+        }
+        // `--index DIR` is a read-only input: a vendor run never grows it.
+        manager
+            .read_only_view()
+            .maybe_auto_verify_requested(identifier.as_identifier(), requested)
+            .await
+            .map_err(|kind| failed(identifier.as_identifier(), kind))?;
+        self.seen.push(leaf);
+        Ok(())
+    }
 }
 
 /// A selection-half failure of `identifier`, classified by its own kind.
@@ -527,13 +733,21 @@ async fn entrypoint_root(
     closure_root_of(manager, set.nodes(root), &root.pinned, &requested).await
 }
 
-/// The vendored name of every package in `surface`.
+/// The vendored name of every package in `surface` and in the companions every set of `patches` adds.
 ///
 /// # Errors
 ///
 /// [`VendorError::PathUnrepresentable`] when two packages of the run share a name.
-fn package_keys_of(surface: &[ClosureNode]) -> Result<BTreeMap<Digest, PackageKey>, VendorError> {
-    let digests: Vec<Digest> = surface.iter().map(|node| node.identifier.digest()).collect();
+fn package_keys_of<'a>(
+    surface: &[ClosureNode],
+    patches: impl IntoIterator<Item = &'a VendorPatchSet>,
+) -> Result<BTreeMap<Digest, PackageKey>, VendorError> {
+    // One deduplicated set: a companion the base holds, or two packages share, is one package.
+    let digests: BTreeSet<Digest> = surface
+        .iter()
+        .map(|node| node.identifier.digest())
+        .chain(patches.into_iter().flat_map(VendorPatchSet::digests))
+        .collect();
     VendorLayout::package_keys(&digests).map_err(|clash| VendorError::PathUnrepresentable {
         path: format!(
             "packages {} and {} share one vendored directory name",
@@ -646,20 +860,34 @@ async fn write_content(
     let groups = SetupGroups::new();
     let has_blob = ocx_store::shim::blob_for(platform).is_some();
 
-    // Every package once, keyed by digest, which is also the order the manifest lists them in.
-    let mut nodes: BTreeMap<String, &ClosureNode> = BTreeMap::new();
+    // Every package once, keyed by digest, which is also the order the manifest lists them in. A package the base
+    // closure holds keeps its place there; one only a companion brings has entry points when `ocx exec` puts them
+    // on `PATH`.
+    let mut placements: BTreeMap<String, (&PinnedPackageRef, bool)> = BTreeMap::new();
     for node in &selection.closures.surface {
-        nodes.entry(node.identifier.digest().to_string()).or_insert(node);
+        placements
+            .entry(node.identifier.digest().to_string())
+            .or_insert((&node.identifier, !node.entrypoints.is_empty()));
     }
-    tree.packages = futures::stream::iter(nodes.into_values())
-        .map(|node| {
-            let key = key_of(&selection.keys, &node.identifier.digest())?;
+    for identifier in selection.patch_sets().flat_map(patch_packages) {
+        let has_entrypoints = selection
+            .entry_patches
+            .iter()
+            .any(|entry| entry.key == identifier.strip_advisory());
+        placements
+            .entry(identifier.digest().to_string())
+            .or_insert((identifier, has_entrypoints));
+    }
+    tree.packages = futures::stream::iter(placements.into_values())
+        .map(|(identifier, has_entrypoints)| {
+            let key = key_of(&selection.keys, &identifier.digest())?;
             Ok::<_, VendorError>(place_package(
                 manager,
                 platform,
                 &layout,
                 groups.clone(),
-                node,
+                identifier,
+                has_entrypoints,
                 key,
                 request.link_modes,
                 has_blob,
@@ -668,6 +896,7 @@ async fn write_content(
         .try_buffered(PULL_CONCURRENCY)
         .try_collect()
         .await?;
+    record_applied_patches(&mut tree.packages, selection.patch_sets())?;
 
     let writes_launchers =
         !tree.launchers.is_empty() || tree.packages.iter().any(|package| package.entrypoints_dir.is_some());
@@ -675,6 +904,44 @@ async fn write_content(
         write_launchers(manager, request, selection, tree, &layout).await?;
     }
     Ok(())
+}
+
+/// Lists on each package a companion was matched to, in match order, the companion as the package it is; a companion
+/// matched on more than one surface is listed once.
+fn record_applied_patches<'a>(
+    packages: &mut [VendorPackage],
+    sets: impl IntoIterator<Item = &'a VendorPatchSet>,
+) -> Result<(), VendorError> {
+    for patches in sets {
+        for (matched, indices) in &patches.bases {
+            let Some(row) = packages
+                .iter_mut()
+                .find(|row| *row.identity.digest() == matched.digest())
+            else {
+                // The run placed every package a patch set names; a missing row is a fault of the run itself.
+                return Err(VendorError::Package(crate::Error::InternalPathInvalid(PathBuf::from(
+                    matched.to_string(),
+                ))));
+            };
+            for &index in indices {
+                let companion = PinnedIdentity::from_pinned(patches.companions[index].install.identifier());
+                if !row.patches.contains(&companion) {
+                    row.patches.push(companion);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every package the companions of `patches` bring, each companion's closure before the companion, repeats included.
+fn patch_packages(patches: &VendorPatchSet) -> impl Iterator<Item = &PinnedPackageRef> {
+    patches.companions().iter().flat_map(|companion| {
+        companion
+            .closure
+            .iter()
+            .chain(std::iter::once(companion.install.identifier()))
+    })
 }
 
 /// Pulls one package into the staging tree and lists what landed.
@@ -687,14 +954,15 @@ async fn place_package(
     platform: &Platform,
     layout: &VendorLayout,
     groups: SetupGroups,
-    node: &ClosureNode,
+    identifier: &PinnedPackageRef,
+    has_entrypoints: bool,
     key: &PackageKey,
     link_modes: LinkModes,
     has_blob: bool,
 ) -> Result<VendorPackage, VendorError> {
     // `--index DIR` is a read-only input: a vendor run never grows it.
     let manager = &manager.read_only_view().with_reported_chain_sizes();
-    let requested: PackageRef = node.identifier.clone().into();
+    let requested: PackageRef = identifier.clone().into();
     let resolved = manager.resolve(&requested, platform.clone()).await.map_err(|kind| {
         VendorError::Package(crate::Error::InstallFailed(vec![PackageError::new(
             requested.clone(),
@@ -720,15 +988,16 @@ async fn place_package(
         .collect();
     hardlinks.sort_by(|a, b| a.paths.cmp(&b.paths));
     Ok(VendorPackage {
-        identity: PinnedIdentity::from_pinned(&node.identifier),
+        identity: PinnedIdentity::from_pinned(identifier),
         package_dir: relative(&VendorLayout::relative_package_dir(key))?,
         content_dir: relative(&VendorLayout::relative_content_dir(key))?,
         // Entry-point launchers need a blob; without one `e/` is never written.
-        entrypoints_dir: (has_blob && !node.entrypoints.is_empty())
+        entrypoints_dir: (has_blob && has_entrypoints)
             .then(|| relative(&VendorLayout::relative_entrypoint_dir(key)))
             .transpose()?,
         symlinks,
         hardlinks,
+        patches: Vec::new(),
     })
 }
 
@@ -752,15 +1021,16 @@ async fn write_launchers(
         platform: &request.platform,
         platform_object: platform_object(&request.platform)?,
         roots: compose_roots_of(manager, &selection.closures).await?,
+        patch_packages: patch_package_rows(manager, selection).await?,
         blob,
         windows: is_windows(&request.platform),
     };
 
     let composition = manager
-        .compose_vendor(&writer.roots, selection.keys.clone())
+        .compose_vendor(&writer.roots, selection.keys.clone(), selection.patches.as_ref())
         .await
         .map_err(VendorError::Package)?;
-    let base = writer.base(composition)?;
+    let base = writer.base(composition, selection.patches.as_ref())?;
     let names: Vec<&str> = tree.launchers.iter().map(|launcher| launcher.name.as_str()).collect();
     let bin = layout.resolve(VendorLayout::relative_launcher_dir());
     super::render_toolchain::render_direct_bin(&bin, &names, blob, writer.windows, &|name| {
@@ -795,8 +1065,64 @@ struct RecordWriter<'a> {
     platform: &'a Platform,
     platform_object: serde_json::Map<String, serde_json::Value>,
     roots: Vec<Arc<InstallInfo>>,
+    /// The packages only a companion brings, with the edges of each; empty without a patch set.
+    patch_packages: Vec<PatchPackage>,
     blob: &'a [u8],
     windows: bool,
+}
+
+/// A package a site patch adds to a launcher record: placed and listed, never a launcher.
+struct PatchPackage {
+    /// `identifier` without its advisory tag.
+    key: PinnedPackageRef,
+    identifier: PinnedPackageRef,
+    dependencies: Vec<ClosureEdge>,
+    /// The names its entry points declare.
+    entrypoints: Vec<String>,
+}
+
+/// Each package the run's patch sets bring once, in the order [`patch_packages`] yields them, with its declared edges.
+///
+/// Read from the package directory the companion's install left in the store, as the composer reads a dependency.
+async fn patch_package_rows(manager: &PackageManager, selection: &Selection) -> Result<Vec<PatchPackage>, VendorError> {
+    let store = &manager.file_structure().packages;
+    let mut rows: Vec<PatchPackage> = Vec::new();
+    for identifier in selection.patch_sets().flat_map(patch_packages) {
+        let key = identifier.strip_advisory();
+        if rows.iter().any(|known| known.key == key) {
+            continue;
+        }
+        let (metadata, resolved) = load_object_data(store, &store.content(identifier))
+            .await
+            .map_err(VendorError::Package)?;
+        let installed = resolved.by_repository();
+        let dependencies = metadata
+            .dependencies()
+            .iter()
+            .map(|declared| {
+                let repository = ocx_oci::Repository::from(declared.identifier.as_identifier());
+                ClosureEdge {
+                    identifier: installed
+                        .get(&repository)
+                        .copied()
+                        .unwrap_or(&declared.identifier)
+                        .clone(),
+                    visibility: declared.visibility,
+                    name: declared.name(),
+                }
+            })
+            .collect();
+        rows.push(PatchPackage {
+            key,
+            identifier: identifier.clone(),
+            dependencies,
+            entrypoints: metadata
+                .entrypoints()
+                .map(|entrypoints| entrypoints.names().map(ToString::to_string).collect())
+                .unwrap_or_default(),
+        });
+    }
+    Ok(rows)
 }
 
 /// The fields one composition gives every record built from it.
@@ -830,13 +1156,25 @@ impl RecordWriter<'_> {
     ///
     /// A dependency a `${deps.NAME.installPath}` key may name is listed after the composition's packages when the
     /// composition did not admit it: it carries no rows, only the directory the key renders to.
-    fn base(&self, mut composition: VendorComposition) -> Result<RecordBase, VendorError> {
-        reconcile_list_separators(composition.rows.iter_mut())?;
+    fn base(
+        &self,
+        mut composition: VendorComposition,
+        patches: Option<&VendorPatchSet>,
+    ) -> Result<RecordBase, VendorError> {
+        // `ocx exec` settles separators over the composition and its overlay as one run of rows.
+        reconcile_list_separators(composition.rows.iter_mut().chain(composition.overlay_rows.iter_mut()))?;
         let mut listed: Vec<(PinnedPackageRef, PackageRow)> = Vec::new();
         for identifier in &composition.packages {
             listed.push((identifier.strip_advisory(), self.package_row(identifier)?));
         }
-        for named in self.named_dependencies(&composition.rows) {
+        // The overlay's packages follow the base's, in the composer's emission order: a record's rows are
+        // grouped in `packages` order.
+        for package in self.overlay_packages(&composition, patches) {
+            if !listed.iter().any(|(known, _)| *known == package.key) {
+                listed.push((package.key.clone(), self.package_row(&package.identifier)?));
+            }
+        }
+        for named in self.named_dependencies(composition.rows.iter().chain(&composition.overlay_rows)) {
             let key = named.strip_advisory();
             if !listed.iter().any(|(known, _)| *known == key) {
                 listed.push((key, self.package_row(&named)?));
@@ -851,7 +1189,7 @@ impl RecordWriter<'_> {
         };
         let mut packages = Vec::with_capacity(listed.len());
         for (key, row) in &listed {
-            let dependencies = self.node(key).map_or(&[][..], |node| &node.dependencies);
+            let dependencies = self.dependencies_of(key).unwrap_or_default();
             packages.push(PackageRow {
                 dependencies: dependencies
                     .iter()
@@ -867,6 +1205,7 @@ impl RecordWriter<'_> {
         let env = composition
             .rows
             .into_iter()
+            .chain(composition.overlay_rows)
             .map(|row| EnvVarAttribution {
                 package: row.package.as_ref().and_then(name_of),
                 key: row.key,
@@ -877,11 +1216,18 @@ impl RecordWriter<'_> {
             .collect();
         let mut entrypoints = Vec::new();
         for package in &composition.entrypoint_packages {
-            let names = self
-                .node(&package.strip_advisory())
-                .map_or(&[][..], |node| &node.entrypoints);
-            entrypoints.extend(names.iter().map(|name| NameAttribution {
-                name: name.to_string(),
+            let key = package.strip_advisory();
+            let names: Vec<String> = match self.node(&key) {
+                Some(node) => node.entrypoints.iter().map(ToString::to_string).collect(),
+                None => self
+                    .patch_packages
+                    .iter()
+                    .find(|patch| patch.key == key)
+                    .map(|patch| patch.entrypoints.clone())
+                    .unwrap_or_default(),
+            };
+            entrypoints.extend(names.into_iter().map(|name| NameAttribution {
+                name,
                 package: name_of(package),
             }));
         }
@@ -893,17 +1239,63 @@ impl RecordWriter<'_> {
         })
     }
 
+    /// The patch packages of `patches` that `composition` overlays, in the order its projection emits them, then any
+    /// other package of the set.
+    ///
+    /// The launcher applies each package's entry-point directory at the package's position, so this order decides
+    /// which of two commands of one name leads on `PATH`, as it does under `ocx exec`.
+    ///
+    /// Empty for a composition with no companion, so the record of an entry point none matched lists none.
+    fn overlay_packages(
+        &self,
+        composition: &VendorComposition,
+        patches: Option<&VendorPatchSet>,
+    ) -> Vec<&PatchPackage> {
+        let Some(patches) = patches.filter(|_| !composition.companions.is_empty()) else {
+            return Vec::new();
+        };
+        let ours: Vec<PinnedPackageRef> = patch_packages(patches).map(PinnedPackageRef::strip_advisory).collect();
+        let emitted = composition
+            .overlay_packages
+            .iter()
+            .map(PinnedPackageRef::strip_advisory)
+            .collect::<Vec<_>>();
+        let mut ordered: Vec<&PatchPackage> = Vec::with_capacity(ours.len());
+        for key in emitted.iter().chain(&ours) {
+            if let Some(package) = self.patch_packages.iter().find(|package| package.key == *key)
+                && ours.contains(key)
+                && !ordered.iter().any(|known| known.key == *key)
+            {
+                ordered.push(package);
+            }
+        }
+        ordered
+    }
+
+    /// The declared edges of `key`, a tag-free identifier: a closure node's, else a patch package's.
+    fn dependencies_of(&self, key: &PinnedPackageRef) -> Option<&[ClosureEdge]> {
+        self.node(key).map(|node| node.dependencies.as_slice()).or_else(|| {
+            self.patch_packages
+                .iter()
+                .find(|package| package.key == *key)
+                .map(|package| package.dependencies.as_slice())
+        })
+    }
+
     /// The vendored dependencies a row's value names through `${deps.NAME.installPath}`, in row order, once each.
     ///
     /// The launcher renders the key against the declaring package's dependency of that name, so the dependency must be
     /// a listed package even when the composition did not admit it. Nothing else is named, so nothing else is listed.
-    fn named_dependencies(&self, rows: &[ocx_package::metadata::env::entry::Entry]) -> Vec<PinnedPackageRef> {
+    fn named_dependencies<'rows>(
+        &self,
+        rows: impl Iterator<Item = &'rows ocx_package::metadata::env::entry::Entry>,
+    ) -> Vec<PinnedPackageRef> {
         let mut named: Vec<PinnedPackageRef> = Vec::new();
         for row in rows {
             let Some(declaring) = row
                 .package
                 .as_ref()
-                .and_then(|package| self.node(&package.strip_advisory()))
+                .and_then(|package| self.dependencies_of(&package.strip_advisory()))
             else {
                 continue;
             };
@@ -917,7 +1309,7 @@ impl RecordWriter<'_> {
                 else {
                     continue;
                 };
-                let Some(edge) = declaring.dependencies.iter().find(|edge| edge.name == name) else {
+                let Some(edge) = declaring.iter().find(|edge| edge.name == name) else {
                     continue;
                 };
                 if self.selection.keys.contains_key(&edge.identifier.digest())
@@ -959,31 +1351,40 @@ impl RecordWriter<'_> {
     /// Writes `<dir>/NAME` and its record per entry point of `package`, composed on the package's private surface as
     /// `ocx launcher exec` composes it, starting the entry point's dispatch command.
     async fn write_entrypoints(&self, package: &VendorPackage, dir: &str) -> Result<(), VendorError> {
-        let Some(node) = self.selection.closures.surface.iter().find(|node| {
-            key_of(&self.selection.keys, &node.identifier.digest())
-                .is_ok_and(|key| VendorLayout::relative_content_dir(key) == package.content_dir.to_wire())
-        }) else {
-            return Ok(());
+        let content_dir = package.content_dir.to_wire();
+        let is_package = |identifier: &PinnedPackageRef| {
+            key_of(&self.selection.keys, &identifier.digest())
+                .is_ok_and(|key| VendorLayout::relative_content_dir(key) == content_dir)
         };
-        let root = entrypoint_root(self.manager, &self.roots, node, self.platform).await?;
+        let patched = self.selection.entry_patches.iter().find(|entry| is_package(&entry.key));
+        let (root, set) = match patched {
+            Some(entry) => (Arc::clone(&entry.root), Some(&entry.set)),
+            None => {
+                let Some(node) = self
+                    .selection
+                    .closures
+                    .surface
+                    .iter()
+                    .find(|node| is_package(&node.identifier))
+                else {
+                    return Ok(());
+                };
+                (
+                    entrypoint_root(self.manager, &self.roots, node, self.platform).await?,
+                    None,
+                )
+            }
+        };
         let Some(entries) = root.metadata().entrypoints() else {
             return Ok(());
         };
-        let paths = crate::composer::ComposePaths::vendor(self.selection.keys.clone());
-        let composed = crate::composer::compose(
-            std::slice::from_ref(&root),
-            &self.manager.file_structure().packages,
-            true,
-            &paths,
-        )
-        .await
-        .map_err(VendorError::Package)?;
-        let base = self.base(VendorComposition {
-            packages: composed.admitted,
-            rows: composed.entries,
-            entrypoint_packages: composed.entrypoint_packages,
-        })?;
-        let key = key_of(&self.selection.keys, &node.identifier.digest())?;
+        let composition = self
+            .manager
+            .compose_vendor_entrypoint(&root, self.selection.keys.clone(), set)
+            .await
+            .map_err(VendorError::Package)?;
+        let base = self.base(composition, set)?;
+        let key = key_of(&self.selection.keys, &root.identifier().digest())?;
         // Empty dependency contexts: the `EntryPointArgs` usage refuses `${deps.*}` before it is looked up.
         let no_dependencies = HashMap::new();
         let resolver = TemplateResolver::new(Path::new(""), &no_dependencies).usage(Usage::EntryPointArgs);
@@ -1020,6 +1421,8 @@ impl RecordWriter<'_> {
 mod tests {
     use ocx_exit::{ClassifyExitCode, ExitCode};
     use ocx_project::LockedTool;
+
+    use super::super::patch_discovery::PatchDiscoveryMode;
 
     use super::*;
 
@@ -1058,6 +1461,15 @@ mod tests {
     }
 
     fn manager_over(root: &Path, source: impl ocx_index::IndexImpl + 'static) -> PackageManager {
+        manager_with_client(root, source, None)
+    }
+
+    /// [`manager_over`] with `client` as its registry connection.
+    fn manager_with_client(
+        root: &Path,
+        source: impl ocx_index::IndexImpl + 'static,
+        client: Option<ocx_oci::Client>,
+    ) -> PackageManager {
         let fs = FileStructure::with_root(root.to_path_buf());
         // As the CLI wires it: a fetched blob is kept in the home, which the closure read depends on.
         let index = Index::from_chained_with_content_store(
@@ -1068,7 +1480,7 @@ mod tests {
             ChainMode::Default,
             fs.blobs.clone(),
         );
-        PackageManager::new(fs, index, None, REGISTRY)
+        PackageManager::new(fs, index, client, REGISTRY)
     }
 
     /// Registers a flat package manifest and its config blob; returns the manifest digest.
@@ -1160,6 +1572,7 @@ mod tests {
                 symlink: ocx_package::vendor::LinkMode::Keep,
                 hardlink: ocx_package::vendor::LinkMode::Keep,
             },
+            patches: VendorPatches::Off,
         }
     }
 
@@ -1329,10 +1742,15 @@ mod tests {
 
     /// An offline auto-verify hook over `REGISTRY` with `signatures = "<signatures>"`, or none configured when empty.
     fn verifier(state: &Path, signatures: &str) -> crate::AutoVerify {
+        verifier_for(state, REGISTRY, signatures)
+    }
+
+    /// [`verifier`] over `registry`.
+    fn verifier_for(state: &Path, registry: &str, signatures: &str) -> crate::AutoVerify {
         let config = if signatures.is_empty() {
             String::new()
         } else {
-            format!("[registries.\"{REGISTRY}\"]\nsignatures = \"{signatures}\"\n")
+            format!("[registries.\"{registry}\"]\nsignatures = \"{signatures}\"\n")
         };
         crate::AutoVerify::new(crate::AutoVerifyInput {
             operator_policies: Vec::new(),
@@ -1352,46 +1770,50 @@ mod tests {
         })
     }
 
-    /// A source that declares publishers for the repository `dep` only, as a fetched index root does.
+    /// A source that declares publishers for the one repository `declares` names, as a fetched index root does.
     #[derive(Clone)]
-    struct DeclaringSource(FakeManifestSource);
+    struct DeclaringSource {
+        source: FakeManifestSource,
+        /// `(registry, repository)`; a pair no package has declares nothing.
+        declares: (&'static str, &'static str),
+    }
 
     #[async_trait::async_trait]
     impl ocx_index::IndexImpl for DeclaringSource {
         async fn list_repositories(&self, registry: &str) -> ocx_index::error::Result<Vec<String>> {
-            self.0.list_repositories(registry).await
+            self.source.list_repositories(registry).await
         }
         async fn list_tags(&self, identifier: &PackageRef) -> ocx_index::error::Result<Option<Vec<String>>> {
-            self.0.list_tags(identifier).await
+            self.source.list_tags(identifier).await
         }
         async fn fetch_manifest(
             &self,
             identifier: &PackageRef,
             op: ocx_index::IndexOperation,
         ) -> ocx_index::error::Result<Option<(Digest, ocx_oci::Manifest)>> {
-            self.0.fetch_manifest(identifier, op).await
+            self.source.fetch_manifest(identifier, op).await
         }
         async fn fetch_manifest_digest(
             &self,
             identifier: &PackageRef,
             op: ocx_index::IndexOperation,
         ) -> ocx_index::error::Result<Option<Digest>> {
-            self.0.fetch_manifest_digest(identifier, op).await
+            self.source.fetch_manifest_digest(identifier, op).await
         }
         async fn fetch_blob(&self, blob_ref: &PinnedPackageRef) -> ocx_index::error::Result<Option<Vec<u8>>> {
-            self.0.fetch_blob(blob_ref).await
+            self.source.fetch_blob(blob_ref).await
         }
         async fn fetch_manifest_raw_bytes(
             &self,
             identifier: &PackageRef,
         ) -> ocx_index::error::Result<Option<(Vec<u8>, Digest, ocx_oci::Manifest)>> {
-            self.0.fetch_manifest_raw_bytes(identifier).await
+            self.source.fetch_manifest_raw_bytes(identifier).await
         }
         async fn declared_publishers(
             &self,
             identifier: &PackageRef,
         ) -> ocx_index::error::Result<ocx_index::DeclaredPublishers> {
-            if identifier.repository() != "dep" {
+            if (identifier.registry(), identifier.repository()) != self.declares {
                 return Ok(ocx_index::DeclaredPublishers::Undeclared);
             }
             Ok(ocx_index::DeclaredPublishers::Declared(serde_json::json!([{
@@ -1400,7 +1822,7 @@ mod tests {
             }])))
         }
         fn serves_registry(&self, registry: &str) -> bool {
-            registry == REGISTRY
+            registry == REGISTRY || registry == self.declares.0
         }
         fn source_kind(&self) -> ocx_index::SourceKind {
             ocx_index::SourceKind::Published
@@ -1421,7 +1843,10 @@ mod tests {
         }]);
         let (source, tool) = register_leaf(source, edge);
         let source = register_index(source, "1.0", &tool, &[("linux", "amd64")]);
-        let source = DeclaringSource(register_index(source, "dep-1.0", &dependency, &[("linux", "amd64")]));
+        let source = DeclaringSource {
+            source: register_index(source, "dep-1.0", &dependency, &[("linux", "amd64")]),
+            declares: (REGISTRY, "dep"),
+        };
         let verifying = manager_over(dir.path(), source).with_auto_verify(Some(verifier(dir.path(), "")));
         let tagged_dep = || package("dep", "dep-1.0");
 
@@ -1568,7 +1993,7 @@ mod tests {
         let first = Digest::Sha256(format!("{}{}", "ab".repeat(8), "0".repeat(48)));
         let second = Digest::Sha256(format!("{}{}", "ab".repeat(8), "1".repeat(48)));
 
-        let error = package_keys_of(&[closure_node(&first), closure_node(&second)]).expect_err("a shared name");
+        let error = package_keys_of(&[closure_node(&first), closure_node(&second)], None).expect_err("a shared name");
 
         let VendorError::PathUnrepresentable { path } = &error else {
             panic!("{error:?}");
@@ -2353,7 +2778,8 @@ mod tests {
             &linux_amd64(),
             &layout,
             SetupGroups::new(),
-            &closure_node(&index_digest),
+            &closure_node(&index_digest).identifier,
+            false,
             &package_key(&index_digest),
             packages_request(Vec::new(), linux_amd64()).link_modes,
             true,
@@ -2553,6 +2979,746 @@ mod tests {
             probe.writable_reads.load(SeqCst),
             0,
             "no read went to the writable index"
+        );
+    }
+
+    // ── Patched runs: companions placed, listed and baked ────────────────────
+
+    const PATCH_REGISTRY: &str = "patches.example.com";
+
+    /// How the companion of a [`PatchWorld`] overlaps the base closure.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Overlap {
+        /// The companion `cmp` and its dependency `dep` are packages of their own.
+        None,
+        /// The companion is the base package `a`, matched to `b`.
+        CompanionIsBase,
+        /// As [`Overlap::CompanionIsBase`], with `b` depending on `a`: the companion is in `b`'s own closure.
+        CompanionIsBaseDependency,
+        /// The companion `cmp` depends on the base package `a`.
+        DependencyIsBase,
+        /// As [`Overlap::None`], with an entry point on base `a` (`run`) and on the companion's dependency
+        /// (`depcmd`), and a companion variable `PATCH_PRIVATE` only a private surface carries.
+        EntryPoints,
+    }
+
+    /// A patch world on `manager_over`: two bases `a:1.0` and `b:2.0`, one companion every base matches
+    /// (`PATCH_COMPANION=present`), installed in the store.
+    struct PatchWorld {
+        manager: PackageManager,
+        companion: Digest,
+        dependency: Digest,
+        bases: [Digest; 2],
+    }
+
+    impl PatchWorld {
+        /// The companion's rule is seeded and the companion installed, unless `installed` is false.
+        async fn new(dir: &Path, installed: bool) -> Self {
+            Self::build(dir, installed, Overlap::None).await
+        }
+
+        async fn build(dir: &Path, installed: bool, overlap: Overlap) -> Self {
+            Self::build_declaring(dir, installed, overlap, ("", ""), None).await
+        }
+
+        /// A world whose manager reaches a registry that records its calls in `data`.
+        async fn online(dir: &Path, data: &ocx_oci::client::test_transport::StubTransportData) -> Self {
+            Self::build_declaring(dir, true, Overlap::None, ("", ""), Some(data)).await
+        }
+
+        /// A world whose index declares publishers for the one repository `declares` names.
+        async fn build_declaring(
+            dir: &Path,
+            installed: bool,
+            overlap: Overlap,
+            declares: (&'static str, &'static str),
+            registry: Option<&ocx_oci::client::test_transport::StubTransportData>,
+        ) -> Self {
+            use super::super::patch_discovery::{PatchTagMap, patch_descriptor_id};
+            use super::super::resolve::phase4_spec_tests::{
+                seed_companion_pin, seed_global_descriptor_rules, seed_package_with_metadata,
+            };
+            use ocx_package::metadata::visibility::Visibility;
+            use ocx_package::resolved_package::{ResolvedDependency, ResolvedPackage};
+
+            let base_bundle = |name: &str| {
+                let entrypoints = if overlap == Overlap::EntryPoints && name == "a" {
+                    serde_json::json!({"run": {"command": "a"}})
+                } else {
+                    serde_json::json!({})
+                };
+                serde_json::json!({
+                    "type": "bundle", "version": 1, "binaries": [name], "dependencies": [], "entrypoints": entrypoints,
+                    "env": [{"key": "PATH", "type": "path", "value": "${installPath}/bin", "visibility": "public"}],
+                })
+            };
+            let (source, base_a) = register_package_typed(FakeManifestSource::default(), base_bundle("a"), ARTIFACT);
+            let mut base_b_bundle = base_bundle("b");
+            if overlap == Overlap::CompanionIsBaseDependency {
+                base_b_bundle["dependencies"] = serde_json::json!([{
+                    "identifier": format!("{REGISTRY}/a@{base_a}"), "visibility": "public", "name": "a"
+                }]);
+            }
+            let (source, base_b) = register_package_typed(source, base_b_bundle, ARTIFACT);
+            let dependency_entrypoints = if overlap == Overlap::EntryPoints {
+                serde_json::json!({"depcmd": {"command": "depcmd"}})
+            } else {
+                serde_json::json!({})
+            };
+            let dependency_metadata = serde_json::json!({
+                "type": "bundle", "version": 1, "dependencies": [], "entrypoints": dependency_entrypoints,
+                "env": [{"key": "PATCH_DEP", "type": "constant", "value": "${installPath}/dep", "visibility": "public"}],
+            });
+            let (source, dependency) = match overlap {
+                Overlap::DependencyIsBase => (source, base_a.clone()),
+                _ => register_package_typed(source, dependency_metadata.clone(), ARTIFACT),
+            };
+            let (dependency_repository, dependency_metadata) = match overlap {
+                Overlap::DependencyIsBase => ("a", base_bundle("a")),
+                _ => ("dep", dependency_metadata),
+            };
+            let dependency_registry = if overlap == Overlap::DependencyIsBase {
+                REGISTRY
+            } else {
+                PATCH_REGISTRY
+            };
+            let mut companion_env = vec![
+                serde_json::json!({"key": "PATCH_COMPANION", "type": "constant", "value": "${deps.dep.installPath}", "visibility": "interface"}),
+            ];
+            if overlap == Overlap::EntryPoints {
+                companion_env.push(
+                    serde_json::json!({"key": "PATCH_PRIVATE", "type": "constant", "value": "private", "visibility": "private"}),
+                );
+            }
+            let companion_metadata = serde_json::json!({
+                "type": "bundle", "version": 1, "entrypoints": {},
+                "dependencies": [{"identifier": format!("{dependency_registry}/{dependency_repository}@{dependency}"), "visibility": "public", "name": "dep"}],
+                "env": companion_env,
+            });
+            let (source, companion) = match overlap {
+                Overlap::CompanionIsBase | Overlap::CompanionIsBaseDependency => (source, base_a.clone()),
+                _ => register_package_typed(source, companion_metadata.clone(), ARTIFACT),
+            };
+            let source = register_index(source, "1.0", &base_a, &[("linux", "amd64")]);
+            let source = register_index(source, "2.0", &base_b, &[("linux", "amd64")]);
+
+            let home = dir.join("home");
+            let config = crate::test_support::patch_config(PATCH_REGISTRY, false);
+            let manager = manager_with_client(
+                &home,
+                DeclaringSource { source, declares },
+                registry.map(ocx_oci::client::test_transport::stub_client),
+            )
+            .with_patches(Some(config.clone()));
+            let tag = match overlap {
+                Overlap::CompanionIsBase | Overlap::CompanionIsBaseDependency => {
+                    PackageRef::new_registry("a", REGISTRY).clone_with_tag("1.0")
+                }
+                _ => PackageRef::new_registry("cmp", PATCH_REGISTRY).clone_with_tag("latest"),
+            };
+            if installed {
+                let dependency_id = PinnedPackageRef::try_from(
+                    PackageRef::new_registry(dependency_repository, dependency_registry)
+                        .clone_with_digest(dependency.clone()),
+                )
+                .expect("pinned");
+                let companion_id =
+                    PinnedPackageRef::try_from(tag.clone_with_digest(companion.clone())).expect("pinned");
+                let store = &manager.file_structure().packages;
+                seed_package_with_metadata(store, &dependency_id, &ResolvedPackage::new(), &dependency_metadata);
+                if matches!(overlap, Overlap::CompanionIsBase | Overlap::CompanionIsBaseDependency) {
+                    seed_package_with_metadata(store, &companion_id, &ResolvedPackage::new(), &base_bundle("a"));
+                } else {
+                    let closure = ResolvedPackage {
+                        dependencies: vec![ResolvedDependency {
+                            identifier: dependency_id,
+                            visibility: Visibility::PUBLIC,
+                        }],
+                    };
+                    seed_package_with_metadata(store, &companion_id, &closure, &companion_metadata);
+                }
+                seed_companion_pin(manager.file_structure(), &tag, &companion);
+            }
+            let rule = match overlap {
+                Overlap::CompanionIsBase | Overlap::CompanionIsBaseDependency => format!("{REGISTRY}/b"),
+                _ => "*".to_owned(),
+            };
+            seed_global_descriptor_rules(
+                &manager,
+                &config,
+                serde_json::json!([{"match": rule, "packages": [tag.to_string()]}]),
+            )
+            .await;
+            // Offline, a vendor run needs an earlier lookup's answer for each root's own descriptor too.
+            for repository in ["a", "b"] {
+                let path = manager
+                    .file_structure()
+                    .patch_descriptor_path(&patch_descriptor_id(&config, &package(repository, "1.0")));
+                let stamp = path.with_file_name("patch-state.stamp");
+                PatchTagMap::write_no_descriptor(&path, &stamp).await.expect("record");
+            }
+            Self {
+                manager,
+                companion,
+                dependency,
+                bases: [base_a, base_b],
+            }
+        }
+
+        fn request(&self, output: &Path, patches: VendorPatches) -> VendorRequest {
+            VendorRequest {
+                output: output.to_path_buf(),
+                manifest_only: false,
+                patches,
+                ..packages_request(vec![package("a", "1.0"), package("b", "2.0")], linux_amd64())
+            }
+        }
+
+        async fn vendor(&self, output: &Path, patches: VendorPatches) -> Result<VendorOutcome, VendorError> {
+            self.manager.vendor(self.request(output, patches)).await
+        }
+    }
+
+    fn baked() -> VendorPatches {
+        VendorPatches::Baked {
+            no_patches: BTreeSet::new(),
+        }
+    }
+
+    fn manifest_json(output: &Path) -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(output.join(MANIFEST_FILE)).expect("manifest")).expect("json")
+    }
+
+    fn row_of<'a>(manifest: &'a serde_json::Value, digest: &Digest) -> Option<&'a serde_json::Value> {
+        manifest["vendor"]["packages"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["digest"] == digest.to_string())
+    }
+
+    /// The `e/` record of a package whose private surface matches a companion carries the companion's private rows,
+    /// as `ocx launcher exec` composes them; the interface launchers of `l/` do not.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_entrypoint_record_carries_the_private_overlay_its_installed_entry_point_gets() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::build(dir.path(), true, Overlap::EntryPoints).await;
+        let output = dir.path().join("out");
+        world.vendor(&output, baked()).await.expect("the patched run writes");
+
+        let launcher = VendorLayout::relative_entrypoint_launcher(&package_key(&world.bases[0]), "run", false);
+        let record = record_at(&output, &launcher);
+        let keys: Vec<&str> = record.env.iter().map(|row| row.key.as_str()).collect();
+        assert!(keys.contains(&"PATCH_PRIVATE"), "{keys:?}");
+        assert!(
+            !keys.contains(&"PATCH_COMPANION"),
+            "an interface row is not on the private surface: {keys:?}"
+        );
+        let identifiers: Vec<&str> = record.packages.iter().map(|row| row.identifier.as_str()).collect();
+        let private = record.env.iter().find(|row| row.key == "PATCH_PRIVATE").expect("row");
+        assert!(
+            private
+                .package
+                .as_deref()
+                .is_some_and(|package| identifiers.contains(&package)),
+            "the row names a listed package: {private:?} in {identifiers:?}"
+        );
+        let interface = record_at(&output, "l/a");
+        assert!(
+            interface.env.iter().all(|row| row.key != "PATCH_PRIVATE"),
+            "the interface launcher stays off the private surface"
+        );
+    }
+
+    /// A package of a companion's closure whose entry points `ocx exec` puts on `PATH` has an `e/` directory with its
+    /// launchers, and the launchers of `l/` name it; the companion itself has none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_companion_dependency_with_entry_points_is_reachable_through_the_launchers() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::build(dir.path(), true, Overlap::EntryPoints).await;
+        let output = dir.path().join("out");
+        world.vendor(&output, baked()).await.expect("the patched run writes");
+
+        let manifest = manifest_json(&output);
+        let dependency = row_of(&manifest, &world.dependency).expect("row");
+        let entrypoints_dir = dependency["entrypoints_dir"].as_str().expect("an e/ directory");
+        assert!(output.join(entrypoints_dir).join("depcmd").is_file());
+        assert!(
+            row_of(&manifest, &world.companion)
+                .expect("row")
+                .get("entrypoints_dir")
+                .is_none()
+        );
+
+        for name in ["a", "b"] {
+            let record = record_at(&output, &format!("l/{name}"));
+            let row = record
+                .packages
+                .iter()
+                .find(|row| row.entrypoints_dir.as_deref() == Some(entrypoints_dir))
+                .expect("the dependency is listed with its e/ directory");
+            assert!(
+                record
+                    .entrypoints
+                    .iter()
+                    .any(|entry| entry.name == "depcmd" && entry.package.as_deref() == Some(row.identifier.as_str())),
+                "{name}: {:?}",
+                record.entrypoints
+            );
+        }
+        let launchers: Vec<_> = manifest["vendor"]["launchers"]
+            .as_array()
+            .expect("launchers")
+            .iter()
+            .map(|launcher| launcher["name"].as_str().expect("name"))
+            .collect();
+        assert!(
+            !launchers.contains(&"depcmd"),
+            "the launcher set stays the unpatched run's: {launchers:?}"
+        );
+    }
+
+    /// A companion both bases matched is placed once under its own key, with one row; its dependency, which the
+    /// base closure lacks, has a key, a placement and a row of its own; neither has an `e/` directory.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_companion_for_two_packages_and_its_new_dependency_are_placed_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::new(dir.path(), true).await;
+        let output = dir.path().join("out");
+
+        world.vendor(&output, baked()).await.expect("the patched run writes");
+
+        let manifest = manifest_json(&output);
+        assert_eq!(
+            manifest["vendor"]["packages"].as_array().expect("rows").len(),
+            4,
+            "{manifest}"
+        );
+        for digest in [&world.companion, &world.dependency] {
+            let row = row_of(&manifest, digest).expect("a row for the package a companion brings");
+            assert!(row.get("entrypoints_dir").is_none(), "{row}");
+            let package_dir = output.join(row["package_dir"].as_str().expect("package_dir"));
+            let names: Vec<_> = std::fs::read_dir(&package_dir)
+                .expect("placed")
+                .map(|entry| entry.expect("entry").file_name())
+                .collect();
+            assert_eq!(names, ["c"], "no entry-point directory under {}", package_dir.display());
+        }
+        assert_eq!(
+            std::fs::read_dir(output.join("p")).expect("p").count(),
+            4,
+            "two bases, the companion and its dependency, each once"
+        );
+    }
+
+    /// Each launcher's record lists the companion and its dependency after the base packages, without an
+    /// `entrypoints_dir`, and the overlay row follows the base rows and names the companion's row.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_launcher_record_lists_the_companion_rows_and_the_overlay_after_the_base() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::new(dir.path(), true).await;
+        let output = dir.path().join("out");
+        world.vendor(&output, baked()).await.expect("the patched run writes");
+        let manifest = manifest_json(&output);
+        let identifier_of = |digest: &Digest| {
+            row_of(&manifest, digest).expect("row")["pinned_identifier"]
+                .as_str()
+                .expect("pinned")
+                .to_owned()
+        };
+
+        for name in ["a", "b"] {
+            let record = record_at(&output, &format!("l/{name}"));
+            let listed: Vec<&str> = record.packages.iter().map(|row| row.identifier.as_str()).collect();
+            let companion = identifier_of(&world.companion);
+            let dependency = identifier_of(&world.dependency);
+            assert!(
+                listed.iter().position(|id| *id == dependency) < listed.iter().position(|id| *id == companion),
+                "the dependency is listed before the companion: {listed:?}"
+            );
+            for row in record
+                .packages
+                .iter()
+                .filter(|row| row.identifier == companion || row.identifier == dependency)
+            {
+                assert!(row.entrypoints_dir.is_none(), "{row:?}");
+            }
+            assert_eq!(listed.iter().filter(|id| **id == companion).count(), 1, "{listed:?}");
+            let companion_row = record
+                .packages
+                .iter()
+                .find(|row| row.identifier == companion)
+                .expect("row");
+            assert_eq!(
+                companion_row
+                    .dependencies
+                    .iter()
+                    .map(|edge| edge.identifier.as_str())
+                    .collect::<Vec<_>>(),
+                [dependency.as_str()]
+            );
+            let overlay = record
+                .env
+                .iter()
+                .position(|row| row.key == "PATCH_COMPANION")
+                .expect("overlay row");
+            let base_rows = record.env.iter().rposition(|row| row.key == "PATH").expect("base row");
+            assert!(
+                base_rows < overlay,
+                "the overlay follows the base rows: {:?}",
+                record.env
+            );
+            assert_eq!(record.env[overlay].package.as_deref(), Some(companion.as_str()));
+            assert!(
+                record
+                    .env
+                    .iter()
+                    .any(|row| row.key == "PATCH_DEP" && row.package.as_deref() == Some(dependency.as_str())),
+                "the companion's dependency declares its own row: {:?}",
+                record.env
+            );
+        }
+    }
+
+    /// The launchers and the entry points of a patched run equal the unpatched run's.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_patched_run_writes_the_launchers_of_an_unpatched_run() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::new(dir.path(), true).await;
+        let (plain, patched) = (dir.path().join("plain"), dir.path().join("patched"));
+        world
+            .vendor(&plain, VendorPatches::Off)
+            .await
+            .expect("the plain run writes");
+        world.vendor(&patched, baked()).await.expect("the patched run writes");
+
+        let names = |output: &Path| -> BTreeSet<String> {
+            std::fs::read_dir(output.join("l"))
+                .expect("l")
+                .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(names(&patched), names(&plain));
+        assert!(!names(&plain).is_empty(), "control: the run wrote launchers");
+        assert_eq!(
+            manifest_json(&patched)["vendor"]["launchers"],
+            manifest_json(&plain)["vendor"]["launchers"]
+        );
+        let entry_points = |output: &Path| records_under(output).len();
+        assert_eq!(entry_points(&patched), entry_points(&plain));
+    }
+
+    /// `--manifest-only` resolves no patch set, whatever the switch says; a content run resolves one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_manifest_only_request_with_baked_patches_resolves_no_patch_set() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::new(dir.path(), true).await;
+        let output = dir.path().join("out");
+
+        let content = select(&world.manager, &world.request(&output, baked()))
+            .await
+            .expect("selects");
+        let manifest_only = select(
+            &world.manager,
+            &VendorRequest {
+                manifest_only: true,
+                ..world.request(&output, baked())
+            },
+        )
+        .await
+        .expect("selects");
+
+        assert_eq!(content.patches.as_ref().map(|set| set.companions().len()), Some(1));
+        assert!(manifest_only.patches.is_none());
+        assert_eq!(
+            manifest_only.keys,
+            package_keys_of(&manifest_only.closures.surface, None).expect("keys")
+        );
+    }
+
+    /// A companion, or a package of its closure, that the base closure already holds keeps its base position, is
+    /// listed once, and every launcher record of the run decodes and validates as the launcher reads it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_companion_package_the_base_already_holds_is_listed_once_in_a_valid_record() {
+        for overlap in [
+            Overlap::CompanionIsBase,
+            Overlap::CompanionIsBaseDependency,
+            Overlap::DependencyIsBase,
+        ] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let world = PatchWorld::build(dir.path(), true, overlap).await;
+            let output = dir.path().join("out");
+            world.vendor(&output, baked()).await.expect("the patched run writes");
+            let manifest = manifest_json(&output);
+            let shared = &world.bases[0];
+
+            let rows = manifest["vendor"]["packages"].as_array().expect("rows");
+            let held = rows
+                .iter()
+                .filter(|row| row["digest"].as_str() == Some(shared.to_string().as_str()))
+                .count();
+            assert_eq!(held, 1, "the shared package has one row");
+            let shared_row = row_of(&manifest, shared).expect("row");
+            let pinned = shared_row["pinned_identifier"].as_str().expect("pinned");
+            for name in ["a", "b"] {
+                let record = record_at(&output, &format!("l/{name}"));
+                let listed = record.packages.iter().filter(|row| row.identifier == pinned).count();
+                assert_eq!(listed, 1, "{name}: listed once");
+                assert!(
+                    record.packages.iter().position(|row| row.identifier == pinned) < Some(2),
+                    "{name}: it keeps its base position"
+                );
+            }
+            // The companion reaches `b` only when it is the base package `a`; its overlay follows `b`'s base rows.
+            if overlap == Overlap::CompanionIsBase {
+                let record = record_at(&output, "l/b");
+                assert!(
+                    record.env.iter().filter(|row| row.key == "PATH").count() >= 2,
+                    "b carries its own PATH row and the companion's: {:?}",
+                    record.env
+                );
+            }
+        }
+    }
+
+    /// A companion found in the store is checked under the current trust policy like a base package, as the request
+    /// its rule names: a publisher its registry declares for that tag refuses it before the tree is published, where
+    /// the pinned round placement runs would let it through.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_companion_the_trust_policy_refuses_fails_the_run_and_leaves_the_target_untouched() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::build_declaring(dir.path(), true, Overlap::None, (PATCH_REGISTRY, "cmp"), None).await;
+        let verifying = world
+            .manager
+            .clone()
+            .with_auto_verify(Some(verifier_for(dir.path(), PATCH_REGISTRY, "")));
+        let output = dir.path().join("out");
+
+        verifying
+            .vendor(world.request(&dir.path().join("plain"), VendorPatches::Off))
+            .await
+            .expect("control: the bases pass the policy");
+        let error = verifying
+            .vendor(world.request(&output, baked()))
+            .await
+            .expect_err("the companion's registry declares a publisher for it and it carries no signature");
+
+        let VendorError::Package(crate::Error::ResolveFailed(failures)) = &error else {
+            panic!("expected a resolve failure, got {error:?}");
+        };
+        assert_eq!(failures[0].identifier.repository(), "cmp", "{error:?}");
+        assert!(!output.exists(), "an absent target stays absent");
+    }
+
+    /// Every file under `root`, relative, with its size.
+    fn home_listing(root: &Path) -> BTreeMap<PathBuf, u64> {
+        let mut found = BTreeMap::new();
+        let mut pending = vec![root.to_path_buf()];
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(&directory).expect("dir") {
+                let entry = entry.expect("entry");
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else {
+                    let size = entry.metadata().expect("metadata").len();
+                    found.insert(path.strip_prefix(root).expect("under root").to_path_buf(), size);
+                }
+            }
+        }
+        found
+    }
+
+    /// A matched package with no placed row is a broken invariant of the run, never a quiet gap in the manifest.
+    #[test]
+    fn a_matched_package_with_no_placed_row_is_an_error() {
+        let base = PinnedPackageRef::try_from(
+            PackageRef::new_registry("a", REGISTRY).clone_with_digest(Algorithm::Sha256.hash(b"a")),
+        )
+        .expect("pinned");
+        let set = VendorPatchSet {
+            bases: vec![(base, Vec::new())],
+            ..VendorPatchSet::default()
+        };
+
+        let error = record_applied_patches(&mut [], [&set]).expect_err("no row to list the patches on");
+
+        assert!(
+            matches!(error, VendorError::Package(crate::Error::InternalPathInvalid(_))),
+            "an internal fault, not a path rule: {error:?}"
+        );
+        record_applied_patches(&mut [], [&VendorPatchSet::default()]).expect("control: nothing matched");
+    }
+
+    /// How many times a run reached the registry that serves the patch descriptors.
+    fn patch_registry_contacts(data: &ocx_oci::client::test_transport::StubTransportData) -> usize {
+        data.read()
+            .auth_calls
+            .iter()
+            .filter(|(registry, _)| registry == PATCH_REGISTRY)
+            .count()
+    }
+
+    /// With the switch off, a vendor run never asks the patch registry for a descriptor; the same world with the
+    /// switch on does, so the count is a witness that discovery runs when it should.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_with_the_switch_off_never_asks_the_patch_registry_for_a_descriptor() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        let world = PatchWorld::online(dir.path(), &data).await;
+
+        world
+            .vendor(&dir.path().join("off"), VendorPatches::Off)
+            .await
+            .expect("runs");
+        assert_eq!(patch_registry_contacts(&data), 0);
+
+        world.vendor(&dir.path().join("baked"), baked()).await.expect("runs");
+        assert!(
+            patch_registry_contacts(&data) > 0,
+            "control: discovery reaches the registry"
+        );
+    }
+
+    /// `--manifest-only` never discovers patches, whatever the switch says.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_manifest_only_run_with_baked_patches_never_asks_the_patch_registry_for_a_descriptor() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        let world = PatchWorld::online(dir.path(), &data).await;
+        let manifest_only = |name: &str| VendorRequest {
+            manifest_only: true,
+            ..world.request(&dir.path().join(name), baked())
+        };
+
+        world.manager.vendor(manifest_only("manifest")).await.expect("runs");
+        assert_eq!(patch_registry_contacts(&data), 0);
+
+        world.vendor(&dir.path().join("baked"), baked()).await.expect("runs");
+        assert!(
+            patch_registry_contacts(&data) > 0,
+            "control: discovery reaches the registry"
+        );
+    }
+
+    /// Offline, discovery reads and writes nothing: the manager has no client, and a descriptor or companion
+    /// can only come from the store.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn patch_discovery_is_a_no_op_offline() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::new(dir.path(), true).await;
+        assert!(world.manager.is_offline(), "setup: the fixture manager has no client");
+        let before = home_listing(&dir.path().join("home"));
+
+        world
+            .manager
+            .discover_patches_all(
+                &[package("a", "1.0")],
+                &linux_amd64(),
+                PatchDiscoveryMode::Revalidate,
+                Concurrency::cores(),
+            )
+            .await
+            .expect("discovery");
+
+        assert_eq!(home_listing(&dir.path().join("home")), before);
+    }
+
+    /// A companion that cannot be had fails the run before the tree is published: an absent target stays absent.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_patch_set_that_fails_leaves_the_target_untouched() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::new(dir.path(), false).await;
+        let absent = dir.path().join("absent");
+        let empty = dir.path().join("empty");
+        std::fs::create_dir(&empty).expect("empty target");
+
+        for output in [&absent, &empty] {
+            let error = world
+                .vendor(output, baked())
+                .await
+                .expect_err("the companion is not in the store");
+            assert!(error.classify().is_some(), "{error:?}");
+        }
+
+        assert!(!absent.exists());
+        assert_eq!(std::fs::read_dir(&empty).expect("empty").count(), 0);
+        world
+            .vendor(&dir.path().join("plain"), VendorPatches::Off)
+            .await
+            .expect("control: the plain run writes");
+    }
+
+    /// Each package a companion was applied to lists it by identity; the companion and its dependency list nothing,
+    /// and the report side of the manifest is the unpatched run's.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_manifest_lists_the_applied_companions_and_leaves_the_report_side_alone() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::new(dir.path(), true).await;
+        let (plain, patched) = (dir.path().join("plain"), dir.path().join("patched"));
+        let plain_outcome = world.vendor(&plain, VendorPatches::Off).await.expect("plain run");
+        let patched_outcome = world.vendor(&patched, baked()).await.expect("patched run");
+
+        let (before, after) = (manifest_json(&plain), manifest_json(&patched));
+        let companion = row_of(&after, &world.companion).expect("companion row");
+        for base in [&world.bases[0], &world.bases[1]] {
+            let applied = row_of(&after, base).expect("base row")["patches"]
+                .as_array()
+                .expect("patches")
+                .clone();
+            assert_eq!(applied.len(), 1, "{applied:?}");
+            for field in ["identifier", "pinned_identifier", "digest"] {
+                assert_eq!(applied[0][field], companion[field], "{field}");
+            }
+        }
+        for digest in [&world.companion, &world.dependency] {
+            assert!(row_of(&after, digest).expect("row").get("patches").is_none());
+        }
+        let without_vendor = |manifest: &serde_json::Value| {
+            let mut report = manifest.clone();
+            report.as_object_mut().expect("object").remove("vendor");
+            report
+        };
+        assert_eq!(without_vendor(&after), without_vendor(&before));
+        assert_eq!(patched_outcome.tool_count, plain_outcome.tool_count);
+        assert_eq!(
+            patched_outcome
+                .packages
+                .iter()
+                .map(|package| &package.pinned)
+                .collect::<Vec<_>>(),
+            plain_outcome
+                .packages
+                .iter()
+                .map(|package| &package.pinned)
+                .collect::<Vec<_>>(),
+            "the stdout report names the unpatched packages"
+        );
+    }
+
+    /// A patched run in which no rule matches writes the bytes the unpatched run writes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_opted_in_run_with_no_matching_rule_writes_the_unpatched_manifest_bytes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let world = PatchWorld::new(dir.path(), true).await;
+        let config = crate::test_support::patch_config(PATCH_REGISTRY, false);
+        // A descriptor whose one rule matches no package of the run.
+        super::super::resolve::phase4_spec_tests::seed_global_descriptor_rules(
+            &world.manager,
+            &config,
+            serde_json::json!([{"match": "example.com/unrelated", "packages": []}]),
+        )
+        .await;
+        let (plain, opted_in) = (dir.path().join("plain"), dir.path().join("opted-in"));
+        world.vendor(&plain, VendorPatches::Off).await.expect("plain run");
+        world.vendor(&opted_in, baked()).await.expect("opted-in run");
+
+        let bytes = |output: &Path| std::fs::read(output.join(MANIFEST_FILE)).expect("manifest");
+        assert_eq!(bytes(&opted_in), bytes(&plain));
+        assert_eq!(
+            std::fs::read_dir(opted_in.join("p")).expect("p").count(),
+            2,
+            "control: no companion placed"
         );
     }
 }

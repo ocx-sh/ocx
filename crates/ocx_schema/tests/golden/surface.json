@@ -3414,6 +3414,46 @@
             }
           },
           {
+            "id": "vendor_patches",
+            "long": "--vendor-patches",
+            "value_type": "bool",
+            "arity": {
+              "min": 0,
+              "max": 0
+            },
+            "overrides": [
+              "no_vendor_patches"
+            ],
+            "help": "Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]",
+            "provenance": {
+              "long": "native",
+              "value_type": "native",
+              "arity": "native",
+              "overrides": "native",
+              "help": "native"
+            }
+          },
+          {
+            "id": "no_vendor_patches",
+            "long": "--no-vendor-patches",
+            "value_type": "bool",
+            "arity": {
+              "min": 0,
+              "max": 0
+            },
+            "overrides": [
+              "vendor_patches"
+            ],
+            "help": "Write the packages as published, without site patches",
+            "provenance": {
+              "long": "native",
+              "value_type": "native",
+              "arity": "native",
+              "overrides": "native",
+              "help": "native"
+            }
+          },
+          {
             "id": "names",
             "value_name": "NAMES",
             "value_type": "string",
@@ -8407,6 +8447,46 @@
                 }
               },
               {
+                "id": "vendor_patches",
+                "long": "--vendor-patches",
+                "value_type": "bool",
+                "arity": {
+                  "min": 0,
+                  "max": 0
+                },
+                "overrides": [
+                  "no_vendor_patches"
+                ],
+                "help": "Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]",
+                "provenance": {
+                  "long": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "overrides": "native",
+                  "help": "native"
+                }
+              },
+              {
+                "id": "no_vendor_patches",
+                "long": "--no-vendor-patches",
+                "value_type": "bool",
+                "arity": {
+                  "min": 0,
+                  "max": 0
+                },
+                "overrides": [
+                  "vendor_patches"
+                ],
+                "help": "Write the packages as published, without site patches",
+                "provenance": {
+                  "long": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "overrides": "native",
+                  "help": "native"
+                }
+              },
+              {
                 "id": "packages",
                 "value_name": "PACKAGES",
                 "value_type": "identifier",
@@ -12181,6 +12261,10 @@
     },
     {
       "name": "OCX_NO_VERIFY",
+      "source": "native"
+    },
+    {
+      "name": "OCX_VENDOR_PATCHES",
       "source": "native"
     },
     {

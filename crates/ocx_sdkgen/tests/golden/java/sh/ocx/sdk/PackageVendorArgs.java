@@ -17,13 +17,15 @@ public final class PackageVendorArgs {
     private final @Nullable String linkMode;
     private final @Nullable String symlinkMode;
     private final @Nullable String hardlinkMode;
+    private final boolean vendorPatches;
+    private final boolean noVendorPatches;
     private final java.util.List<String> packages;
 
     /**
      * The required arguments, every other one unset.
      */
     public PackageVendorArgs(java.nio.file.Path output, java.util.List<String> packages) {
-        this(null, output, false, null, null, null, java.util.List.copyOf(packages));
+        this(null, output, false, null, null, null, false, false, java.util.List.copyOf(packages));
     }
 
     private PackageVendorArgs(
@@ -33,6 +35,8 @@ public final class PackageVendorArgs {
             @Nullable String linkMode,
             @Nullable String symlinkMode,
             @Nullable String hardlinkMode,
+            boolean vendorPatches,
+            boolean noVendorPatches,
             java.util.List<String> packages
     ) {
         this.platform = platform;
@@ -41,6 +45,8 @@ public final class PackageVendorArgs {
         this.linkMode = linkMode;
         this.symlinkMode = symlinkMode;
         this.hardlinkMode = hardlinkMode;
+        this.vendorPatches = vendorPatches;
+        this.noVendorPatches = noVendorPatches;
         this.packages = packages;
     }
 
@@ -55,6 +61,8 @@ public final class PackageVendorArgs {
                 this.linkMode,
                 this.symlinkMode,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 this.packages
         );
     }
@@ -70,6 +78,8 @@ public final class PackageVendorArgs {
                 this.linkMode,
                 this.symlinkMode,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 this.packages
         );
     }
@@ -85,6 +95,8 @@ public final class PackageVendorArgs {
                 value,
                 this.symlinkMode,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 this.packages
         );
     }
@@ -100,6 +112,8 @@ public final class PackageVendorArgs {
                 this.linkMode,
                 value,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 this.packages
         );
     }
@@ -114,6 +128,42 @@ public final class PackageVendorArgs {
                 this.manifestOnly,
                 this.linkMode,
                 this.symlinkMode,
+                value,
+                this.vendorPatches,
+                this.noVendorPatches,
+                this.packages
+        );
+    }
+
+    /**
+     * Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]
+     */
+    public PackageVendorArgs withVendorPatches(boolean value) {
+        return new PackageVendorArgs(
+                this.platform,
+                this.output,
+                this.manifestOnly,
+                this.linkMode,
+                this.symlinkMode,
+                this.hardlinkMode,
+                value,
+                this.noVendorPatches,
+                this.packages
+        );
+    }
+
+    /**
+     * Write the packages as published, without site patches
+     */
+    public PackageVendorArgs withNoVendorPatches(boolean value) {
+        return new PackageVendorArgs(
+                this.platform,
+                this.output,
+                this.manifestOnly,
+                this.linkMode,
+                this.symlinkMode,
+                this.hardlinkMode,
+                this.vendorPatches,
                 value,
                 this.packages
         );
@@ -151,6 +201,8 @@ public final class PackageVendorArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("keep", "copy", "skip")
         );
+        argv.switchFlag("vendor-patches", this.vendorPatches);
+        argv.switchFlag("no-vendor-patches", this.noVendorPatches);
         argv.positional("packages", this.packages, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
     }
 

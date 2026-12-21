@@ -308,6 +308,12 @@ crate::env_vars! {
     ///
     /// With no publishers listed in the index and no `[[trust.policy]]` covering a package, verification does not run regardless.
     pub OCX_NO_VERIFY: Bool, Public, on_invalid = Error, propagation = UserInput;
+    /// Boolean — `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors `--vendor-patches`.
+    ///
+    /// Read by those two commands only; every other command ignores it, and an invalid value still
+    /// exits 78 everywhere. `--vendor-patches` and `--no-vendor-patches` outrank it for the one run,
+    /// and `--manifest-only` ignores it. Unset means off.
+    pub OCX_VENDOR_PATCHES: Bool, Public, on_invalid = Error, propagation = UserInput;
 
     // ── Shell activation ──
 

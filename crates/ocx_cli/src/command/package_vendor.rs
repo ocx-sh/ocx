@@ -4,7 +4,7 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use ocx_package_manager::{VendorRequest, VendorSelection};
+use ocx_package_manager::{VendorPatches, VendorRequest, VendorSelection};
 
 use crate::api::data::vendor::VendorReport;
 use crate::{conventions, options};
@@ -17,6 +17,9 @@ pub struct PackageVendor {
 
     #[clap(flatten)]
     output: options::VendorOutput,
+
+    #[clap(flatten)]
+    patches: options::VendorPatches,
 
     /// Packages to vendor, as `registry/repository:tag` or `registry/repository@sha256:<hex>`.
     #[arg(required = true, num_args = 1.., value_name = "PACKAGES")]
@@ -34,6 +37,14 @@ impl PackageVendor {
             .map(|typed| typed.raw().to_string())
             .zip(packages)
             .collect();
+        // The package tier reads no `ocx.toml`, so no repository is opted out.
+        let patches = if self.patches.enabled()? {
+            VendorPatches::Baked {
+                no_patches: Default::default(),
+            }
+        } else {
+            VendorPatches::Off
+        };
         let outcome = context
             .manager()
             .vendor(VendorRequest {
@@ -43,6 +54,7 @@ impl PackageVendor {
                 selection: VendorSelection::Packages(packages),
                 manifest_only: self.output.manifest_only,
                 link_modes: self.output.link_modes(),
+                patches,
             })
             .await?;
         context.api().report(&VendorReport::from_outcome(outcome)?)?;

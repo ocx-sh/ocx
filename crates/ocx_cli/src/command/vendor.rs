@@ -4,7 +4,7 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use ocx_package_manager::{VendorRequest, VendorSelection};
+use ocx_package_manager::{VendorPatches, VendorRequest, VendorSelection};
 use ocx_project::{check_duplicate_selection, select_tool_set};
 
 use crate::api::data::vendor::VendorReport;
@@ -24,6 +24,9 @@ pub struct Vendor {
     #[clap(flatten)]
     output: options::VendorOutput,
 
+    #[clap(flatten)]
+    patches: options::VendorPatches,
+
     /// Tool names to vendor; every tool of the selected groups when omitted.
     #[arg(value_name = "NAMES")]
     names: Vec<String>,
@@ -40,6 +43,13 @@ impl Vendor {
         check_duplicate_selection(&selected)?;
         // Reported in the manifest as `ocx inspect` reports it; no vendored launcher applies it.
         let env = ocx_project::project_env_entries(&project.config, &project.config_path, &groups);
+        let patches = if self.patches.enabled()? {
+            VendorPatches::Baked {
+                no_patches: project.config.no_patches_repositories(),
+            }
+        } else {
+            VendorPatches::Off
+        };
         let outcome = context
             .manager()
             .vendor(VendorRequest {
@@ -49,6 +59,7 @@ impl Vendor {
                 selection: VendorSelection::Project { selected, groups },
                 manifest_only: self.output.manifest_only,
                 link_modes: self.output.link_modes(),
+                patches,
             })
             .await?;
         context.api().report(&VendorReport::from_outcome(outcome)?)?;
@@ -108,6 +119,20 @@ mod tests {
             );
         }
         assert!(Vendor::try_parse_from(["vendor", "-o", "dir", "--manifest-only"]).is_ok());
+    }
+
+    #[test]
+    fn both_commands_accept_both_vendor_patches_flags() {
+        for flag in ["--vendor-patches", "--no-vendor-patches"] {
+            assert!(Vendor::try_parse_from(["vendor", "-o", "dir", flag]).is_ok(), "{flag}");
+            assert!(
+                PackageVendor::try_parse_from(["vendor", "-o", "dir", flag, "a/b:1"]).is_ok(),
+                "{flag}"
+            );
+        }
+        let last =
+            Vendor::try_parse_from(["vendor", "-o", "dir", "--vendor-patches", "--no-vendor-patches"]).expect("parses");
+        assert_eq!(last.patches.explicit(), Some(false));
     }
 
     #[test]

@@ -18,13 +18,26 @@ public final class VendorArgs {
     private final @Nullable String linkMode;
     private final @Nullable String symlinkMode;
     private final @Nullable String hardlinkMode;
+    private final boolean vendorPatches;
+    private final boolean noVendorPatches;
     private final java.util.List<String> names;
 
     /**
      * The required arguments, every other one unset.
      */
     public VendorArgs(java.nio.file.Path output) {
-        this(null, java.util.List.of(), output, false, null, null, null, java.util.List.of());
+        this(
+                null,
+                java.util.List.of(),
+                output,
+                false,
+                null,
+                null,
+                null,
+                false,
+                false,
+                java.util.List.of()
+        );
     }
 
     private VendorArgs(
@@ -35,6 +48,8 @@ public final class VendorArgs {
             @Nullable String linkMode,
             @Nullable String symlinkMode,
             @Nullable String hardlinkMode,
+            boolean vendorPatches,
+            boolean noVendorPatches,
             java.util.List<String> names
     ) {
         this.platform = platform;
@@ -44,6 +59,8 @@ public final class VendorArgs {
         this.linkMode = linkMode;
         this.symlinkMode = symlinkMode;
         this.hardlinkMode = hardlinkMode;
+        this.vendorPatches = vendorPatches;
+        this.noVendorPatches = noVendorPatches;
         this.names = names;
     }
 
@@ -59,6 +76,8 @@ public final class VendorArgs {
                 this.linkMode,
                 this.symlinkMode,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 this.names
         );
     }
@@ -75,6 +94,8 @@ public final class VendorArgs {
                 this.linkMode,
                 this.symlinkMode,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 this.names
         );
     }
@@ -91,6 +112,8 @@ public final class VendorArgs {
                 this.linkMode,
                 this.symlinkMode,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 this.names
         );
     }
@@ -107,6 +130,8 @@ public final class VendorArgs {
                 value,
                 this.symlinkMode,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 this.names
         );
     }
@@ -123,6 +148,8 @@ public final class VendorArgs {
                 this.linkMode,
                 value,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 this.names
         );
     }
@@ -138,6 +165,44 @@ public final class VendorArgs {
                 this.manifestOnly,
                 this.linkMode,
                 this.symlinkMode,
+                value,
+                this.vendorPatches,
+                this.noVendorPatches,
+                this.names
+        );
+    }
+
+    /**
+     * Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]
+     */
+    public VendorArgs withVendorPatches(boolean value) {
+        return new VendorArgs(
+                this.platform,
+                this.groups,
+                this.output,
+                this.manifestOnly,
+                this.linkMode,
+                this.symlinkMode,
+                this.hardlinkMode,
+                value,
+                this.noVendorPatches,
+                this.names
+        );
+    }
+
+    /**
+     * Write the packages as published, without site patches
+     */
+    public VendorArgs withNoVendorPatches(boolean value) {
+        return new VendorArgs(
+                this.platform,
+                this.groups,
+                this.output,
+                this.manifestOnly,
+                this.linkMode,
+                this.symlinkMode,
+                this.hardlinkMode,
+                this.vendorPatches,
                 value,
                 this.names
         );
@@ -155,6 +220,8 @@ public final class VendorArgs {
                 this.linkMode,
                 this.symlinkMode,
                 this.hardlinkMode,
+                this.vendorPatches,
+                this.noVendorPatches,
                 java.util.List.copyOf(value)
         );
     }
@@ -192,6 +259,8 @@ public final class VendorArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("keep", "copy", "skip")
         );
+        argv.switchFlag("vendor-patches", this.vendorPatches);
+        argv.switchFlag("no-vendor-patches", this.noVendorPatches);
         argv.positional("names", this.names, Argv.Presence.OPTIONAL, Argv.Hyphen.REFUSE);
     }
 

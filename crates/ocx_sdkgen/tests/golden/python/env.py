@@ -68,6 +68,7 @@ __all__ = [
     "OCX_TOOLCHAIN_PINNED",
     "OCX_TOOLCHAIN_UPDATE",
     "OCX_UPDATE_CHECK_INTERVAL",
+    "OCX_VENDOR_PATCHES",
     "PUBLIC",
     "EnvName",
     "EnvPattern",
@@ -472,6 +473,15 @@ PUBLIC: Final[tuple[EnvVar, ...]] = (
         summary="Throttle interval of the background update checks, `\\d+[smhd]?` (bare digits = seconds).",
         secret=False,
     ),
+    EnvVar(
+        name="OCX_VENDOR_PATCHES",
+        value="bool",
+        summary=(
+            "Boolean — `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors "
+            "`--vendor-patches`."
+        ),
+        secret=False,
+    ),
 )
 """Every public variable, sorted by name."""
 
@@ -645,6 +655,9 @@ OCX_TOOLCHAIN_UPDATE: Final = EnvName("OCX_TOOLCHAIN_UPDATE")
 
 OCX_UPDATE_CHECK_INTERVAL: Final = EnvName("OCX_UPDATE_CHECK_INTERVAL")
 """The variable `OCX_UPDATE_CHECK_INTERVAL`."""
+
+OCX_VENDOR_PATCHES: Final = EnvName("OCX_VENDOR_PATCHES")
+"""The variable `OCX_VENDOR_PATCHES`."""
 
 
 def _matcher(declared: str) -> re.Pattern[str]:

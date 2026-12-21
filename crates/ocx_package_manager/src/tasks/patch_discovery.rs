@@ -28,8 +28,8 @@ use super::install::finalize_indexed_errors;
 use super::resolve::descriptor_source_key;
 use crate::activity::Role;
 use crate::patch::evaluate::{
-    CompanionDemand, Detail, Disposition, LoadedRuleSet, RuleOutcome, RuleReport, ScriptCache, ScriptPolicy,
-    StrictFailure, collect_demands, disposition, mark_slug, strict_failures,
+    CompanionDemand, Detail, Disposition, LoadedRuleSet, PatchPosture, RuleOutcome, RuleReport, ScriptCache,
+    ScriptPolicy, StrictFailure, collect_demands, disposition, failures_under, mark_slug,
 };
 use crate::patch::rule_set::{Matcher, Mode, RuleSet};
 use crate::{concurrency, concurrency::Concurrency};
@@ -230,6 +230,85 @@ impl PackageManager {
         mode: PatchDiscoveryMode,
         concurrency: Concurrency,
     ) -> Result<(), crate::error::Error> {
+        self.discover_patches_under(PatchPosture::Exec, packages, platform, mode, concurrency)
+            .await
+    }
+
+    /// Patch discovery for the roots of a vendor run, which bakes what it finds into an artifact.
+    ///
+    /// A descriptor that cannot be fetched, re-checked or read ends the run whatever the tier's `required`; only a
+    /// registry's own answer that there is none lets a root go unpatched. A root in `no_patches` is left out unless
+    /// the system tier requires patches. The rule-set world needs no pass here: resolving the patch set admits each
+    /// source, fetches every matched companion and fails closed on either.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::DiscoverFailed`](crate::error::Error::DiscoverFailed) naming each root whose discovery failed.
+    pub async fn discover_vendor_patches(
+        &self,
+        packages: &[PackageRef],
+        no_patches: &BTreeSet<String>,
+        platform: &ocx_oci::Platform,
+        concurrency: Concurrency,
+    ) -> Result<(), crate::error::Error> {
+        if self.patch_v2().is_some_and(|v2| v2.is_v2_world()) {
+            return Ok(());
+        }
+        let system_required = self.patches().is_some_and(|patches| patches.system_required);
+        let wanted: Vec<PackageRef> = packages
+            .iter()
+            .filter(|package| {
+                system_required || !no_patches.contains(&format!("{}/{}", package.registry(), package.repository()))
+            })
+            .cloned()
+            .collect();
+        self.require_recorded_descriptors(&wanted).await?;
+        self.discover_patches_under(
+            PatchPosture::Vendor,
+            &wanted,
+            platform,
+            PatchDiscoveryMode::Revalidate,
+            concurrency,
+        )
+        .await
+    }
+
+    /// Offline, discovery reads nothing, so a root whose descriptor sources no earlier lookup recorded would go
+    /// unpatched without a word; each such root fails with the offline cause. A recorded absence is an answer.
+    async fn require_recorded_descriptors(&self, wanted: &[PackageRef]) -> Result<(), crate::error::Error> {
+        let Some(patches) = self.patches() else {
+            return Ok(());
+        };
+        if !self.is_offline() || reads_snapshot(self, PatchDiscoveryMode::Revalidate) {
+            return Ok(());
+        }
+        let mut unanswered: Vec<(usize, PackageError)> = Vec::new();
+        for (index, package) in wanted.iter().enumerate() {
+            for id in descriptor_ids(patches, package, PatchDescriptorScope::Both) {
+                let state = PatchTagMap::read(&self.file_structure().patch_descriptor_path(&id)).await;
+                let kind = match state {
+                    Ok(PatchDiscoveryState::NeverLooked) => PackageErrorKind::Internal(crate::Error::OfflineMode),
+                    Ok(_) => continue,
+                    Err(error) => PackageErrorKind::Internal(error),
+                };
+                unanswered.push((index, PackageError::new(package.clone(), kind)));
+                break;
+            }
+        }
+        if unanswered.is_empty() {
+            return Ok(());
+        }
+        Err(crate::error::Error::DiscoverFailed(finalize_indexed_errors(unanswered)))
+    }
+
+    async fn discover_patches_under(
+        &self,
+        posture: PatchPosture,
+        packages: &[PackageRef],
+        platform: &ocx_oci::Platform,
+        mode: PatchDiscoveryMode,
+        concurrency: Concurrency,
+    ) -> Result<(), crate::error::Error> {
         if let Some(v2) = self.patch_v2().filter(|v2| v2.is_v2_world()) {
             return self
                 .discover_v2(v2, packages, platform, mode)
@@ -263,7 +342,8 @@ impl PackageManager {
                     }
                 }
             }
-            let (revalidated, errors) = revalidate_descriptors(self, patches, &ids, concurrency).await;
+            let (revalidated, errors) =
+                revalidate_descriptors(self, patches, &ids, posture.fails_closed(), concurrency).await;
             if !errors.is_empty() {
                 let errors = errors
                     .into_iter()
@@ -311,7 +391,12 @@ impl PackageManager {
             match join_result {
                 Ok((index, Err(kind))) => {
                     all_clean = false;
-                    if let Err(kind) = tolerate_discovery_error(self.patches(), &packages[index], kind) {
+                    let kind = if posture.fails_closed() {
+                        Err(kind)
+                    } else {
+                        tolerate_discovery_error(self.patches(), &packages[index], kind)
+                    };
+                    if let Err(kind) = kind {
                         fatal.push((index, PackageError::new(packages[index].clone(), kind)));
                     }
                 }
@@ -355,7 +440,7 @@ impl PackageManager {
                 .map(|installed| installed.len());
         }
         let ids = descriptor_ids(patches, base_id, scope);
-        let (revalidated, errors) = revalidate_descriptors(self, patches, &ids, Concurrency::cores()).await;
+        let (revalidated, errors) = revalidate_descriptors(self, patches, &ids, false, Concurrency::cores()).await;
         if let Some((_, error)) = errors.into_iter().next() {
             return Err(error);
         }
@@ -801,11 +886,12 @@ struct RevalidatedDescriptors {
 /// Re-checks each of `ids` against the registry, concurrently under `concurrency`.
 ///
 /// Returns the re-checked sources and the fatal failures by position in `ids`; a failure under a
-/// non-required tier is warned once and its recorded state stands.
+/// non-required tier is warned once and its recorded state stands, unless `fail_closed`.
 async fn revalidate_descriptors(
     manager: &PackageManager,
     patches: &ResolvedPatchConfig,
     ids: &[PackageRef],
+    fail_closed: bool,
     concurrency: Concurrency,
 ) -> (RevalidatedDescriptors, Vec<(usize, PackageErrorKind)>) {
     let semaphore = concurrency.semaphore();
@@ -828,7 +914,7 @@ async fn revalidate_descriptors(
                 revalidated.descriptors.insert(id.clone(), descriptor);
                 revalidated.pending.extend(pending);
             }
-            Err(error) if patches.required => fatal.push((position, error)),
+            Err(error) if patches.required || fail_closed => fatal.push((position, error)),
             Err(error) => {
                 log::warn!(
                     "patch discovery: could not re-check '{id}': {chain}; using the cached state",
@@ -1835,12 +1921,14 @@ fn strict_error(sets: &[LoadedRuleSet], reports: &[RuleReport], failure: &Strict
 }
 
 /// § 7.4.5: a `strict` failure ends the command; `required` skips with one warning per rule set.
+/// Under [`PatchPosture::Vendor`] no rule skips: the first one that cannot be evaluated ends the command.
 fn apply_dispositions(
     sets: &[LoadedRuleSet],
     reports: &[RuleReport],
     warned: &mut BTreeSet<usize>,
+    posture: PatchPosture,
 ) -> crate::Result<()> {
-    if let Some(first) = strict_failures(sets, reports).first() {
+    if let Some(first) = failures_under(posture, sets, reports).first() {
         return Err(strict_error(sets, reports, first));
     }
     for report in reports {
@@ -2309,6 +2397,7 @@ impl PackageManager {
         admitted: &[ocx_oci::PinnedPackageRef],
         identities: &[Vec<PackageRef>],
         opted_out: &[bool],
+        posture: PatchPosture,
     ) -> crate::Result<Vec<Vec<crate::patch::CompanionEntry>>> {
         let mut per_package = vec![Vec::new(); admitted.len()];
         let all = self.load_v2_rule_sets(v2, true).await?;
@@ -2342,7 +2431,7 @@ impl PackageManager {
             let (demands, reports) = self
                 .evaluate_v2(v2, sets.clone(), subjects, ScriptPolicy::Run, Detail::Verdicts)
                 .await;
-            apply_dispositions(sets, &reports, &mut warned)?;
+            apply_dispositions(sets, &reports, &mut warned, posture)?;
             per_package[index] = companion_entries(sets, &demands);
         }
         Ok(per_package)
@@ -3479,6 +3568,224 @@ mod tests {
                 assert_eq!(state, PatchDiscoveryState::LookedNoDescriptor);
             }
         }
+    }
+
+    /// An optional tier lets a command that only reads patches go on past a descriptor it cannot reach; a vendor run
+    /// bakes them into an artifact, so the same failure ends it, with a recorded state or an empty cache alike.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unreachable_descriptor_fails_vendor_discovery_under_an_optional_tier() {
+        let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
+        for recorded in [true, false] {
+            let tmp = TempDir::new().unwrap();
+            let data = ocx_oci::client::test_transport::StubTransportData::new();
+            data.write().ensure_auth_error_override = Some("registry unreachable".into());
+            let manager = make_stub_manager(tmp.path(), &data, false);
+            if recorded {
+                record_descriptor_states(&manager, &base_id, None).await;
+            }
+            let platform = ocx_oci::Platform::any();
+
+            manager
+                .discover_patches_all(
+                    std::slice::from_ref(&base_id),
+                    &platform,
+                    PatchDiscoveryMode::Revalidate,
+                    Concurrency::cores(),
+                )
+                .await
+                .unwrap_or_else(|error| {
+                    panic!("control: the exec posture warns and goes on (recorded = {recorded}): {error}")
+                });
+            let error = manager
+                .discover_vendor_patches(
+                    std::slice::from_ref(&base_id),
+                    &BTreeSet::new(),
+                    &platform,
+                    Concurrency::cores(),
+                )
+                .await
+                .expect_err("a descriptor that cannot be reached ends a vendor run");
+            assert!(
+                matches!(error, crate::error::Error::DiscoverFailed(_)),
+                "recorded = {recorded}: {error:?}"
+            );
+        }
+    }
+
+    /// Discovery counts a script as yes, so it owes a rule's companion whatever the script would answer; a vendor
+    /// run matches for real afterwards, so it must not fail on a companion no rule applies.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn vendor_discovery_does_not_fetch_the_companion_of_a_rule_whose_script_declines() {
+        use super::v2_fixtures::{base, platform, rule_set_repo, seed_rule_set, stub_manager, v2};
+        let dir = TempDir::new().unwrap();
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        let manager = stub_manager(&dir, &data);
+        let absent = PackageRef::new_registry("absent", "patches.example.com").clone_with_tag("1");
+        let document = format!(
+            "api = 1\n[[rule]]\nname = \"scripted\"\nmode = \"required\"\npackages = [\"{absent}\"]\n\
+             [[rule.when]]\nmatch = \"script\"\nscript = \"m.star\"\n\
+             script_source = \"def match(ctx):\\n    return no('declined')\\n\"\n"
+        );
+        let (source, _) = seed_rule_set(&manager, &rule_set_repo("org"), &document).await;
+        let manager = manager.with_patch_v2(Some(v2(vec![source])));
+        let installed = base(&manager, "temurin", None);
+        let root = PackageRef::from(installed.identifier().clone());
+        let platform = platform();
+
+        manager
+            .discover_patches_all(
+                std::slice::from_ref(&root),
+                &platform,
+                PatchDiscoveryMode::Revalidate,
+                Concurrency::cores(),
+            )
+            .await
+            .expect_err("control: discovery counts the script as yes and cannot fetch the companion");
+        manager
+            .discover_vendor_patches(
+                std::slice::from_ref(&root),
+                &BTreeSet::new(),
+                &platform,
+                Concurrency::cores(),
+            )
+            .await
+            .expect("matching decides which companion a vendor run needs");
+    }
+
+    /// The registry's own answer that a package has no descriptor is not a failure: an unpatched package is the
+    /// outcome, whatever the posture.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_registry_that_has_no_descriptor_lets_a_vendor_root_go_unpatched() {
+        let tmp = TempDir::new().unwrap();
+        // Nothing seeded: every descriptor lookup is a 404.
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        let manager = make_stub_manager(tmp.path(), &data, false);
+        let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
+
+        manager
+            .discover_vendor_patches(
+                std::slice::from_ref(&base_id),
+                &BTreeSet::new(),
+                &ocx_oci::Platform::any(),
+                Concurrency::cores(),
+            )
+            .await
+            .expect("an authoritative absence is not an error");
+
+        let global_path = manager
+            .file_structure()
+            .patch_descriptor_path(&global_descriptor_id(manager.patches().unwrap()));
+        assert_eq!(
+            PatchTagMap::read(&global_path).await.unwrap(),
+            PatchDiscoveryState::LookedNoDescriptor
+        );
+    }
+
+    /// A project opt-out keeps a root out of vendor discovery, so it neither probes nor fetches for it; a system
+    /// tier that requires patches overrides the opt-out.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn vendor_discovery_leaves_out_a_root_the_project_opted_out() {
+        let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
+        let opted_out = BTreeSet::from(["ocx.sh/cmake".to_owned()]);
+        for system_required in [false, true] {
+            let tmp = TempDir::new().unwrap();
+            let data = ocx_oci::client::test_transport::StubTransportData::new();
+            data.write().ensure_auth_error_override = Some("registry unreachable".into());
+            let manager = make_stub_manager(tmp.path(), &data, false).with_patches(Some(ResolvedPatchConfig {
+                system_required,
+                ..crate::test_support::patch_config("patches.corp.com", true)
+            }));
+
+            let result = manager
+                .discover_vendor_patches(
+                    std::slice::from_ref(&base_id),
+                    &opted_out,
+                    &ocx_oci::Platform::any(),
+                    Concurrency::cores(),
+                )
+                .await;
+
+            assert_eq!(
+                result.is_err(),
+                system_required,
+                "an opted-out root is discovered only under a system-required tier: {result:?}"
+            );
+        }
+    }
+
+    fn make_offline_manager(ocx_home: &Path) -> PackageManager {
+        let fs = FileStructure::with_root(ocx_home.to_path_buf());
+        let local_index = LocalIndex::new(LocalConfig {
+            index_store: ocx_index::IndexStore::machine_local(&fs),
+        });
+        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
+        PackageManager::new(fs, index, None, "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", false)))
+    }
+
+    /// Offline, discovery reads nothing a root's descriptor lookup left; a vendor run bakes the answer into an
+    /// artifact, so a root nobody ever looked up ends it where a recorded answer, either kind, does not.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn offline_vendor_discovery_needs_a_recorded_descriptor_state_per_root() {
+        let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
+        let platform = ocx_oci::Platform::any();
+        for (recorded, global) in [
+            (false, None),
+            (true, None),
+            (
+                true,
+                Some("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            ),
+        ] {
+            let tmp = TempDir::new().unwrap();
+            let manager = make_offline_manager(tmp.path());
+            if recorded {
+                record_descriptor_states(&manager, &base_id, global).await;
+            }
+
+            let result = manager
+                .discover_vendor_patches(
+                    std::slice::from_ref(&base_id),
+                    &BTreeSet::new(),
+                    &platform,
+                    Concurrency::cores(),
+                )
+                .await;
+
+            if recorded {
+                result.unwrap_or_else(|error| panic!("a recorded state is an answer (global {global:?}): {error:?}"));
+            } else {
+                let error = result.expect_err("a root never looked up has no answer offline");
+                let crate::error::Error::DiscoverFailed(failures) = error else {
+                    panic!("expected a discovery failure, got {error:?}");
+                };
+                assert!(
+                    matches!(
+                        failures[0].kind,
+                        PackageErrorKind::Internal(crate::error::Error::OfflineMode)
+                    ),
+                    "{failures:?}"
+                );
+            }
+        }
+    }
+
+    /// The offline answer is asked only of the roots a vendor run patches: an opted-out root needs none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn offline_vendor_discovery_asks_nothing_of_an_opted_out_root() {
+        let tmp = TempDir::new().unwrap();
+        let manager = make_offline_manager(tmp.path());
+        let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
+
+        manager
+            .discover_vendor_patches(
+                std::slice::from_ref(&base_id),
+                &BTreeSet::from(["ocx.sh/cmake".to_owned()]),
+                &ocx_oci::Platform::any(),
+                Concurrency::cores(),
+            )
+            .await
+            .expect("an opted-out root is not patched, so nothing needs to be known of it");
     }
 
     /// The three bases, their shared global root and two package descriptors, recorded as looked-and-absent.

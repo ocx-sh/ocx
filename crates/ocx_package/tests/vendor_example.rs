@@ -32,10 +32,16 @@ fn example() -> String {
     std::fs::read_to_string(path).expect("example.json is readable")
 }
 const DIGEST: &str = "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988";
+const PATCH_DIGEST: &str = "sha256:a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718";
 const LAYER_DIGEST: &str = "sha256:9c8b7a6f5e4d3c2b9c8b7a6f5e4d3c2b9c8b7a6f5e4d3c2b9c8b7a6f5e4d3c2b";
 
 fn pinned() -> PinnedPackageRef {
     serde_json::from_value(format!("ocx.sh/kitware/cmake:3.31.6@{DIGEST}").into()).expect("pinned identifier parses")
+}
+
+fn companion() -> PinnedPackageRef {
+    serde_json::from_value(format!("ocx.sh/acme/cmake-site-patch:1@{PATCH_DIGEST}").into())
+        .expect("companion identifier parses")
 }
 
 fn attribution(name: &str) -> NameAttribution {
@@ -122,22 +128,34 @@ fn manifest() -> VendorManifest {
                 symlink: LinkMode::Keep,
                 hardlink: LinkMode::Keep,
             },
-            packages: vec![VendorPackage {
-                identity: PinnedIdentity::from_pinned(&pinned()),
-                package_dir: relative("p/1f2e3d4c5b6a7988"),
-                content_dir: relative("p/1f2e3d4c5b6a7988/c"),
-                entrypoints_dir: Some(relative("p/1f2e3d4c5b6a7988/e")),
-                symlinks: vec![SymlinkEntry {
-                    path: "p/1f2e3d4c5b6a7988/c/bin/cmake3".to_owned(),
-                    target: "cmake".to_owned(),
-                }],
-                hardlinks: vec![HardlinkGroup {
-                    paths: vec![
-                        "p/1f2e3d4c5b6a7988/c/bin/cmake".to_owned(),
-                        "p/1f2e3d4c5b6a7988/c/bin/ctest".to_owned(),
-                    ],
-                }],
-            }],
+            packages: vec![
+                VendorPackage {
+                    identity: PinnedIdentity::from_pinned(&pinned()),
+                    package_dir: relative("p/1f2e3d4c5b6a7988"),
+                    content_dir: relative("p/1f2e3d4c5b6a7988/c"),
+                    entrypoints_dir: Some(relative("p/1f2e3d4c5b6a7988/e")),
+                    symlinks: vec![SymlinkEntry {
+                        path: "p/1f2e3d4c5b6a7988/c/bin/cmake3".to_owned(),
+                        target: "cmake".to_owned(),
+                    }],
+                    hardlinks: vec![HardlinkGroup {
+                        paths: vec![
+                            "p/1f2e3d4c5b6a7988/c/bin/cmake".to_owned(),
+                            "p/1f2e3d4c5b6a7988/c/bin/ctest".to_owned(),
+                        ],
+                    }],
+                    patches: vec![PinnedIdentity::from_pinned(&companion())],
+                },
+                VendorPackage {
+                    identity: PinnedIdentity::from_pinned(&companion()),
+                    package_dir: relative("p/a1b2c3d4e5f60718"),
+                    content_dir: relative("p/a1b2c3d4e5f60718/c"),
+                    entrypoints_dir: None,
+                    symlinks: Vec::new(),
+                    hardlinks: Vec::new(),
+                    patches: Vec::new(),
+                },
+            ],
             launchers: vec![
                 VendorLauncher {
                     name: "cmake".to_owned(),
@@ -174,6 +192,23 @@ fn example_json_has_vendor_object_and_no_retired_keys() {
     );
     assert_eq!(value["vendor"]["packages"][0]["symlinks"][0]["link_target"], "cmake");
     assert!(value["vendor"]["link_modes"].is_object());
+    let patched = &value["vendor"]["packages"][0]["patches"][0];
+    assert!(
+        patched["identifier"].is_string() && patched["pinned_identifier"].is_string() && patched["digest"].is_string()
+    );
+    assert_eq!(
+        patched["pinned_identifier"],
+        value["vendor"]["packages"][1]["pinned_identifier"]
+    );
+    assert!(
+        value["vendor"]["packages"][1].get("patches").is_none(),
+        "an empty patches list is omitted"
+    );
+    assert_eq!(
+        value["packages"].as_array().map(Vec::len),
+        Some(1),
+        "companions are not report rows"
+    );
     let package = &value["vendor"]["packages"][0];
     assert!(
         package["identifier"].is_string() && package["pinned_identifier"].is_string() && package["digest"].is_string()

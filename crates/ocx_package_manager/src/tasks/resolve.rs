@@ -8,7 +8,7 @@ use std::{
 
 use tokio::task::JoinSet;
 
-use crate::{composer, error::PackageErrorKind, patch::PatchDescriptor};
+use crate::{composer, error::PackageErrorKind, patch::PatchDescriptor, patch::evaluate::PatchPosture};
 use ocx_index::{IndexOperation, SelectResult};
 use ocx_package::{
     install_info::InstallInfo, metadata::binary::BinaryName, metadata::entrypoint::EntrypointName,
@@ -136,6 +136,91 @@ enum CompanionOutcome {
     /// Not installed, lookup failed, or composition failed. The required-companion check
     /// re-fires on every cache hit for this outcome, so the cache never bypasses it.
     Missing,
+}
+
+/// What the first pass of the patch-set build found: the companions each admitted target matched, in admitted
+/// order, and the surface each companion composes on.
+struct PatchMatches<'a> {
+    matched: Vec<(&'a ocx_oci::PinnedPackageRef, Vec<crate::patch::CompanionEntry>)>,
+    companion_axes: HashMap<ocx_oci::PackageRef, Visibility>,
+    roots: HashSet<ocx_oci::PinnedPackageRef>,
+}
+
+/// A companion that cannot be applied, failing the run with `kind`'s code.
+fn required_companion_failed(companion: &ocx_oci::PackageRef, kind: PackageErrorKind) -> crate::Error {
+    crate::Error::from(PackageErrorKind::RequiredCompanionFailed {
+        companion: companion.clone(),
+        source: Box::new(kind),
+    })
+}
+
+/// What the base composition has emitted, for a companion's graft to skip: every admitted package on the axes it
+/// was reached through (#306).
+fn seed_emitted(
+    admitted: &[ocx_oci::PinnedPackageRef],
+    roots: &HashSet<ocx_oci::PinnedPackageRef>,
+    self_view: bool,
+) -> composer::Emitted {
+    admitted
+        .iter()
+        .map(|identifier| {
+            let key = identifier.strip_advisory();
+            let axes = composer::target_axes(roots.contains(&key), self_view);
+            (key, axes)
+        })
+        .collect()
+}
+
+/// Projects each companion of `patches` once, in order, under `paths`, appending to `composition`.
+///
+/// Its rows land under the first base that matched it, as in the home lane; reserved keys are dropped with their
+/// provenance. The packages whose entry-point directory a companion's dependencies put on `PATH` follow the base's
+/// in `entrypoint_packages`. Any failure is [`PackageErrorKind::RequiredCompanionFailed`].
+async fn project_vendor_overlay(
+    patches: &composer::VendorPatchSet,
+    store: &ocx_store::file_structure::PackageStore,
+    paths: &composer::ComposePaths,
+    self_view: bool,
+    reserved_warned: &mut HashSet<String>,
+    composition: &mut composer::VendorComposition,
+) -> crate::Result<()> {
+    let mut emitted = patches.emitted.clone();
+    let mut projected = vec![false; patches.companions.len()];
+    for (_, indices) in &patches.bases {
+        for &index in indices {
+            if std::mem::replace(&mut projected[index], true) {
+                continue;
+            }
+            let companion = &patches.companions[index];
+            // Gated on the surface the base composes on, as `ocx exec` gates a companion.
+            let out = composer::compose_companion_on(
+                &companion.install,
+                store,
+                companion.axes,
+                composer::integrations_cross(self_view),
+                &mut emitted,
+                paths,
+            )
+            .await
+            .map_err(|error| required_companion_failed(&companion.identifier, PackageErrorKind::Internal(error)))?;
+            let pinned = companion.install.identifier().clone();
+            for entry in out.entries {
+                if reserved_key_dropped(&entry, reserved_warned) {
+                    continue;
+                }
+                composition.overlay_rows.push(entry);
+                composition.overlay_provenance.push(PatchProvenance {
+                    rule_match: companion.rule_match.clone(),
+                    companion: companion.identifier.clone(),
+                    pinned: pinned.clone(),
+                });
+            }
+            composition.companions.push(pinned);
+            composition.overlay_packages.extend(out.admitted);
+            composition.entrypoint_packages.extend(out.entrypoint_packages);
+        }
+    }
+    Ok(())
 }
 
 /// Admitted identifier → the companion contributions emitted under it; a companion
@@ -597,26 +682,205 @@ impl PackageManager {
     /// order, their rows grouped in that order with each `value` the author's template, and the packages
     /// whose entry-point directory the composer admits. Rows reach a launcher that renders the paths.
     ///
-    /// No patch overlay, no `--env` rows: a patch names a host path and a vendored directory has none.
+    /// With `patches`, each companion is projected under the same keys and its rows follow in
+    /// [`composer::VendorComposition::overlay_rows`], as `ocx exec` overlays them. `keys` must name every package
+    /// of `packages` and of `patches`. No `--env` rows: the project's `[env]` is not part of a launcher's base.
     ///
     /// # Errors
     ///
-    /// As the composer's `compose`.
+    /// As the composer's `compose`; a companion that fails to project is
+    /// [`PackageErrorKind::RequiredCompanionFailed`], whatever its rule's `mode`.
     pub async fn compose_vendor(
         &self,
         packages: &[Arc<InstallInfo>],
         keys: std::collections::BTreeMap<ocx_oci::Digest, ocx_store::file_structure::PackageKey>,
+        patches: Option<&composer::VendorPatchSet>,
+    ) -> crate::Result<composer::VendorComposition> {
+        self.compose_vendor_on(packages, keys, false, patches).await
+    }
+
+    /// [`Self::compose_vendor`] for one entry point's package on its private surface, the composition
+    /// `ocx launcher exec` makes for an installed entry point. `patches` is the set
+    /// [`Self::resolve_vendor_entrypoint_patches`] returned for `root`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::compose_vendor`].
+    pub async fn compose_vendor_entrypoint(
+        &self,
+        root: &Arc<InstallInfo>,
+        keys: std::collections::BTreeMap<ocx_oci::Digest, ocx_store::file_structure::PackageKey>,
+        patches: Option<&composer::VendorPatchSet>,
+    ) -> crate::Result<composer::VendorComposition> {
+        self.compose_vendor_on(std::slice::from_ref(root), keys, true, patches)
+            .await
+    }
+
+    async fn compose_vendor_on(
+        &self,
+        packages: &[Arc<InstallInfo>],
+        keys: std::collections::BTreeMap<ocx_oci::Digest, ocx_store::file_structure::PackageKey>,
+        self_view: bool,
+        patches: Option<&composer::VendorPatchSet>,
     ) -> crate::Result<composer::VendorComposition> {
         let paths = composer::ComposePaths::vendor(keys);
-        let out = composer::compose(packages, &self.file_structure().packages, false, &paths).await?;
+        let store = &self.file_structure().packages;
+        let out = composer::compose(packages, store, self_view, &paths).await?;
         let mut reserved_warned: HashSet<String> = HashSet::new();
         let mut rows = out.entries;
         rows.retain(|entry| !reserved_key_dropped(entry, &mut reserved_warned));
-        Ok(composer::VendorComposition {
+        let mut composition = composer::VendorComposition {
             packages: out.admitted,
             rows,
             entrypoint_packages: out.entrypoint_packages,
-        })
+            companions: Vec::new(),
+            overlay_packages: Vec::new(),
+            overlay_rows: Vec::new(),
+            overlay_provenance: Vec::new(),
+        };
+        if let Some(patches) = patches {
+            project_vendor_overlay(
+                patches,
+                store,
+                &paths,
+                self_view,
+                &mut reserved_warned,
+                &mut composition,
+            )
+            .await?;
+        }
+        Ok(composition)
+    }
+
+    /// Matches the patch configuration to `packages` for `platform`, and installs every companion it demands.
+    ///
+    /// The first half of a patched vendor run: the result names the packages the companions add, so the caller can
+    /// compute keys over them before [`Self::compose_vendor`] projects. `base_keys` names every package of
+    /// `packages` and is used to learn the admitted set, nothing else. `no_patches` is the project's opt-out set; a
+    /// system-required patch overrides it, as under `ocx exec`. Under `ocx exec` a rule that cannot be evaluated or a
+    /// companion that cannot be had is skipped by its rule's `mode`; here every one fails the run.
+    ///
+    /// # Errors
+    ///
+    /// The cause: a [`crate::patch::PatchError`] for a rule, a descriptor or a source, and
+    /// [`PackageErrorKind::RequiredCompanionFailed`] around the cause for a companion with no build for `platform`,
+    /// that cannot be fetched (offline included) or whose closure conflicts with the composition.
+    pub async fn resolve_vendor_patches(
+        &self,
+        packages: &[Arc<InstallInfo>],
+        base_keys: std::collections::BTreeMap<ocx_oci::Digest, ocx_store::file_structure::PackageKey>,
+        no_patches: &std::collections::BTreeSet<String>,
+        platform: &ocx_oci::Platform,
+    ) -> crate::Result<composer::VendorPatchSet> {
+        self.resolve_vendor_patches_on(packages, base_keys, false, no_patches, platform)
+            .await
+    }
+
+    /// [`Self::resolve_vendor_patches`] for one entry point's package on its private surface, as
+    /// `ocx launcher exec` matches it. `base_keys` must name every package of `root`'s closure.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::resolve_vendor_patches`].
+    pub async fn resolve_vendor_entrypoint_patches(
+        &self,
+        root: &Arc<InstallInfo>,
+        base_keys: std::collections::BTreeMap<ocx_oci::Digest, ocx_store::file_structure::PackageKey>,
+        no_patches: &std::collections::BTreeSet<String>,
+        platform: &ocx_oci::Platform,
+    ) -> crate::Result<composer::VendorPatchSet> {
+        self.resolve_vendor_patches_on(std::slice::from_ref(root), base_keys, true, no_patches, platform)
+            .await
+    }
+
+    async fn resolve_vendor_patches_on(
+        &self,
+        packages: &[Arc<InstallInfo>],
+        base_keys: std::collections::BTreeMap<ocx_oci::Digest, ocx_store::file_structure::PackageKey>,
+        self_view: bool,
+        no_patches: &std::collections::BTreeSet<String>,
+        platform: &ocx_oci::Platform,
+    ) -> crate::Result<composer::VendorPatchSet> {
+        let paths = composer::ComposePaths::vendor(base_keys);
+        let base = composer::compose(packages, &self.file_structure().packages, self_view, &paths).await?;
+        let posture = PatchPosture::Vendor;
+        let Some(found) = self
+            .match_site_patches(&base.admitted, packages, self_view, no_patches, posture)
+            .await?
+        else {
+            return Ok(composer::VendorPatchSet::default());
+        };
+
+        let mut set = composer::VendorPatchSet {
+            emitted: seed_emitted(&base.admitted, &found.roots, self_view),
+            ..Default::default()
+        };
+        let mut accepted =
+            composer::RepositoryDigests::new(composer::surface_closure(packages, composer::surface_axes(self_view)));
+        let mut accepted_companions = composer::RepositoryDigests::default();
+        // Only the installs of `companion_install` read this; under the vendor posture nothing is cached as missing.
+        let mut unused_cache: HashMap<ocx_oci::PackageRef, CompanionOutcome> = HashMap::new();
+        let mut index_of: HashMap<ocx_oci::PackageRef, usize> = HashMap::new();
+        for (admitted_id, companions) in found.matched {
+            let mut matched_here: Vec<usize> = Vec::new();
+            for companion_entry in &companions {
+                let companion_id = &companion_entry.identifier;
+                let index = match index_of.get(companion_id) {
+                    Some(&index) => index,
+                    None => {
+                        let unavailable =
+                            || required_companion_failed(companion_id, crate::error::PackageErrorKind::NotFound);
+                        let info = self
+                            .companion_install(companion_entry, admitted_id, platform, &mut unused_cache, posture)
+                            .await?
+                            .ok_or_else(unavailable)?;
+                        let install = Arc::new(info);
+                        let axes = found
+                            .companion_axes
+                            .get(companion_id)
+                            .copied()
+                            .unwrap_or(Visibility::INTERFACE);
+                        let companion_deps: Vec<ocx_oci::PinnedPackageRef> =
+                            composer::admitted_dependencies(&install, axes).cloned().collect();
+                        accepted
+                            .refuse(companion_deps.iter().chain(std::iter::once(install.identifier())))
+                            .and_then(|()| accepted_companions.refuse(&companion_deps))
+                            .map_err(|conflict| {
+                                required_companion_failed(
+                                    companion_id,
+                                    PackageErrorKind::Internal(crate::Error::from(conflict)),
+                                )
+                            })?;
+                        accepted.extend(&companion_deps);
+                        accepted_companions.extend(std::iter::once(install.identifier()));
+                        set.companions.push(composer::VendorCompanion {
+                            closure: install
+                                .resolved()
+                                .dependencies
+                                .iter()
+                                .map(|dependency| dependency.identifier.clone())
+                                .collect(),
+                            matched: Vec::new(),
+                            identifier: companion_id.clone(),
+                            axes,
+                            rule_match: companion_entry.rule_match.clone(),
+                            install,
+                        });
+                        let index = set.companions.len() - 1;
+                        index_of.insert(companion_id.clone(), index);
+                        index
+                    }
+                };
+                // A base listing one companion twice still matched it once.
+                if matched_here.contains(&index) {
+                    continue;
+                }
+                set.companions[index].matched.push(admitted_id.clone());
+                matched_here.push(index);
+            }
+            set.bases.push((admitted_id.clone(), matched_here));
+        }
+        Ok(set)
     }
 
     /// Like [`resolve_env`] plus the overlay start index and per-overlay-entry [`PatchProvenance`].
@@ -739,19 +1003,51 @@ impl PackageManager {
         no_patches: &std::collections::BTreeSet<String>,
         platform: &ocx_oci::Platform,
     ) -> crate::Result<Option<SitePatchSet>> {
-        if let Some(v2) = self.patch_v2().filter(|v2| v2.is_v2_world()) {
-            return self
-                .build_site_patch_set_v2(v2, admitted, packages, self_view, no_patches, platform)
-                .await;
-        }
-        let Some(patches) = self.patches() else {
+        let Some(found) = self
+            .match_site_patches(admitted, packages, self_view, no_patches, PatchPosture::Exec)
+            .await?
+        else {
             return Ok(None);
         };
         // Gate before projecting: resolution asserts every `${deps.*}` dir exists, so gating after
         // fails a required companion over a value this surface never carries
         // (`adr_package_integrations.md § Patch companions`).
         let collect_integrations = composer::integrations_cross(self_view);
+        self.project_matched(
+            found.matched,
+            found.companion_axes,
+            SitePatchSet::new(),
+            admitted,
+            packages,
+            self_view,
+            platform,
+            &found.roots,
+            collect_integrations,
+        )
+        .await
+    }
 
+    /// The first pass of the patch-set build, for either patch world: which companions each admitted target
+    /// matches, and the surface each one composes on. `None` with no patch configuration to read.
+    ///
+    /// Under [`PatchPosture::Vendor`] a descriptor or rule that cannot be used is an error, not a skip.
+    ///
+    async fn match_site_patches<'a>(
+        &self,
+        admitted: &'a [ocx_oci::PinnedPackageRef],
+        packages: &[Arc<InstallInfo>],
+        self_view: bool,
+        no_patches: &std::collections::BTreeSet<String>,
+        posture: PatchPosture,
+    ) -> crate::Result<Option<PatchMatches<'a>>> {
+        if let Some(v2) = self.patch_v2().filter(|v2| v2.is_v2_world()) {
+            return self
+                .match_site_patches_v2(v2, admitted, packages, self_view, no_patches, posture)
+                .await;
+        }
+        let Some(patches) = self.patches() else {
+            return Ok(None);
+        };
         let file_structure = self.file_structure();
 
         // SECURITY: descriptors load from the local CAS, namespaced by the operator-controlled
@@ -767,7 +1063,7 @@ impl PackageManager {
             DescriptorLoadResult::NotPresent => None,
             DescriptorLoadResult::Loaded(_manifest_digest, descriptor) => Some(descriptor),
             DescriptorLoadResult::Corrupt(error, _manifest_digest) => {
-                if patches.required {
+                if patches.required || posture.fails_closed() {
                     return Err(error);
                 }
                 log::warn!("site-patch-set: global descriptor corrupt (tier required=false): {error}; skipping");
@@ -778,7 +1074,6 @@ impl PackageManager {
         let roots: HashSet<ocx_oci::PinnedPackageRef> =
             packages.iter().map(|root| root.identifier().strip_advisory()).collect();
 
-        let patch_set: SitePatchSet = SitePatchSet::new();
         // First pass: the matched companions per admitted target, and each companion's surface.
         let mut matched: Vec<(&ocx_oci::PinnedPackageRef, Vec<crate::patch::CompanionEntry>)> = Vec::new();
         let mut companion_axes: HashMap<ocx_oci::PackageRef, Visibility> = HashMap::new();
@@ -852,7 +1147,7 @@ impl PackageManager {
                     DescriptorLoadResult::NotPresent => None,
                     DescriptorLoadResult::Loaded(_manifest_digest, descriptor) => Some(descriptor),
                     DescriptorLoadResult::Corrupt(error, _manifest_digest) => {
-                        if patches.required {
+                        if patches.required || posture.fails_closed() {
                             return Err(error);
                         }
                         log::warn!(
@@ -886,7 +1181,7 @@ impl PackageManager {
                     .iter()
                     .skip(super::patch_discovery::MAX_TOTAL_COMPANIONS)
                     .any(|c| c.required);
-                if patches.required || any_required {
+                if patches.required || any_required || posture.fails_closed() {
                     return Err(crate::Error::from(crate::error::PackageErrorKind::PatchDiscovery(
                         crate::patch::PatchError::DescriptorTooLarge {
                             detail: format!(
@@ -924,35 +1219,27 @@ impl PackageManager {
             matched.push((admitted_id, companions));
         }
 
-        self.project_matched(
+        Ok(Some(PatchMatches {
             matched,
             companion_axes,
-            patch_set,
-            admitted,
-            packages,
-            self_view,
-            platform,
-            &roots,
-            collect_integrations,
-        )
-        .await
+            roots,
+        }))
     }
 
     /// The version 2 world's first pass (ADR § 8.3 "Compose"): the rule sets match every admitted package under
     /// each identity it composes under, and the demanded companions join the shared projection.
-    async fn build_site_patch_set_v2(
+    async fn match_site_patches_v2<'a>(
         &self,
         v2: &super::patch_discovery::PatchV2,
-        admitted: &[ocx_oci::PinnedPackageRef],
+        admitted: &'a [ocx_oci::PinnedPackageRef],
         packages: &[Arc<InstallInfo>],
         self_view: bool,
         no_patches: &std::collections::BTreeSet<String>,
-        platform: &ocx_oci::Platform,
-    ) -> crate::Result<Option<SitePatchSet>> {
+        posture: PatchPosture,
+    ) -> crate::Result<Option<PatchMatches<'a>>> {
         if !v2.composes() {
             return Ok(None);
         }
-        let collect_integrations = composer::integrations_cross(self_view);
         let roots: HashSet<ocx_oci::PinnedPackageRef> =
             packages.iter().map(|root| root.identifier().strip_advisory()).collect();
         // A launcher's package also matches under every name its composing parent forwarded.
@@ -983,7 +1270,9 @@ impl PackageManager {
             })
             .collect();
 
-        let per_package = self.compose_matches_v2(v2, admitted, &identities, &opted_out).await?;
+        let per_package = self
+            .compose_matches_v2(v2, admitted, &identities, &opted_out, posture)
+            .await?;
 
         let mut matched: Vec<(&ocx_oci::PinnedPackageRef, Vec<crate::patch::CompanionEntry>)> = Vec::new();
         let mut companion_axes: HashMap<ocx_oci::PackageRef, Visibility> = HashMap::new();
@@ -1000,18 +1289,11 @@ impl PackageManager {
             }
             matched.push((admitted_id, companions));
         }
-        self.project_matched(
+        Ok(Some(PatchMatches {
             matched,
             companion_axes,
-            SitePatchSet::new(),
-            admitted,
-            packages,
-            self_view,
-            platform,
-            &roots,
-            collect_integrations,
-        )
-        .await
+            roots,
+        }))
     }
 
     /// The second pass of [`Self::build_site_patch_set`]: every match is known, so each companion projects once
@@ -1040,14 +1322,7 @@ impl PackageManager {
 
         // Shared across companions and seeded with the base, so a package reached twice emits once, in
         // its first position (#306); an entry comparison would miss a root the base emits on its link.
-        let mut emitted: composer::Emitted = admitted
-            .iter()
-            .map(|identifier| {
-                let key = identifier.strip_advisory();
-                let axes = composer::target_axes(roots.contains(&key), self_view);
-                (key, axes)
-            })
-            .collect();
+        let mut emitted = seed_emitted(admitted, roots, self_view);
         // Every package the env carries, judged from `resolved()` rather than what was emitted:
         // `emitted` skips a dependency reached twice, a conflict check must not. Accepted companion
         // roots sit apart: one repository at two tags is two companions, never a conflict.
@@ -1092,79 +1367,17 @@ impl PackageManager {
                     continue;
                 }
 
-                // Composes at the patch-tier pin (snapshot, else recorded); a pin with no installed
-                // package yields `None` and the required gate fires as normal.
-                let local = async {
-                    let Some(pin) = self.companion_pin(companion_id).await? else {
-                        return Ok((None, None));
-                    };
-                    let installed = self.find_companion_local_at(companion_id, &pin, platform).await?;
-                    Ok::<_, crate::Error>((Some(pin), installed))
-                }
-                .await;
-                let companion_install_info = match local {
-                    Ok((_, Some(info))) => info,
-                    Ok((pin, None)) => {
-                        // A pinned companion is fetched when its files are gone (`ocx clean`), so a base install-time
-                        // discovery never saw still composes: at its pin, else (no snapshot, required only) resolved
-                        // live. An unpinned optional one waits for install or sync; offline never reaches the network.
-                        let live = if self.is_offline() || (!companion_entry.required && pin.is_none()) {
-                            Err(crate::error::PackageErrorKind::NotFound)
-                        } else {
-                            self.fetch_companion(companion_id, pin.clone(), platform.clone()).await
-                        };
-                        match live {
-                            Ok(info) => info,
-                            Err(kind) => {
-                                companion_projection_cache.insert(companion_id.clone(), CompanionOutcome::Missing);
-                                if companion_entry.required {
-                                    return Err(crate::Error::from(
-                                        crate::error::PackageErrorKind::RequiredCompanionFailed {
-                                            companion: companion_id.clone(),
-                                            source: Box::new(kind),
-                                        },
-                                    ));
-                                }
-                                // A pinned companion that cannot be had is worth a line, once: the cache above
-                                // holds the outcome for every later base.
-                                if pin.is_some() {
-                                    log::warn!(
-                                        "site-patch-set: optional companion '{}' is pinned but not installed for '{}': {}; skipping",
-                                        companion_id,
-                                        admitted_id,
-                                        super::common::terminal_safe(&kind)
-                                    );
-                                } else {
-                                    log::debug!(
-                                        "site-patch-set: optional companion '{}' not installed for '{}': {}; skipping",
-                                        companion_id,
-                                        admitted_id,
-                                        super::common::terminal_safe(&kind)
-                                    );
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        // A lookup error is not "not installed" and could mask a missing required
-                        // companion: only optional ones warn and skip.
-                        if companion_entry.required {
-                            return Err(crate::Error::from(
-                                crate::error::PackageErrorKind::RequiredCompanionFailed {
-                                    companion: companion_id.clone(),
-                                    source: Box::new(crate::error::PackageErrorKind::Internal(error)),
-                                },
-                            ));
-                        }
-                        log::warn!(
-                            "site-patch-set: error looking up optional companion '{}' for '{}': {error}; skipping",
-                            companion_id,
-                            admitted_id
-                        );
-                        companion_projection_cache.insert(companion_id.clone(), CompanionOutcome::Missing);
-                        continue;
-                    }
+                let Some(companion_install_info) = self
+                    .companion_install(
+                        companion_entry,
+                        admitted_id,
+                        platform,
+                        &mut companion_projection_cache,
+                        PatchPosture::Exec,
+                    )
+                    .await?
+                else {
+                    continue;
                 };
 
                 let companion_arc = std::sync::Arc::new(companion_install_info);
@@ -1238,6 +1451,89 @@ impl PackageManager {
         }
 
         Ok(Some(patch_set))
+    }
+
+    /// The install a matched companion composes from, or `None` when an optional one is skipped (and cached missing).
+    ///
+    /// Composes at the patch-tier pin (snapshot, else recorded); a pin with no installed package is fetched at its
+    /// pin, else (no snapshot, required only) resolved live. Under [`PatchPosture::Vendor`] every companion counts as
+    /// required and an offline run reaches for the network like any other, so the cause (81 offline) is the error's.
+    async fn companion_install(
+        &self,
+        companion_entry: &crate::patch::CompanionEntry,
+        admitted_id: &ocx_oci::PinnedPackageRef,
+        platform: &ocx_oci::Platform,
+        companion_projection_cache: &mut HashMap<ocx_oci::PackageRef, CompanionOutcome>,
+        posture: PatchPosture,
+    ) -> crate::Result<Option<InstallInfo>> {
+        let companion_id = &companion_entry.identifier;
+        let required = companion_entry.required || posture.fails_closed();
+        let local = async {
+            let Some(pin) = self.companion_pin(companion_id).await? else {
+                return Ok((None, None));
+            };
+            let installed = self.find_companion_local_at(companion_id, &pin, platform).await?;
+            Ok::<_, crate::Error>((Some(pin), installed))
+        }
+        .await;
+        match local {
+            Ok((_, Some(info))) => Ok(Some(info)),
+            Ok((pin, None)) => {
+                // A pinned companion is fetched when its files are gone (`ocx clean`), so a base install-time
+                // discovery never saw still composes: at its pin, else (no snapshot, required only) resolved
+                // live. An unpinned optional one waits for install or sync; offline never reaches the network.
+                let offline_skip = posture == PatchPosture::Exec && self.is_offline();
+                let live = if offline_skip || (!required && pin.is_none()) {
+                    Err(crate::error::PackageErrorKind::NotFound)
+                } else {
+                    self.fetch_companion(companion_id, pin.clone(), platform.clone()).await
+                };
+                match live {
+                    Ok(info) => Ok(Some(info)),
+                    Err(kind) => {
+                        companion_projection_cache.insert(companion_id.clone(), CompanionOutcome::Missing);
+                        if required {
+                            return Err(required_companion_failed(companion_id, kind));
+                        }
+                        // A pinned companion that cannot be had is worth a line, once: the cache above
+                        // holds the outcome for every later base.
+                        if pin.is_some() {
+                            log::warn!(
+                                "site-patch-set: optional companion '{}' is pinned but not installed for '{}': {}; skipping",
+                                companion_id,
+                                admitted_id,
+                                super::common::terminal_safe(&kind)
+                            );
+                        } else {
+                            log::debug!(
+                                "site-patch-set: optional companion '{}' not installed for '{}': {}; skipping",
+                                companion_id,
+                                admitted_id,
+                                super::common::terminal_safe(&kind)
+                            );
+                        }
+                        Ok(None)
+                    }
+                }
+            }
+            Err(error) => {
+                // A lookup error is not "not installed" and could mask a missing required
+                // companion: only optional ones warn and skip.
+                if required {
+                    return Err(required_companion_failed(
+                        companion_id,
+                        crate::error::PackageErrorKind::Internal(error),
+                    ));
+                }
+                log::warn!(
+                    "site-patch-set: error looking up optional companion '{}' for '{}': {error}; skipping",
+                    companion_id,
+                    admitted_id
+                );
+                companion_projection_cache.insert(companion_id.clone(), CompanionOutcome::Missing);
+                Ok(None)
+            }
+        }
     }
 
     /// The digest a companion composes at: under an active [`PatchSnapshot`](crate::patch::PatchSnapshot)
@@ -2482,7 +2778,7 @@ mod spec_tests {
 // admitted visit order, dedup and the offline build hold.
 
 #[cfg(test)]
-mod phase4_spec_tests {
+pub(crate) mod phase4_spec_tests {
     use std::sync::Arc;
 
     use tempfile::TempDir;
@@ -2514,7 +2810,7 @@ mod phase4_spec_tests {
 
     // ── Fixture helpers ───────────────────────────────────────────────────────
 
-    pub(super) fn sha256(hex_char: char) -> Digest {
+    pub(crate) fn sha256(hex_char: char) -> Digest {
         Digest::Sha256(hex_char.to_string().repeat(64))
     }
 
@@ -2542,7 +2838,7 @@ mod phase4_spec_tests {
     /// Seed the patch tier's companion pin (tag → digest) the way a discovery
     /// or `ocx patch sync` records it, so `find_companion_local` resolves the
     /// companion without any index or network access.
-    pub(super) fn seed_companion_pin(file_structure: &FileStructure, companion_tag_id: &PackageRef, digest: &Digest) {
+    pub(crate) fn seed_companion_pin(file_structure: &FileStructure, companion_tag_id: &PackageRef, digest: &Digest) {
         let pin_path = file_structure.patch_companion_path(companion_tag_id);
         std::fs::create_dir_all(pin_path.parent().unwrap()).unwrap();
         let record = serde_json::json!({ companion_tag_id.tag_or_latest(): digest.to_string() });
@@ -2677,7 +2973,7 @@ mod phase4_spec_tests {
     /// [`seed_package_with_constant_var`]: a fixture needing a carrier neither
     /// models — a `integrations` block, a declared dependency — supplies the
     /// whole document instead of growing another parameter onto those two.
-    pub(super) fn seed_package_with_metadata(
+    pub(crate) fn seed_package_with_metadata(
         store: &PackageStore,
         id: &PinnedPackageRef,
         resolved: &ResolvedPackage,
@@ -5599,7 +5895,7 @@ mod phase4_spec_tests {
     }
 
     /// [`seed_global_descriptor`] with a verbatim `rules` array.
-    pub(super) async fn seed_global_descriptor_rules(
+    pub(crate) async fn seed_global_descriptor_rules(
         manager: &PackageManager,
         patch_config: &ocx_config::patch::ResolvedPatchConfig,
         rules: serde_json::Value,
@@ -9947,6 +10243,69 @@ mod compose_v2_tests {
         );
     }
 
+    /// A vendor run fails on a companion it cannot have only when a rule applies it: a rule that does not match, or
+    /// whose package the project opted out, leaves an absent companion alone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_vendor_run_leaves_an_absent_companion_of_a_rule_that_does_not_apply() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let absent = ocx_oci::PackageRef::new_registry("absent", "patches.example.com").clone_with_tag("1");
+        let (source, _) = seed_rule_set(
+            &manager,
+            &rule_set_repo("org"),
+            &format!("api = 1\n{}", rule("ca", &absent, "*/temurin")),
+        )
+        .await;
+        let manager = manager.with_patch_v2(Some(v2(vec![source])));
+        let base = base(&manager, "temurin", None);
+        let keys = ocx_store::file_structure::VendorLayout::package_keys(&[base.identifier().digest()]).unwrap();
+        let platform = platform();
+        let applied = manager
+            .resolve_vendor_patches(std::slice::from_ref(&base), keys.clone(), &BTreeSet::new(), &platform)
+            .await
+            .expect_err("the rule applies and its companion is absent");
+        assert!(
+            matches!(&applied, crate::Error::ResolveFailed(failures)
+                if failures.iter().any(|failure| matches!(failure.kind, crate::error::PackageErrorKind::RequiredCompanionFailed { .. }))),
+            "{applied:?}"
+        );
+        let opted_out = manager
+            .resolve_vendor_patches(
+                std::slice::from_ref(&base),
+                keys,
+                &BTreeSet::from(["example.com/temurin".to_owned()]),
+                &platform,
+            )
+            .await;
+        assert!(
+            opted_out
+                .expect("an opted-out package applies no rule")
+                .companions()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_vendor_run_leaves_an_absent_companion_of_a_rule_that_matches_nothing() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let absent = ocx_oci::PackageRef::new_registry("absent", "patches.example.com").clone_with_tag("1");
+        let (source, _) = seed_rule_set(
+            &manager,
+            &rule_set_repo("org"),
+            &format!("api = 1\n{}", rule("ca", &absent, "*/other")),
+        )
+        .await;
+        let manager = manager.with_patch_v2(Some(v2(vec![source])));
+        let base = base(&manager, "temurin", None);
+        let keys = ocx_store::file_structure::VendorLayout::package_keys(&[base.identifier().digest()]).unwrap();
+        let set = manager
+            .resolve_vendor_patches(std::slice::from_ref(&base), keys, &BTreeSet::new(), &platform())
+            .await
+            .expect("no rule applies");
+        assert!(set.companions().is_empty());
+    }
+
     /// § 7.4.6 and § 7.12.3: which state of a source composes, and which fails closed.
     #[tokio::test(flavor = "multi_thread")]
     async fn unsynced_source_matrix() {
@@ -10438,5 +10797,695 @@ mod compose_v2_tests {
             }
         }
         let _ = CA_RULE_DOC;
+    }
+}
+
+/// The vendor lane's patch set: resolved before keys exist, projected once they do.
+#[cfg(test)]
+mod vendor_patch_tests {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::Arc;
+
+    use tempfile::TempDir;
+
+    use ocx_oci::{Digest, PackageRef, PinnedPackageRef};
+    use ocx_package::install_info::InstallInfo;
+    use ocx_package::metadata::env::entry::Entry;
+    use ocx_package::metadata::visibility::Visibility;
+    use ocx_package::resolved_package::{ResolvedDependency, ResolvedPackage};
+    use ocx_store::file_structure::{PackageDir, PackageKey, VendorLayout};
+
+    use crate::error::PackageErrorKind;
+
+    use super::{
+        composer,
+        phase4_spec_tests::{seed_companion_pin, seed_global_descriptor_rules, seed_package_with_metadata, sha256},
+        phase5a_spec_tests::{make_manager, test_patch_config},
+    };
+    use crate::PackageManager;
+
+    const REGISTRY: &str = "example.com";
+    const PATCH_REGISTRY: &str = "patches.example.com";
+
+    fn platform() -> ocx_oci::Platform {
+        ocx_oci::Platform::host_or_any()
+    }
+
+    fn pinned(repo: &str, hex: char) -> PinnedPackageRef {
+        PinnedPackageRef::try_from(PackageRef::new_registry(repo, REGISTRY).clone_with_digest(sha256(hex))).unwrap()
+    }
+
+    fn keys_of(digests: impl IntoIterator<Item = Digest>) -> BTreeMap<Digest, PackageKey> {
+        let digests: Vec<Digest> = digests.into_iter().collect();
+        VendorLayout::package_keys(&digests).expect("the fixture digests share no key")
+    }
+
+    /// Keys over the roots and their closures `closure`, as the selection computes them.
+    fn base_keys(roots: &[Arc<InstallInfo>], closure: &[&PinnedPackageRef]) -> BTreeMap<Digest, PackageKey> {
+        keys_of(
+            roots
+                .iter()
+                .map(|root| root.identifier().digest())
+                .chain(closure.iter().map(|package| package.digest())),
+        )
+    }
+
+    /// Keys over the roots plus every package the patch set adds, the one deduplicated set.
+    fn all_keys(
+        roots: &[Arc<InstallInfo>],
+        closure: &[&PinnedPackageRef],
+        set: &composer::VendorPatchSet,
+    ) -> BTreeMap<Digest, PackageKey> {
+        let digests: BTreeSet<Digest> = base_keys(roots, closure).into_keys().chain(set.digests()).collect();
+        keys_of(digests)
+    }
+
+    /// An installed root whose closure is `resolved`, named `name` at `example.com`.
+    fn seed_root(manager: &PackageManager, name: &str, hex: char, resolved: ResolvedPackage) -> Arc<InstallInfo> {
+        let id = pinned(name, hex);
+        let metadata = serde_json::json!({ "type": "bundle", "version": 1 });
+        seed_package_with_metadata(&manager.file_structure().packages, &id, &resolved, &metadata);
+        let dir = manager.file_structure().packages.path(&id);
+        Arc::new(InstallInfo::new(
+            id,
+            serde_json::from_value(metadata).unwrap(),
+            resolved,
+            PackageDir { dir },
+        ))
+    }
+
+    /// An installed companion `name` with `env`, its closure `resolved`, pinned at its `latest` tag.
+    fn seed_companion(
+        manager: &PackageManager,
+        name: &str,
+        hex: char,
+        resolved: &ResolvedPackage,
+        env: serde_json::Value,
+    ) -> PackageRef {
+        let digest = sha256(hex);
+        let tag_id = PackageRef::new_registry(name, PATCH_REGISTRY).clone_with_tag("latest");
+        let id = PinnedPackageRef::try_from(tag_id.clone_with_digest(digest.clone())).unwrap();
+        seed_package_with_metadata(
+            &manager.file_structure().packages,
+            &id,
+            resolved,
+            &serde_json::json!({ "type": "bundle", "version": 1, "env": env }),
+        );
+        seed_companion_pin(manager.file_structure(), &tag_id, &digest);
+        tag_id
+    }
+
+    fn constant(key: &str, value: &str) -> serde_json::Value {
+        serde_json::json!({ "key": key, "type": "constant", "value": value, "visibility": "interface" })
+    }
+
+    fn reaching(dependency: &PinnedPackageRef) -> ResolvedPackage {
+        ResolvedPackage {
+            dependencies: vec![ResolvedDependency {
+                identifier: dependency.clone(),
+                visibility: Visibility::PUBLIC,
+            }],
+        }
+    }
+
+    fn seed_dependency(manager: &PackageManager, name: &str, hex: char, var: &str) -> PinnedPackageRef {
+        let id = pinned(name, hex);
+        seed_package_with_metadata(
+            &manager.file_structure().packages,
+            &id,
+            &ResolvedPackage::new(),
+            &serde_json::json!({ "type": "bundle", "version": 1, "env": [constant(var, name)] }),
+        );
+        id
+    }
+
+    fn pairs(rows: &[Entry]) -> Vec<(&str, &str)> {
+        rows.iter().map(|row| (row.key.as_str(), row.value.as_str())).collect()
+    }
+
+    /// The companion rows follow the base rows in admitted order whatever the rule order, carry the author's
+    /// templates and the declaring package, and a companion two packages matched is projected once.
+    ///
+    /// Rule order names `rootb` first; admitted order is `roota`, `rootb`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn companion_rows_follow_admitted_order_with_vendor_values_and_one_projection_per_companion() {
+        let dir = TempDir::new().unwrap();
+        let config = test_patch_config();
+        let manager = make_manager(&dir).with_patches(Some(config.clone()));
+        let roots = [
+            seed_root(&manager, "roota", 'a', ResolvedPackage::new()),
+            seed_root(&manager, "rootb", 'b', ResolvedPackage::new()),
+        ];
+        let for_a = seed_companion(
+            &manager,
+            "for-a",
+            'c',
+            &ResolvedPackage::new(),
+            serde_json::json!([
+                { "key": "PATH", "type": "path", "required": true, "value": "${installPath}/bin", "visibility": "interface" },
+                constant("OCX_COMPANION", "reserved"),
+            ]),
+        );
+        let for_b = seed_companion(
+            &manager,
+            "for-b",
+            'd',
+            &ResolvedPackage::new(),
+            serde_json::json!([constant("B_VAR", "b")]),
+        );
+        let shared = seed_companion(
+            &manager,
+            "shared",
+            'e',
+            &ResolvedPackage::new(),
+            serde_json::json!([constant("SHARED_VAR", "s")]),
+        );
+        seed_global_descriptor_rules(
+            &manager,
+            &config,
+            serde_json::json!([
+                { "match": "example.com/rootb", "packages": [for_b.to_string(), shared.to_string()] },
+                { "match": "example.com/roota", "packages": [for_a.to_string(), shared.to_string()] },
+            ]),
+        )
+        .await;
+
+        let set = manager
+            .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &BTreeSet::new(), &platform())
+            .await
+            .unwrap();
+        let keys = all_keys(&roots, &[], &set);
+        let plain = manager.compose_vendor(&roots, keys.clone(), None).await.unwrap();
+        let patched = manager.compose_vendor(&roots, keys, Some(&set)).await.unwrap();
+
+        assert_eq!(set.companions().len(), 3, "the shared companion is one companion");
+        let shared_companion = set
+            .companions()
+            .iter()
+            .find(|companion| companion.install.identifier().strip_advisory().repository() == "shared")
+            .unwrap();
+        assert_eq!(
+            shared_companion.matched,
+            [roots[0].identifier().clone(), roots[1].identifier().clone()]
+        );
+        assert_eq!(pairs(&patched.rows), pairs(&plain.rows), "the base rows do not move");
+        assert!(plain.overlay_rows.is_empty() && plain.companions.is_empty());
+        // `OCX_COMPANION` is reserved and absent; the shared companion's rows sit under the first base.
+        assert_eq!(
+            pairs(&patched.overlay_rows),
+            [("PATH", "${installPath}/bin"), ("SHARED_VAR", "s"), ("B_VAR", "b")]
+        );
+        assert_eq!(patched.overlay_provenance.len(), patched.overlay_rows.len());
+        for (row, provenance) in patched.overlay_rows.iter().zip(&patched.overlay_provenance) {
+            assert_eq!(row.package.as_ref(), Some(&provenance.pinned), "{row:?}");
+        }
+        assert_eq!(patched.overlay_provenance[0].rule_match, "example.com/roota");
+        assert_eq!(patched.companions.len(), 3);
+    }
+
+    /// A package of a companion's closure that the base closure holds is one digest of the key set, and its row is
+    /// the base's: the overlay does not repeat it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_closure_package_shared_with_the_base_is_one_digest_and_one_row() {
+        let dir = TempDir::new().unwrap();
+        let config = test_patch_config();
+        let manager = make_manager(&dir).with_patches(Some(config.clone()));
+        let shared = seed_dependency(&manager, "shareddep", 'd', "SHARED_VAR");
+        let root = seed_root(&manager, "rootpkg", 'r', reaching(&shared));
+        let roots = [root];
+        let companion = seed_companion(
+            &manager,
+            "ca-bundle",
+            'c',
+            &reaching(&shared),
+            serde_json::json!([constant("COMPANION_VAR", "c")]),
+        );
+        seed_global_descriptor_rules(
+            &manager,
+            &config,
+            serde_json::json!([{ "match": "example.com/rootpkg", "packages": [companion.to_string()] }]),
+        )
+        .await;
+
+        let set = manager
+            .resolve_vendor_patches(&roots, base_keys(&roots, &[&shared]), &BTreeSet::new(), &platform())
+            .await
+            .unwrap();
+        assert_eq!(set.companions()[0].closure, std::slice::from_ref(&shared));
+        let digests: BTreeSet<Digest> = set
+            .digests()
+            .chain([roots[0].identifier().digest(), shared.digest()])
+            .collect();
+        assert_eq!(digests.len(), 3, "root, companion, shared dependency: {digests:?}");
+
+        let patched = manager
+            .compose_vendor(&roots, all_keys(&roots, &[], &set), Some(&set))
+            .await
+            .unwrap();
+        let all: Vec<&str> = patched
+            .rows
+            .iter()
+            .chain(&patched.overlay_rows)
+            .map(|row| row.key.as_str())
+            .collect();
+        assert_eq!(all.iter().filter(|key| **key == "SHARED_VAR").count(), 1, "{all:?}");
+        assert_eq!(
+            patched
+                .overlay_rows
+                .iter()
+                .map(|row| row.key.as_str())
+                .collect::<Vec<_>>(),
+            ["COMPANION_VAR"]
+        );
+    }
+
+    /// A companion's dependency the base lacks is a package of the key set, with a row of its own in the overlay.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_companion_dependency_the_base_lacks_is_a_key_and_a_row() {
+        let dir = TempDir::new().unwrap();
+        let config = test_patch_config();
+        let manager = make_manager(&dir).with_patches(Some(config.clone()));
+        let extra = seed_dependency(&manager, "extradep", 'f', "EXTRA_VAR");
+        let roots = [seed_root(&manager, "rootpkg", 'r', ResolvedPackage::new())];
+        let companion = seed_companion(
+            &manager,
+            "ca-bundle",
+            'c',
+            &reaching(&extra),
+            serde_json::json!([constant("COMPANION_VAR", "c")]),
+        );
+        seed_global_descriptor_rules(
+            &manager,
+            &config,
+            serde_json::json!([{ "match": "example.com/rootpkg", "packages": [companion.to_string()] }]),
+        )
+        .await;
+
+        let set = manager
+            .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &BTreeSet::new(), &platform())
+            .await
+            .unwrap();
+        let keys = all_keys(&roots, &[], &set);
+        assert!(keys.contains_key(&extra.digest()), "the dependency is keyed: {keys:?}");
+
+        let patched = manager.compose_vendor(&roots, keys, Some(&set)).await.unwrap();
+        let owners: Vec<(&str, Option<&PinnedPackageRef>)> = patched
+            .overlay_rows
+            .iter()
+            .map(|row| (row.key.as_str(), row.package.as_ref()))
+            .collect();
+        assert_eq!(
+            owners.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
+            ["EXTRA_VAR", "COMPANION_VAR"]
+        );
+        assert_eq!(
+            owners[0].1.map(PinnedPackageRef::strip_advisory),
+            Some(extra.strip_advisory())
+        );
+    }
+
+    /// A key set that omits what the patch set adds is a defect, never answered with a digest path.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn projecting_without_keys_for_the_companions_fails() {
+        let dir = TempDir::new().unwrap();
+        let config = test_patch_config();
+        let manager = make_manager(&dir).with_patches(Some(config.clone()));
+        let roots = [seed_root(&manager, "rootpkg", 'r', ResolvedPackage::new())];
+        let companion = seed_companion(
+            &manager,
+            "ca-bundle",
+            'c',
+            &ResolvedPackage::new(),
+            serde_json::json!([constant("COMPANION_VAR", "c")]),
+        );
+        seed_global_descriptor_rules(
+            &manager,
+            &config,
+            serde_json::json!([{ "match": "example.com/rootpkg", "packages": [companion.to_string()] }]),
+        )
+        .await;
+        let set = manager
+            .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &BTreeSet::new(), &platform())
+            .await
+            .unwrap();
+
+        let error = manager
+            .compose_vendor(&roots, base_keys(&roots, &[]), Some(&set))
+            .await
+            .unwrap_err();
+        assert!(format!("{error:?}").contains("InternalPathInvalid"), "{error:?}");
+    }
+
+    /// The project's opt-out leaves a package unpatched; a system-required patch overrides it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_opt_out_set_is_honoured_and_a_system_required_patch_overrides_it() {
+        for (system_required, patched) in [(false, false), (true, true)] {
+            let dir = TempDir::new().unwrap();
+            let mut config = test_patch_config();
+            config.system_required = system_required;
+            let manager = make_manager(&dir).with_patches(Some(config.clone()));
+            let roots = [seed_root(&manager, "rootpkg", 'r', ResolvedPackage::new())];
+            let companion = seed_companion(
+                &manager,
+                "ca-bundle",
+                'c',
+                &ResolvedPackage::new(),
+                serde_json::json!([constant("COMPANION_VAR", "c")]),
+            );
+            seed_global_descriptor_rules(
+                &manager,
+                &config,
+                serde_json::json!([{ "match": "example.com/rootpkg", "packages": [companion.to_string()] }]),
+            )
+            .await;
+            let opted_out: BTreeSet<String> = ["example.com/rootpkg".to_owned()].into();
+
+            let set = manager
+                .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &opted_out, &platform())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                !set.companions().is_empty(),
+                patched,
+                "system_required={system_required}"
+            );
+        }
+    }
+
+    /// An active snapshot decides alone, as under `ocx exec`: the digest it pins is the companion that composes,
+    /// not the one the record names.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_active_snapshot_pins_the_companion_the_set_installs() {
+        use super::phase5a_spec_tests::seed_global_descriptor_with_companion;
+        use crate::patch::snapshot::{PatchSnapshot, SnapshotVersion};
+
+        let dir = TempDir::new().unwrap();
+        let config = test_patch_config();
+        let manager = make_manager(&dir).with_patches(Some(config.clone()));
+        let companion = seed_companion(
+            &manager,
+            "ca-bundle",
+            'a',
+            &ResolvedPackage::new(),
+            serde_json::json!([constant("SNAP_VAR", "live")]),
+        );
+        let snapshot_digest = sha256('b');
+        let snapshot_id = PinnedPackageRef::try_from(companion.clone_with_digest(snapshot_digest.clone())).unwrap();
+        seed_package_with_metadata(
+            &manager.file_structure().packages,
+            &snapshot_id,
+            &ResolvedPackage::new(),
+            &serde_json::json!({ "type": "bundle", "version": 1, "env": [constant("SNAP_VAR", "frozen")] }),
+        );
+        let (global_manifest, _) = seed_global_descriptor_with_companion(&dir, &config, &companion).await;
+        let snapshot = PatchSnapshot {
+            version: SnapshotVersion::CURRENT,
+            companions: BTreeMap::from([(
+                crate::patch::snapshot::companion_key(&companion),
+                snapshot_digest.clone(),
+            )]),
+            descriptors: BTreeMap::from([(
+                super::descriptor_source_key(&super::super::patch_discovery::global_descriptor_id(&config)),
+                global_manifest,
+            )]),
+        };
+        let frozen = make_manager(&dir)
+            .with_patches(Some(config))
+            .with_patch_snapshot(Some(snapshot));
+        let roots = [seed_root(&frozen, "rootpkg", 'r', ResolvedPackage::new())];
+
+        let set = frozen
+            .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &BTreeSet::new(), &platform())
+            .await
+            .unwrap();
+        let patched = frozen
+            .compose_vendor(&roots, all_keys(&roots, &[], &set), Some(&set))
+            .await
+            .unwrap();
+
+        assert_eq!(set.companions()[0].install.identifier().digest(), snapshot_digest);
+        assert_eq!(pairs(&patched.overlay_rows), [("SNAP_VAR", "frozen")]);
+    }
+
+    /// No patch configuration, no companion: the set is empty and the composition is the unpatched one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn without_patch_configuration_the_set_is_empty() {
+        let dir = TempDir::new().unwrap();
+        let manager = make_manager(&dir);
+        let roots = [seed_root(&manager, "rootpkg", 'r', ResolvedPackage::new())];
+        let set = manager
+            .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &BTreeSet::new(), &platform())
+            .await
+            .unwrap();
+        assert!(set.companions().is_empty());
+        assert_eq!(set.digests().count(), 0);
+        let patched = manager
+            .compose_vendor(&roots, base_keys(&roots, &[]), Some(&set))
+            .await
+            .unwrap();
+        assert!(patched.overlay_rows.is_empty() && patched.companions.is_empty());
+    }
+
+    /// The patch set is built for the platform the request names. The companion ships one build, for a platform no
+    /// supported host runs on, so a host-platform lookup would find none and fail the required companion.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_set_is_built_for_the_requested_platform_not_the_host() {
+        let dir = TempDir::new().unwrap();
+        let mut config = test_patch_config();
+        config.required = true;
+        let manager = make_manager(&dir).with_patches(Some(config.clone()));
+        let roots = [seed_root(&manager, "rootpkg", 'r', ResolvedPackage::new())];
+        let tag_id = PackageRef::new_registry("ca-bundle", PATCH_REGISTRY).clone_with_tag("latest");
+        let leaf = PinnedPackageRef::try_from(tag_id.clone_with_digest(sha256('b'))).unwrap();
+        seed_package_with_metadata(
+            &manager.file_structure().packages,
+            &leaf,
+            &ResolvedPackage::new(),
+            &serde_json::json!({ "type": "bundle", "version": 1, "env": [constant("COMPANION_VAR", "c")] }),
+        );
+        let index = format!(
+            r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"{}","size":1,"platform":{{"os":"windows","architecture":"arm64"}}}}]}}"#,
+            leaf.digest()
+        );
+        let top = ocx_oci::Algorithm::Sha256.hash(index.as_bytes());
+        manager
+            .file_structure()
+            .blobs
+            .write_blob(PATCH_REGISTRY, &top, index.as_bytes())
+            .await
+            .unwrap();
+        seed_companion_pin(manager.file_structure(), &tag_id, &top);
+        seed_global_descriptor_rules(
+            &manager,
+            &config,
+            serde_json::json!([{ "match": "example.com/rootpkg", "packages": [tag_id.to_string()] }]),
+        )
+        .await;
+
+        let built = manager
+            .resolve_vendor_patches(
+                &roots,
+                base_keys(&roots, &[]),
+                &BTreeSet::new(),
+                &"windows/arm64".parse().unwrap(),
+            )
+            .await
+            .unwrap();
+        let other = manager
+            .resolve_vendor_patches(
+                &roots,
+                base_keys(&roots, &[]),
+                &BTreeSet::new(),
+                &"linux/amd64".parse().unwrap(),
+            )
+            .await;
+
+        assert_eq!(built.companions()[0].install.identifier().digest(), leaf.digest());
+        assert!(matches!(other, Err(crate::Error::ResolveFailed(_))), "{other:?}");
+    }
+
+    // ── Posture: under the vendor posture nothing is skipped ──
+
+    /// The `RequiredCompanionFailed` a failed set carries, as its cause.
+    fn failed_companion(error: &crate::Error) -> &PackageErrorKind {
+        let crate::Error::ResolveFailed(package_errors) = error else {
+            panic!("expected a package failure, got {error:?}");
+        };
+        package_errors
+            .iter()
+            .find_map(|package_error| match &package_error.kind {
+                PackageErrorKind::RequiredCompanionFailed { source, .. } => Some(source.as_ref()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("expected a required companion failure, got {error:?}"))
+    }
+
+    fn is_policy_blocked(kind: &PackageErrorKind) -> bool {
+        use ocx_exit::ClassifyExitCode;
+        matches!(
+            kind,
+            PackageErrorKind::PatchDiscovery(blocked)
+                if matches!(blocked, crate::patch::PatchError::PolicyBlocked { .. })
+                    && blocked.classify() == Some(ocx_exit::ExitCode::PolicyBlocked)
+        )
+    }
+
+    /// A rule that cannot be evaluated is an error in every `mode` under the vendor posture. `ocx exec` skips it for
+    /// `required` and `optional`: `mode_decides_what_an_unknown_condition_does` holds that side.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rule_that_cannot_be_evaluated_fails_a_vendor_run_in_every_mode() {
+        use super::super::patch_discovery::v2_fixtures as fixtures;
+        for mode in ["strict", "required", "optional"] {
+            let dir = TempDir::new().unwrap();
+            let manager = fixtures::manager(&dir);
+            let companion = fixtures::companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+            let document = format!(
+                "api = 1\n[[rule]]\nname = \"future\"\nmode = \"{mode}\"\npackages = [\"{companion}\"]\n[[rule.when]]\non = \"package:identifier\"\nmatch = \"semantic\"\nvalues = \"x\"\n"
+            );
+            let (source, _) = fixtures::seed_rule_set(&manager, &fixtures::rule_set_repo("org"), &document).await;
+            let manager = manager.with_patch_v2(Some(fixtures::v2(vec![source])));
+            let roots = [fixtures::base(&manager, "temurin", None)];
+
+            let error = manager
+                .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &BTreeSet::new(), &fixtures::platform())
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(
+                    &error,
+                    crate::Error::Patch(patch) if matches!(**patch, crate::patch::PatchError::RuleUnsupported { .. })
+                ),
+                "{mode}: {error:?}"
+            );
+        }
+    }
+
+    /// A matched rule whose companion is not installed or pinned is an error in every `mode` under the vendor
+    /// posture, with the cause of the failed fetch (offline: policy blocked, 81). `ocx exec` skips it for `optional`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_matched_rule_whose_companion_is_unavailable_fails_a_vendor_run_in_every_mode() {
+        use super::super::patch_discovery::v2_fixtures as fixtures;
+        for mode in ["strict", "required", "optional"] {
+            let dir = TempDir::new().unwrap();
+            let manager = fixtures::manager(&dir);
+            let ghost = PackageRef::new_registry("ghost", PATCH_REGISTRY).clone_with_tag("1");
+            let document = format!(
+                "api = 1\n[[rule]]\nname = \"ghost\"\nmode = \"{mode}\"\npackages = [\"{ghost}\"]\n[[rule.when]]\non = \"package:identifier\"\nmatch = \"glob\"\nvalues = \"*/temurin\"\n"
+            );
+            let (source, _) = fixtures::seed_rule_set(&manager, &fixtures::rule_set_repo("org"), &document).await;
+            let manager = manager.with_patch_v2(Some(fixtures::v2(vec![source])));
+            let roots = [fixtures::base(&manager, "temurin", None)];
+
+            let exec = manager
+                .resolve_env(&roots, false, super::EnvScope::package_tier(), &fixtures::platform())
+                .await;
+            let vendor = manager
+                .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &BTreeSet::new(), &fixtures::platform())
+                .await;
+
+            assert_eq!(exec.is_ok(), mode == "optional", "{mode}: exec {exec:?}");
+            let error = vendor.expect_err(mode);
+            assert!(is_policy_blocked(failed_companion(&error)), "{mode}: {error:?}");
+        }
+    }
+
+    /// The same in the descriptor world, whose optional tier (`required = false`) `ocx exec` skips.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_descriptor_companion_that_is_unavailable_fails_a_vendor_run_under_an_optional_tier() {
+        let dir = TempDir::new().unwrap();
+        let config = test_patch_config();
+        let manager = make_manager(&dir).with_patches(Some(config.clone()));
+        let roots = [seed_root(&manager, "rootpkg", 'r', ResolvedPackage::new())];
+        let ghost = PackageRef::new_registry("ghost", PATCH_REGISTRY).clone_with_tag("latest");
+        seed_global_descriptor_rules(
+            &manager,
+            &config,
+            serde_json::json!([{ "match": "example.com/rootpkg", "packages": [ghost.to_string()] }]),
+        )
+        .await;
+
+        let exec = manager
+            .resolve_env(&roots, false, super::EnvScope::package_tier(), &platform())
+            .await;
+        let vendor = manager
+            .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &BTreeSet::new(), &platform())
+            .await;
+
+        assert!(exec.is_ok(), "ocx exec skips an optional companion: {exec:?}");
+        assert!(is_policy_blocked(failed_companion(&vendor.unwrap_err())));
+    }
+
+    /// An unreadable global descriptor under an optional tier is a warning under `ocx exec` and an error here.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_corrupt_descriptor_fails_a_vendor_run_under_an_optional_tier() {
+        use super::super::patch_discovery::{PatchTagMap, global_descriptor_id, stamp_beside};
+        let dir = TempDir::new().unwrap();
+        let config = test_patch_config();
+        let manager = make_manager(&dir).with_patches(Some(config.clone()));
+        let roots = [seed_root(&manager, "rootpkg", 'r', ResolvedPackage::new())];
+        let global_id = global_descriptor_id(&config);
+        let manifest_digest = ocx_oci::Algorithm::Sha256.hash(b"the manifest these bytes are not");
+        let blob = manager.file_structure().blobs.data(PATCH_REGISTRY, &manifest_digest);
+        std::fs::create_dir_all(blob.parent().unwrap()).unwrap();
+        std::fs::write(&blob, b"garbage").unwrap();
+        let record = manager.file_structure().patch_descriptor_path(&global_id);
+        PatchTagMap::write_has_descriptor(&record, &manifest_digest.to_string(), &stamp_beside(&record))
+            .await
+            .unwrap();
+
+        let exec = manager
+            .resolve_env(&roots, false, super::EnvScope::package_tier(), &platform())
+            .await;
+        let vendor = manager
+            .resolve_vendor_patches(&roots, base_keys(&roots, &[]), &BTreeSet::new(), &platform())
+            .await;
+
+        assert!(exec.is_ok(), "ocx exec warns and skips: {exec:?}");
+        assert!(vendor.is_err(), "a vendor run does not");
+    }
+
+    /// An optional companion whose closure reaches another digest of a base repository is skipped by `ocx exec`
+    /// (`an_optional_companion_reaching_another_digest_of_a_base_repository_is_skipped`) and fails a vendor run.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_optional_companion_that_conflicts_with_the_base_fails_a_vendor_run() {
+        let dir = TempDir::new().unwrap();
+        let config = test_patch_config();
+        let manager = make_manager(&dir).with_patches(Some(config.clone()));
+        let base_dependency = seed_dependency(&manager, "shareddep", 'd', "BASE_DEP");
+        let other_dependency = seed_dependency(&manager, "shareddep", 'e', "OTHER_DEP");
+        let roots = [seed_root(&manager, "rootpkg", 'r', reaching(&base_dependency))];
+        let companion = seed_companion(
+            &manager,
+            "ca-bundle",
+            'c',
+            &reaching(&other_dependency),
+            serde_json::json!([constant("COMPANION_VAR", "c")]),
+        );
+        seed_global_descriptor_rules(
+            &manager,
+            &config,
+            serde_json::json!([{ "match": "example.com/rootpkg", "packages": [companion.to_string()] }]),
+        )
+        .await;
+
+        let error = manager
+            .resolve_vendor_patches(
+                &roots,
+                base_keys(&roots, &[&base_dependency]),
+                &BTreeSet::new(),
+                &platform(),
+            )
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(
+                failed_companion(&error),
+                PackageErrorKind::Internal(crate::Error::Dependency(crate::error::DependencyError::Conflict { .. }))
+            ),
+            "{error:?}"
+        );
     }
 }
