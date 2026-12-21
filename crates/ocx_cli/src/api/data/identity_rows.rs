@@ -288,6 +288,11 @@ fn rows() -> Vec<(&'static str, Pin, Value)> {
             },
         ),
         row(
+            "PinnedIdentity",
+            Pin::Always,
+            PinnedIdentity::new(tagged_with_stale_digest(), digest('a')),
+        ),
+        row(
             "VendorPackage",
             Pin::Always,
             VendorPackage {
@@ -297,6 +302,7 @@ fn rows() -> Vec<(&'static str, Pin, Value)> {
                 entrypoints_dir: None,
                 symlinks: Vec::new(),
                 hardlinks: Vec::new(),
+                patches: vec![PinnedIdentity::new(tagged_with_stale_digest(), digest('b'))],
             },
         ),
         row(
@@ -450,7 +456,7 @@ fn the_table_covers_every_schema_def_that_carries_an_identifier() {
         .map(|(name, ..)| name.split(" (").next().unwrap_or(name).to_owned())
         .collect();
     let mut missing = Vec::new();
-    for (file, floor) in [("reports", 25), ("vendor-manifest", 4)] {
+    for (file, floor) in [("reports", 25), ("vendor-manifest", 5)] {
         let path = root.join(format!("{file}.json"));
         let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         let golden: Value = serde_json::from_str(&text).expect("a golden parses");

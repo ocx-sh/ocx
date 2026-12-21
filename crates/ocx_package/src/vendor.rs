@@ -82,6 +82,9 @@ pub struct VendorPackage {
     pub symlinks: Vec<SymlinkEntry>,
     /// Every group of hard-linked names; sorted.
     pub hardlinks: Vec<HardlinkGroup>,
+    /// The site-patch companions applied to this package; omitted when none is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub patches: Vec<PinnedIdentity>,
 }
 
 /// A symlink of a package's content.

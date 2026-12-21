@@ -34,6 +34,7 @@ use super::tasks::closure::ClosureNode;
 use super::tasks::common;
 use super::tasks::patch_discovery::PatchDiscoveryMode;
 use super::tasks::render_toolchain::HealOutcome;
+use super::tasks::resolve::PatchProvenance;
 use super::{
     Arrival, LazyAdvisory, PackageManager,
     concurrency::{Concurrency, acquire_permit},
@@ -132,8 +133,11 @@ enum RootRole<'a> {
     /// Packages resolve through `paths`.
     Package(&'a ComposePaths),
     /// Its launchers would run the companion's env, not its target's: off `PATH`, unclaimed.
-    /// Packages resolve on their digest; the map is what earlier compositions emitted ([`Emitted`]).
-    Graft(&'a mut Emitted),
+    /// Packages resolve through `paths`; the map is what earlier compositions emitted ([`Emitted`]).
+    Graft {
+        emitted: &'a mut Emitted,
+        paths: &'a ComposePaths,
+    },
 }
 
 /// The packages a composition emitted (advisory tag stripped), each with the axes its own vars
@@ -185,6 +189,32 @@ pub(crate) async fn compose_companion(
     collect_integrations: bool,
     emitted: &mut Emitted,
 ) -> crate::Result<ComposeOutput> {
+    // Digest lane: a companion is not a lock entry, so no link names it.
+    compose_companion_on(
+        companion,
+        store,
+        axes,
+        collect_integrations,
+        emitted,
+        &ComposePaths::digest_only(),
+    )
+    .await
+}
+
+/// [`compose_companion`] with every package path produced by `paths`: the vendor lane names a companion and its
+/// dependencies by key, so each needs one.
+///
+/// # Errors
+///
+/// As [`compose`]; under [`ComposePaths::vendor`], [`crate::Error::InternalPathInvalid`] for a package with no key.
+pub(crate) async fn compose_companion_on(
+    companion: &Arc<InstallInfo>,
+    store: &PackageStore,
+    axes: Visibility,
+    collect_integrations: bool,
+    emitted: &mut Emitted,
+    paths: &ComposePaths,
+) -> crate::Result<ComposeOutput> {
     // Committed only on success, or an optional companion that fails half-way hides deps it never emitted.
     let mut attempt = emitted.clone();
     let out = compose_gated(
@@ -193,7 +223,10 @@ pub(crate) async fn compose_companion(
         axes,
         // Never derived from `axes`: an absent dep dir would fail a surface that carries no integrations.
         collect_integrations,
-        RootRole::Graft(&mut attempt),
+        RootRole::Graft {
+            emitted: &mut attempt,
+            paths,
+        },
     )
     .await?;
     *emitted = attempt;
@@ -219,12 +252,10 @@ async fn compose_gated(
 
     check_repo_digest_conflicts(roots, axes)?;
 
-    let digest_only = ComposePaths::digest_only();
     let mut own_seen = Emitted::new();
     let (paths, seen, graft) = match role {
         RootRole::Package(paths) => (paths, &mut own_seen, false),
-        // Digest lane: a companion is not a lock entry, so no link names it.
-        RootRole::Graft(emitted) => (&digest_only, emitted, true),
+        RootRole::Graft { emitted, paths } => (paths, emitted, true),
     };
 
     let mut entries: Vec<Entry> = Vec::new();
@@ -867,6 +898,61 @@ pub struct VendorComposition {
     pub packages: Vec<ocx_oci::PinnedPackageRef>,
     pub rows: Vec<ocx_package::metadata::env::entry::Entry>,
     pub entrypoint_packages: Vec<ocx_oci::PinnedPackageRef>,
+    /// Site-patch companions in the order they were projected, which is [`VendorPatchSet::companions`]' order; empty
+    /// without a patch set.
+    pub companions: Vec<ocx_oci::PinnedPackageRef>,
+    /// The packages the companions admit, in the order their projection emits them (dependencies before their root,
+    /// companion after companion); the launcher applies a package's entry-point directory at its position here.
+    pub overlay_packages: Vec<ocx_oci::PinnedPackageRef>,
+    /// Env rows the companions overlay, after `rows`, in the order `ocx exec` applies them; reserved keys dropped.
+    /// Each row's `package` is the companion or the companion dependency that declared it.
+    pub overlay_rows: Vec<ocx_package::metadata::env::entry::Entry>,
+    /// `overlay_rows[i]` was admitted by this rule and companion.
+    pub overlay_provenance: Vec<PatchProvenance>,
+}
+
+/// One site-patch companion a vendor run applies, as the patch set resolved it.
+#[derive(Debug, Clone)]
+pub struct VendorCompanion {
+    /// The installed companion; its package directory and metadata are on disk.
+    pub install: Arc<InstallInfo>,
+    /// Every package of the companion's dependency closure, whether or not the base closure holds it.
+    pub closure: Vec<ocx_oci::PinnedPackageRef>,
+    /// The packages of the base composition this companion was matched to, in composition order.
+    pub matched: Vec<ocx_oci::PinnedPackageRef>,
+    pub(crate) identifier: ocx_oci::PackageRef,
+    pub(crate) axes: Visibility,
+    /// The `match` glob of the rule that first admitted it, kept for [`PatchProvenance`].
+    pub(crate) rule_match: String,
+}
+
+/// The companions the patch configuration matches to a vendor run's selection, resolved and installed but not yet
+/// projected: projecting needs a key for every package the companions add, and the keys are computed over a digest
+/// set that includes them.
+#[derive(Debug, Clone, Default)]
+pub struct VendorPatchSet {
+    pub(crate) companions: Vec<VendorCompanion>,
+    /// Per base package in composition order, the companions it matched (indexes into `companions`) in match order.
+    pub(crate) bases: Vec<(ocx_oci::PinnedPackageRef, Vec<usize>)>,
+    /// What the base composition emits, so a package the base already holds is not emitted again.
+    pub(crate) emitted: Emitted,
+}
+
+impl VendorPatchSet {
+    /// The companions in projection order; empty when nothing matched.
+    pub fn companions(&self) -> &[VendorCompanion] {
+        &self.companions
+    }
+
+    /// The digest of every companion and of every package of its closure, to join the selection's digests before
+    /// keys are computed. A digest the base closure holds, or two companions share, repeats: the caller dedups.
+    pub fn digests(&self) -> impl Iterator<Item = Digest> + '_ {
+        self.companions.iter().flat_map(|companion| {
+            std::iter::once(companion.install.identifier())
+                .chain(&companion.closure)
+                .map(|identifier| identifier.digest())
+        })
+    }
 }
 
 /// The `content` and entry-point directories one package composes to.

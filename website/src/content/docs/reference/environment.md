@@ -843,6 +843,17 @@ always bypasses it.
 - Value: `string`
 - See: [Update or uninstall OCX](../guides/update-ocx.mdx)
 
+## `OCX_VENDOR_PATCHES` {#ocx-vendor-patches}
+
+Boolean — `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors `--vendor-patches`.
+
+Read by those two commands only; every other command ignores it, and an invalid value still exits 78 everywhere. `--vendor-patches` and `--no-vendor-patches` outrank it for the one run, and `--manifest-only` ignores it.
+
+Unset means off.
+
+- Audience: public
+- Value: `bool`
+
 ## Internal {#internal}
 
 Variables OCX writes and reads for its own plumbing. Do not set them by hand unless an entry says so.

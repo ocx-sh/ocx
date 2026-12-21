@@ -411,6 +411,12 @@ pub const PUBLIC: &[EnvVar] = &[
         summary: "Throttle interval of the background update checks, `\\d+[smhd]?` (bare digits = seconds).",
         secret: false,
     },
+    EnvVar {
+        name: "OCX_VENDOR_PATCHES",
+        value: "bool",
+        summary: "Boolean — `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors `--vendor-patches`.",
+        secret: false,
+    },
 ];
 
 /// The variable `OCX_ALLOW_YANKED`.
@@ -527,6 +533,8 @@ pub const OCX_TOOLCHAIN_PINNED: EnvName = EnvName::from_static("OCX_TOOLCHAIN_PI
 pub const OCX_TOOLCHAIN_UPDATE: EnvName = EnvName::from_static("OCX_TOOLCHAIN_UPDATE");
 /// The variable `OCX_UPDATE_CHECK_INTERVAL`.
 pub const OCX_UPDATE_CHECK_INTERVAL: EnvName = EnvName::from_static("OCX_UPDATE_CHECK_INTERVAL");
+/// The variable `OCX_VENDOR_PATCHES`.
+pub const OCX_VENDOR_PATCHES: EnvName = EnvName::from_static("OCX_VENDOR_PATCHES");
 
 /// Whether `name` is a public variable whose value must stay out of logs and `Debug`. A `{...}` in a declared
 /// name stands for one or more characters, and names compare ignoring ASCII case, as the environment does on Windows.

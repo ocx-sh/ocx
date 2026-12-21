@@ -1167,6 +1167,13 @@
           "items": {
             "$ref": "#/$defs/HardlinkGroup"
           }
+        },
+        "patches": {
+          "description": "The site-patch companions applied to this package; omitted when none is.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PinnedIdentity"
+          }
         }
       },
       "required": [
@@ -1215,6 +1222,29 @@
       },
       "required": [
         "files"
+      ]
+    },
+    "PinnedIdentity": {
+      "description": "A package as the caller addressed it, and the artifact it pinned, for a row whose digest is always known.\n\nBuilt from an identifier and a digest only, so `pinned_identifier == identifier + \"@\" + digest`\nholds by construction and `identifier` never carries a digest. Flatten it into a report row:\n`identifier`, `pinned_identifier` and `digest` are all required in the schema.",
+      "type": "object",
+      "properties": {
+        "identifier": {
+          "description": "The package as the caller addressed it, without a digest.",
+          "$ref": "#/$defs/PackageRef"
+        },
+        "pinned_identifier": {
+          "description": "The one artifact the identity pinned.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "digest": {
+          "description": "The digest of `pinned_identifier`.",
+          "$ref": "#/$defs/Digest"
+        }
+      },
+      "required": [
+        "identifier",
+        "pinned_identifier",
+        "digest"
       ]
     },
     "VendorLauncher": {

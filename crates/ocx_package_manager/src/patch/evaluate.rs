@@ -480,6 +480,32 @@ pub fn disposition(mode: Mode, outcome: &RuleOutcome) -> Disposition {
     }
 }
 
+/// What a command does with an outcome the `mode` matrix would skip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatchPosture {
+    /// The matrix as written: a skip stays a skip.
+    Exec,
+    /// A patch is baked into an artifact: every outcome that would skip fails the run, in every `mode`.
+    Vendor,
+}
+
+impl PatchPosture {
+    /// Whether a skip is an error under this posture.
+    pub fn fails_closed(self) -> bool {
+        self == Self::Vendor
+    }
+}
+
+/// [`disposition`] under `posture`.
+pub fn disposition_under(posture: PatchPosture, mode: Mode, outcome: &RuleOutcome) -> Disposition {
+    match (posture, outcome) {
+        (PatchPosture::Vendor, RuleOutcome::CannotEvaluate { mark, .. }) => {
+            Disposition::Fail { slug: mark_slug(*mark) }
+        }
+        _ => disposition(mode, outcome),
+    }
+}
+
 /// What a matched rule does when a companion cannot be applied (§ 7.4.5, third row).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompanionUnavailable {
@@ -512,6 +538,12 @@ pub struct StrictFailure {
 
 /// Every `strict` failure in compose order (source, then rule). The first decides the exit code (§ 7.4.5).
 pub fn strict_failures(sets: &[LoadedRuleSet], reports: &[RuleReport]) -> Vec<StrictFailure> {
+    failures_under(PatchPosture::Exec, sets, reports)
+}
+
+/// Every rule that fails the command under `posture`, in compose order; under [`PatchPosture::Vendor`] that is every
+/// rule that cannot be evaluated.
+pub fn failures_under(posture: PatchPosture, sets: &[LoadedRuleSet], reports: &[RuleReport]) -> Vec<StrictFailure> {
     let mut failures: Vec<(usize, usize, StrictFailure)> = Vec::new();
     for report in reports {
         let RuleOutcome::CannotEvaluate { mark, .. } = &report.outcome else {
@@ -523,7 +555,10 @@ pub fn strict_failures(sets: &[LoadedRuleSet], reports: &[RuleReport]) -> Vec<St
         let Some((rule_index, rule)) = rules.iter().enumerate().find(|(_, r)| r.name == report.rule) else {
             continue;
         };
-        if rule.mode == Mode::Strict {
+        if matches!(
+            disposition_under(posture, rule.mode, &report.outcome),
+            Disposition::Fail { .. }
+        ) {
             failures.push((
                 report.set,
                 rule_index,
@@ -1057,6 +1092,106 @@ mod tests {
             companion_unavailable(Mode::Optional),
             CompanionUnavailable::SkipWithWarning
         );
+    }
+
+    /// The vendor posture fails every rule that cannot be evaluated, in every `mode`; the exec posture is the matrix.
+    #[test]
+    fn vendor_posture_fails_what_the_matrix_skips() {
+        let at = MatcherRef {
+            side: Side::When,
+            index: 0,
+        };
+        let cannot = |mark| RuleOutcome::CannotEvaluate {
+            matcher: at,
+            mark,
+            reason: String::new(),
+        };
+        let quiet = [
+            RuleOutcome::NotMatched {
+                deciding: at,
+                reason: String::new(),
+            },
+            RuleOutcome::Excluded {
+                deciding: at,
+                reason: String::new(),
+            },
+            RuleOutcome::Matched { reason: None },
+        ];
+        for mode in [Mode::Strict, Mode::Required, Mode::Optional] {
+            for mark in MARKS {
+                assert_eq!(
+                    disposition_under(PatchPosture::Vendor, mode, &cannot(mark)),
+                    Disposition::Fail { slug: mark_slug(mark) },
+                    "{mode:?} {mark:?}"
+                );
+                assert_eq!(
+                    disposition_under(PatchPosture::Exec, mode, &cannot(mark)),
+                    disposition(mode, &cannot(mark)),
+                    "{mode:?} {mark:?}"
+                );
+            }
+            for outcome in &quiet {
+                assert_eq!(
+                    disposition_under(PatchPosture::Vendor, mode, outcome),
+                    Disposition::Nothing,
+                    "{mode:?} {outcome:?}"
+                );
+            }
+        }
+    }
+
+    /// Of one rule set holding a broken rule per mode, `ocx exec` fails on the strict one and a vendor run on all
+    /// three, the first in compose order deciding.
+    #[test]
+    fn vendor_posture_lists_every_broken_rule() {
+        let broken = |mark| Matcher::Invalid {
+            mark,
+            detail: "x".to_owned(),
+        };
+        let sets = [loaded(vec![
+            rule(
+                "optional",
+                Mode::Optional,
+                &["registry.corp/c/a:1"],
+                vec![broken(Unevaluable::UnknownKind)],
+                vec![],
+            ),
+            rule(
+                "strict",
+                Mode::Strict,
+                &["registry.corp/c/a:1"],
+                vec![broken(Unevaluable::InvalidValue)],
+                vec![],
+            ),
+            rule(
+                "required",
+                Mode::Required,
+                &["registry.corp/c/a:1"],
+                vec![broken(Unevaluable::UnknownKind)],
+                vec![],
+            ),
+            rule(
+                "fine",
+                Mode::Optional,
+                &["registry.corp/c/a:1"],
+                vec![matcher(State::Yes)],
+                vec![],
+            ),
+        ])];
+        let (_, reports) = collect_demands(
+            &sets,
+            &[subject("registry.corp/temurin")],
+            &mut ScriptCache::default(),
+            ScriptPolicy::Run,
+        );
+        let names = |posture| -> Vec<String> {
+            failures_under(posture, &sets, &reports)
+                .into_iter()
+                .map(|failure| failure.rule)
+                .collect()
+        };
+        assert_eq!(names(PatchPosture::Exec), ["strict"]);
+        assert_eq!(names(PatchPosture::Vendor), ["optional", "strict", "required"]);
     }
 
     #[test]

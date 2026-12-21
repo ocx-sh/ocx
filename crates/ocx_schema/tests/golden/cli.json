@@ -4908,6 +4908,66 @@
             "help": "Mode for hard links; overrides `--link-mode`"
           },
           {
+            "id": "vendor_patches",
+            "long": "vendor-patches",
+            "value": {
+              "type": "switch"
+            },
+            "required": false,
+            "required_unless": [],
+            "num_args": {
+              "min": 0,
+              "max": 0
+            },
+            "global": false,
+            "hidden": false,
+            "stability": "stable",
+            "default": [
+              "false"
+            ],
+            "requires": [],
+            "conflicts": [],
+            "overrides": [
+              "no_vendor_patches"
+            ],
+            "require_equals": false,
+            "allow_hyphen_values": false,
+            "last": false,
+            "trailing_var_arg": false,
+            "stdin_secret": false,
+            "help": "Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]"
+          },
+          {
+            "id": "no_vendor_patches",
+            "long": "no-vendor-patches",
+            "value": {
+              "type": "switch"
+            },
+            "required": false,
+            "required_unless": [],
+            "num_args": {
+              "min": 0,
+              "max": 0
+            },
+            "global": false,
+            "hidden": false,
+            "stability": "stable",
+            "default": [
+              "false"
+            ],
+            "requires": [],
+            "conflicts": [],
+            "overrides": [
+              "vendor_patches"
+            ],
+            "require_equals": false,
+            "allow_hyphen_values": false,
+            "last": false,
+            "trailing_var_arg": false,
+            "stdin_secret": false,
+            "help": "Write the packages as published, without site patches"
+          },
+          {
             "id": "names",
             "position": 1,
             "value": {
@@ -12055,6 +12115,66 @@
                 "help": "Mode for hard links; overrides `--link-mode`"
               },
               {
+                "id": "vendor_patches",
+                "long": "vendor-patches",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "stability": "stable",
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [
+                  "no_vendor_patches"
+                ],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]"
+              },
+              {
+                "id": "no_vendor_patches",
+                "long": "no-vendor-patches",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "stability": "stable",
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [
+                  "vendor_patches"
+                ],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Write the packages as published, without site patches"
+              },
+              {
                 "id": "packages",
                 "position": 1,
                 "value": {
@@ -17670,6 +17790,17 @@
       "value": "bool",
       "visibility": "public",
       "summary": " Boolean — skip the policy-gated auto-verify and the signed index catalog check; `--verify` and `--no-verify` win. Forwarded to child OCX.",
+      "secret": false,
+      "accepts_reference": false,
+      "propagation": "user_input",
+      "on_invalid": "error",
+      "stability": "stable"
+    },
+    {
+      "name": "OCX_VENDOR_PATCHES",
+      "value": "bool",
+      "visibility": "public",
+      "summary": " Boolean — `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors `--vendor-patches`.",
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",

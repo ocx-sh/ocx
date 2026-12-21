@@ -121,7 +121,23 @@
               "p/1f2e3d4c5b6a7988/c/bin/ctest"
             ]
           }
+        ],
+        "patches": [
+          {
+            "identifier": "ocx.sh/acme/cmake-site-patch:1",
+            "pinned_identifier": "ocx.sh/acme/cmake-site-patch:1@sha256:a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718",
+            "digest": "sha256:a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718"
+          }
         ]
+      },
+      {
+        "identifier": "ocx.sh/acme/cmake-site-patch:1",
+        "pinned_identifier": "ocx.sh/acme/cmake-site-patch:1@sha256:a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718",
+        "digest": "sha256:a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718",
+        "package_dir": "p/a1b2c3d4e5f60718",
+        "content_dir": "p/a1b2c3d4e5f60718/c",
+        "symlinks": [],
+        "hardlinks": []
       }
     ],
     "launchers": [

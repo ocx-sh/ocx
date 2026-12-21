@@ -2018,6 +2018,10 @@ class PackageVendorArgs:
     """Mode for symbolic links; overrides `--link-mode`"""
     hardlink_mode: str | None = None
     """Mode for hard links; overrides `--link-mode`"""
+    vendor_patches: bool = False
+    """Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]"""
+    no_vendor_patches: bool = False
+    """Write the packages as published, without site patches"""
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
@@ -2042,6 +2046,8 @@ class PackageVendorArgs:
             Presence.OPTIONAL,
             ("keep", "copy", "skip"),
         )
+        argv.switch("vendor-patches", self.vendor_patches)
+        argv.switch("no-vendor-patches", self.no_vendor_patches)
         argv.positional("packages", self.packages, Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -2672,6 +2678,10 @@ class VendorArgs:
     """Mode for symbolic links; overrides `--link-mode`"""
     hardlink_mode: str | None = None
     """Mode for hard links; overrides `--link-mode`"""
+    vendor_patches: bool = False
+    """Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]"""
+    no_vendor_patches: bool = False
+    """Write the packages as published, without site patches"""
     names: Sequence[str] = ()
     """Tool names to vendor; every tool of the selected groups when omitted"""
 
@@ -2699,6 +2709,8 @@ class VendorArgs:
             Presence.OPTIONAL,
             ("keep", "copy", "skip"),
         )
+        argv.switch("vendor-patches", self.vendor_patches)
+        argv.switch("no-vendor-patches", self.no_vendor_patches)
         argv.positional("names", self.names, Presence.OPTIONAL, Hyphen.REFUSE)
 
 

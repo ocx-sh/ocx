@@ -226,6 +226,8 @@ fn tags_every_flag_bound_to_a_variable_carries_the_env_tag() {
         ("launcher shim", "--lazy-report", "OCX_LAZY_REPORT"),
         ("self setup", "--no-hook", "OCX_NO_HOOK"),
         ("exec", "--no-consent", "OCX_NO_CONSENT"),
+        ("vendor", "--vendor-patches", "OCX_VENDOR_PATCHES"),
+        ("package vendor", "--vendor-patches", "OCX_VENDOR_PATCHES"),
         ("index list", "--no-verify", "OCX_NO_VERIFY"),
         ("self setup", "--toolchain-activate", "OCX_TOOLCHAIN_ACTIVATE"),
         ("config setup", "--managed-config", "OCX_MANAGED_CONFIG"),

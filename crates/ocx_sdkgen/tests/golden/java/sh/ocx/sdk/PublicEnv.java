@@ -325,6 +325,12 @@ public final class PublicEnv {
      */
     public static final EnvName OCX_UPDATE_CHECK_INTERVAL = new EnvName("OCX_UPDATE_CHECK_INTERVAL", false);
 
+    /**
+     * Boolean &#x2014; <code>ocx vendor</code> and <code>ocx package vendor</code> apply site
+     * patches to the vendored packages. Mirrors <code>--vendor-patches</code>.
+     */
+    public static final EnvName OCX_VENDOR_PATCHES = new EnvName("OCX_VENDOR_PATCHES", false);
+
     private static final java.util.List<EnvVar> entries = java.util.List.of(
             new EnvVar("OCX_ALLOW_YANKED", "bool", "Boolean \u2014 allow a tag resolving to a yanked index entry. Forwarded to child OCX.", false),
             new EnvVar("OCX_ANNOUNCE_GIT_TOKEN", "string", "The push-only forge credential (the secret half of `git push`'s Basic pair).", true),
@@ -382,7 +388,8 @@ public final class PublicEnv {
             new EnvVar("OCX_TOOLCHAIN_DIR", "path", "Root under which project toolchain homes render \u2014 the env tier of `toolchain_dir`.", false),
             new EnvVar("OCX_TOOLCHAIN_PINNED", "tri_bool", "Boolean \u2014 composed paths pin to digest roots; the weakest tier of the `pinned` ladder.", false),
             new EnvVar("OCX_TOOLCHAIN_UPDATE", "choice", "`RefreshPolicy` wire value for the toolchain drift check; beats `[update] toolchain`. Not forwarded.", false),
-            new EnvVar("OCX_UPDATE_CHECK_INTERVAL", "string", "Throttle interval of the background update checks, `\\d+[smhd]?` (bare digits = seconds).", false));
+            new EnvVar("OCX_UPDATE_CHECK_INTERVAL", "string", "Throttle interval of the background update checks, `\\d+[smhd]?` (bare digits = seconds).", false),
+            new EnvVar("OCX_VENDOR_PATCHES", "bool", "Boolean \u2014 `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors `--vendor-patches`.", false));
 
     private PublicEnv() {}
 

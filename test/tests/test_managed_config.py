@@ -1553,3 +1553,37 @@ def test_config_update_pause_over_cap_exits_64(ocx: OcxRunner, unique_repo: str,
     assert over_cap.returncode == 64, f"an over-cap pause must exit 64, got {over_cap.returncode}"
     malformed = _run(ocx, "config", "update", "--pause", "soon", env_overrides=env)
     assert malformed.returncode == 64, f"a malformed pause must exit 64, got {malformed.returncode}"
+
+
+# ---------------------------------------------------------------------------
+# `config update` in an empty home (the base of a vendor run from a synced home)
+# ---------------------------------------------------------------------------
+
+
+def test_config_update_in_an_empty_home_stores_the_config_and_a_second_run_is_current(
+    ocx: OcxRunner, unique_repo: str, registry: str
+) -> None:
+    ref = f"{registry}/{unique_repo}:v1"
+    push_raw_config_package(registry, unique_repo, "v1", b'[registry]\ndefault = "empty-home.example"\n')
+    env = {"OCX_MANAGED_CONFIG": ref, "OCX_NO_CONFIG_REFRESH": "1"}
+    assert not (ocx.ocx_home / "config.toml").exists(), "setup: the home must start without a config.toml"
+    assert not (ocx.ocx_home / "state" / "managed-config").exists(), "setup: no snapshot before the first update"
+
+    first = _run(ocx, "config", "update", env_overrides=env)
+    second = _run(ocx, "config", "update", env_overrides=env)
+
+    assert first.returncode == 0, first.stderr
+    assert json.loads(first.stdout)["status"] == "updated", first.stdout
+    stored = _snapshot_digest(ocx)
+    assert second.returncode == 0, second.stderr
+    assert json.loads(second.stdout)["status"] == "unchanged", second.stdout
+    assert _snapshot_digest(ocx) == stored
+
+
+def test_config_update_with_no_source_exits_0_and_stores_nothing(ocx: OcxRunner) -> None:
+    update = _run(ocx, "config", "update")
+
+    assert update.returncode == 0, update.stderr
+    assert json.loads(update.stdout)["status"] == "not_configured", update.stdout
+    assert not (ocx.ocx_home / "state" / "managed-config").exists()
+    assert not (ocx.ocx_home / "config.toml").exists()

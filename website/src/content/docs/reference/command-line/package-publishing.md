@@ -644,6 +644,8 @@ ocx package vendor [OPTIONS] --output <PATH> <PACKAGES>...
 | `--hardlink-mode` | `keep\|copy\|skip` | Mode for hard links; overrides `--link-mode` |
 | `--link-mode` | `keep\|copy\|skip` | How links are written: keep, copy or skip. Default: keep |
 | `--manifest-only` |  | Write `manifest.json` only: no package content and no launcher |
+| `--no-vendor-patches` |  | Write the packages as published, without site patches |
 | `--output`, `-o` | `PATH` | Directory to write; absent or empty |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 | `--symlink-mode` | `keep\|copy\|skip` | Mode for symbolic links; overrides `--link-mode` |
+| `--vendor-patches` |  | Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES] |

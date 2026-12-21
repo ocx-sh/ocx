@@ -465,13 +465,13 @@ mod tests {
             env.matches("public static final EnvName ").count(),
             ir.env.len() - patterns
         );
-        assert_eq!((ir.env.len(), patterns), (57, 3));
+        assert_eq!((ir.env.len(), patterns), (58, 3));
         let names: Vec<String> = section(&env, "List<EnvVar> entries = ")
             .split("new EnvVar(\"")
             .skip(1)
             .filter_map(|entry| entry.split('"').next().map(str::to_owned))
             .collect();
-        assert_eq!(names.len(), 57);
+        assert_eq!(names.len(), 58);
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted, "all() is sorted by name");
