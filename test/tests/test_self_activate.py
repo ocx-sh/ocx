@@ -1117,27 +1117,22 @@ def test_activate_still_emits_global_env_eval_in_env_mode(
 
 
 @pytest.mark.parametrize("mode", ["env", "bin", "none", None])
-def test_activate_prepends_the_global_toolchain_bin_in_every_mode(
+def test_activate_prepends_the_global_trampolines_in_bin_mode_only(
     ocx: OcxRunner,
     tmp_path: Path,
     mode: str | None,
 ) -> None:
-    """`$OCX_HOME/toolchain/active/bin` reaches a login shell whatever the mode says.
-
-    It is a session-level directory, not a composition (C-059): the reconciler
-    holds it desired in every mode, and the login stream emits it too, so `bin`
-    mode still resolves its tools where the OS session-registration channel
-    `ocx self setup` writes is absent or ignored.
-    """
+    """A shell gets the trampolines only where `activate` selects them; `ocx` itself it gets in every mode."""
     result = _run_activate_with_activate_mode(ocx, tmp_path, mode)
-    expected = str(tmp_path / "activate home" / matrix.SESSION_BIN_DIRS[0])
+    trampolines, install_bin = (str(tmp_path / "activate home" / directory) for directory in matrix.SESSION_BIN_DIRS)
 
     assert result.returncode == 0, (
         f"activation must succeed with activate = {mode!r}; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
     )
-    assert expected in result.stdout, (
-        f"activate = {mode!r} must prepend {expected!r} to PATH; got:\n{result.stdout}"
+    assert install_bin in result.stdout, f"activate = {mode!r} must add the missing ocx; got:\n{result.stdout}"
+    assert (trampolines in result.stdout) == (mode == "bin"), (
+        f"activate = {mode!r}: only `bin` selects {trampolines!r}; got:\n{result.stdout}"
     )
 
 

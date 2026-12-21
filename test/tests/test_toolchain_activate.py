@@ -55,6 +55,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,8 +67,14 @@ import pytest
 from src import previous_release
 from src import shell_matrix as matrix
 from src.exec_state import default_state, encode
-from src.helpers import bash_executable, make_package, posix_shell_path, write_ocx_toml
-from src.runner import OcxRunner
+from src.helpers import (
+    bash_executable,
+    env_key,
+    make_package,
+    posix_shell_path,
+    write_ocx_toml,
+)
+from src.runner import OcxRunner, PackageInfo
 from src.shell_eval import git_bash_env
 from src.toolchain_fixtures import (
     DEFAULT_GROUP,
@@ -265,10 +272,10 @@ def _session(
     delete it from.
 
     ``session_pair=False`` takes the two session directories back out
-    afterwards. ``clean_env`` puts them in unconditionally and is right to —
-    every shell in the field is born holding them — but exactly one row needs a
-    shell that does not, because "the reconciler contributed them" and "the
-    fixture already had them" are otherwise the same observation.
+    afterwards, which is a container or an ssh login ``ocx self setup`` never
+    registered them for. ``clean_env`` puts them in, as a desktop session has
+    them, and there "ocx contributed them" and "the host entry already had
+    them" are the same observation.
     """
     shell_abs = _bash()
     if _WINDOWS:
@@ -305,6 +312,15 @@ def _session(
 def _cd(path: Path | str) -> str:
     """``cd`` into ``path``, spelled the way bash holds it on this host (``/c/x`` under Git Bash)."""
     return matrix.cd_to(SHELL, posix_shell_path(path))
+
+
+def _login() -> str:
+    """The shell start: evaluate the stream the shipped ``env.sh`` evaluates, per-prompt hook included."""
+    return f'eval "$("$__ocx_exe" --offline self activate --shell={SHELL} --interactive --hook)"'
+
+
+# One prompt after :func:`_login`: bash runs no ``PROMPT_COMMAND`` for a script, so the row calls the hook itself.
+_PROMPT_HOOK = "__ocx_prompt_hook"
 
 
 def _path_probe(label: str) -> str:
@@ -427,6 +443,22 @@ def _session_dirs(ocx: OcxRunner, arena: Arena, project_free: Path) -> tuple[str
         f"the arena must seed an installed ocx in {install_bin!r}, or `command -v ocx` proves nothing"
     )
     return _real(install_bin), _real(global_bin)
+
+
+def _global_toolchain(ocx: OcxRunner, arena: Arena, tmp_path: Path) -> PackageInfo:
+    """Lock and pull one package into the global toolchain, and return it."""
+    label = uuid4().hex[:8]
+    package = make_package(ocx, f"t_{label}_gtool", "1.0.0", tmp_path, cascade=False, bins=[f"gtool{label}"])
+    (arena.ocx_home / "ocx.toml").write_text(f'[tools]\ngtool{label} = "{package.fq}"\n', encoding="utf-8")
+    assert run_in(ocx, tmp_path, "--global", "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, tmp_path, "--global", "pull", "-g", "all").returncode == EXIT_SUCCESS
+    return package
+
+
+def _ocx_lines(result: subprocess.CompletedProcess[str]) -> list[str]:
+    """Every line ocx itself printed to the terminal of the session, without its colours."""
+    plain = re.sub("\x1b\\[[0-9;]*m", "", result.stderr)
+    return [line for line in plain.splitlines() if line.startswith("ocx:")]
 
 
 def _composed_path_dirs(ocx: OcxRunner, cwd: Path, *args: str) -> list[str]:
@@ -698,26 +730,13 @@ def test_env_mode_never_puts_the_project_trampoline_dir_on_path(
 
 
 @pytest.mark.parametrize("mode", ["env", "bin", "none"])
-def test_a_fresh_shell_gains_both_session_directories_in_every_mode(
+def test_a_prompt_restores_only_what_activate_selects(
     ocx: OcxRunner, arena: Arena, tmp_path: Path, mode: str
 ) -> None:
-    """C-059: the two session directories are contributed on **every** prompt.
+    """A shell that starts without the host entry gains ``ocx`` in every mode and the trampolines in ``bin`` only.
 
-    The shell starts without them, and that is the whole design of the row.
-    ``clean_env`` normally splices them in — a shell in the field is born
-    holding them, because ``ocx self setup`` registered them at session level —
-    but a fixture that starts that way cannot tell "the reconciler contributed
-    them" from "the fixture already had them". Worse, the mutation this row
-    exists to catch (dropping the pair from the desired set) is **invisible**
-    to it: with no project in scope and no session entries, ``desired`` is
-    empty, ``repair_owned_segments`` derives no keys at all, and nothing is
-    removed — so a shell that started with the pair still ends with it. The
-    only observation that separates the two states is a shell that starts
-    without them.
-
-    B1's transition rows cover the other half — that a shell which *has* them
-    keeps them across a mode change — and those do red on the same mutation,
-    because a live project keeps ``desired`` non-empty.
+    The shell starts without both directories on purpose: a fixture that starts with them cannot
+    tell "the prompt contributed them" from "the fixture already had them".
     """
     project_free = tmp_path / "no-project"
     project_free.mkdir()
@@ -737,8 +756,85 @@ def test_a_fresh_shell_gains_both_session_directories_in_every_mode(
         f"the fixture must start without the session pair, or `{mode}` proves nothing: {before}"
     )
     after = _segments(result, "after")
-    assert install_bin in after and global_bin in after, (
-        f"one prompt must contribute both session directories in `{mode}` mode: {after}"
+    assert install_bin in after, f"one prompt must put `ocx` itself on PATH in `{mode}` mode: {after}"
+    assert (global_bin in after) == (mode == "bin"), (
+        f"only `bin` mode may add the global trampolines; `{mode}` gave {after}"
+    )
+
+
+# (activate mode, host entry present) → ocx's own directories, front to back.
+_GLOBAL_PATH_ORDER = {
+    ("env", True): ["packages", "trampolines", "ocx"],
+    ("env", False): ["packages", "ocx"],
+    ("bin", True): ["trampolines", "ocx"],
+    ("bin", False): ["trampolines", "ocx"],
+    ("none", True): ["trampolines", "ocx"],
+    ("none", False): ["ocx"],
+}
+
+
+@pytest.mark.parametrize("host_entry", [True, False], ids=["host-entry", "no-host-entry"])
+@pytest.mark.parametrize("mode", ["env", "bin", "none"])
+def test_a_new_terminal_holds_what_activate_selects_and_its_first_prompt_is_silent(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path, mode: str, host_entry: bool
+) -> None:
+    """Shell start alone settles ``PATH``: the first prompt outside a project changes and prints nothing."""
+    _global_toolchain(ocx, arena, tmp_path)
+    project_free = tmp_path / "no-project"
+    project_free.mkdir()
+    install_bin, global_bin = _session_dirs(ocx, arena, project_free)
+    names = {install_bin: "ocx", global_bin: "trampolines"}
+    store = _real(arena.ocx_home / "packages")
+
+    result = _session(
+        arena,
+        _cd(project_free),
+        _login(),
+        _path_probe("login"),
+        _PROMPT_HOOK,
+        _path_probe("prompt"),
+        cwd=project_free,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": mode},
+        session_pair=host_entry,
+    )
+
+    login = _segments(result, "login")
+    named = [
+        names.get(segment, "packages") for segment in login if segment in names or segment.startswith(store + os.sep)
+    ]
+    assert named == _GLOBAL_PATH_ORDER[mode, host_entry], f"`{mode}` at shell start gave {named}: {login}"
+    prompt = _segments(result, "prompt")
+    assert prompt == login, f"the first prompt must leave PATH alone: {login} became {prompt}"
+    assert _ocx_lines(result) == [], f"a new terminal outside a project must print nothing:\n{result.stderr}"
+
+
+def test_a_terminal_opened_inside_a_project_names_only_the_projects_changes(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path
+) -> None:
+    """The one line a new terminal prints: what the project it starts in added, not ocx's own startup."""
+    global_package = _global_toolchain(ocx, arena, tmp_path)
+    project = locked_project(ocx, tmp_path, label="a5")
+
+    result = _session(
+        arena,
+        _cd(project.directory),
+        _login(),
+        _PROMPT_HOOK,
+        _path_probe("path"),
+        matrix.probe(SHELL, "global_home", f"{env_key(global_package.repo)}_HOME"),
+        cwd=project.directory,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": "env"},
+    )
+
+    assert matrix.probes(result.stdout)["global_home"] != matrix.ABSENT, (
+        f"the global toolchain must be active too, or its absence from the line proves nothing:\n{result.stdout}"
+    )
+    assert _real(_composed_path_dirs(ocx, project.directory)[0]) in _segments(result)
+    lines = _ocx_lines(result)
+    assert len(lines) == 1, f"entering a project prints exactly one line, got {lines}"
+    tokens = {token[1:] for token in lines[0].removeprefix("ocx: ").split()}
+    assert tokens == {"PATH", f"{env_key(project.default_package.repo)}_HOME"}, (
+        f"the line must name what the project changed and nothing global: {lines[0]!r}"
     )
 
 
@@ -756,9 +852,10 @@ _TRANSITIONS = [
 ]
 
 
+@pytest.mark.parametrize("host_entry", [True, False], ids=["host-entry", "no-host-entry"])
 @pytest.mark.parametrize(("first", "second"), _TRANSITIONS, ids=lambda value: value)
-def test_every_ordered_activate_transition_keeps_both_session_directories(
-    ocx: OcxRunner, arena: Arena, tmp_path: Path, first: str, second: str
+def test_every_ordered_activate_transition_adds_and_removes_only_its_own_directories(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path, first: str, second: str, host_entry: bool
 ) -> None:
     """One session, two prompts, three independent properties.
 
@@ -770,7 +867,9 @@ def test_every_ordered_activate_transition_keeps_both_session_directories(
 
     Three things are asserted per prompt, and they fail independently:
 
-    1. both session directories survive (C-059);
+    1. ``ocx`` itself is always on ``PATH``, and a host entry survives every
+       transition; without one the global trampolines are there in ``bin``
+       mode only;
     2. the project's ``shells/default-<hex>/bin`` is on ``PATH`` in ``bin`` mode and
        **gone** in the
        other two — it lives outside ``$OCX_HOME``, so only ``owned_home``
@@ -802,12 +901,15 @@ def test_every_ordered_activate_transition_keeps_both_session_directories(
         _path_probe("second"),
         cwd=project.directory,
         path=str(foreign),
+        session_pair=host_entry,
     )
 
     for label, mode in (("first", first), ("second", second)):
         segments = _segments(result, label)
-        assert install_bin in segments and global_bin in segments, (
-            f"both session directories must survive the `{mode}` half of {first}→{second}: {segments}"
+        assert install_bin in segments, f"`ocx` left PATH in the `{mode}` half of {first}→{second}: {segments}"
+        assert (global_bin in segments) == (host_entry or mode == "bin"), (
+            f"the global trampolines belong to the host entry and `bin` mode; the `{mode}` half of "
+            f"{first}→{second} gave {segments}"
         )
         assert _real(foreign) in segments, (
             f"a foreign PATH segment must survive the `{mode}` half of {first}→{second}; "
@@ -1036,7 +1138,7 @@ def test_activate_in_ocx_toml_beats_the_environment_variable(
     )
     segments = _segments(result)
     assert install_bin in segments and global_bin in segments, (
-        f"`none` still carries the two session directories (C-059): {segments}"
+        f"`none` must leave the host's own two directories on PATH: {segments}"
     )
     assert _real(shell_bin(home)) not in segments, (
         f"`activate = \"none\"` in ocx.toml must beat OCX_TOOLCHAIN_ACTIVATE=bin: {segments}"

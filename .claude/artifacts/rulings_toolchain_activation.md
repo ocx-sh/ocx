@@ -442,6 +442,9 @@ WP-9 orchestrator rulings (wave-3b) — binding, issued after the edge-case hunt
 rounds after the stub, Specify and Implement passes.
 
 #### RUL-62 — C-060's PATH order is the reverse of the desired vector
+**Amended by ADR A-17 (2026-12-21):** the trampolines are the global tier's `bin`-mode entry, and the
+install directory is desired only when `PATH` lacks it. The reversal below still holds.
+
 `Shell::export_path` prepends (`utility::path::move_to_front`), so the **last** entry emitted ends
 up frontmost on PATH. To satisfy C-060 — the project `bin/`, then `$OCX_HOME/toolchain/bin`, then
 `ocx_install_bin_path`, front to back (**A-16**, 2026-09-07) — the desired order is the reverse:
@@ -503,6 +506,10 @@ re-derives the install bin directory inline, so RUL-63 would otherwise leave two
 it through `setup::ocx_install_bin_path`. WP-6's file, merged, no concurrent writer.
 
 #### RUL-87 — C-018 × C-059 interleaving order
+**Superseded in part by ADR A-17 (2026-12-21).** No session block is spliced any more: desired is the
+missing `ocx_install_bin_path`, then `global ++ project`. The property this ruling defends stands: a
+global tool never shadows a project trampoline.
+
 Desired is `global ++ session ++ project`, front-to-back: project-composed ▸ project `bin/` ▸
 `$OCX_HOME/toolchain/bin` ▸ `install_bin` ▸ global-composed (**A-16**, 2026-09-07). C-060 fixes only
 the relative order of its three, which this keeps; the alternative puts the **global** tier's

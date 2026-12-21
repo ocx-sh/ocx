@@ -213,8 +213,11 @@ impl SelfActivate {
             Login::Entered { .. } | Login::StoodDown => None,
         };
 
+        let live = Env::new();
+        // `none` puts no global tool on `PATH`, and a wrapper naming the pinned `ocx` would be one.
+        let pin_reachable = activate != ActivateMode::None || activation::on_path(&live, &toolchain_bin);
         // A `stat` of the pinned trampoline, so off the async runtime.
-        let wrapper_binary = if hook_enabled {
+        let wrapper_binary = if hook_enabled && pin_reachable {
             let (file_structure, bin_path) = (file_structure.clone(), bin_path.clone());
             Some(tokio::task::spawn_blocking(move || wrapper_binary_path(&file_structure, &bin_path)).await?)
         } else {
@@ -224,6 +227,7 @@ impl SelfActivate {
         emit_activation(&LoginStream {
             shell,
             bin_path: &bin_path,
+            adds_ocx: !activation::on_path(&live, &bin_path),
             toolchain_bin: &toolchain_bin,
             activate,
             apply_env,
@@ -793,8 +797,7 @@ fn message_texts(
     messages
 }
 
-/// The global tier's env entries for one prompt; `bin`/`none` compose none, while the session directories stay
-/// desired elsewhere, or `repair_owned_segments` deletes what `ocx self setup` registered.
+/// The global tier's entries for one prompt: the packages in `env` mode, the trampolines in `bin` mode, else none.
 ///
 /// Gated here, not in [`resolve_global_pinned_env`](crate::command::toolchain_env::resolve_global_pinned_env),
 /// whose explicit-request caller must always compose.
@@ -818,7 +821,11 @@ async fn global_prompt_entries(
                     ),
             )
         }
-        ocx_project::activate::ActivateMode::Bin | ocx_project::activate::ActivateMode::None => Ok((Vec::new(), None)),
+        ocx_project::activate::ActivateMode::Bin => {
+            let trampolines = context.file_structure().toolchain.bin();
+            Ok((activation::path_entry(&trampolines).into_iter().collect(), None))
+        }
+        ocx_project::activate::ActivateMode::None => Ok((Vec::new(), None)),
     }
 }
 
@@ -1046,15 +1053,16 @@ struct LoginStream<'a> {
     /// The shell whose idiom every emitted line is written in.
     shell: Shell,
 
-    /// The installed `ocx`'s `bin`, prepended first so it lands behind the toolchain trampolines as the fallback.
+    /// The installed `ocx`'s `bin`, the fallback behind every global tool.
     bin_path: &'a Path,
 
-    /// The global trampolines, [`ToolchainStore::bin`](ocx_store::file_structure::ToolchainStore::bin)'s answer;
-    /// prepended last, so frontmost.
+    /// Whether `PATH` lacks [`Self::bin_path`]; an entry the host set keeps its place.
+    adds_ocx: bool,
+
+    /// The global trampolines, [`ToolchainStore::bin`](ocx_store::file_structure::ToolchainStore::bin)'s answer.
     toolchain_bin: &'a Path,
 
-    /// The **global** tier's resolved mode. Gates exactly one line, the global
-    /// env eval; neither `PATH` prepend consults it.
+    /// The **global** tier's resolved mode: `env` adds the packages, `bin` the trampolines, `none` nothing.
     activate: ActivateMode,
 
     /// Whether the stream changes the environment (the `PATH` prepends and the global env eval).
@@ -1087,11 +1095,12 @@ fn emit_activation(request: &LoginStream<'_>) {
     }
 }
 
-/// The activation stream in emission order, as a `Vec` a test can read; `activate` gates only the global-env eval.
+/// The activation stream in emission order, as a `Vec` a test can read.
 fn activation_lines(request: &LoginStream<'_>) -> Vec<String> {
     let &LoginStream {
         shell,
         bin_path,
+        adds_ocx,
         toolchain_bin,
         activate,
         apply_env,
@@ -1109,10 +1118,11 @@ fn activation_lines(request: &LoginStream<'_>) -> Vec<String> {
     }
 
     // ── PATH prepend ─────────────────────────────────────────────────────────
-    // Absolute paths with no `$VAR`, so `export_path` is safe; install bin first so a pinned global toolchain wins.
-    // Both in every mode: the session registration `ocx self setup` writes may be absent (container, no systemd, `sh`).
-    if apply_env {
+    // Absolute paths with no `$VAR`, so `export_path` is safe; `ocx` first, so an `ocx` the toolchain pins wins.
+    if apply_env && adds_ocx {
         lines.extend(path_prepend_line(shell, bin_path));
+    }
+    if apply_env && activate == ActivateMode::Bin {
         lines.extend(path_prepend_line(shell, toolchain_bin));
     }
 
@@ -1703,12 +1713,13 @@ mod login_stream_tests {
         let bin = PathBuf::from("/tmp/ocx_home/bin");
         let toolchain = PathBuf::from("/tmp/ocx_home/toolchain/active/bin");
         let hook_binary = bin.join("ocx");
-        let lines = |apply_env| {
+        let lines = |activate, apply_env| {
             activation_lines(&LoginStream {
                 shell: Shell::Bash,
                 bin_path: &bin,
+                adds_ocx: true,
                 toolchain_bin: &toolchain,
-                activate: ActivateMode::Env,
+                activate,
                 apply_env,
                 completion: None,
                 hook_binary: Some(&hook_binary),
@@ -1718,23 +1729,26 @@ mod login_stream_tests {
             })
             .join("\n")
         };
-        let owned = lines(false);
-        assert!(
-            !owned.contains("toolchain/active/bin"),
-            "exec-owned stream must not touch PATH; got: {owned}"
-        );
-        assert!(
-            !owned.contains("--global env"),
-            "exec-owned stream must not eval the global env; got: {owned}"
-        );
-        assert!(
-            owned.contains("--reconcile"),
-            "the hook must still be registered; got: {owned}"
-        );
-        assert!(
-            lines(true).contains("toolchain/active/bin"),
-            "control: the applying stream does prepend PATH"
-        );
+        for (activate, added) in [
+            (ActivateMode::Env, "--global env"),
+            (ActivateMode::Bin, "toolchain/active/bin"),
+        ] {
+            let owned = lines(activate, false);
+            for environment in [added, "export PATH="] {
+                assert!(
+                    !owned.contains(environment),
+                    "exec-owned stream must change no environment; got: {owned}"
+                );
+                assert!(
+                    lines(activate, true).contains(environment),
+                    "control: the applying stream does emit `{environment}`"
+                );
+            }
+            assert!(
+                owned.contains("--reconcile"),
+                "the hook must still be registered; got: {owned}"
+            );
+        }
     }
 }
 
@@ -1802,13 +1816,12 @@ mod reconcile_tests {
 
     fn outcome(global: Vec<Entry>, project: Vec<Entry>, slot: Option<ProjectIdentity>) -> Outcome {
         Outcome {
-            session_enforced: true,
-            // The two session directories, spelled as literals here on
+            adds_ocx: true,
+            // The host's two directories, spelled as literals here on
             // purpose: these tests own no `FileStructure`, and what they assert
             // is the *rendering* of an outcome, never how one is minted.
             session: SessionPath {
                 global_bin: PathBuf::from("/tmp/ocx_home/toolchain/bin"),
-                project_bin: None,
                 install_bin: bin_dir(),
             },
             global,
@@ -1866,6 +1879,7 @@ mod reconcile_tests {
         activation_lines(&super::LoginStream {
             shell,
             bin_path: &bin,
+            adds_ocx: true,
             toolchain_bin: &toolchain_bin_dir(),
             activate,
             apply_env: true,
@@ -3378,6 +3392,7 @@ mod bare_ocx_tests {
             let stream = activation_lines(&super::LoginStream {
                 shell,
                 bin_path: &bin_dir(),
+                adds_ocx: true,
                 toolchain_bin: &toolchain_bin_dir(),
                 activate: ActivateMode::Env,
                 apply_env: true,
@@ -3890,6 +3905,7 @@ mod ordering_tests {
         let stream = super::activation_lines(&super::LoginStream {
             shell: ocx_shell::shell::Shell::Bash,
             bin_path: &bin,
+            adds_ocx: true,
             toolchain_bin: &PathBuf::from("/tmp/ocx_home/toolchain/bin"),
             activate: super::ActivateMode::Env,
             apply_env: true,
@@ -4018,10 +4034,10 @@ mod emitted_path_tests {
     use std::path::{Path, PathBuf};
 
     use ocx_config::env::Env;
-    use ocx_config::exec_state::ExecState;
+    use ocx_config::exec_state::{ExecState, Truncation};
     use ocx_package::metadata::env::entry::Entry;
     use ocx_package::metadata::env::modifier::ModifierKind;
-    use ocx_package_manager::activation::{Outcome, ProjectIdentity, SessionPath, next_state, plan_for_state};
+    use ocx_package_manager::activation::{Outcome, ProjectIdentity, SessionPath, plan_for_state};
     use ocx_shell::shell::Shell;
 
     use super::plan_lines;
@@ -4060,10 +4076,13 @@ mod emitted_path_tests {
         }
     }
 
-    fn outcome(session: SessionPath, global: Vec<Entry>, project: Vec<Entry>) -> Outcome {
+    fn outcome(global: Vec<Entry>, project: Vec<Entry>) -> Outcome {
         Outcome {
-            session,
-            session_enforced: true,
+            session: SessionPath {
+                global_bin: global_bin(),
+                install_bin: install_bin(),
+            },
+            adds_ocx: true,
             global,
             project,
             global_identities: None,
@@ -4128,126 +4147,82 @@ mod emitted_path_tests {
             .unwrap_or_else(|| panic!("{needle} must be on PATH; got {path:#?}"))
     }
 
-    /// **The session-PATH deletion defect, driven through the shell.**
-    ///
-    /// `ocx self setup` registers `ocx_install_bin_path` at session level; the
-    /// per-prompt reconciler owns `$OCX_HOME` and removes every segment under it
-    /// the desired set does not contribute. Only the *startup* stream emits the
-    /// install directory, so the **first prompt of any shell strips it** — the
-    /// user's `ocx` stops resolving.
-    ///
-    /// Red state — today's `goat`: `session_desired` returns `global ++ project`
-    /// and never splices [`Outcome::session`], so the emitted stream carries a
-    /// `remove_list_element` for the install directory and `bash` drops it.
+    /// The host's two directories sit under `$OCX_HOME`, which the repair deletes by prefix once the state lost
+    /// its records, and with them goes the user's `ocx`.
     #[test]
-    fn c059_the_first_prompt_of_a_shell_does_not_strip_the_install_directory() {
+    fn a_shell_that_lost_its_state_keeps_the_host_entries() {
         let live = [
-            install_bin(),
             global_bin(),
+            install_bin(),
             PathBuf::from("/usr/local/bin"),
             PathBuf::from("/usr/bin"),
         ];
         let seed: Vec<&Path> = live.iter().map(PathBuf::as_path).collect();
-        let current = env_with_path(&seed);
-
-        // `activate = "none"` — the arm that composes nothing for the project,
-        // with one global package so `PATH` is a key the repair examines.
         let applied = outcome(
-            SessionPath {
-                global_bin: global_bin(),
-                project_bin: None,
-                install_bin: install_bin(),
-            },
             vec![path_entry(&format!("{OCX_HOME}/packages/gg/global/content/bin"))],
             Vec::new(),
         );
-        let ledger = next_state(&ExecState::default(), &applied, &Env::clean(), "fp-1");
+        let lost = ExecState {
+            truncated: Truncation::AllAppliedDropped,
+            ..ExecState::default()
+        };
         let owned: Vec<&Path> = vec![Path::new(OCX_HOME), Path::new(PROJECT_HOME)];
-        let plan = plan_for_state(&ledger, &applied, &owned, &current);
+        let plan = plan_for_state(&lost, &applied, &owned, &env_with_path(&seed));
 
         let path = path_after(&seed, &plan_lines(Shell::Bash, &plan));
-        position(&path, &install_bin());
-        position(&path, &global_bin());
-    }
-
-    /// **The order, read off the shell's own `PATH`.**
-    ///
-    /// Front to back: the project's composed entries, then
-    /// `ocx_install_bin_path`, then the project's `<home>/toolchain/active/bin`, then
-    /// `$OCX_HOME/toolchain/active/bin`, then the global tier's composed entries.
-    ///
-    /// The last comparison matters because a splice that put the global tier
-    /// after the session block would let a globally installed tool shadow the
-    /// project's own trampoline.
-    ///
-    /// Red state: emit the session directories in their documented `PATH` order
-    /// rather than reversed — i.e. hand the splice
-    /// `setup::session_path_directories`' slice.
-    #[test]
-    fn c060_rul62_rul87_the_shells_path_orders_the_five_contributors() {
-        let global_tool = format!("{OCX_HOME}/packages/gg/global/content/bin");
-        let project_tool = format!("{OCX_HOME}/packages/pp/project/content/bin");
-        let seed = [Path::new("/usr/bin")];
-
-        let applied = outcome(
-            SessionPath {
-                global_bin: global_bin(),
-                project_bin: Some(project_bin()),
-                install_bin: install_bin(),
-            },
-            vec![path_entry(&global_tool)],
-            vec![path_entry(&project_tool)],
-        );
-        let plan = plan_for_state(
-            &ExecState::default(),
-            &applied,
-            &[Path::new(OCX_HOME), Path::new(PROJECT_HOME)],
-            &env_with_path(&seed),
-        );
-
-        let path = path_after(&seed, &plan_lines(Shell::Bash, &plan));
-        let composed_project = position(&path, Path::new(&project_tool));
-        let install = position(&path, &install_bin());
-        let project = position(&path, &project_bin());
-        let global = position(&path, &global_bin());
-        let composed_global = position(&path, Path::new(&global_tool));
-
         assert!(
-            composed_project < project && project < global && global < install && install < composed_global,
-            "C-060/RUL-87: project-composed ▸ project bin/ ▸ global toolchain bin ▸ install_bin ▸ \
-             global-composed; got {path:#?}"
+            position(&path, &global_bin()) < position(&path, &install_bin()),
+            "both stay, in the host's order; got {path:#?}"
         );
     }
 
-    /// A shell whose `PATH` lost both session directories gets them
-    /// back on the next prompt. The reconciler contributes them; it does not
-    /// merely refrain from deleting them.
+    /// Front to back: the project's entry, the global tier's, then the installed `ocx` as the fallback.
     ///
-    /// Red state: make the splice conditional on anything at all.
+    /// A splice that put the global tier last would let a globally installed tool shadow the project's own.
     #[test]
-    fn c059_a_shell_that_lost_the_session_directories_has_them_restored() {
+    fn c060_rul62_rul87_the_shells_path_reads_project_then_global_then_ocx() {
+        let package = |tier: &str| PathBuf::from(format!("{OCX_HOME}/packages/{tier}/content/bin"));
         let seed = [Path::new("/usr/bin")];
-        let applied = outcome(
-            SessionPath {
-                global_bin: global_bin(),
-                project_bin: None,
-                install_bin: install_bin(),
-            },
-            Vec::new(),
-            Vec::new(),
-        );
+
+        // A tier holds packages or trampolines, never both.
+        for (project, global) in [
+            (package("project"), package("global")),
+            (package("project"), global_bin()),
+            (project_bin(), package("global")),
+            (project_bin(), global_bin()),
+        ] {
+            let applied = outcome(
+                vec![path_entry(&global.to_string_lossy())],
+                vec![path_entry(&project.to_string_lossy())],
+            );
+            let plan = plan_for_state(
+                &ExecState::default(),
+                &applied,
+                &[Path::new(OCX_HOME), Path::new(PROJECT_HOME)],
+                &env_with_path(&seed),
+            );
+
+            let path = path_after(&seed, &plan_lines(Shell::Bash, &plan));
+            let order = [project, global, install_bin(), PathBuf::from("/usr/bin")].map(|dir| position(&path, &dir));
+            assert_eq!(order, [0, 1, 2, 3], "got {path:#?}");
+        }
+    }
+
+    /// A shell whose `PATH` lost `ocx` gets it back on the next prompt, and gets no trampolines nobody selected.
+    #[test]
+    fn a_shell_that_lost_ocx_has_it_restored() {
+        let seed = [Path::new("/usr/bin")];
         let plan = plan_for_state(
             &ExecState::default(),
-            &applied,
+            &outcome(Vec::new(), Vec::new()),
             &[Path::new(OCX_HOME)],
             &env_with_path(&seed),
         );
 
         let path = path_after(&seed, &plan_lines(Shell::Bash, &plan));
         assert_eq!(
-            position(&path, &install_bin()),
-            position(&path, &global_bin()) + 1,
-            "C-059/C-060: both come back, the toolchain bin in front; got {path:#?}"
+            path,
+            [install_bin().to_string_lossy().into_owned(), "/usr/bin".to_owned()]
         );
     }
 }
@@ -4351,7 +4326,7 @@ mod global_activate_tests {
         );
     }
 
-    /// The gate itself, against a real [`Context`]: `bin` composes nothing while
+    /// The gate itself, against a real [`Context`]: `bin` adds the trampolines and composes nothing while
     /// the **explicit** `ocx --global env` path over the same home still
     /// composes.
     ///
@@ -4363,7 +4338,7 @@ mod global_activate_tests {
     /// empty vector under `bin` is indistinguishable from a build that composes
     /// nothing in any mode.
     ///
-    /// Red state: replace `global_prompt_entries`' `Bin | None` arm with the
+    /// Red state: replace `global_prompt_entries`' `Bin` arm with the
     /// `Env` arm's body (i.e. move the gate away, or into the resolver) and the
     /// first assertion fails.
     #[tokio::test]
@@ -4407,13 +4382,27 @@ mod global_activate_tests {
             entries.iter().map(|entry| entry.key.clone()).collect()
         };
 
+        let entries = global_prompt_entries(&context, &target)
+            .await
+            .expect("the gate never fails on a well-formed home")
+            .0;
+        assert_eq!(
+            entries
+                .iter()
+                .map(|entry| (entry.key.as_str(), std::path::Path::new(&entry.value)))
+                .collect::<Vec<_>>(),
+            [("PATH", context.file_structure().toolchain.bin().as_path())],
+            "D-3: with `activate = \"bin\"` the global tier contributes its trampolines and composes nothing"
+        );
+
+        std::fs::write(&global_config, "activate = \"none\"\n[env]\nWP16 = \"composed\"\n").expect("write ocx.toml");
         assert!(
             global_prompt_entries(&context, &target)
                 .await
                 .expect("the gate never fails on a well-formed home")
                 .0
                 .is_empty(),
-            "D-3: with `activate = \"bin\"` the global tier contributes nothing to a prompt"
+            "`none` contributes nothing to a prompt"
         );
 
         // The regression guard for the whole design: the gate is at the hook,
@@ -4477,9 +4466,14 @@ mod global_activate_tests {
     ];
 
     fn login_stream(shell: ocx_shell::shell::Shell, activate: ActivateMode) -> Vec<String> {
+        login_stream_with(shell, activate, true)
+    }
+
+    fn login_stream_with(shell: ocx_shell::shell::Shell, activate: ActivateMode, adds_ocx: bool) -> Vec<String> {
         super::activation_lines(&super::LoginStream {
             shell,
             bin_path: &bin_dir(),
+            adds_ocx,
             toolchain_bin: &toolchain_bin_dir(),
             activate,
             apply_env: true,
@@ -4542,48 +4536,39 @@ mod global_activate_tests {
         }
     }
 
-    /// Both session directories reach a login shell in **every** mode.
+    /// `activate` selects the trampolines, and only `bin` does; `ocx` itself is added when `PATH` lacks it.
     ///
-    /// `$OCX_HOME/toolchain/active/bin` is a session-level fact, not a composition:
-    /// the reconciler holds it desired unconditionally
-    /// (`SessionPath::global_bin`), and the login stream now emits it too, so
-    /// `bin` mode still resolves its tools where the OS session-registration
-    /// channel `ocx self setup` writes is absent or ignored — a container, a
-    /// host without systemd user env, `--no-modify-path`, or a non-interactive
-    /// shell that never renders a prompt to be repaired at.
-    ///
-    /// Asserted against `path_prepend_line`'s own answer rather than a
-    /// substring: the directory's path also appears inside the hook body, so a
-    /// `contains` would stay green with no prepend at all.
-    ///
-    /// Red state: delete the `path_prepend_line(shell, toolchain_bin)` line, or
-    /// make it conditional on the mode.
+    /// Asserted against `path_prepend_line`'s own answer rather than a substring: the directory's path also appears
+    /// inside the hook body, so a `contains` on the text would match with no prepend at all.
     #[test]
-    fn c059_the_login_stream_prepends_the_global_toolchain_bin_in_every_mode() {
+    fn the_login_stream_prepends_what_activate_selects_and_a_missing_ocx() {
         let mut asserted = 0;
         for shell in GATE_SHELLS {
-            let Some(expected) = super::path_prepend_line(shell, &toolchain_bin_dir()) else {
+            let (Some(ocx), Some(trampolines)) = (
+                super::path_prepend_line(shell, &bin_dir()),
+                super::path_prepend_line(shell, &toolchain_bin_dir()),
+            ) else {
                 continue;
             };
             for mode in [ActivateMode::Env, ActivateMode::Bin, ActivateMode::None] {
-                let stream = login_stream(shell, mode);
-                assert!(
-                    stream.contains(&expected),
-                    "{shell:?} in {mode} mode must prepend the global toolchain bin dir; \
-                     expected {expected:?} in: {stream:#?}"
-                );
-                asserted += 1;
+                for adds_ocx in [true, false] {
+                    let stream = login_stream_with(shell, mode, adds_ocx);
+                    assert_eq!(
+                        (stream.contains(&ocx), stream.contains(&trampolines)),
+                        (adds_ocx, mode == ActivateMode::Bin),
+                        "{shell:?} in {mode} mode, ocx missing from PATH: {adds_ocx}; got: {stream:#?}"
+                    );
+                    asserted += 1;
+                }
             }
         }
         assert!(
-            asserted >= 12,
-            "the loop must have asserted something for nearly every shell and mode - a shell set \
-             whose arms all decline to express a prepend would make this test vacuous; got \
-             {asserted} assertions"
+            asserted >= 24,
+            "nearly every shell must express a prepend, or this test is vacuous; got {asserted} assertions"
         );
     }
 
-    /// The two session directories arrive in order: the global
+    /// In `bin` mode the two directories arrive in order: the global
     /// trampolines in front of the installed `ocx`, so a global toolchain that
     /// pins `ocx` is the one a login shell resolves.
     ///

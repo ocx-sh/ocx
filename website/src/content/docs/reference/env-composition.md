@@ -112,7 +112,9 @@ See [Toolchain activation][explanation-toolchain-activation].
 | `none` | `false` | nothing | through the `links/<group>/<entry>` links | the trampolines and the links |
 | `none` | `true` | nothing | digest paths from `ocx.lock`, consulting no link | the trampolines only |
 
-- Session directories: `$OCX_HOME/toolchain/active/bin` and OCX's install directory behind it are on `PATH` in every row, including `none`
+- OCX's install directory is on `PATH` in every row, including `none`. A shell adds it when `PATH` lacks it
+- Global toolchain: its own `activate` decides in the same way. `bin` adds `$OCX_HOME/toolchain/active/bin` and `none` adds nothing
+- [Session `PATH`][cmd-self-setup-session-path]: a shell never removes the two directories `ocx self setup` registers, whatever `activate` says
 - Composing emitters: [`ocx env`][cmd-env-root], [`ocx exec`][cmd-run], [`ocx direnv export`][cmd-direnv-export], the `env`-mode shell hook and the `env`-mode login exporter. Only `ocx env` and `ocx exec` declare [`--pinned` / `--no-pinned`][arg-pinned]
 - `env`-mode shell hook and login exporter: read the global toolchain's `activate`, so under `bin` or `none` neither composes at all
 - Link cells: a lock entry whose link is absent, stale or not a link composes on its digest path. Only roots have links, so a dependency's `PATH` contributions and every `${deps.<name>.installPath}` are digest paths in both lanes. See [`--pinned`][arg-pinned-degrade]
@@ -125,11 +127,9 @@ ocx: /home/dana/work/api: its toolchain has not been rendered for this lock; run
 
 Within one prompt the entries land in this order, front to back:
 
-1. The project's composed entries
-2. The project's `<home>/toolchain/active/bin`
-3. `$OCX_HOME/toolchain/active/bin`
-4. OCX's own install directory
-5. The global toolchain's composed entries
+1. The project's composed entries (`env`) or its `<home>/toolchain/active/bin` (`bin`)
+2. The global toolchain's composed entries (`env`) or `$OCX_HOME/toolchain/active/bin` (`bin`)
+3. OCX's own install directory
 
 See [Order on PATH][explanation-path-order].
 
@@ -365,6 +365,7 @@ The caller is whoever holds the environment when the composition is applied:
 [explanation-collisions]: ../explanation/toolchain-activation.mdx#collisions
 [explanation-integrations-composition]: ../explanation/integrations.md#composition
 [in-depth-shell-integration-nested]: ../explanation/shell-integration.mdx#activation-nested-projects
+[cmd-self-setup-session-path]: ../guides/install-options.mdx#session-path
 [in-depth-project-composition]: ../explanation/project-toolchain.md#running-composition-order
 [in-depth-project-env]: ../explanation/project-toolchain.md#running-project-env
 [patches-how]: ../explanation/patches.mdx#patches-how

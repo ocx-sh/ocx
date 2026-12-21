@@ -1879,9 +1879,9 @@ public final class Ocx {
 
     /**
      * Sourced from <code>$OCX_HOME/env.sh</code> at shell startup to activate OCX in the current
-     * shell. Prepends <code>$OCX_HOME/symlinks/.../bin</code> to <code>PATH</code>, injects
-     * completions (unless <code>OCX_NO_COMPLETION=1</code>) and evaluates the global toolchain env,
-     * idempotently, so a re-source never duplicates an entry
+     * shell. Puts <code>ocx</code> on <code>PATH</code> when it is missing, injects completions
+     * (unless <code>OCX_NO_COMPLETION=1</code>) and adds what the global <code>activate</code> mode
+     * selects, so a re-source never duplicates an entry
      *
      * <p>Runs <code>ocx self activate</code>.
      *
@@ -1896,9 +1896,9 @@ public final class Ocx {
 
     /**
      * Sourced from <code>$OCX_HOME/env.sh</code> at shell startup to activate OCX in the current
-     * shell. Prepends <code>$OCX_HOME/symlinks/.../bin</code> to <code>PATH</code>, injects
-     * completions (unless <code>OCX_NO_COMPLETION=1</code>) and evaluates the global toolchain env,
-     * idempotently, so a re-source never duplicates an entry
+     * shell. Puts <code>ocx</code> on <code>PATH</code> when it is missing, injects completions
+     * (unless <code>OCX_NO_COMPLETION=1</code>) and adds what the global <code>activate</code> mode
+     * selects, so a re-source never duplicates an entry
      *
      * <p>Runs <code>ocx self activate</code>.
      *

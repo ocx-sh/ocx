@@ -15,28 +15,27 @@ pub mod update;
 #[derive(Subcommand)]
 pub enum SelfGroup {
     /// Sourced from `$OCX_HOME/env.sh` at shell startup to activate OCX in the
-    /// current shell. Prepends `$OCX_HOME/symlinks/.../bin` to `PATH`, injects
-    /// completions (unless `OCX_NO_COMPLETION=1`) and evaluates the global
-    /// toolchain env, idempotently, so a re-source never duplicates an entry.
+    /// current shell. Puts `ocx` on `PATH` when it is missing, injects
+    /// completions (unless `OCX_NO_COMPLETION=1`) and adds what the global
+    /// `activate` mode selects, so a re-source never duplicates an entry.
     #[command(long_about = "\
         Sourced from `$OCX_HOME/env.sh` at shell startup to activate OCX in the current shell. \
-        Prepends `$OCX_HOME/symlinks/.../bin` to `PATH`, injects completions (unless \
-        `OCX_NO_COMPLETION=1`) and evaluates the global toolchain env, idempotently, so a \
-        re-source never duplicates an entry.\n\n\
+        Puts `ocx` on `PATH` when it is missing, injects completions (unless \
+        `OCX_NO_COMPLETION=1`) and adds what the global `activate` mode selects, so a re-source \
+        never duplicates an entry.\n\n\
         Prints up to three blocks of shell code.\n\n\
         A completion script for the detected shell comes first, so PowerShell's `using namespace` \
         directives lead the stream. It is emitted only when completions are enabled. It is \
         skipped silently with `OCX_NO_COMPLETION=1`, with `--no-completion`, in a non-interactive \
         session, or for a shell without a completion backend.\n\n\
-        Then two `PATH` prepends, in every `activate` mode. The first is the installed binary's \
-        `bin` directory. The second is `<OCX_HOME>/toolchain/active/bin` in front of it, so a \
-        pinned `ocx` wins. Both come from the binary's own `OCX_HOME` at run time, with no \
-        variable reference emitted.\n\n\
-        Last, a global env eval line, only when the global `activate` mode is `env` (the ladder's \
-        floor). It is guarded by a path test against the resolved absolute binary. A `$PATH` \
-        lookup would not do, because a function or an earlier entry could shadow it. Under `bin` \
-        or `none` the global toolchain reaches the shell through the trampolines prepended \
-        above.\n\n\
+        Then the installed binary's `bin` directory, in every `activate` mode, but only when \
+        `PATH` lacks it.\n\n\
+        Last, what the global `activate` mode selects. `env`, the default, emits a global env \
+        eval line. It is guarded by a path test against the resolved absolute binary. A `$PATH` \
+        lookup would not do, because a function or an earlier entry could shadow it. `bin` \
+        prepends `<OCX_HOME>/toolchain/active/bin`, the global toolchain's trampolines. `none` \
+        adds no global tool. Every path comes from the binary's own `OCX_HOME` at run time, with \
+        no variable reference emitted.\n\n\
         `--hook` and `--no-hook` decide this session only and are never remembered. They are \
         rungs 1 and 2 of the five-rung ladder, above `OCX_NO_HOOK`, `[shell] hook` and the \
         interactivity probe. `ocx self setup --hook` writes the persistent key.\n\n\

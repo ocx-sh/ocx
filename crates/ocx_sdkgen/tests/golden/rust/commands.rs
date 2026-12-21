@@ -8088,10 +8088,9 @@ impl Ocx {
         self.call("remove", "LockReport", argv)
     }
 
-    /// Sourced from `$OCX_HOME/env.sh` at shell startup to activate OCX in the current shell.
-    /// Prepends `$OCX_HOME/symlinks/.../bin` to `PATH`, injects completions (unless
-    /// `OCX_NO_COMPLETION=1`) and evaluates the global toolchain env, idempotently, so a re-source
-    /// never duplicates an entry
+    /// Sourced from `$OCX_HOME/env.sh` at shell startup to activate OCX in the current shell. Puts
+    /// `ocx` on `PATH` when it is missing, injects completions (unless `OCX_NO_COMPLETION=1`) and
+    /// adds what the global `activate` mode selects, so a re-source never duplicates an entry
     ///
     /// Runs `ocx self activate`.
     ///

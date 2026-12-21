@@ -49,13 +49,17 @@ Both flags pick a project file. Passing them together exits with code 64 (`Usage
 
 Adding a package with [`ocx --global add`][user-guide-global-add] puts it on `PATH` and sets its variables in every shell you have open, not just new ones. The OCX installer writes a thin env file, `$OCX_HOME/env.sh`, and a managed block in your shell profiles. The env file calls [`ocx self activate`][cmd-self-activate] at runtime. Its content is byte-identical across users and survives `OCX_HOME` changes without re-running the installer.
 
-At **shell start**, `ocx self activate` emits three things:
+At **shell start**, `ocx self activate` emits:
 
-- Two `PATH` prepends: OCX's own binary directory, and `$OCX_HOME/toolchain/active/bin` in front of it.
+- OCX's own binary directory, when `PATH` lacks it.
 - Shell completions, unless [`OCX_NO_COMPLETION=1`][env-ocx-no-completion].
-- An `eval "$(ocx --global env --shell=sh)"` call, when the global toolchain's [`activate`][config-project-activate] is `env`.
+- What the global toolchain's [`activate`][config-project-activate] selects.
 
-The prepends happen in every mode. Only the `eval` is the mode's to withhold.
+| Global `activate` | What shell start adds |
+|---|---|
+| `env` *(default)* | An `eval "$(ocx --global env --shell=sh)"` call: the packages' `PATH` entries and variables |
+| `bin` | `$OCX_HOME/toolchain/active/bin` on `PATH` |
+| `none` | Nothing |
 
 In bash, zsh, fish, PowerShell and elvish, `ocx self activate` also registers a per-prompt hook. The hook re-checks a small watch set and re-runs only when something changed. The set includes the global `ocx.toml`, the selected binary and a stamp that OCX touches when a patch changes. Elvish is the exception: its guard checks only the carrier and the working directory, not a watch-set stat.
 
@@ -104,9 +108,11 @@ node = "ocx.sh/nodejs/node:24"
 
 `ocx self setup --toolchain-activate bin` writes the same key into `$OCX_HOME/ocx.toml`, and the global toolchain reads it. A shell then gets `$OCX_HOME/toolchain/active/bin` on `PATH` and no global environment envelope at all. That is the clean shell you asked for, with your global packages still one name away.
 
-For the global toolchain, `none` gives you the same `PATH` as `bin`. `ocx self setup` registers `$OCX_HOME/toolchain/active/bin` once, and a prompt never withdraws it. Under either value the global packages' binaries stay reachable through their trampolines, and nothing else is composed.
+With `none` a shell adds no global tool. If [`ocx self setup` registered the session PATH][global-toolchain-session-path], the terminal still inherits `$OCX_HOME/toolchain/active/bin` from it. The binaries then stay reachable through their trampolines.
 
-The two values part company only for a project's toolchain, whose `active/bin` directory a prompt does add and remove. Setting a *project's* `activate = "none"` withdraws even the trampolines. The shell then runs no `active/bin` prompt hook and no `[env]` composition, and does nothing on its own.
+Open a new terminal after you change the key. An open one adds what the new value selects at its next prompt, but it keeps what its own start put on `PATH`.
+
+Setting a *project's* `activate = "none"` withdraws even the trampolines. The shell then runs no `active/bin` prompt hook and no `[env]` composition, and does nothing on its own.
 
 That is the contract for a project whose binaries you reach only explicitly. You might reach them through [`ocx exec`][cmd-run], or through absolute paths that a devcontainer or a Dockerfile already bakes onto `PATH`. Choose it when you want no per-prompt hook to touch your shell's `PATH` at all, not even to add one directory.
 
@@ -142,7 +148,7 @@ Your editor, your desktop launcher and your background services never source `.z
 
 So `ocx self setup` writes a second, session-level registration alongside the profile block. It goes in the one store per platform that a whole login session reads, and it holds two directories: `$OCX_HOME/toolchain/active/bin`, then the OCX installation's `bin` directory. The toolchain leads, so pinning `ocx` itself in the global toolchain takes effect. The installed binary is what a session falls back to when nothing pins the name. [Session PATH][cmd-self-setup-session-path] in the installation guide carries the store, the mechanism and the failure semantics for each platform.
 
-Both directories are session-level facts and not activation decisions. The [shell hook][in-depth-shell-integration-session-path] keeps them in every `activate` mode, `none` included. Turning activation off does not take the installed `ocx` off your `PATH`.
+Both directories belong to the session and not to a toolchain's `activate` key. The [shell hook][in-depth-shell-integration-session-path] leaves them alone in every mode, `none` included. Turning activation off does not take the installed `ocx` off your `PATH`.
 
 **Six things this registration does not promise.** Each is a limit stated rather than worked around, and each is something you can act on:
 
@@ -260,6 +266,7 @@ A project's `ocx exec` cannot resolve a binding that exists only in `$OCX_HOME/o
 [cmd-env-root]: ../reference/command-line/commands.md#env-root
 [cmd-pull]: ../reference/command-line/commands.md#pull
 [cmd-shell-state]: ../reference/command-line/shell.md#shell-state
+[global-toolchain-session-path]: #global-toolchain-session-path
 [cmd-self-setup-session-path]: ../guides/install-options.mdx#session-path
 [cmd-self-setup-session-path-removal]: ../guides/install-options.mdx#session-path-removal
 [cmd-pull-render]: ../explanation/toolchain-render.mdx#pull-render

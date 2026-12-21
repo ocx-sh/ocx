@@ -301,6 +301,28 @@ def test_nushell_dedicated_activation_survives_unset_ocx_home(tmp_path: Path) ->
     _assert_activation("nu", result, bin_seg)
 
 
+def test_nushell_leaves_the_order_of_an_inherited_session_path_alone(tmp_path: Path) -> None:
+    """Moving ``ocx`` to the front would put it ahead of an ``ocx`` the global toolchain pins."""
+    shell_abs = matrix.which_arm("nushell") or _require("nu")
+
+    home = tmp_path / "home"
+    home.mkdir()
+    ocx_home = home / ".ocx"
+    autoload = _dedicated_setup("nu", shell_abs, home, ocx_home)
+    env = _clean_env(home, shell_abs)
+    env["PATH"] = os.pathsep.join([*matrix.session_path_dirs(ocx_home), env["PATH"]])
+
+    result = subprocess.run(
+        [shell_abs, "--no-config-file", "-c", f"source '{autoload}'; $env.PATH | str join (char esep)"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert result.returncode == 0, f"stderr:\n{result.stderr}"
+    assert result.stdout.strip() == env["PATH"]
+
+
 # Marker the appended elvish probe prints so the PATH line is unambiguous amid any
 # terminal-init escapes the interactive pty session emits.
 _ELVISH_PATH_PROBE = "OCX_ELVISH_PATH_PROBE:"
