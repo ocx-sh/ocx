@@ -145,10 +145,14 @@ Hook registration order relative to direnv's or mise's own entries is unspecifie
 This is not a gap unique to OCX: [direnv's stdlib][direnv] and [mise's own hooks][mise-security] make no attempt to detect each other. The same "two hooks, one PATH" ordering question exists between them already. OCX's yield rule keeps it a two-party problem instead of a three-party one.
 :::
 
-:::tip[Ordering with powerlevel10k's instant prompt]
-OCX's hook prints nothing at shell startup. What can still reach [powerlevel10k][p10k]'s `POWERLEVEL9K_INSTANT_PROMPT` capture is the *first prompt*. Its diagnostics ride the same `eval`'d `--reconcile` stream the hook always uses, appended via `add-zsh-hook precmd`.
+:::tip[A warning from powerlevel10k's instant prompt]
+[powerlevel10k][p10k] warns about any output between its instant-prompt preamble and the first prompt. OCX prints nothing there when a terminal opens outside a project.
 
-So a `.zshrc` that sources the OCX activation line before p10k's instant-prompt preamble puts that `precmd` ahead of p10k's own file-descriptor restore. Then p10k flags it the same way it flags [direnv, mise and nvm][p10k-instant-prompt]. Source the activation line after the instant-prompt preamble instead, and the ordering resolves the same way it already does for direnv and mise.
+A terminal that opens inside a project prints one line, `ocx: +PATH ...`, which names what the project changed. That line draws the warning, as output from [direnv, mise and nvm][p10k-instant-prompt] does. To keep the line and drop the warning, set this in `~/.p10k.zsh`:
+
+```zsh title="~/.p10k.zsh"
+typeset -g POWERLEVEL9K_INSTANT_PROMPT=quiet
+```
 :::
 
 :::caution[A tool in `ocx shell` is not the pinned one]

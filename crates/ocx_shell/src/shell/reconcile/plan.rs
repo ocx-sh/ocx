@@ -13,8 +13,8 @@ use serde::Serialize;
 use super::{effective_separator, element_eq, element_norm, key_eq, key_norm};
 use ocx_config::env::Env;
 use ocx_config::exec_state::{
-    AppliedValue, ExecState, Owner, Prior as RecordedPrior, RecordedValue, RevertOutcome, Scope, SessionSource,
-    Truncation, ValueKind, revert,
+    AppliedValue, ExecState, Owner, Prior as RecordedPrior, RecordedValue, RevertOutcome, Scope, ScopeId,
+    SessionSource, Truncation, ValueKind, revert,
 };
 use ocx_console::Theme;
 use ocx_package::metadata::env::apply::EnvEntriesExt;
@@ -78,12 +78,15 @@ where
 
 /// The human-facing change summary for one prompt, or `None` when nothing changed: the keys this shell's own session records hold.
 ///
-/// Inherited records are the outer frame's, so a key only they hold is neither added nor removed here.
+/// Inherited records are the outer frame's, so a key only they hold is neither added nor removed here. A shell's
+/// first prompt names only what a project changed: the rest is ocx's own startup, on which the user did nothing.
 pub fn session_summary(plan: &Plan, previous: &ExecState, next: &ExecState, theme: &Theme) -> Option<String> {
+    let first_prompt = previous.session.fp.is_empty();
     marked_summary(
         plan,
-        &session_keys(previous),
-        &session_keys(next),
+        first_prompt.then(|| session_keys(next, Some(ScopeId::Project))),
+        &session_keys(previous, None),
+        &session_keys(next, None),
         switched_session_project(previous, next),
         theme,
     )
@@ -91,6 +94,7 @@ pub fn session_summary(plan: &Plan, previous: &ExecState, next: &ExecState, them
 
 fn marked_summary(
     plan: &Plan,
+    reported: Option<HashSet<String>>,
     before: &HashSet<String>,
     after: &HashSet<String>,
     switched: Option<String>,
@@ -106,11 +110,14 @@ fn marked_summary(
         .filter(|key| !is_private_ocx_key(key));
     for key in touched {
         let norm = key_norm(key);
+        if reported.as_ref().is_some_and(|reported| !reported.contains(&norm)) {
+            continue;
+        }
         let mark = match (before.contains(&norm), after.contains(&norm)) {
             (false, true) => '+',
             (true, true) => '~',
             (true, false) => '-',
-            // Reachable via the unrecorded session `PATH` dirs; `-` would claim ocx stopped setting a key it just set.
+            // Reachable via the unrecorded `ocx` directory; `-` would claim ocx stopped setting a key it just set.
             (false, false) => '+',
         };
         marks.entry(norm).or_insert_with(|| ink(theme, mark, key));
@@ -155,12 +162,15 @@ fn switched_session_project(previous: &ExecState, next: &ExecState) -> Option<St
     Some(ocx_config::exec_state::display_safe(&name.to_string_lossy()))
 }
 
-/// The normalized keys of the records this shell's session owns.
-fn session_keys(state: &ExecState) -> HashSet<String> {
+/// The normalized keys of the records this shell's session owns, of one scope when `only` names it.
+fn session_keys(state: &ExecState, only: Option<ScopeId>) -> HashSet<String> {
     state
         .applied
         .iter()
-        .filter(|record| matches!(record.owner, Owner::Session { .. }))
+        .filter(|record| match &record.owner {
+            Owner::Session { scope, .. } => only.as_ref().is_none_or(|only| only == scope),
+            _ => false,
+        })
         .map(|record| key_norm(&record.key))
         .collect()
 }
@@ -1390,15 +1400,48 @@ mod session_tests {
         state
     }
 
+    /// The state a shell holds after its first prompt: the fingerprint is recorded.
+    fn settled(mut state: ExecState) -> ExecState {
+        state.session.fp = "fp-1".to_owned();
+        state
+    }
+
+    /// Opening a terminal outside a project prints nothing, whatever ocx's own startup applied.
+    #[test]
+    fn the_first_prompt_of_a_shell_names_only_what_a_project_changed() {
+        let desired = [constant_entry("TOOL", "global"), constant_entry("PROJECT", "mine")];
+        let global = constant_record("TOOL", "global", RecordedPrior::Unset, scoped(ScopeId::Global));
+        let project = constant_record("PROJECT", "mine", RecordedPrior::Unset, scoped(ScopeId::Project));
+        let theme = Theme::new(false);
+        let first = state_with(Vec::new());
+
+        let outside = state_with(vec![global.clone()]);
+        let planned = summary_plan(&desired[..1], &env_with(&[]), &first);
+        assert!(!planned.sets.is_empty(), "the fixture must change something");
+        assert_eq!(session_summary(&planned, &first, &outside, &theme), None);
+
+        let inside = state_with(vec![global, project]);
+        let planned = summary_plan(&desired, &env_with(&[]), &first);
+        assert_eq!(
+            session_summary(&planned, &first, &inside, &theme).as_deref(),
+            Some("ocx: +PROJECT")
+        );
+        assert_eq!(
+            session_summary(&planned, &settled(first), &inside, &theme).as_deref(),
+            Some("ocx: +PROJECT +TOOL"),
+            "a later prompt reports every change"
+        );
+    }
+
     /// A session record the previous prompt held and this one does not is `-`; a new one is `+`.
     #[test]
     fn the_session_summary_marks_added_and_removed_session_keys() {
-        let previous = state_with(vec![constant_record(
+        let previous = settled(state_with(vec![constant_record(
             "OLD_KEY",
             "old",
             RecordedPrior::Unset,
             composed(),
-        )]);
+        )]));
         let next = state_with(vec![constant_record(
             "NEW_KEY",
             "new",
@@ -1417,12 +1460,12 @@ mod session_tests {
     /// An inherited record is the outer frame's: a key only it holds is new to this shell when the session sets it.
     #[test]
     fn the_session_summary_ignores_inherited_records() {
-        let previous = state_with(vec![constant_record(
+        let previous = settled(state_with(vec![constant_record(
             "OUTER_KEY",
             "outer",
             RecordedPrior::Unset,
             Owner::Inherited,
-        )]);
+        )]));
         let next = state_with(vec![
             constant_record("OUTER_KEY", "outer", RecordedPrior::Unset, Owner::Inherited),
             constant_record("OUTER_KEY", "mine", RecordedPrior::Unset, composed()),
@@ -1445,7 +1488,7 @@ mod session_tests {
     /// A switch to another project names it; the directory comes from the state, so control characters go.
     #[test]
     fn the_session_summary_names_the_project_it_switched_to_and_strips_the_state_text() {
-        let previous = with_project_hint(state_with(Vec::new()), "/work/one");
+        let previous = with_project_hint(settled(state_with(Vec::new())), "/work/one");
         let next = with_project_hint(state_with(Vec::new()), "/work/two\u{1b}[31mred");
         let desired = [constant_entry("KEY", "value")];
         let planned = summary_plan(&desired, &env_with(&[]), &previous);
