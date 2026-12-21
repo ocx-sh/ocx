@@ -1261,9 +1261,9 @@ def test_leaving_bin_mode_or_the_project_withdraws_the_trampoline_directory(
     """``<project home>/bin`` leaves ``PATH`` by the record that put it there.
 
     The state is intact (nothing truncated), so no owned-prefix repair is in play: a planner that
-    retires only the elements it recorded as applied strands the trampoline directory the moment the
-    project stops asking for it, because session directories were never recorded. This is the one row
-    of the module that needs a rendered toolchain, so it publishes a package to the registry fixture.
+    retires only the elements it recorded as applied strands the trampoline directory unless it was
+    recorded as the project's. This is the one row of the module that needs a rendered toolchain, so
+    it publishes a package to the registry fixture.
     """
     bash = _BASH
     assert bash is not None

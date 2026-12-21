@@ -109,16 +109,12 @@ def incompressible_text(index: int, length: int) -> str:
 BASE_PATH = os.pathsep.join(["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"])
 
 # The two session-level PATH directories, relative to `$OCX_HOME`, front to
-# back (C-059/C-060). `ocx self setup` registers exactly these at session level;
-# from then on every shell in the field is born holding them, and the per-prompt
-# reconciler contributes them on *every* prompt so its own `owned_prefixes`
-# repair cannot strip the registration.
+# back. `ocx self setup` registers exactly these at session level; from then on
+# every shell in the field is born holding them, and a prompt leaves them alone.
 #
 # The fixtures therefore have to carry them too: a child env without them makes
-# every prompt a PATH-changing prompt, so "this reconcile settled" and "this
-# prompt narrated nothing" become unprovable — not because the behaviour broke,
-# but because the fixture models a shell that cannot exist once `ocx self setup`
-# has run. Mirrored here rather than asked of the binary so the module stays
+# the first prompt add the missing `ocx`, so "this reconcile settled" becomes
+# unprovable for a shell that `ocx self setup` has touched. Mirrored here rather than asked of the binary so the module stays
 # stdlib-only; `crates/ocx_setup/src/lib.rs::session_path_directories` is the
 # producer.
 #
@@ -275,10 +271,8 @@ def clean_env(home: Path, shell_abs: str, *, ocx_home: Path, **extra: str) -> di
     The two :data:`SESSION_BIN_DIRS` are spliced in by :func:`with_session_path`
     **after** every override in ``extra`` has been merged, so a caller that
     supplies its own ``PATH`` also gets a shell that looks like one
-    ``ocx self setup`` has touched. Without them the reconciler contributes two
-    directories on every prompt (C-059) and no fixture can ever assert a settled
-    ``PATH`` — not because the behaviour broke, but because the fixture models a
-    shell that cannot exist once the installer has run.
+    ``ocx self setup`` has touched. Without them the first prompt adds the
+    missing ``ocx``, and no fixture can assert that it left ``PATH`` alone.
     """
     path = BASE_PATH
     shell_dir = str(Path(shell_abs).parent)

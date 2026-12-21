@@ -199,8 +199,8 @@ pub const NU_PLAN_APPLY: &str = concat!(
 // The `try` keeps a failed reconcile from voiding the bin-on-PATH step.
 // Must run after the user's `config.nu`, which the vendor-autoload slot guarantees.
 pub const ENV_NU: &str = r#"# Managed by ocx installer - do not edit.
-# No double-source guard: activation is idempotent move-to-front, so re-sourcing
-# never duplicates a PATH entry. An exported guard would leak into child shells
+# No double-source guard: activation is idempotent, so re-sourcing never
+# duplicates a PATH entry. An exported guard would leak into child shells
 # (e.g. VS Code Remote terminals) and wrongly suppress activation.
 
 # A native Windows nushell has no HOME and names the binary `ocx.exe`.
@@ -208,13 +208,15 @@ let _ocx_windows = ($nu.os-info.name == 'windows')
 let _ocx_exe = (if $_ocx_windows { 'ocx.exe' } else { 'ocx' })
 $env.OCX_HOME = ($env.OCX_HOME? | default ((if $_ocx_windows { $env.USERPROFILE } else { $env.HOME }) | path join '.ocx'))
 
-let _ocx_bin = ($env.OCX_HOME | path join 'symlinks/ocx.sh/ocx/cli/current/content/bin')
+# One segment at a time: a `/` inside a segment stays a `/` on Windows, and the
+# PATH test below would then miss the entry the host registered.
+let _ocx_bin = ($env.OCX_HOME | path join symlinks ocx.sh ocx cli current content bin)
 if (($_ocx_bin | path join $_ocx_exe) | path exists) {
-    # ocx bin on PATH, move-to-front. $env.PATH is a list at startup; normalize to
-    # segments, drop only ocx's own prior entry, prepend, and store as a
-    # separator-joined string so the plan apply below operates uniformly on
-    # string-valued path vars.
-    $env.PATH = ([$_ocx_bin] ++ ($env.PATH | (if ($in | describe) == 'string' { split row (char esep) } else { $in }) | where {|p| $p != "" and $p != $_ocx_bin }) | str join (char esep))
+    # ocx bin on PATH only when it is missing: moving it to the front would put it
+    # ahead of an ocx the global toolchain pins. $env.PATH is a list at startup;
+    # store it as a separator-joined string so the plan apply below operates
+    # uniformly on string-valued path vars.
+    $env.PATH = ($env.PATH | (if ($in | describe) == 'string' { split row (char esep) } else { $in }) | where $it != "" | (if $_ocx_bin in $in { $in } else { [$_ocx_bin] ++ $in }) | str join (char esep))
     try {
         let _ocx_plan = (^($_ocx_bin | path join $_ocx_exe) --offline --format json self activate --reconcile --shell=nushell --shell-pid $nu.pid | from json)
         if ($_ocx_plan.v? | default 0) == 1 { let _ocx_fold = ($nu.os-info.name == 'windows'); let _ocx_res = {|k| if $k in ($env | columns) or not $_ocx_fold { $k } else { $env | columns | where {|c| ($c | str length) == ($k | str length) and ($c | str contains --ignore-case $k) } | get 0? | default $k } }; for _ocx_e in ($_ocx_plan.sets? | default []) { let _ocx_k = (do $_ocx_res $_ocx_e.key); let _ocx_c = (if ($_ocx_k in ($env | columns)) { $env | get $_ocx_k } else { "" }); let _ocx_cur = (if ($_ocx_c | describe) == "string" { $_ocx_c } else { $_ocx_c | str join (char esep) }); if $_ocx_e.type == "path" { let _ocx_v = ($_ocx_e.value | split row (char esep)); load-env {($_ocx_k): ($_ocx_v ++ ($_ocx_cur | split row (char esep) | where {|p| $p != "" and not ($p in $_ocx_v) }) | where {|p| $p != "" } | str join (char esep))} } else if $_ocx_e.type == "list" { let _ocx_s = ($_ocx_e.separator? | default " "); let _ocx_p = ($_ocx_s + $_ocx_e.value + $_ocx_s); mut _ocx_l = (if $_ocx_cur == "" { $_ocx_s } else { $_ocx_s + $_ocx_cur + $_ocx_s }); while ($_ocx_l | str contains $_ocx_p) { $_ocx_l = ($_ocx_l | str replace --all $_ocx_p $_ocx_s) }; load-env {($_ocx_k): (($_ocx_l | str replace $_ocx_s "") + $_ocx_e.value)} } else if $_ocx_e.type == "constant" { load-env {($_ocx_k): $_ocx_e.value} } }; for _ocx_r in ($_ocx_plan.restores? | default []) { let _ocx_k = (do $_ocx_res $_ocx_r.0); if $_ocx_r.1 == null { hide-env -i $_ocx_k } else { load-env {($_ocx_k): $_ocx_r.1} } }; for _ocx_r in ($_ocx_plan.removes? | default []) { let _ocx_k = (do $_ocx_res $_ocx_r.0); if ($_ocx_k in ($env | columns)) { let _ocx_c = ($env | get $_ocx_k); let _ocx_cur = (if ($_ocx_c | describe) == "string" { $_ocx_c } else { $_ocx_c | str join (char esep) }); if $_ocx_r.2 == null { load-env {($_ocx_k): ($_ocx_cur | split row (char esep) | where {|p| $p != $_ocx_r.1 and $p != "" } | str join (char esep))} } else { let _ocx_s = $_ocx_r.2; let _ocx_p = ($_ocx_s + $_ocx_r.1 + $_ocx_s); mut _ocx_l = (if $_ocx_cur == "" { $_ocx_s } else { $_ocx_s + $_ocx_cur + $_ocx_s }); while ($_ocx_l | str contains $_ocx_p) { $_ocx_l = ($_ocx_l | str replace --all $_ocx_p $_ocx_s) }; load-env {($_ocx_k): ($_ocx_l | split row $_ocx_s | skip 1 | drop 1 | str join $_ocx_s)} } } } }
@@ -604,13 +606,11 @@ mod tests {
     /// install symlink — never a literal path.
     #[test]
     fn each_shim_resolves_the_binary_through_the_current_symlink() {
-        // The shared prefix is literal in every shim. Most append `/ocx`
-        // (or `/$_ocxExe`) directly; the nushell shim joins the bin DIR and the
-        // `ocx` basename in separate `path join` steps, so assert the prefix
-        // through `content/bin` (no trailing slash) which all shims share.
+        // Every shim names the directory literally; nushell joins it segment by segment.
+        let directory = "symlinks/ocx.sh/ocx/cli/current/content/bin";
         for (name, body) in SHIMS {
             assert!(
-                body.contains("symlinks/ocx.sh/ocx/cli/current/content/bin"),
+                body.contains(directory) || body.contains(&directory.replace('/', " ")),
                 "{name} must resolve ocx through the current install symlink"
             );
             // POSIX-family + elvish shims write `self activate` contiguously; the PowerShell
@@ -845,8 +845,7 @@ mod tests {
         );
     }
 
-    /// The startup loop and env.nu's move-to-front obey the same rule: only the placed value leaves the
-    /// caller's PATH, so unrelated duplicates survive.
+    /// Only the value the startup loop places leaves the caller's PATH, so unrelated duplicates survive.
     #[test]
     fn nu_startup_path_placement_filters_only_the_placed_value() {
         let start = NU_ENV_APPLY_LOOP
@@ -864,14 +863,7 @@ mod tests {
             arm.contains("not ($p in $_ocx_v)"),
             "loop path arm must filter only the placed value: {arm}"
         );
-        assert!(
-            !ENV_NU.contains("uniq"),
-            "env.nu move-to-front collapses caller duplicates"
-        );
-        assert!(
-            ENV_NU.contains("$p != $_ocx_bin"),
-            "env.nu must drop only ocx's own bin entry"
-        );
+        assert!(!ENV_NU.contains("uniq"), "env.nu collapses caller duplicates");
     }
 
     /// The plan applier mirrors `plan_lines`: sets, then restores, then removes.
@@ -924,8 +916,7 @@ mod tests {
             "the startup apply and the hook closure must embed the shared applier verbatim"
         );
         assert!(
-            ENV_NU
-                .contains("let _ocx_bin = ($env.OCX_HOME | path join 'symlinks/ocx.sh/ocx/cli/current/content/bin')\n"),
+            ENV_NU.contains("let _ocx_bin = ($env.OCX_HOME | path join symlinks ocx.sh ocx cli current content bin)\n"),
             "`$_ocx_bin` names the bin directory; the call joins the executable name itself"
         );
         assert_eq!(
@@ -1436,7 +1427,7 @@ mod tests {
     // | `env.sh`    |        715 |  ×1.5  |     950 |      235 |
     // | `env.fish`  |        406 |  ×1.5  |     600 |      194 |
     // | `env.ps1`   |        940 |  ×1.5  |    1250 |      310 |
-    // | `env.nu`    |       6378 | ×1.00  |    6400 |       22 |
+    // | `env.nu`    |       6393 | ×1.00  |    6400 |        7 |
     // | `env.elv`   |        861 | ×1.00  |     875 |       14 |
     // | fish loader |        153 |  ×1.5  |     250 |       97 |
     //

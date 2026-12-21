@@ -147,61 +147,42 @@ pub struct SessionInput<'a> {
     pub pinned: bool,
 }
 
-/// The session-level `PATH` directories, in desired-vector order — the reverse of `PATH` order,
-/// since `export_path` prepends. Front to back on `PATH`: `project_bin`, `global_bin`, `install_bin`.
+/// The two directories `ocx self setup` puts on the host's `PATH`, for programs no shell starts.
 ///
-/// `setup::session_path_directories` lists front-first; copying its order reverses `PATH`.
+/// A shell adds only what `activate` selects: the trampolines as a global entry in `bin` mode, and
+/// `ocx` itself when `PATH` lacks it (`adr_toolchain_activation.md`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionPath {
-    /// The installed `ocx`'s directory, backmost on `PATH` so a toolchain-pinned `ocx` stays reachable
-    /// (`adr_toolchain_activation.md` § Rationale from code: activation).
+    /// The installed `ocx`'s directory.
     pub install_bin: PathBuf,
 
     /// The global toolchain's trampolines (`$OCX_HOME/toolchain/active/bin`).
-    // Never gated like the project slot: dropping it makes `repair_owned_segments` delete `ocx self setup`'s registration.
     pub global_bin: PathBuf,
-
-    /// The consented project's `<home>/toolchain/active/bin`, only in `bin` mode past the render-stamp gate.
-    pub project_bin: Option<PathBuf>,
 }
 
 impl SessionPath {
-    /// The two unconditional session entries, with the project slot still empty.
-    ///
-    /// Desired on every arm: an omitted one is under an owned prefix, so the repair deletes
-    /// the session-`PATH` registration `ocx self setup` wrote.
+    /// The two directories under the home `file_structure` names.
     #[must_use]
     pub fn new(file_structure: &file_structure::FileStructure) -> Self {
         Self {
-            global_bin: file_structure.toolchain.bin(),
-            project_bin: None,
             install_bin: file_structure.ocx_install_bin_path(),
+            global_bin: file_structure.toolchain.bin(),
         }
-    }
-
-    /// The three directories as `PATH` entries, in desired-vector order.
-    pub(crate) fn entries(&self) -> Vec<Entry> {
-        let mut entries = self.persistent_entries();
-        entries.extend(self.project_entry());
-        entries
-    }
-
-    /// The installed `ocx` and global trampoline directories: desired at every prompt, so never retired.
-    fn persistent_entries(&self) -> Vec<Entry> {
-        [&self.install_bin, &self.global_bin]
-            .into_iter()
-            .filter_map(|directory| path_entry(directory))
-            .collect()
-    }
-
-    /// The project's trampoline directory, the one session directory that comes and goes with the project.
-    fn project_entry(&self) -> Option<Entry> {
-        self.project_bin.as_deref().and_then(path_entry)
     }
 }
 
+/// Whether `live`'s `PATH` holds `directory`.
+#[must_use]
+pub fn on_path(live: &Env, directory: &Path) -> bool {
+    live.get("PATH")
+        .zip(directory.to_str())
+        .is_some_and(|(path, directory)| path_holds(path, directory))
+}
+
+/// `directory` as a `PATH` entry, or `None` when it is not valid UTF-8.
 // A non-UTF-8 directory is skipped: a lossy rendering names another directory, added while the real one is removed each prompt.
-fn path_entry(directory: &Path) -> Option<Entry> {
+#[must_use]
+pub fn path_entry(directory: &Path) -> Option<Entry> {
     match directory.to_str() {
         Some(value) => Some(Entry {
             key: "PATH".to_owned(),
@@ -223,14 +204,12 @@ fn path_entry(directory: &Path) -> Option<Entry> {
 /// What one recomposition resolved: the entries each scope wants, the project
 /// slot's identity, and every message the prompt owes the user.
 pub struct Outcome {
-    /// The session-level `PATH` directories, desired on every arm.
+    /// The host's own two directories, which the hook never deletes without a record of its own.
     pub session: SessionPath,
-    /// Whether this prompt re-asserts `session` at the front of `PATH`.
+    /// Whether this prompt puts `ocx` itself on a `PATH` that lacks it.
     ///
-    /// `false` when the prompt composes nothing (the project and the global tier are both inherited):
-    /// moving the directories then would put the global trampolines ahead of what the outer
-    /// `ocx exec` composed, which is the displacement the old exec yield existed to prevent.
-    pub session_enforced: bool,
+    /// `false` when the prompt composes nothing (the project and the global tier are both inherited).
+    pub adds_ocx: bool,
 
     /// The global toolchain tier's entries, applied first.
     pub global: Vec<Entry>,
@@ -251,24 +230,35 @@ pub struct Outcome {
     pub resolved: bool,
     /// Whether the resolved project was refused by consent.
     pub inert: bool,
-    /// The shell [`retain_spellable`](Self::retain_spellable) filtered for; the session directories obey it too.
+    /// The shell [`retain_spellable`](Self::retain_spellable) filtered for; the `ocx` directory obeys it too.
     pub spelled_for: Option<ocx_shell::shell::Shell>,
     /// Deferred diagnostics, in emission order.
     pub messages: Vec<String>,
 }
 
 impl Outcome {
-    /// `entries` minus what the shell [`retain_spellable`](Self::retain_spellable) filtered for cannot spell.
+    /// What this prompt declares of [`Self::session`], back to front: `ocx` itself when `live`'s `PATH` lacks it.
     ///
-    /// The session directories derive from `$OCX_HOME`, which a user can set to a form MSYS has no spelling for.
-    fn spellable(&self, entries: Vec<Entry>) -> Vec<Entry> {
-        match self.spelled_for {
-            Some(shell) => entries
-                .into_iter()
-                .filter(|entry| shell.spells_path_entry(entry))
-                .collect(),
-            None => entries,
-        }
+    /// With no record left (`repairs`) it also declares what `live` holds of the two. The repair guesses by
+    /// prefix, so it would delete the host's own entry, and it reads `PATH` only when something declares it.
+    fn session_entries(&self, repairs: bool, live: &Env) -> Vec<Entry> {
+        let SessionPath {
+            install_bin,
+            global_bin,
+        } = &self.session;
+        let adds_ocx = if on_path(live, install_bin) {
+            repairs
+        } else {
+            self.adds_ocx
+        };
+        let keeps_trampolines = repairs && on_path(live, global_bin);
+        [(adds_ocx, install_bin), (keeps_trampolines, global_bin)]
+            .into_iter()
+            .filter(|(declared, _)| *declared)
+            .filter_map(|(_, directory)| path_entry(directory))
+            // A user can set `$OCX_HOME`, which both derive from, to a form MSYS has no spelling for.
+            .filter(|entry| self.spelled_for.is_none_or(|shell| shell.spells_path_entry(entry)))
+            .collect()
     }
 
     /// Settles every `default` entry against what the caller holds, so nothing downstream sees one.
@@ -293,7 +283,6 @@ impl Outcome {
                 exec_state::revert(&mut caller, record);
             }
         }
-        // `self.session` (`PATH` only today) is not applied between the passes, unlike the scratch env `next_state` builds.
         for entries in [&mut self.global, &mut self.project] {
             let settled = settle_entries(std::mem::take(entries), |key| caller.get(key).is_some());
             caller.apply_entries(&settled);
@@ -523,9 +512,8 @@ async fn project_entries(
 /// whatever the composition raised.
 pub async fn session(input: SessionInput<'_>) -> Result<Outcome, SessionError> {
     let mut outcome = Outcome {
-        // Above every `return`, or an arm drops these and the repair deletes `ocx self setup`'s registration.
         session: SessionPath::new(input.file_structure),
-        session_enforced: input.composition != reconcile::Composition::default(),
+        adds_ocx: input.composition != reconcile::Composition::default(),
         // Always consented (the user's own file): no consent gate may withhold or clear it.
         global: if input.composition.global {
             input.global.clone()
@@ -624,7 +612,7 @@ async fn project_contribution(
             let Some(home) = home else { return Ok(()) };
             let lock = current_lock(lock, &config, lock_path)?;
             match bin_mode_entry(input, project, &home, &lock).await? {
-                Some(bin) => outcome.session.project_bin = Some(bin),
+                Some(bin) => outcome.project.extend(path_entry(&bin)),
                 // Not `log::debug!`: every emitted hook sends stderr to `/dev/null`.
                 None => outcome.messages.push(format!(
                     "ocx: {dir}: its toolchain has not been rendered for this lock; run `ocx pull` here",
@@ -1313,19 +1301,19 @@ fn composed_scope(owner: &Owner) -> Option<exec_state::ScopeId> {
     }
 }
 
-/// The union `desired` set the state planner diffs: `global ++ session ++ project`.
-pub fn session_desired(outcome: &Outcome) -> Vec<Entry> {
-    let mut desired = outcome.global.clone();
-    if outcome.session_enforced {
-        desired.extend(outcome.spellable(outcome.session.entries()));
-    }
+/// The union `desired` set the state planner diffs: `ocx` itself, then `global ++ project`.
+///
+/// `export_path` prepends, so this is the reverse of `PATH` order: a pinned `ocx` wins over the installed one.
+pub fn session_desired(state: &ExecState, outcome: &Outcome, live: &Env) -> Vec<Entry> {
+    let mut desired = outcome.session_entries(reconcile::may_repair_owned_prefixes(state), live);
+    desired.extend(outcome.global.iter().cloned());
     desired.extend(outcome.project.iter().cloned());
     desired
 }
 
 /// Diff `outcome` against the live environment, scoped by the state's records.
 pub fn plan_for_state(state: &ExecState, outcome: &Outcome, owned: &[&Path], current: &Env) -> Plan {
-    let desired = session_desired(outcome);
+    let desired = session_desired(state, outcome, current);
     if !keeps_pinned_layer(&state.selection, outcome) {
         return reconcile::plan_session(&desired, current, state, owned);
     }
@@ -1360,13 +1348,8 @@ pub fn next_state(previous: &ExecState, outcome: &Outcome, current: &Env, finger
     let global = reconcile::session_writable(&outcome.global, previous);
     next.applied
         .extend(session_records(ScopeId::Global, &global, previous, &mut scratch));
-    scratch.apply_entries(&outcome.spellable(outcome.session.persistent_entries()));
     if !kept {
-        // The trampoline directory is recorded as the project's first element, so leaving `bin` mode or
-        // the project retires it like any other element instead of waiting on the owned-prefix repair.
-        let mut project: Vec<Entry> = outcome.spellable(outcome.session.project_entry().into_iter().collect());
-        project.extend(outcome.project.iter().cloned());
-        let project = reconcile::session_writable(&project, previous);
+        let project = reconcile::session_writable(&outcome.project, previous);
         next.applied
             .extend(session_records(ScopeId::Project, &project, previous, &mut scratch));
         next.replay
@@ -1855,22 +1838,17 @@ mod session_path_tests {
         }
     }
 
-    /// The two unconditional session entries, project slot empty —
-    /// what `env` and `none` mode both carry.
     fn session() -> SessionPath {
         SessionPath {
-            global_bin: global_bin(),
-            project_bin: None,
             install_bin: install_bin(),
+            global_bin: global_bin(),
         }
     }
 
-    /// The outcome every arm of `session` builds: the session pair is
-    /// present whatever the `activate` mode said.
-    fn outcome(session: SessionPath, global: Vec<Entry>, project: Vec<Entry>, owned_home: Option<PathBuf>) -> Outcome {
+    fn outcome(global: Vec<Entry>, project: Vec<Entry>, owned_home: Option<PathBuf>) -> Outcome {
         Outcome {
-            session,
-            session_enforced: true,
+            session: session(),
+            adds_ocx: true,
             global,
             project,
             global_identities: None,
@@ -1884,23 +1862,36 @@ mod session_path_tests {
         }
     }
 
-    /// The `PATH` a shell ends up holding after `entries` are applied over
-    /// `seed`, as a `Vec` of segments.
-    ///
-    /// The whole assertion surface of this module. Segments rather than one
-    /// string so a failure names the offending position instead of printing
-    /// two 300-byte lines and leaving the reader to diff them.
-    fn resulting_path(seed: &[&Path], entries: &[Entry]) -> Vec<String> {
-        let mut env = Env::clean();
-        env.set(
+    fn live_path(segments: &[&Path]) -> Env {
+        let mut live = Env::clean();
+        live.set(
             "PATH",
-            std::env::join_paths(seed.iter().map(|path| path.as_os_str())).expect("the seed joins"),
+            std::env::join_paths(segments.iter().map(|path| path.as_os_str())).expect("the seed joins"),
         );
-        env.apply_entries(entries);
+        live
+    }
+
+    fn segments(env: &Env) -> Vec<String> {
         let value = env.get("PATH").expect("PATH survives the fold").to_owned();
         std::env::split_paths(&value)
             .map(|segment| segment.to_string_lossy().into_owned())
             .collect()
+    }
+
+    /// The state rung 2 leaves behind: every applied record dropped, and the loss marked.
+    fn lost_state() -> ExecState {
+        ExecState {
+            truncated: Truncation::AllAppliedDropped,
+            ..ExecState::default()
+        }
+    }
+
+    /// The `PATH` a shell with an intact state ends up holding after `outcome` is applied over `seed`.
+    fn resulting_path(seed: &[&Path], outcome: &Outcome) -> Vec<String> {
+        let mut live = live_path(seed);
+        let desired = session_desired(&ExecState::default(), outcome, &live);
+        live.apply_entries(&desired);
+        segments(&live)
     }
 
     fn position(path: &[String], needle: &Path) -> usize {
@@ -1910,222 +1901,111 @@ mod session_path_tests {
             .unwrap_or_else(|| panic!("{needle} must be on PATH; got {path:#?}"))
     }
 
-    // ── The live defect ─────────────────────────────────────────────
+    // ── What a prompt adds of its own ──────────────────────
 
-    /// **The headline.** `ocx_install_bin_path` sits under `$OCX_HOME`,
-    /// so `repair_owned_segments` owns it — and only `ocx self setup`'s startup
-    /// stream ever emits it. Unless the desired set contributes it on every
-    /// prompt, the **first prompt of any shell deletes the session-`PATH`
-    /// registration** the installer just wrote.
-    ///
-    /// Driven at the deletion authority itself: one reconcile whose desired set
-    /// declares some other `PATH` entry (which is what makes `PATH` a key
-    /// `repair_owned_segments` examines at all), against a live `PATH` that
-    /// carries both session directories.
-    ///
-    /// Red state — today's `goat`: `session_desired` returns
-    /// `global ++ project` and never splices [`Outcome::session`], so both
-    /// directories are owned, uncontributed, and removed.
+    /// With no record left, the repair deletes by prefix, and the two directories `ocx self setup` registers on
+    /// the host sit under that prefix.
     #[test]
-    fn c059_one_reconcile_never_removes_the_two_session_directories() {
-        let live = [
-            install_bin(),
-            global_bin(),
-            PathBuf::from("/usr/local/bin"),
-            PathBuf::from("/usr/bin"),
-        ];
-        let mut current = Env::clean();
-        current.set(
-            "PATH",
-            std::env::join_paths(live.iter().map(|path| path.as_os_str())).expect("the seed joins"),
-        );
+    fn a_lost_state_never_removes_the_host_entries() {
+        let stale = format!("{OCX_HOME}/packages/old/content/bin");
+        let package = format!("{OCX_HOME}/packages/aa/content/bin");
+        let current = live_path(&[&global_bin(), &install_bin(), Path::new(&stale), Path::new("/usr/bin")]);
 
-        // `activate = "none"`: the arm that composes nothing, and therefore the
-        // sharpest one — the session pair survives even here.
-        let global = vec![path_entry(&format!("{OCX_HOME}/packages/aa/bb/content/bin"))];
-        let applied = outcome(session(), global, Vec::new(), Some(PathBuf::from(PROJECT_HOME)));
-        let state = next_state(&ExecState::default(), &applied, &Env::clean(), "fp-1");
+        for global in [Vec::new(), vec![path_entry(&package)]] {
+            let applied = outcome(global, Vec::new(), None);
+            let plan = plan_for_state(&lost_state(), &applied, &[Path::new(OCX_HOME)], &current);
+            assert_eq!(
+                plan.removes,
+                vec![("PATH".to_owned(), stale.clone(), None)],
+                "the stale package directory goes and the host's own two directories stay"
+            );
 
-        let plan = plan_for_state(&state, &applied, &[Path::new(OCX_HOME)], &current);
-
-        let removed: Vec<&str> = plan.removes.iter().map(|(_, element, _)| element.as_str()).collect();
-        assert!(
-            !removed.contains(&install_bin().to_string_lossy().as_ref()),
-            "C-059: the install directory is a session-level fact, not an activation decision — \
-             removing it strips what `ocx self setup` registered; got removes {removed:#?}"
-        );
-        assert!(
-            !removed.contains(&global_bin().to_string_lossy().as_ref()),
-            "C-059: `$OCX_HOME/toolchain/bin` is the other unconditional entry; got removes {removed:#?}"
-        );
+            let mut after = current.clone();
+            after.apply_entries(&plan.sets);
+            let path = segments(&after);
+            assert!(
+                position(&path, &global_bin()) < position(&path, &install_bin()),
+                "the host entry keeps its order: {path:#?}"
+            );
+        }
     }
 
-    /// And the survival is not passive: the desired set *contributes*
-    /// both directories, so a shell that lost them (a `PATH` overwritten by a
-    /// login script, the lost-state case) gets them back.
-    ///
-    /// Red state: make [`SessionPath::entries`] emit only what the mode
-    /// selected, or drop the splice from `session_desired`.
+    /// `ocx` itself is on every shell's `PATH`; the trampolines are not, because `activate` selects them.
     #[test]
-    fn c059_a_path_that_lost_both_session_directories_gets_them_back() {
-        let applied = outcome(session(), Vec::new(), Vec::new(), Some(PathBuf::from(PROJECT_HOME)));
-        let path = resulting_path(&[Path::new("/usr/bin")], &session_desired(&applied));
-
-        position(&path, &install_bin());
-        position(&path, &global_bin());
-    }
-
-    // ── The order, read off `PATH` ─────────────────────────
-
-    /// Front to back on `PATH`: the project's
-    /// `<home>/toolchain/active/bin` (`bin` mode only), then `$OCX_HOME/toolchain/active/bin`,
-    /// then `ocx_install_bin_path`.
-    ///
-    /// The most specific tier that pinned a name answers for it, `ocx`
-    /// included — the installed binary is the floor, never a lid.
-    ///
-    /// Asserted on the *resulting `PATH`*, which is the whole ordering rule: the
-    /// desired vector runs the other way because `export_path` prepends, so an
-    /// implementation that copies `setup::session_path_directories`' slice
-    /// verbatim produces the reverse of this and satisfies any assertion made
-    /// on the vector.
-    ///
-    /// Red state: emit [`SessionPath`]'s three fields in the order they are
-    /// *documented on `PATH`* rather than in the reverse — i.e. hand
-    /// `session_path_directories`' slice to the splice.
-    #[test]
-    fn c060_rul62_the_resulting_path_leads_with_project_bin_then_global_bin_then_install_bin() {
-        let session = SessionPath {
-            global_bin: global_bin(),
-            project_bin: Some(project_bin()),
-            install_bin: install_bin(),
-        };
-        let path = resulting_path(&[Path::new("/usr/bin")], &session.entries());
-
-        let install = position(&path, &install_bin());
-        let project = position(&path, &project_bin());
-        let global = position(&path, &global_bin());
-        assert!(
-            project < global && global < install,
-            "C-060: front to back is project bin/ ▸ $OCX_HOME/toolchain/bin ▸ install_bin; got {path:#?}"
-        );
-    }
-
-    /// The project slot is `bin` mode's alone. In `env` and `none` mode
-    /// the two global entries are adjacent on `PATH` with nothing between them.
-    ///
-    /// Red state: emit `<home>/toolchain/active/bin` unconditionally.
-    #[test]
-    fn c060_without_the_project_slot_the_two_global_entries_are_adjacent() {
-        let path = resulting_path(&[Path::new("/usr/bin")], &session().entries());
-
+    fn a_path_without_ocx_gets_ocx_back_and_nothing_else() {
+        let path = resulting_path(&[Path::new("/usr/bin")], &outcome(Vec::new(), Vec::new(), None));
         assert_eq!(
-            position(&path, &install_bin()),
-            position(&path, &global_bin()) + 1,
-            "C-060: with no project slot the pair is adjacent, global_bin in front; got {path:#?}"
+            path,
+            [install_bin().to_string_lossy().into_owned(), "/usr/bin".to_owned()]
         );
     }
 
-    /// Under MSYS a session directory with no POSIX spelling (a relative `$OCX_HOME`) leaves the desired
-    /// vector with the plan's entries, so the ledger never records what the shell never received.
-    ///
-    /// Windows only: `Dialect::host()` is MSYS there and native elsewhere, where every entry spells.
-    /// Red state: read `session.entries()` unfiltered in `session_desired`.
-    #[cfg(windows)]
+    /// Moving the host's entry to the front would put it ahead of what an outer `ocx exec` composed.
     #[test]
-    fn an_unspellable_session_directory_never_reaches_the_desired_vector() {
-        let mut outcome = outcome(
-            SessionPath {
-                global_bin: PathBuf::from(r"rel\toolchain\bin"),
-                project_bin: None,
-                install_bin: PathBuf::from(r"rel\install\bin"),
-            },
-            Vec::new(),
-            Vec::new(),
+    fn a_path_that_holds_ocx_is_left_as_it_is() {
+        let composed = Path::new("/exec/composed/bin");
+        let current = live_path(&[composed, &global_bin(), &install_bin(), Path::new("/usr/bin")]);
+        let applied = outcome(Vec::new(), Vec::new(), None);
+
+        assert!(session_desired(&ExecState::default(), &applied, &current).is_empty());
+        let plan = plan_for_state(&ExecState::default(), &applied, &[Path::new(OCX_HOME)], &current);
+        assert!(plan.sets.is_empty() && plan.removes.is_empty(), "{plan:#?}");
+    }
+
+    /// Both scopes inherited: the shell's `PATH` is the outer command's, even when it holds no `ocx`.
+    #[test]
+    fn a_prompt_that_composes_nothing_adds_no_ocx() {
+        let mut standing = outcome(Vec::new(), Vec::new(), None);
+        standing.adds_ocx = false;
+        assert_eq!(resulting_path(&[Path::new("/usr/bin")], &standing), ["/usr/bin"]);
+    }
+
+    /// The most specific tier that pins a name answers for it, `ocx` included: the installed binary is the floor.
+    ///
+    /// Asserted on the resulting `PATH`, because `export_path` prepends and the desired vector runs the other way.
+    #[test]
+    fn path_reads_project_then_global_then_ocx() {
+        let applied = outcome(
+            vec![path_entry(&global_bin().to_string_lossy())],
+            vec![path_entry(&project_bin().to_string_lossy())],
             None,
         );
         assert_eq!(
-            session_desired(&outcome).len(),
-            2,
-            "unfiltered before the shell is known"
+            resulting_path(&[Path::new("/usr/bin")], &applied),
+            [
+                project_bin().to_string_lossy().into_owned(),
+                global_bin().to_string_lossy().into_owned(),
+                install_bin().to_string_lossy().into_owned(),
+                "/usr/bin".to_owned(),
+            ]
         );
-        outcome.retain_spellable(ocx_shell::shell::Shell::Bash);
-        assert!(session_desired(&outcome).is_empty(), "{:?}", session_desired(&outcome));
     }
 
-    /// Off the filter, nothing is dropped: an outcome no shell has filtered keeps its session pair.
+    /// Under MSYS an `ocx` directory with no POSIX spelling (a relative `$OCX_HOME`) leaves the desired vector.
+    ///
+    /// Windows only: `Dialect::host()` is MSYS there and native elsewhere, where every entry spells.
+    #[cfg(windows)]
     #[test]
-    fn an_outcome_no_shell_filtered_keeps_its_session_directories() {
-        let outcome = outcome(session(), Vec::new(), Vec::new(), None);
-        assert_eq!(session_desired(&outcome).len(), session().entries().len());
+    fn an_unspellable_ocx_directory_never_reaches_the_desired_vector() {
+        let mut applied = outcome(Vec::new(), Vec::new(), None);
+        applied.session.install_bin = PathBuf::from(r"rel\install\bin");
+        let desired = |applied: &Outcome| session_desired(&ExecState::default(), applied, &Env::clean());
+        assert_eq!(desired(&applied).len(), 1, "unfiltered before the shell is known");
+        applied.retain_spellable(ocx_shell::shell::Shell::Bash);
+        assert!(desired(&applied).is_empty(), "{:?}", desired(&applied));
     }
 
-    // ── Where the session block sits in the desired vector ─────────
-
-    /// The desired vector is
-    /// `global ++ session ++ project`, so `PATH` front to back reads:
-    /// project-composed ▸ project `bin/` ▸ `$OCX_HOME/toolchain/active/bin` ▸
-    /// `install_bin` ▸ global-composed.
-    ///
-    /// The load-bearing half is the **last** comparison: the alternative
-    /// splice (`global ++ project ++ session`, or session first) puts the
-    /// *global* tier's composed entries ahead of the project's own `bin/`, so
-    /// a globally installed `cmake` shadows the project's trampoline for the
-    /// same name — the forbidden tier inversion.
-    ///
-    /// Red state: splice the session block anywhere but between the two tiers.
-    #[test]
-    fn rul87_the_session_block_sits_between_the_global_and_project_tiers() {
-        let global_tool = format!("{OCX_HOME}/packages/gg/global/content/bin");
-        let project_tool = format!("{OCX_HOME}/packages/pp/project/content/bin");
-        let applied = outcome(
-            SessionPath {
-                global_bin: global_bin(),
-                project_bin: Some(project_bin()),
-                install_bin: install_bin(),
-            },
-            vec![path_entry(&global_tool)],
-            vec![path_entry(&project_tool)],
-            Some(PathBuf::from(PROJECT_HOME)),
-        );
-
-        let path = resulting_path(&[Path::new("/usr/bin")], &session_desired(&applied));
-
-        let composed_project = position(&path, Path::new(&project_tool));
-        let install = position(&path, &install_bin());
-        let project = position(&path, &project_bin());
-        let global = position(&path, &global_bin());
-        let composed_global = position(&path, Path::new(&global_tool));
-        assert!(
-            composed_project < project && project < global && global < install && install < composed_global,
-            "RUL-87: project-composed ▸ project bin/ ▸ global toolchain bin ▸ install_bin ▸ global-composed; \
-             got {path:#?}"
-        );
-    }
-
-    /// Stated as the property it exists to defend: a tool the **global**
-    /// tier composes can never shadow the project's own trampoline directory.
-    ///
-    /// Separate from the ordering test above because this is the consequence a
-    /// reader must be able to find by name — an ordering assertion that broke
-    /// would leave nothing saying *why* the order mattered.
-    ///
-    /// Red state: any splice putting `global` after the session block.
+    /// A tool the global tier composes never shadows the project's own trampolines.
     #[test]
     fn rul87_a_global_tools_directory_never_precedes_the_projects_trampolines() {
         let global_tool = format!("{OCX_HOME}/packages/gg/global/content/bin");
         let applied = outcome(
-            SessionPath {
-                global_bin: global_bin(),
-                project_bin: Some(project_bin()),
-                install_bin: install_bin(),
-            },
             vec![path_entry(&global_tool)],
-            Vec::new(),
+            vec![path_entry(&project_bin().to_string_lossy())],
             Some(PathBuf::from(PROJECT_HOME)),
         );
 
-        let path = resulting_path(&[Path::new("/usr/bin")], &session_desired(&applied));
+        let path = resulting_path(&[Path::new("/usr/bin")], &applied);
         assert!(
             position(&path, &project_bin()) < position(&path, Path::new(&global_tool)),
             "RUL-87: a global `cmake` must not win over the project's `cmake` trampoline; got {path:#?}"
@@ -2146,9 +2026,8 @@ mod session_path_tests {
     /// constant leaves ocx's `JAVA_HOME` in the shell for its whole life
     /// (guess-unsetting it is forbidden, so the prior is the only operand).
     ///
-    /// The session pair rides through untouched, which is the third
-    /// assertion: `bin` composes nothing *and* keeps the global toolchain
-    /// reachable through its trampolines.
+    /// The third assertion is what `bin` adds: the trampolines the global
+    /// toolchain is reached through.
     ///
     /// Red state: return `Vec::new()` for `next_state`'s global records — the record
     /// this plan consumes — and both retirements vanish.
@@ -2166,7 +2045,6 @@ mod session_path_tests {
         // Last prompt: `activate = "env"`, so the global tier contributed both
         // kinds.
         let was_env = outcome(
-            session(),
             vec![
                 path_entry(&tool_bin),
                 Entry {
@@ -2184,12 +2062,11 @@ mod session_path_tests {
 
         // The shell as that prompt left it.
         let mut current = before.clone();
-        current.apply_entries(&session_desired(&was_env));
+        current.apply_entries(&session_desired(&state, &was_env, &before));
 
-        // This prompt: `$OCX_HOME/ocx.toml` now states `activate = "bin"`, so
-        // `global_prompt_entries` returns an empty vector — and the session pair stays in every
-        // mode.
-        let now_bin = outcome(session(), Vec::new(), Vec::new(), None);
+        // This prompt: `$OCX_HOME/ocx.toml` now states `activate = "bin"`, so the tier contributes the
+        // trampolines and nothing else.
+        let now_bin = outcome(vec![path_entry(&global_bin().to_string_lossy())], Vec::new(), None);
         let plan = plan_for_state(&state, &now_bin, &[Path::new(OCX_HOME)], &current);
 
         assert_eq!(
@@ -2204,6 +2081,7 @@ mod session_path_tests {
         );
 
         let mut after = current.clone();
+        after.apply_entries(&plan.sets);
         for (key, element, _) in &plan.removes {
             let existing = after.get(key).map(std::ffi::OsString::from).expect("the key is set");
             after.set(
@@ -2211,22 +2089,33 @@ mod session_path_tests {
                 ocx_launch::remove_segment(&existing, std::ffi::OsStr::new(element.as_str())),
             );
         }
-        let segments: Vec<String> = after
-            .get("PATH")
-            .map(|value| {
-                std::env::split_paths(&value)
-                    .map(|part| part.to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let segments = segments(&after);
         assert!(
             segments.contains(&global_bin().to_string_lossy().into_owned()),
-            "C-059: `bin` mode keeps the session directory the global tools resolve through; got {segments:#?}"
+            "`bin` mode adds the directory the global tools resolve through; got {segments:#?}"
         );
         assert!(
             !segments.contains(&tool_bin),
             "and drops the composed one; got {segments:#?}"
         );
+    }
+
+    /// Leaving `bin` mode withdraws the trampolines the shell added, and never the ones the host put there.
+    #[test]
+    fn leaving_global_bin_mode_removes_only_the_trampolines_the_shell_added() {
+        let trampolines = global_bin().to_string_lossy().into_owned();
+        let was_bin = outcome(vec![path_entry(&trampolines)], Vec::new(), None);
+        let now_none = outcome(Vec::new(), Vec::new(), None);
+        let without = live_path(&[&install_bin(), Path::new("/usr/bin")]);
+        let with = live_path(&[&global_bin(), &install_bin(), Path::new("/usr/bin")]);
+
+        for (host_entry, before) in [(false, &without), (true, &with)] {
+            let state = next_state(&ExecState::default(), &was_bin, before, "fp-1");
+            let plan = plan_for_state(&state, &now_none, &[Path::new(OCX_HOME)], &with);
+            let removed: Vec<&str> = plan.removes.iter().map(|(_, element, _)| element.as_str()).collect();
+            let expected: &[&str] = if host_entry { &[] } else { &[&trampolines] };
+            assert_eq!(removed, expected, "host entry present before `bin` mode: {host_entry}");
+        }
     }
 
     // ── The deletion authority's scope ─────────────────────
@@ -2251,20 +2140,15 @@ mod session_path_tests {
         // `bin` mode last prompt; `none` mode this prompt, so the project slot
         // is empty and `<home>/bin` is no longer contributed.
         let was_bin = outcome(
-            SessionPath {
-                global_bin: global_bin(),
-                project_bin: Some(project_bin()),
-                install_bin: install_bin(),
-            },
             Vec::new(),
-            Vec::new(),
+            vec![path_entry(&project_bin().to_string_lossy())],
             Some(PathBuf::from(PROJECT_HOME)),
         );
         let mut state = next_state(&ExecState::default(), &was_bin, &Env::clean(), "fp-1");
         // Rung 2 drops every applied record along with marking the loss.
         state.applied.clear();
         state.truncated = Truncation::AllAppliedDropped;
-        let now_none = outcome(session(), Vec::new(), Vec::new(), Some(PathBuf::from(PROJECT_HOME)));
+        let now_none = outcome(Vec::new(), Vec::new(), Some(PathBuf::from(PROJECT_HOME)));
 
         let owned: Vec<&Path> = vec![Path::new(OCX_HOME), Path::new(PROJECT_HOME)];
         let plan = plan_for_state(&state, &now_none, &owned, &current);
@@ -2292,13 +2176,8 @@ mod session_path_tests {
             std::env::join_paths([project_bin().as_os_str(), std::ffi::OsStr::new("/usr/bin")]).expect("joins"),
         );
         let was_bin = outcome(
-            SessionPath {
-                global_bin: global_bin(),
-                project_bin: Some(project_bin()),
-                install_bin: install_bin(),
-            },
             Vec::new(),
-            Vec::new(),
+            vec![path_entry(&project_bin().to_string_lossy())],
             Some(PathBuf::from(PROJECT_HOME)),
         );
         let state = next_state(&ExecState::default(), &was_bin, &Env::clean(), "fp-1");
@@ -2309,10 +2188,10 @@ mod session_path_tests {
         );
 
         let owned: Vec<&Path> = vec![Path::new(OCX_HOME), Path::new(PROJECT_HOME)];
-        let mut project_free = outcome(session(), Vec::new(), Vec::new(), None);
+        let mut project_free = outcome(Vec::new(), Vec::new(), None);
         project_free.resolved = false;
         project_free.slot = None;
-        let now_none = outcome(session(), Vec::new(), Vec::new(), Some(PathBuf::from(PROJECT_HOME)));
+        let now_none = outcome(Vec::new(), Vec::new(), Some(PathBuf::from(PROJECT_HOME)));
         for (label, next) in [("bin to none", now_none), ("leaving the project", project_free)] {
             let plan = plan_for_state(&state, &next, &owned, &current);
             let removed: Vec<&str> = plan.removes.iter().map(|(_, element, _)| element.as_str()).collect();
@@ -2329,39 +2208,6 @@ mod session_path_tests {
             plan.removes.is_empty(),
             "a held `bin` mode removes nothing: {:#?}",
             plan.removes
-        );
-    }
-
-    /// A prompt that composes nothing leaves the session directories where an outer `ocx exec` put
-    /// them: moving them to the front would displace the project entries it composed ahead of them.
-    #[test]
-    fn a_prompt_that_composes_nothing_does_not_reorder_the_session_directories() {
-        let mut current = Env::clean();
-        current.set(
-            "PATH",
-            std::env::join_paths([
-                Path::new("/exec/composed/bin"),
-                &global_bin(),
-                &install_bin(),
-                Path::new("/usr/bin"),
-            ])
-            .expect("joins"),
-        );
-        let mut standing = outcome(session(), Vec::new(), Vec::new(), None);
-        standing.slot = None;
-        let owned: Vec<&Path> = vec![Path::new(OCX_HOME)];
-
-        let plan = plan_for_state(&ExecState::default(), &standing, &owned, &current);
-        assert!(
-            !plan.sets.is_empty(),
-            "control: an enforcing prompt does move the session directories to the front"
-        );
-
-        standing.session_enforced = false;
-        let plan = plan_for_state(&ExecState::default(), &standing, &owned, &current);
-        assert!(
-            plan.sets.is_empty() && plan.removes.is_empty(),
-            "a prompt that composes nothing changes nothing: {plan:#?}"
         );
     }
 
@@ -2418,20 +2264,15 @@ mod session_path_tests {
         // `bin` mode last prompt, `none` this one, so nothing under the home is
         // contributed and every owned segment is stale.
         let was_bin = outcome(
-            SessionPath {
-                global_bin: global_bin(),
-                project_bin: Some(home.bin()),
-                install_bin: install_bin(),
-            },
             Vec::new(),
-            Vec::new(),
+            vec![path_entry(&home.bin().to_string_lossy())],
             Some(root.clone()),
         );
         let mut state = next_state(&ExecState::default(), &was_bin, &Env::clean(), "fp-1");
         // Rung 2 drops every applied record along with marking the loss.
         state.applied.clear();
         state.truncated = Truncation::AllAppliedDropped;
-        let now_none = outcome(session(), Vec::new(), Vec::new(), Some(root.clone()));
+        let now_none = outcome(Vec::new(), Vec::new(), Some(root.clone()));
 
         let owned: Vec<&Path> = vec![Path::new(OCX_HOME), root.as_path()];
         let plan = plan_for_state(&state, &now_none, &owned, &current);
@@ -2484,20 +2325,15 @@ mod session_path_tests {
         // Last prompt was `bin` mode; this one is not, so `<mine>/bin` is no
         // longer contributed and becomes withdrawable.
         let was_bin = outcome(
-            SessionPath {
-                global_bin: global_bin(),
-                project_bin: Some(mine.join("bin")),
-                install_bin: install_bin(),
-            },
             Vec::new(),
-            Vec::new(),
+            vec![path_entry(&mine.join("bin").to_string_lossy())],
             Some(mine.clone()),
         );
         let mut state = next_state(&ExecState::default(), &was_bin, &Env::clean(), "fp-1");
         // Rung 2 drops every applied record along with marking the loss.
         state.applied.clear();
         state.truncated = Truncation::AllAppliedDropped;
-        let now_none = outcome(session(), Vec::new(), Vec::new(), Some(mine.clone()));
+        let now_none = outcome(Vec::new(), Vec::new(), Some(mine.clone()));
 
         let plan = plan_for_state(&state, &now_none, &[Path::new(OCX_HOME), mine.as_path()], &current);
         let removed: Vec<&str> = plan.removes.iter().map(|(_, element, _)| element.as_str()).collect();
@@ -2519,31 +2355,19 @@ mod session_path_tests {
     /// the resolver.
     fn outcome_for(mode: ocx_project::activate::ActivateMode) -> Outcome {
         use ocx_project::activate::ActivateMode;
-        let session = SessionPath {
-            global_bin: global_bin(),
-            project_bin: matches!(mode, ActivateMode::Bin).then(project_bin),
-            install_bin: install_bin(),
-        };
         let project = match mode {
             // `env` composes; the composed entry is a package-store path.
             ActivateMode::Env => vec![path_entry(&format!("{OCX_HOME}/packages/pp/project/content/bin"))],
-            ActivateMode::Bin | ActivateMode::None => Vec::new(),
+            ActivateMode::Bin => vec![path_entry(&project_bin().to_string_lossy())],
+            ActivateMode::None => Vec::new(),
         };
-        outcome(session, Vec::new(), project, Some(PathBuf::from(PROJECT_HOME)))
+        outcome(Vec::new(), project, Some(PathBuf::from(PROJECT_HOME)))
     }
 
-    /// All six ordered `activate` transitions. In every one of
-    /// them the two session directories stay on `PATH`, and the only thing that
-    /// moves is the project's own contribution.
-    ///
-    /// Both `bin → none` and `none → bin` have no coverage anywhere else, and
-    /// each has its own named case below; this one exists so a seventh
-    /// transition cannot be added without a decision.
-    ///
-    /// Red state: drop the session splice (every cell fails), or make the
-    /// splice conditional on the mode (the `none` destinations fail).
+    /// All six ordered `activate` transitions: each removes the old mode's own directory, adds the new
+    /// mode's, and leaves the host's two directories where they were.
     #[test]
-    fn c059_every_activate_transition_keeps_both_session_directories() {
+    fn every_activate_transition_moves_only_the_projects_own_directory() {
         use ocx_project::activate::ActivateMode::{Bin, Env as EnvMode, None as NoneMode};
 
         for (from, to) in [
@@ -2554,66 +2378,26 @@ mod session_path_tests {
             (NoneMode, EnvMode),
             (NoneMode, Bin),
         ] {
+            let own = |outcome: &Outcome| -> Vec<String> {
+                outcome.project.iter().map(|entry| entry.value.clone()).collect()
+            };
+            let host = [global_bin(), install_bin(), PathBuf::from("/usr/bin")];
+            let host: Vec<&Path> = host.iter().map(PathBuf::as_path).collect();
             let before = outcome_for(from);
-            let state = next_state(&ExecState::default(), &before, &Env::clean(), "fp-1");
+            let state = next_state(&ExecState::default(), &before, &live_path(&host), "fp-1");
             let after = outcome_for(to);
 
-            // The `PATH` a shell genuinely holds in the `from` mode, spelled
-            // from the contract rather than folded from `session_desired` — a
-            // seed derived from the thing under test cannot red when that
-            // thing drops the session pair.
-            let mut live: Vec<PathBuf> = vec![install_bin()];
-            live.extend(before.session.project_bin.clone());
-            live.push(global_bin());
-            live.extend(before.project.iter().map(|entry| PathBuf::from(&entry.value)));
-            live.push(PathBuf::from("/usr/bin"));
-            let mut current = Env::clean();
-            current.set(
-                "PATH",
-                std::env::join_paths(live.iter().map(|path| path.as_os_str())).expect("joins"),
-            );
-
+            let held = own(&before);
+            let mut live: Vec<&Path> = held.iter().map(Path::new).collect();
+            live.extend(&host);
             let owned: Vec<&Path> = vec![Path::new(OCX_HOME), Path::new(PROJECT_HOME)];
-            let plan = plan_for_state(&state, &after, &owned, &current);
-            let removed: Vec<&str> = plan.removes.iter().map(|(_, element, _)| element.as_str()).collect();
-            for kept in [install_bin(), global_bin()] {
-                assert!(
-                    !removed.contains(&kept.to_string_lossy().as_ref()),
-                    "C-059: {from} → {to} must keep {}; got removes {removed:#?}",
-                    kept.display()
-                );
-            }
+            let plan = plan_for_state(&state, &after, &owned, &live_path(&live));
+
+            let removed: Vec<String> = plan.removes.iter().map(|(_, element, _)| element.clone()).collect();
+            let added: Vec<String> = plan.sets.iter().map(|entry| entry.value.clone()).collect();
+            assert_eq!(removed, held, "{from} to {to} withdraws the old mode's directory");
+            assert_eq!(added, own(&after), "{from} to {to} adds the new mode's directory");
         }
-    }
-
-    /// `none → bin`. The project's trampoline directory arrives
-    /// **in front of** both session entries, and the pair behind it keeps
-    /// `$OCX_HOME/toolchain/active/bin` ahead of the installed binary.
-    ///
-    /// Red state: leave [`SessionPath::project_bin`] empty on the transition and
-    /// the directory never arrives at all; or swap the session pair, and a
-    /// globally pinned `ocx` stops being reachable.
-    #[test]
-    fn c060_entering_bin_mode_puts_the_trampoline_directory_in_front_of_the_session_pair() {
-        use ocx_project::activate::ActivateMode::{Bin, None as NoneMode};
-
-        let before = outcome_for(NoneMode);
-        let path_before = resulting_path(&[Path::new("/usr/bin")], &session_desired(&before));
-        assert!(
-            !path_before
-                .iter()
-                .any(|segment| segment == &project_bin().to_string_lossy()),
-            "`none` mode must not put the trampoline directory on PATH; got {path_before:#?}"
-        );
-
-        let path_after = resulting_path(&[Path::new("/usr/bin")], &session_desired(&outcome_for(Bin)));
-        let install = position(&path_after, &install_bin());
-        let project = position(&path_after, &project_bin());
-        let global = position(&path_after, &global_bin());
-        assert!(
-            project < global && global < install,
-            "C-060: `none → bin` inserts in front of the pair; got {path_after:#?}"
-        );
     }
 }
 
@@ -2647,10 +2431,9 @@ mod settle_defaults_tests {
         Outcome {
             session: SessionPath {
                 global_bin: PathBuf::from(OCX_HOME).join("toolchain/bin"),
-                project_bin: None,
                 install_bin: PathBuf::from(OCX_HOME).join("symlinks/ocx.sh/ocx/cli/current/content/bin"),
             },
-            session_enforced: true,
+            adds_ocx: true,
             global,
             project,
             global_identities: None,
@@ -2673,7 +2456,7 @@ mod settle_defaults_tests {
         out.settle_defaults(state, live);
         let next = next_state(state, &out, live, "fp");
         let mut after = live.clone();
-        after.apply_entries(&super::session_desired(&out));
+        after.apply_entries(&session_desired(state, &out, live));
         (next, after, out)
     }
 
@@ -2819,7 +2602,13 @@ mod settle_defaults_tests {
             &live_again,
         );
         assert_eq!(third, second);
-        assert_eq!(session_desired(&out).iter().filter(|e| e.key == KEY).count(), 1);
+        assert_eq!(
+            session_desired(&third, &out, &live_again)
+                .iter()
+                .filter(|e| e.key == KEY)
+                .count(),
+            1
+        );
     }
 }
 
@@ -4421,7 +4210,7 @@ mod session_composition_tests {
         BinEntryStamp, DEFAULT_SHELL, FileStructure, RenderStamp, RenderStampScope, RenderStampTarget, ToolchainHome,
     };
 
-    use super::{ProjectIdentity, SessionInput, session, session_desired};
+    use super::{Outcome, ProjectIdentity, SessionInput, session, session_desired};
 
     const REGISTRY: &str = "ocx.sh";
     const DIGEST: &str = "3333333333333333333333333333333333333333333333333333333333333333";
@@ -4440,12 +4229,13 @@ mod session_composition_tests {
         }
     }
 
-    /// The `PATH` a shell holds after `entries` fold over one ambient segment,
+    /// The `PATH` a shell holds after `outcome` folds over one ambient segment,
     /// as segments — the only operand the ordering rule permits an ordering claim about.
-    fn resulting_path(entries: &[Entry]) -> Vec<String> {
+    fn resulting_path(outcome: &Outcome) -> Vec<String> {
         let mut env = Env::clean();
         env.set("PATH", "/usr/bin");
-        env.apply_entries(entries);
+        let desired = session_desired(&ocx_config::exec_state::ExecState::default(), outcome, &env);
+        env.apply_entries(&desired);
         let value = env.get("PATH").expect("PATH survives the fold").to_owned();
         std::env::split_paths(&value)
             .map(|segment| segment.to_string_lossy().into_owned())
@@ -4643,8 +4433,7 @@ mod session_composition_tests {
     /// project's contribution being filed under the wrong tier.
     ///
     /// Red state: in [`session`]'s `Outcome` literal, file `input.global` under
-    /// `project` instead of `global` — the desired vector then reads
-    /// `[] ++ session ++ global-composed`, the global tool ends up in front of
+    /// `project` instead of `global` — the global tool ends up in front of
     /// the trampolines, and this is the forbidden shadowing.
     #[tokio::test]
     async fn c018_rul87_a_bin_mode_projects_trampolines_outrank_the_global_tiers_tools() {
@@ -4665,14 +4454,7 @@ mod session_composition_tests {
             .await
             .expect("a consenting, rendered, current bin-mode project composes");
 
-        assert_eq!(
-            outcome.session.project_bin.as_deref(),
-            Some(arena.home.bin().as_path()),
-            "C-061/C-062: the rendered home must reach the middle slot; messages were {:#?}",
-            outcome.messages
-        );
-
-        let path = resulting_path(&session_desired(&outcome));
+        let path = resulting_path(&outcome);
         assert!(
             position(&path, &arena.home.bin()) < position(&path, Path::new(&global_tool)),
             "RUL-87: the project's trampolines must outrank the global tier's tools; got {path:#?}"
@@ -4747,7 +4529,11 @@ mod session_composition_tests {
         pinned.pinned = true;
         let composed = session(pinned).await.expect("a pinned project composes as env");
         assert!(composed.slot.is_some());
-        assert!(composed.session.project_bin.is_none());
+        assert!(
+            composed.project.iter().all(|entry| !entry.value.contains("toolchain")),
+            "{:#?}",
+            composed.project
+        );
         assert!(
             composed
                 .messages
@@ -4758,21 +4544,10 @@ mod session_composition_tests {
         );
     }
 
-    /// **The session pair on the project-free arm.** A prompt outside every project runs
-    /// no `project_contribution` at all — and still contributes both session
-    /// directories, because they are session-level facts minted above the
-    /// early return rather than activation decisions taken below it.
-    ///
-    /// Dropping them here would not "leave them alone": both sit under
-    /// `$OCX_HOME`, an owned prefix, so `repair_owned_segments` would delete
-    /// the registration `ocx self setup` wrote the moment the user `cd`s out of
-    /// their last project.
-    ///
-    /// Red state: clear `outcome.session` in [`session`]'s project-free early
-    /// return — the shape a reader gets by assuming the mint belongs with the
-    /// project.
+    /// A prompt outside every project keeps the global tier and `ocx` itself, and adds no trampolines:
+    /// the caller passes those in `global` when `activate` selects them.
     #[tokio::test]
-    async fn c059_a_project_free_prompt_still_contributes_both_session_directories() {
+    async fn a_project_free_prompt_holds_the_global_tier_and_ocx() {
         let arena = Arena::new("bin").await;
         let global_tool = format!(
             "{}/packages/gg/global/content-bin",
@@ -4794,14 +4569,13 @@ mod session_composition_tests {
             outcome.owned_home.is_none(),
             "C-063: with no project there is no second owned prefix to widen to"
         );
-
-        let path = resulting_path(&session_desired(&outcome));
-        let install = position(&path, &outcome.session.install_bin);
-        let global_bin = position(&path, &outcome.session.global_bin);
-        assert!(
-            global_bin < install && install < position(&path, Path::new(&global_tool)),
-            "C-059/C-060/RUL-87: $OCX_HOME/toolchain/bin ▸ install_bin ▸ global-composed, \
-             even with no project; got {path:#?}"
+        assert_eq!(
+            resulting_path(&outcome),
+            [
+                global_tool,
+                outcome.session.install_bin.to_string_lossy().into_owned(),
+                "/usr/bin".to_owned(),
+            ]
         );
     }
 
@@ -4905,7 +4679,7 @@ mod session_composition_tests {
             outcome.owned_home
         );
         assert!(
-            outcome.session.project_bin.is_none(),
+            outcome.project.is_empty(),
             "…and nothing of the project reaches PATH either"
         );
     }
@@ -4915,7 +4689,7 @@ mod session_composition_tests {
     /// whole path exists to avoid.
     #[tokio::test]
     #[cfg(unix)]
-    async fn c063_a_refused_home_says_so_and_still_contributes_the_session_directories() {
+    async fn c063_a_refused_home_says_so_and_keeps_ocx_on_path() {
         let arena = Arena::new("bin").await;
         let outside = arena.dir.parent().expect("the workspace").join("outside");
         std::fs::create_dir_all(&outside).expect("mkdir outside");
@@ -4939,10 +4713,8 @@ mod session_composition_tests {
             outcome.messages
         );
 
-        // The session pair is unaffected: it is minted above every arm.
-        let path = resulting_path(&session_desired(&outcome));
+        let path = resulting_path(&outcome);
         position(&path, &outcome.session.install_bin);
-        position(&path, &outcome.session.global_bin);
     }
 }
 
@@ -5493,11 +5265,10 @@ mod hook_state_tests {
 
     fn outcome(global: Vec<Entry>, project: Vec<Entry>, slot: Option<ProjectIdentity>) -> Outcome {
         Outcome {
-            session_enforced: true,
+            adds_ocx: true,
             session: SessionPath {
                 install_bin: PathBuf::from("/ocx/install/bin"),
                 global_bin: PathBuf::from("/ocx/toolchain/active/bin"),
-                project_bin: None,
             },
             global,
             project,

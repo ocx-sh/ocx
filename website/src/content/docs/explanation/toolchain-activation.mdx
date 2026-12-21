@@ -54,9 +54,11 @@ That targets the OCX home's own `ocx.toml`, never the project in effect: `--proj
 
 Two moments put a global environment into a shell, and both read this key. One is the login stream [`ocx self activate`][cmd-self-activate] emits at shell start. The other is the per-prompt shell hook that runs at every prompt after that. In `env` mode the login stream carries an `ocx --global env` eval.
 
-Under `bin` and `none` it does not, and the trampoline directory it always prepends is what resolves the binaries instead. That matters most where no prompt ever runs: a script, an `ssh host cmd`, a git hook, a `sh` that registers no hook at all.
+In `bin` mode both put `$OCX_HOME/toolchain/active/bin` on `PATH` instead, and compose nothing. In `none` mode they add no global tool.
 
-`$OCX_HOME/toolchain/active/bin` is a session-level directory. [`ocx self setup`][cmd-self-setup] registers it on `PATH` once, a shell start prepends it again, and a prompt never withdraws it. So a global `activate = "bin"` and a global `activate = "none"` both leave the global toolchain reachable through its trampolines and compose nothing else: the same `PATH`, by the same route. The two values part company only for a project's toolchain, whose `active/bin` directory a prompt does add and remove.
+Shell start does not wait for a prompt. So a script, an `ssh host cmd`, a git hook and a `sh` that registers no hook get the same global tools as your terminal.
+
+[`ocx self setup`][cmd-self-setup] also registers `$OCX_HOME/toolchain/active/bin` on the `PATH` of your login session, for programs no shell starts. A terminal inherits that entry, and the shell hook leaves it where it is. On such a machine the global tools stay reachable through their trampolines, `none` included. Without the registration, in a container for example, `none` leaves only `ocx` itself.
 
 ## Pinned: which paths the environment names \{#pinned\}
 
@@ -91,7 +93,18 @@ Run `ocx pull` there to render the tree for the current lock.
 
 ## Order on PATH \{#path-order\}
 
-The entries land front-to-back as: the project's composed entries, the project's `<home>/toolchain/active/bin`, `$OCX_HOME/toolchain/active/bin`, OCX's own install directory, then the global toolchain's composed entries. A globally installed package therefore never shadows the project's own, which is the [strict isolation][env-strict-isolation] boundary enforced by ordering. `ocx` is no exception: the install directory is last, so a toolchain that pins `ocx` is the one that answers for the name.
+Front to back, `PATH` holds what the project contributes, what the global toolchain contributes, then OCX's own install directory. Each toolchain contributes packages in `env` mode, its `active/bin` directory in `bin` mode, and nothing in `none` mode.
+
+```text
+project              packages or trampolines
+global toolchain     packages or trampolines
+session PATH         global trampolines, ocx
+system
+```
+
+A globally installed package therefore never shadows the project's own. That is the [strict isolation][env-strict-isolation] boundary enforced by ordering. `ocx` is no exception: the install directory comes last, so a toolchain that pins `ocx` is the one that answers for the name.
+
+A shell adds the install directory only when `PATH` lacks it. An entry the session already holds keeps its place.
 
 The prompt's own `PATH` takes the `pinned` lane too. In `env` mode the per-prompt shell hook is itself a composing emitter. It composes the project's default group and, with `pinned` false, follows that group's `links/<group>/<entry>` links. So the project entries on your `PATH` are link paths. It carries no flag of its own, which is why `ocx.toml` and [`OCX_TOOLCHAIN_PINNED`][env-ocx-toolchain-pinned] are the only rungs that answer for it.
 

@@ -12,7 +12,7 @@ ceiling updates its row in the same commit.
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
 | `macos` | 579 | 4 | `verify-deep.yml` run 49322079933, `Acceptance (macOS) / merged`: 579 skipped |
-| `windows` | 2201 | 2 | `verify-deep.yml` run 50813729260, `Acceptance (Windows) / merged`: 2201 skipped |
+| `windows` | 2202 | 2 | `verify-deep.yml` run 50914437985, `Acceptance (Windows) / merged`: 2201 skipped, plus one case added since |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -66,3 +66,6 @@ Windows and stayed at 579 on macOS. The branch adds 39 cases, and 33 of them ski
 in `tests/test_vendor_parity.py`. Most read a vendored launcher's environment through a POSIX shell probe. About a
 third only assert that a vendor run is refused and share the probe's fixture package; those could run on `win32` and
 have not been tried there. No case that ran before skips now. The Windows release ceiling rose by the same 33 and is not measured by that run.
+
+`test_nushell_leaves_the_order_of_an_inherited_session_path_alone` in `test_shell_activation.py` skips on `win32`
+because its module does. The `windows` and `windows-release` ceilings each rose by one for it.

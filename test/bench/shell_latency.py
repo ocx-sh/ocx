@@ -1271,7 +1271,7 @@ def _bin_arena_gates(bin_arena: Mapping[str, float]) -> list[Gate]:
     Gate 2 is asserted by the project home's **resolved absolute path**, read
     back from `ocx shell state`, and never by the substring `toolchain/active/bin`:
     `shell_matrix.SESSION_BIN_DIRS` already carries `"toolchain/active/bin"` as the
-    *global* session entry under `$OCX_HOME` (C-059), which every prompt emits in
+    *global* session entry under `$OCX_HOME`, which the arena's `PATH` holds in
     every mode — so a substring assertion is satisfied with `bin` mode entirely
     dead. Identity, not spelling.
     """
@@ -3025,8 +3025,8 @@ def measure_bin_arena(
     the renderer writes, because this is a byte-exact match against the emitted
     line rather than an identity test. Never the substring ``toolchain/active/bin``:
     `shell_matrix.SESSION_BIN_DIRS` carries that same spelling for the *global*
-    session directory under ``$OCX_HOME``, which every prompt emits in every mode
-    (C-059), so a substring test passes with `bin` mode completely dead.
+    session directory under ``$OCX_HOME``, which a global ``bin`` mode emits, so a
+    substring test can pass with the project's `bin` mode completely dead.
 
     The reconcile is run **once, in a fresh process with no** ``__OCX_ENV_STATE``
     **carrier**, which is what makes it the *first* fire: a second one would take

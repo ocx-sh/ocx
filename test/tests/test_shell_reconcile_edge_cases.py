@@ -622,12 +622,10 @@ def test_ec_list_001_move_to_front_idempotent_under_repeated_eval(arena: Arena) 
 
 
 def test_ec_list_002_revert_commutes_with_a_foreign_prepend(arena: Arena) -> None:
-    """EC-LIST-002 — leaving deletes only ocx's element; a foreign prepend survives, in order, behind the session block.
+    """EC-LIST-002 — leaving deletes only ocx's element; a foreign prepend survives, in place.
 
-    Under C-059 the two session directories are desired on every prompt, so the
-    leave prompt re-prepends them and the foreign element is no longer segment
-    zero. What EC-LIST-002 guards is unchanged: ocx deletes its own element and
-    nothing else, and the foreign one keeps its position relative to the tail.
+    The host's own two ocx directories stay where they are too: a prompt adds
+    neither when `PATH` already holds them.
     """
     project = _locked_project(arena, "alpha", _ENV_BLOCK_A)
     (project / "binA").mkdir()
@@ -648,8 +646,8 @@ def test_ec_list_002_revert_commutes_with_a_foreign_prepend(arena: Arena) -> Non
     assert result.returncode == 0
     segments = matrix.path_segments(_read(result, "path"))
     session = matrix.session_path_dirs(arena.ocx_home)
-    assert segments[: len(session)] == session, f"C-059/C-060: the session block leads every prompt: {segments}"
-    assert segments[len(session)] == "/foo/bin", f"the foreign element must survive, in front of the tail: {segments}"
+    assert segments[0] == "/foo/bin", f"the foreign element must survive, in front: {segments}"
+    assert segments[1 : 1 + len(session)] == session, f"the host's own entries must keep their place: {segments}"
     assert str(project / "binA") not in segments, f"ocx's element must be gone: {segments}"
 
 
@@ -1332,9 +1330,9 @@ def test_ec_rec_001_in_process_versus_emitted_parity_per_arm(shell: str, arena: 
     assert result.returncode == 0, f"stderr:\n{result.stderr}"
     segments = matrix.path_segments(_read(result, "path"))
     assert segments[0] == str(project / "binA"), f"{shell}: emitted move-to-front must prepend, matching in-process order: {segments}"
-    expected = matrix.session_path_dirs(arena.ocx_home) + ["/x", "/y"]
-    assert segments[1:] == expected, (
-        f"{shell}: the session block (C-059) then the untouched ambient tail, byte-identically: {segments}"
+    install_bin = matrix.session_path_dirs(arena.ocx_home)[-1]
+    assert segments[1:] == [install_bin, "/x", "/y"], (
+        f"{shell}: the missing ocx, then the untouched ambient tail, byte-identically: {segments}"
     )
 
 
@@ -2473,9 +2471,9 @@ def test_ec_path_004_bash_export_path_strips_empty_ambient_segments(arena: Arena
 def test_ec_path_005_removing_the_entire_value_yields_empty_not_a_bare_separator(shell: str, arena: Arena) -> None:
     """EC-PATH-005 — when ocx's element is added to a ``PATH`` of just the session pair, revert leaves that pair, never a bare separator.
 
-    Under C-059 ``PATH`` can no longer be emptied: the two session directories are desired on every
-    prompt, so the residue after the revert is exactly that pair (a value the shell held before the
-    project applied it is not the project's to remove). The guard itself is unchanged: the assertion
+    A prompt cannot empty ``PATH``: the two session directories are the host's own, so the residue
+    after the revert is exactly that pair (a value the shell held before the project applied it is
+    not the project's to remove). The guard itself is unchanged: the assertion
     splits on the separator and compares element for element, so a bare separator (or any empty
     segment the POSIX emit left behind) still fails it.
 
