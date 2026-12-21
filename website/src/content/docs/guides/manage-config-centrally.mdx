@@ -152,6 +152,8 @@ On a fresh machine, adoption is one line right after the [binary download][insta
 
 The seed is a four-key `[managed]` table (`source`, `required`, `refresh`, `interval`) that names the layer. [The seed fields][in-depth-configuration-managed-fields] describes each key. From then on, every ordinary command reads the last-synced config layers with zero network access.
 
+A [vendored tree][guide-vendor-patches] carries the patches this configuration names only when its vendor run opts in. A Bazel build that shares a remote cache gives every client the same managed config address, so each vendors the same tree.
+
 ## Describe a host with facts \{#managed-config-facts\}
 
 The workstation layer sets `environment = "workstation"` and the CI layer sets `environment = "ci"`. A fact describes the machine, and a patch rule can match on it, so one rule set can treat a runner and a workstation differently. [Patch packages][guide-patches] shows how a rule matches on a fact. [The next guide][guide-corp-env] builds on this fleet.
@@ -203,6 +205,7 @@ One redirection path is closed by construction. A fetch of a config layer, rule 
 [in-depth-power]: ../explanation/managed-configuration.md#managed-power
 [guide-mirror]: ./corporate-mirror.mdx
 [guide-patches]: ./patch-packages.mdx
+[guide-vendor-patches]: ./vendor.mdx#vendor-patches
 [guide-corp-env]: ./corporate-environment.mdx
 [guide-signers]: ./pin-signer-identity.mdx
 [roll-out-conflict]: ./roll-out-config-changes.mdx#managed-config-conflict

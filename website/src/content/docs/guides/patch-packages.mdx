@@ -239,6 +239,8 @@ With a snapshot in place, OCX resolves the pinned digests from the object store 
 
 Run `ocx patch sync` while you still have network access, so every rule set and every required companion is in the object store before you disconnect.
 
+A directory written by [`ocx vendor`][cmd-vendor] never runs OCX, so it applies no patch unless its vendor run opted in with `--vendor-patches`. [Bake in site patches][guide-vendor-patches] describes the switch.
+
 ## Older setups: patch descriptors \{#patches-legacy\}
 
 A host that names `[patches] registry` composes first-generation patch descriptors. These are JSON documents with a flat `match` glob and a `required` flag, published to a path computed from the `path` template. Its `[patches]` keys are `registry`, `path` and `required`, and `OCX_PATCHES` overrides them. The [`[patches]` reference][config-patches] lists the keys.
@@ -258,6 +260,8 @@ The [move guide][move-to-v2] covers translating descriptors to rules, the mixed-
 [env-composition-patch-opt-out]: ../reference/env-composition.md#patch-opt-out-scope
 [env-composition-integrations-companions]: ../reference/env-composition.md#integrations-companions
 [cmd-patch]: ../reference/command-line/patch.md#patch
+[cmd-vendor]: ../reference/command-line/commands.md#vendor
+[guide-vendor-patches]: ./vendor.mdx#vendor-patches
 [config-patches]: ../reference/configuration.md#keys-patches
 [patches-how]: ../explanation/patches.mdx#patches-how
 [maintain-patches]: ../publishing/maintain-patches.mdx
