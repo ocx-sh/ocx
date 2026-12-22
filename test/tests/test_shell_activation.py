@@ -623,6 +623,50 @@ def test_interactive_login_shell_registers_the_prompt_hook(shell: str, tmp_path:
     )
 
 
+_KEPT_CONSTANT = "OCXT_GLOBAL"
+
+
+@pytest.mark.parametrize("shell", [*sorted(_HOOK_ARMS), "elvish"])
+def test_the_first_prompt_keeps_a_value_the_profile_sets_after_ocx(shell: str, tmp_path: Path) -> None:
+    """Every hook shell records what its start applied, so the first prompt leaves a later value alone (ocx#879)."""
+    shell_abs = _require(shell)
+    if shell == "elvish":
+        home = tmp_path / "home"
+        home.mkdir()
+        ocx_home = home / ".ocx"
+        profile = _dedicated_setup("elvish", shell_abs, home, ocx_home)
+        # The hook rides the line editor, so the REPL reaches its first prompt before it reads the probe.
+        login, prompt, typed, leave = ["-i"], "", [matrix.probe(shell, "first", _KEPT_CONSTANT)], ""
+    else:
+        arm = _HOOK_ARMS[shell]
+        home, ocx_home, profile = _hook_arm_home(arm, shell_abs, tmp_path, "home")
+        login, typed, leave = list(arm.login), [], arm.exit_command
+        hook = "__ocxReconcile" if shell == "pwsh" else "__ocx_prompt_hook"
+        prompt = f"{hook}\n{matrix.probe(shell, 'first', _KEPT_CONSTANT)}"
+    env = _clean_env(home, shell_abs)
+    env["TERM"] = "dumb"
+    (ocx_home / "ocx.toml").write_text(
+        f'[env]\n{_KEPT_CONSTANT} = {{ type = "constant", value = "from-ocx" }}\n', encoding="utf-8"
+    )
+    lock = subprocess.run(
+        [str(_OCX), "--offline", "--global", "lock"], capture_output=True, text=True, env=env, cwd=home, check=False
+    )
+    assert lock.returncode == 0, lock.stderr
+    steps = [
+        matrix.probe(shell, "start", _KEPT_CONSTANT),
+        matrix.set_var(shell, _KEPT_CONSTANT, "mine"),
+        prompt,
+        leave,
+    ]
+    with profile.open("a", encoding="utf-8") as handle:
+        handle.write("\n" + "\n".join(steps) + "\n")
+
+    transcript = matrix.pty_session([shell_abs, *login], typed, cwd=home, env=env, timeout=60)
+    # Anchored at the line end: the pty echoes a typed probe, whose text holds the marker too.
+    probes = dict(re.findall(r"@@(\w+)@@([\w-]+)\s*$", transcript, re.MULTILINE))
+    assert probes == {"start": "from-ocx", "first": "mine"}, f"{shell}: saw {probes}\n{transcript}"
+
+
 _SEPARATOR_PROBE = "OCX_SEPARATOR:"
 
 

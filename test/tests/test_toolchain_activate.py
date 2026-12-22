@@ -445,11 +445,13 @@ def _session_dirs(ocx: OcxRunner, arena: Arena, project_free: Path) -> tuple[str
     return _real(install_bin), _real(global_bin)
 
 
-def _global_toolchain(ocx: OcxRunner, arena: Arena, tmp_path: Path) -> PackageInfo:
-    """Lock and pull one package into the global toolchain, and return it."""
+def _global_toolchain(ocx: OcxRunner, arena: Arena, tmp_path: Path, extra: str = "") -> PackageInfo:
+    """Lock and pull one package into the global toolchain, and return it. ``extra`` ends its ``ocx.toml``."""
     label = uuid4().hex[:8]
     package = make_package(ocx, f"t_{label}_gtool", "1.0.0", tmp_path, cascade=False, bins=[f"gtool{label}"])
-    (arena.ocx_home / "ocx.toml").write_text(f'[tools]\ngtool{label} = "{package.fq}"\n', encoding="utf-8")
+    (arena.ocx_home / "ocx.toml").write_text(
+        f'[tools]\ngtool{label} = "{package.fq}"\n{extra}', encoding="utf-8"
+    )
     assert run_in(ocx, tmp_path, "--global", "lock").returncode == EXIT_SUCCESS
     assert run_in(ocx, tmp_path, "--global", "pull", "-g", "all").returncode == EXIT_SUCCESS
     return package
@@ -924,6 +926,247 @@ def test_every_ordered_activate_transition_adds_and_removes_only_its_own_directo
                 f"`{mode}` mode must not leave the project's trampoline directory stranded on PATH "
                 f"after {first}→{second}: {segments}"
             )
+
+
+# ---------------------------------------------------------------------------
+# What shell start applies is recorded
+# ---------------------------------------------------------------------------
+
+_GLOBAL_CONSTANT = "OCXT_GLOBAL"
+_GLOBAL_ENV = f'[env]\n{_GLOBAL_CONSTANT} = {{ type = "constant", value = "from-ocx" }}\n'
+
+
+def _own_order(ocx: OcxRunner, arena: Arena, project_free: Path, segments: list[str]) -> list[str]:
+    """The ocx-owned entries of ``segments``, front to back, in the names of ``_GLOBAL_PATH_ORDER``."""
+    install_bin, global_bin = _session_dirs(ocx, arena, project_free)
+    names = {install_bin: "ocx", global_bin: "trampolines"}
+    store = _real(arena.ocx_home / "packages") + os.sep
+    return [names.get(segment, "packages") for segment in segments if segment in names or segment.startswith(store)]
+
+
+@pytest.mark.parametrize("mode", ["env", "bin", "none"])
+def test_the_first_prompt_keeps_a_value_the_startup_file_sets_after_ocx(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path, mode: str
+) -> None:
+    """A startup file that sets a variable below the ocx line wins over the global toolchain (ocx#879)."""
+    _global_toolchain(ocx, arena, tmp_path, _GLOBAL_ENV)
+    result = _session(
+        arena,
+        _login(),
+        matrix.probe(SHELL, "start", _GLOBAL_CONSTANT),
+        matrix.set_var(SHELL, _GLOBAL_CONSTANT, "mine"),
+        _PROMPT_HOOK,
+        matrix.probe(SHELL, "first", _GLOBAL_CONSTANT),
+        matrix.set_var(SHELL, _GLOBAL_CONSTANT, "typed"),
+        _PROMPT_HOOK,
+        matrix.probe(SHELL, "second", _GLOBAL_CONSTANT),
+        cwd=tmp_path,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": mode},
+    )
+    probes = matrix.probes(result.stdout)
+    assert probes["start"] == ("from-ocx" if mode == "env" else matrix.ABSENT), (
+        f"shell start must apply the global constant in `env` mode only: {probes}"
+    )
+    assert (probes["first"], probes["second"]) == ("mine", "typed"), f"a prompt replaced the user's value: {probes}"
+    assert _ocx_lines(result) == [], f"nothing changed, so nothing may be printed:\n{result.stderr}"
+
+
+@pytest.mark.parametrize("host_entry", [True, False], ids=["host-entry", "no-host-entry"])
+@pytest.mark.parametrize(("first", "second"), _TRANSITIONS, ids=lambda value: value)
+def test_an_open_terminal_drops_what_its_start_added_when_the_mode_changes(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path, first: str, second: str, host_entry: bool
+) -> None:
+    """A mode change takes effect in an open terminal, entries of its own start included (ocx#879).
+
+    Sourcing the startup file again must keep the record of what was on ``PATH`` before ocx.
+    """
+    _global_toolchain(ocx, arena, tmp_path)
+    project_free = tmp_path / "no-project"
+    project_free.mkdir()
+    for times_sourced in (1, 2):
+        result = _session(
+            arena,
+            *[_login()] * times_sourced,
+            _path_probe("start"),
+            matrix.set_var(SHELL, "OCX_TOOLCHAIN_ACTIVATE", second),
+            _PROMPT_HOOK,
+            _path_probe("changed"),
+            cwd=project_free,
+            extra_env={"OCX_TOOLCHAIN_ACTIVATE": first},
+            session_pair=host_entry,
+        )
+        start = _own_order(ocx, arena, project_free, _segments(result, "start"))
+        assert start == _GLOBAL_PATH_ORDER[first, host_entry], f"sourced {times_sourced} times"
+        changed = _own_order(ocx, arena, project_free, _segments(result, "changed"))
+        assert changed == _GLOBAL_PATH_ORDER[second, host_entry], (
+            f"`{first}` to `{second}`, sourced {times_sourced} times, left {changed}"
+        )
+
+
+def test_sourcing_the_startup_file_again_applies_the_global_value_again(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path
+) -> None:
+    """The ocx line sets the value at its place in the file, on every read of the file."""
+    _global_toolchain(ocx, arena, tmp_path, _GLOBAL_ENV)
+    result = _session(
+        arena,
+        _login(),
+        _PROMPT_HOOK,
+        matrix.set_var(SHELL, _GLOBAL_CONSTANT, "typed"),
+        _PROMPT_HOOK,
+        _login(),
+        matrix.probe(SHELL, "again", _GLOBAL_CONSTANT),
+        _PROMPT_HOOK,
+        matrix.probe(SHELL, "after", _GLOBAL_CONSTANT),
+        cwd=tmp_path,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": "env"},
+    )
+    probes = matrix.probes(result.stdout)
+    assert (probes["again"], probes["after"]) == ("from-ocx", "from-ocx"), probes
+
+
+@pytest.mark.parametrize("mode", ["env", "bin", "none"])
+def test_reading_the_startup_file_again_restores_the_project_and_prints_nothing(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path, mode: str
+) -> None:
+    """The same process, its state kept, ``PATH`` rebuilt: what ``exec bash -l`` leaves to the first prompt."""
+    _global_toolchain(ocx, arena, tmp_path)
+    project = locked_project(ocx, tmp_path, label="b2-again")
+    # `mode` is the global toolchain's: the project keeps its own, so there is something to restore in each.
+    manifest = project.directory / "ocx.toml"
+    manifest.write_text('activate = "env"\n' + manifest.read_text(encoding="utf-8"), encoding="utf-8")
+    assert run_in(ocx, project.directory, "lock").returncode == EXIT_SUCCESS
+    project_dir = _real(_composed_path_dirs(ocx, project.directory)[0])
+    result = _session(
+        arena,
+        "clean_path=$PATH",
+        _login(),
+        _PROMPT_HOOK,
+        "PATH=$clean_path",
+        _login(),
+        _PROMPT_HOOK,
+        _path_probe("again"),
+        "echo 'terminal is open' >&2",
+        _cd(tmp_path),
+        _PROMPT_HOOK,
+        cwd=project.directory,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": mode},
+    )
+    assert project_dir in _segments(result, "again"), result.stdout
+    opening, _, later = result.stderr.partition("terminal is open")
+    assert "ocx:" not in opening, f"a startup file read again must print nothing:\n{opening}"
+    assert "ocx:" in later, f"leaving the project must still be reported:\n{later}"
+
+
+def test_entering_a_project_right_before_a_re_read_watches_its_files(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path
+) -> None:
+    """``cd project; source ~/.bashrc``: the defined hook still watches the old directory's files."""
+    _global_toolchain(ocx, arena, tmp_path)
+    project = locked_project(ocx, tmp_path, label="b2-watch")
+    result = _session(
+        arena,
+        _login(),
+        _PROMPT_HOOK,
+        _cd(project.directory),
+        _login(),
+        _PROMPT_HOOK,
+        "echo 'project is active' >&2",
+        "rm -f ocx.lock",
+        _PROMPT_HOOK,
+        cwd=tmp_path,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": "env"},
+    )
+    _, _, later = result.stderr.partition("project is active")
+    assert "ocx:" in later, f"the prompt after a lost ocx.lock must notice it:\n{result.stderr}"
+
+
+def test_leaving_a_project_right_after_a_re_read_restores_the_global_value(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path
+) -> None:
+    """``source ~/.bashrc; cd ..``: no prompt runs between the start and the change of directory."""
+    _global_toolchain(ocx, arena, tmp_path, _GLOBAL_ENV)
+    project = locked_project(ocx, tmp_path, label="b2-shared")
+    manifest = project.directory / "ocx.toml"
+    shared = _GLOBAL_ENV.replace("from-ocx", "from-project")
+    manifest.write_text(manifest.read_text(encoding="utf-8") + f"\n{shared}", encoding="utf-8")
+    assert run_in(ocx, project.directory, "lock").returncode == EXIT_SUCCESS
+    result = _session(
+        arena,
+        _login(),
+        _PROMPT_HOOK,
+        matrix.probe(SHELL, "inside", _GLOBAL_CONSTANT),
+        _login(),
+        matrix.probe(SHELL, "again", _GLOBAL_CONSTANT),
+        _cd(tmp_path),
+        _PROMPT_HOOK,
+        matrix.probe(SHELL, "left", _GLOBAL_CONSTANT),
+        cwd=project.directory,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": "env"},
+    )
+    assert matrix.probes(result.stdout) == {"inside": "from-project", "again": "from-project", "left": "from-ocx"}
+
+
+def test_shell_start_leaves_the_project_to_the_first_prompt(ocx: OcxRunner, arena: Arena, tmp_path: Path) -> None:
+    """Shell start applies the global toolchain only, and never removes a project already applied."""
+    _global_toolchain(ocx, arena, tmp_path)
+    project = locked_project(ocx, tmp_path, label="b2")
+    project_dir = _real(_composed_path_dirs(ocx, project.directory)[0])
+    result = _session(
+        arena,
+        _login(),
+        _path_probe("start"),
+        _PROMPT_HOOK,
+        _path_probe("prompt"),
+        _login(),
+        _path_probe("again"),
+        _PROMPT_HOOK,
+        _path_probe("settled"),
+        _cd(tmp_path),
+        _PROMPT_HOOK,
+        _path_probe("left"),
+        cwd=project.directory,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": "env"},
+    )
+    present = {label: project_dir in _segments(result, label) for label in ("start", "prompt", "again", "left")}
+    assert present == {"start": False, "prompt": True, "again": True, "left": False}
+    assert _segments(result, "settled") == _segments(result, "prompt"), "a re-read must not reorder PATH for good"
+
+
+def test_shell_start_applies_the_global_toolchain_beside_an_exported_project(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path
+) -> None:
+    """``OCX_PROJECT`` names the project of the prompts; it must not stop the start with a usage error."""
+    _global_toolchain(ocx, arena, tmp_path)
+    project = locked_project(ocx, tmp_path, label="b2-exported")
+    result = _session(
+        arena,
+        _login(),
+        _path_probe("start"),
+        cwd=tmp_path,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": "env", "OCX_PROJECT": str(project.directory / "ocx.toml")},
+        session_pair=False,
+    )
+    assert _own_order(ocx, arena, tmp_path, _segments(result, "start")) == _GLOBAL_PATH_ORDER["env", False]
+
+
+@pytest.mark.skipif(_WINDOWS, reason="the nested shell is started with a POSIX PATH")
+def test_a_nested_shell_that_resets_path_gets_the_global_toolchain_back(
+    ocx: OcxRunner, arena: Arena, tmp_path: Path
+) -> None:
+    """Startup files that rebuild ``PATH`` drop the inherited entries; the nested shell's start restores them."""
+    _global_toolchain(ocx, arena, tmp_path)
+    nested = "\n".join([matrix.set_var(SHELL, "PATH", matrix.BASE_PATH), _login(), _PROMPT_HOOK, _path_probe("nested")])
+    result = _session(
+        arena,
+        _login(),
+        _PROMPT_HOOK,
+        f"export __ocx_exe\n\"$BASH\" --norc <<'NESTED'\n{nested}\nNESTED",
+        cwd=tmp_path,
+        extra_env={"OCX_TOOLCHAIN_ACTIVATE": "env"},
+        session_pair=False,
+    )
+    assert _own_order(ocx, arena, tmp_path, _segments(result, "nested")) == _GLOBAL_PATH_ORDER["env", False]
 
 
 # ---------------------------------------------------------------------------

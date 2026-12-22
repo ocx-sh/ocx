@@ -33,7 +33,7 @@ mod help_tags;
 
 mod index_check;
 
-mod managed_config_check;
+pub mod managed_config_check;
 
 pub mod plugin_dispatch;
 

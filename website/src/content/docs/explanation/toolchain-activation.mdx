@@ -52,7 +52,7 @@ That targets the OCX home's own `ocx.toml`, never the project in effect: `--proj
 
 `activate` governs how a toolchain reaches a shell on its own, never what a command you typed prints. [`ocx --global env`][cmd-env-root] and [`ocx --global exec`][cmd-run] are explicit requests and compose the global toolchain in full, whatever the key says.
 
-Two moments put a global environment into a shell, and both read this key. One is the login stream [`ocx self activate`][cmd-self-activate] emits at shell start. The other is the per-prompt shell hook that runs at every prompt after that. In `env` mode the login stream carries an `ocx --global env` eval.
+Two moments put a global environment into a shell, and both read this key. One is the login stream [`ocx self activate`][cmd-self-activate] emits at shell start. The other is the per-prompt shell hook that runs at every prompt after that. In `env` mode both compose the global packages. Shell start records what it adds, so the hook can tell a value OCX wrote from one your startup file set.
 
 In `bin` mode both put `$OCX_HOME/toolchain/active/bin` on `PATH` instead, and compose nothing. In `none` mode they add no global tool.
 

@@ -23,13 +23,15 @@ It is skipped silently with `OCX_NO_COMPLETION=1`, with `--no-completion`, in a 
 
 Then the installed binary's `bin` directory, in every `activate` mode, but only when `PATH` lacks it.
 
-Last, what the global `activate` mode selects. `env`, the default, emits a global env eval line.
+Last, what the global `activate` mode selects. `env`, the default, emits a line that applies the global toolchain's environment.
 
 It is guarded by a path test against the resolved absolute binary. A `$PATH` lookup would not do, because a function or an earlier entry could shadow it.
 
-`bin` prepends `<OCX_HOME>/toolchain/active/bin`, the global toolchain's trampolines. `none` adds no global tool.
+`bin` puts `<OCX_HOME>/toolchain/active/bin`, the global toolchain's trampolines, on `PATH`. `none` adds no global tool.
 
 Every path comes from the binary's own `OCX_HOME` at run time, with no variable reference emitted.
+
+A shell with the per-prompt hook also records what this adds. The hook then keeps a value that the startup file sets after OCX, and withdraws what a changed `activate` no longer selects.
 
 `--hook` and `--no-hook` decide this session only and are never remembered. They are rungs 1 and 2 of the five-rung ladder, above `OCX_NO_HOOK`, `[shell] hook` and the interactivity probe.
 

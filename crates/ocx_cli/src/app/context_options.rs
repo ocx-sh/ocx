@@ -7,7 +7,7 @@ use ocx_console::{ColorMode, ColorModeConfig, DataInterface, FormatMode, Printer
 
 use crate::{api, options};
 
-#[derive(Debug, Parser)]
+#[derive(Debug, Clone, Parser)]
 pub struct ContextOptions {
     /// Path to the OCX configuration file.
     ///

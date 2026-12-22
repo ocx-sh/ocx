@@ -57,9 +57,11 @@ At **shell start**, `ocx self activate` emits:
 
 | Global `activate` | What shell start adds |
 |---|---|
-| `env` *(default)* | An `eval "$(ocx --global env --shell=sh)"` call: the packages' `PATH` entries and variables |
+| `env` *(default)* | The packages' `PATH` entries and variables |
 | `bin` | `$OCX_HOME/toolchain/active/bin` on `PATH` |
 | `none` | Nothing |
+
+A variable your startup file sets after the OCX lines keeps your value until the toolchain's own value for it changes. One set before them gets the toolchain's value, except where the toolchain only offers a `default`. A project that sets the same variable wins while you are inside it.
 
 In bash, zsh, fish, PowerShell and elvish, `ocx self activate` also registers a per-prompt hook. The hook re-checks a small watch set and re-runs only when something changed. The set includes the global `ocx.toml`, the selected binary and a stamp that OCX touches when a patch changes. Elvish is the exception: its guard checks only the carrier and the working directory, not a watch-set stat.
 
@@ -67,7 +69,7 @@ An unchanged prompt costs a stat comparison and not a re-resolve. So `ocx --glob
 
 `nushell`'s directory-change hook keeps the global toolchain live the same way. The strict-POSIX shells (`ash`, `dash`, `ksh`) and Windows Batch have no append-safe hook point in their prompt machinery. They refresh only at shell start. See [Shell integration][in-depth-shell-integration] for the per-shell coverage table and the mechanism underneath it.
 
-Disable the per-prompt hook for one shell or every shell with [`OCX_NO_HOOK`][env-ocx-no-hook] or `ocx self setup --no-hook`. `PATH`, completions and the global-toolchain `eval` at shell start are unaffected, and only the per-prompt re-check turns off.
+Disable the per-prompt hook for one shell or every shell with [`OCX_NO_HOOK`][env-ocx-no-hook] or `ocx self setup --no-hook`. `PATH`, completions and the global toolchain at shell start are unaffected, and only the per-prompt re-check turns off.
 
 The installer appends a managed block to the shell profiles, so re-running it is idempotent:
 
@@ -110,7 +112,7 @@ node = "ocx.sh/nodejs/node:24"
 
 With `none` a shell adds no global tool. If [`ocx self setup` registered the session PATH][global-toolchain-session-path], the terminal still inherits `$OCX_HOME/toolchain/active/bin` from it. The binaries then stay reachable through their trampolines.
 
-Open a new terminal after you change the key. An open one adds what the new value selects at its next prompt, but it keeps what its own start put on `PATH`.
+An open terminal follows a changed key at its next prompt: it adds what the new value selects and removes what the old one added. A shell without the per-prompt hook keeps what its start added, and a shell started from another shell keeps what it inherited. Open a new terminal for those.
 
 Setting a *project's* `activate = "none"` withdraws even the trampolines. The shell then runs no `active/bin` prompt hook and no `[env]` composition, and does nothing on its own.
 

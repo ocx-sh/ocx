@@ -222,34 +222,36 @@ impl Shell {
     /// `None` for `Nushell`: it has no string `eval`, so its line applies JSON data and is built by the caller.
     #[must_use]
     pub fn global_env_eval(self, binary: &std::path::Path) -> Option<String> {
+        self.guarded_eval(binary, &format!("--global env --shell={}", self.eval_alias()))
+    }
+
+    /// Evaluate what `binary` prints for `arguments`, guarded as [`Self::global_env_eval`] says.
+    fn guarded_eval(self, binary: &std::path::Path, arguments: &str) -> Option<String> {
         let path = self.command_word(binary);
-        let shell_name = self.eval_alias();
         Some(match self {
             Shell::Ash | Shell::Ksh | Shell::Dash | Shell::Bash | Shell::Zsh => {
                 let quoted = escape::posix_single_quoted(&path);
-                format!(r#"if [ -x '{quoted}' ]; then eval "$('{quoted}' --global env --shell={shell_name})"; fi"#)
+                format!(r#"if [ -x '{quoted}' ]; then eval "$('{quoted}' {arguments})"; fi"#)
             }
             Shell::Fish => {
                 let quoted = escape::fish_single_quoted(&path);
-                format!("if test -x '{quoted}'; '{quoted}' --global env --shell={shell_name} | source; end")
+                format!("if test -x '{quoted}'; '{quoted}' {arguments} | source; end")
             }
             // Evaluate only non-empty output (`Invoke-Expression $null` throws); `Out-String` keeps the newlines
             // `Invoke-Expression` would otherwise join with spaces.
             Shell::PowerShell => {
                 let literal = escape::powershell_literal(&path);
                 format!(
-                    "if ([System.IO.File]::Exists({literal})) {{ $__ocx_global_env = (& {literal} --global env --shell={shell_name} | Out-String); if ($__ocx_global_env) {{ Invoke-Expression $__ocx_global_env }} }}"
+                    "if ([System.IO.File]::Exists({literal})) {{ $__ocx_global_env = (& {literal} {arguments} | Out-String); if ($__ocx_global_env) {{ Invoke-Expression $__ocx_global_env }} }}"
                 )
             }
             // `delims=` makes `%i` the whole line; the default split would keep only `SET` and drop the assignment.
-            Shell::Batch => {
-                format!("FOR /F \"usebackq delims=\" %i IN (`ocx --global env --shell={shell_name}`) DO @%i")
-            }
+            Shell::Batch => format!("FOR /F \"usebackq delims=\" %i IN (`ocx {arguments}`) DO @%i"),
             // `eval` needs the output as a positional argument: piping into it raises an arity error on every start.
             Shell::Elvish => {
                 // `?(test -x …)`, not `has-external`: a path test, and `?(…)` turns a non-zero exit into false.
                 let quoted = escape::elvish_single_quoted(&path);
-                format!("if ?(test -x '{quoted}') {{ eval ('{quoted}' --global env --shell={shell_name} | slurp) }}")
+                format!("if ?(test -x '{quoted}') {{ eval ('{quoted}' {arguments} | slurp) }}")
             }
             Shell::Nushell => return None,
         })
