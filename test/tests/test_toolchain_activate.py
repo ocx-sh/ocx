@@ -808,10 +808,10 @@ def test_a_new_terminal_holds_what_activate_selects_and_its_first_prompt_is_sile
     assert _ocx_lines(result) == [], f"a new terminal outside a project must print nothing:\n{result.stderr}"
 
 
-def test_a_terminal_opened_inside_a_project_names_only_the_projects_changes(
+def test_a_terminal_opened_inside_a_project_applies_it_and_prints_nothing(
     ocx: OcxRunner, arena: Arena, tmp_path: Path
 ) -> None:
-    """The one line a new terminal prints: what the project it starts in added, not ocx's own startup."""
+    """A new terminal is silent in a project too; the next change the user makes is still reported."""
     global_package = _global_toolchain(ocx, arena, tmp_path)
     project = locked_project(ocx, tmp_path, label="a5")
 
@@ -822,20 +822,20 @@ def test_a_terminal_opened_inside_a_project_names_only_the_projects_changes(
         _PROMPT_HOOK,
         _path_probe("path"),
         matrix.probe(SHELL, "global_home", f"{env_key(global_package.repo)}_HOME"),
+        "echo 'terminal is open' >&2",
+        _cd(tmp_path),
+        _PROMPT_HOOK,
         cwd=project.directory,
         extra_env={"OCX_TOOLCHAIN_ACTIVATE": "env"},
     )
 
     assert matrix.probes(result.stdout)["global_home"] != matrix.ABSENT, (
-        f"the global toolchain must be active too, or its absence from the line proves nothing:\n{result.stdout}"
+        f"the global toolchain must be active too, or its silence proves nothing:\n{result.stdout}"
     )
     assert _real(_composed_path_dirs(ocx, project.directory)[0]) in _segments(result)
-    lines = _ocx_lines(result)
-    assert len(lines) == 1, f"entering a project prints exactly one line, got {lines}"
-    tokens = {token[1:] for token in lines[0].removeprefix("ocx: ").split()}
-    assert tokens == {"PATH", f"{env_key(project.default_package.repo)}_HOME"}, (
-        f"the line must name what the project changed and nothing global: {lines[0]!r}"
-    )
+    opening, _, later = result.stderr.partition("terminal is open")
+    assert "ocx:" not in opening, f"opening a terminal must print nothing:\n{opening}"
+    assert "ocx:" in later, f"leaving the project must still be reported:\n{later}"
 
 
 # ---------------------------------------------------------------------------

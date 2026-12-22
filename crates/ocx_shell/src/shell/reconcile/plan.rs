@@ -13,8 +13,8 @@ use serde::Serialize;
 use super::{effective_separator, element_eq, element_norm, key_eq, key_norm};
 use ocx_config::env::Env;
 use ocx_config::exec_state::{
-    AppliedValue, ExecState, Owner, Prior as RecordedPrior, RecordedValue, RevertOutcome, Scope, ScopeId,
-    SessionSource, Truncation, ValueKind, revert,
+    AppliedValue, ExecState, Owner, Prior as RecordedPrior, RecordedValue, RevertOutcome, Scope, SessionSource,
+    Truncation, ValueKind, revert,
 };
 use ocx_console::Theme;
 use ocx_package::metadata::env::apply::EnvEntriesExt;
@@ -79,14 +79,15 @@ where
 /// The human-facing change summary for one prompt, or `None` when nothing changed: the keys this shell's own session records hold.
 ///
 /// Inherited records are the outer frame's, so a key only they hold is neither added nor removed here. A shell's
-/// first prompt names only what a project changed: the rest is ocx's own startup, on which the user did nothing.
+/// first prompt has no summary: it applies what the terminal opened with, and prompt themes warn about such output.
 pub fn session_summary(plan: &Plan, previous: &ExecState, next: &ExecState, theme: &Theme) -> Option<String> {
-    let first_prompt = previous.session.fp.is_empty();
+    if previous.session.fp.is_empty() {
+        return None;
+    }
     marked_summary(
         plan,
-        first_prompt.then(|| session_keys(next, Some(ScopeId::Project))),
-        &session_keys(previous, None),
-        &session_keys(next, None),
+        &session_keys(previous),
+        &session_keys(next),
         switched_session_project(previous, next),
         theme,
     )
@@ -94,7 +95,6 @@ pub fn session_summary(plan: &Plan, previous: &ExecState, next: &ExecState, them
 
 fn marked_summary(
     plan: &Plan,
-    reported: Option<HashSet<String>>,
     before: &HashSet<String>,
     after: &HashSet<String>,
     switched: Option<String>,
@@ -110,9 +110,6 @@ fn marked_summary(
         .filter(|key| !is_private_ocx_key(key));
     for key in touched {
         let norm = key_norm(key);
-        if reported.as_ref().is_some_and(|reported| !reported.contains(&norm)) {
-            continue;
-        }
         let mark = match (before.contains(&norm), after.contains(&norm)) {
             (false, true) => '+',
             (true, true) => '~',
@@ -162,15 +159,12 @@ fn switched_session_project(previous: &ExecState, next: &ExecState) -> Option<St
     Some(ocx_config::exec_state::display_safe(&name.to_string_lossy()))
 }
 
-/// The normalized keys of the records this shell's session owns, of one scope when `only` names it.
-fn session_keys(state: &ExecState, only: Option<ScopeId>) -> HashSet<String> {
+/// The normalized keys of the records this shell's session owns.
+fn session_keys(state: &ExecState) -> HashSet<String> {
     state
         .applied
         .iter()
-        .filter(|record| match &record.owner {
-            Owner::Session { scope, .. } => only.as_ref().is_none_or(|only| only == scope),
-            _ => false,
-        })
+        .filter(|record| matches!(record.owner, Owner::Session { .. }))
         .map(|record| key_norm(&record.key))
         .collect()
 }
@@ -1406,26 +1400,19 @@ mod session_tests {
         state
     }
 
-    /// Opening a terminal outside a project prints nothing, whatever ocx's own startup applied.
+    /// Opening a terminal prints no summary, in a project or outside one.
     #[test]
-    fn the_first_prompt_of_a_shell_names_only_what_a_project_changed() {
+    fn the_first_prompt_of_a_shell_prints_no_summary() {
         let desired = [constant_entry("TOOL", "global"), constant_entry("PROJECT", "mine")];
         let global = constant_record("TOOL", "global", RecordedPrior::Unset, scoped(ScopeId::Global));
         let project = constant_record("PROJECT", "mine", RecordedPrior::Unset, scoped(ScopeId::Project));
         let theme = Theme::new(false);
         let first = state_with(Vec::new());
 
-        let outside = state_with(vec![global.clone()]);
-        let planned = summary_plan(&desired[..1], &env_with(&[]), &first);
-        assert!(!planned.sets.is_empty(), "the fixture must change something");
-        assert_eq!(session_summary(&planned, &first, &outside, &theme), None);
-
         let inside = state_with(vec![global, project]);
         let planned = summary_plan(&desired, &env_with(&[]), &first);
-        assert_eq!(
-            session_summary(&planned, &first, &inside, &theme).as_deref(),
-            Some("ocx: +PROJECT")
-        );
+        assert!(!planned.sets.is_empty(), "the fixture must change something");
+        assert_eq!(session_summary(&planned, &first, &inside, &theme), None);
         assert_eq!(
             session_summary(&planned, &settled(first), &inside, &theme).as_deref(),
             Some("ocx: +PROJECT +TOOL"),
