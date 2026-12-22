@@ -107,6 +107,46 @@ fn registration_as(dialect: Dialect, shell: Shell, binary: &Path, watch_paths: &
     }
 }
 
+/// The shell start's own reconcile of the global tier, recorded for the prompts that follow, or `None` where
+/// [`registration`] is.
+///
+/// Unlike the prompt's call it keeps stderr and stays online: a shell start is where a broken global toolchain
+/// is reported and a due managed-config refresh runs.
+pub fn startup(shell: Shell, binary: &Path) -> Option<String> {
+    let (name, pid) = match shell {
+        Shell::Bash => ("bash", "$$"),
+        Shell::Zsh => ("zsh", "$$"),
+        Shell::Fish => ("fish", "$fish_pid"),
+        Shell::PowerShell => ("powershell", "$PID"),
+        Shell::Elvish => ("elvish", "(to-string $pid)"),
+        Shell::Ash | Shell::Ksh | Shell::Dash | Shell::Nushell | Shell::Batch => return None,
+    };
+    let line = shell.guarded_eval(
+        binary,
+        &format!("--global self activate --reconcile --shell={name} --shell-pid {pid}"),
+    )?;
+    Some(match shell {
+        // An external command's failure raises in elvish, and uncaught it would abort the hook registration below.
+        Shell::Elvish => format!("try {{ {line} }} catch e {{ }}"),
+        _ => line,
+    })
+}
+
+/// Forgets the directory of the last prompt, which opens the next prompt's gate, or `None` where
+/// [`registration`] is.
+///
+/// A startup file read again can reset `PATH` or put the global tier in front of the project's entries, and only
+/// a full reconcile puts them back.
+pub fn forget_prompt(shell: Shell) -> Option<String> {
+    match shell {
+        Shell::Bash | Shell::Zsh => Some("__ocx_pwd=''".to_owned()),
+        Shell::Fish => Some("set -g __ocx_pwd ''".to_owned()),
+        Shell::PowerShell => Some("$global:__ocxPwd = ''".to_owned()),
+        Shell::Elvish => Some(format!("set-env {ELVISH_PWD_KEY} ''")),
+        Shell::Ash | Shell::Ksh | Shell::Dash | Shell::Nushell | Shell::Batch => None,
+    }
+}
+
 /// Re-emit only the guarded function for `shell` with a **new** watch set, never the one-time setup.
 ///
 /// Without it a project entered mid-session is never watched. `None` where the guard has no watch-set term.
@@ -2096,6 +2136,7 @@ mod tests {
         for shell in hooked() {
             let mut emissions = vec![registration(shell, &binary(), &watch()).unwrap_or_default()];
             emissions.extend(redefinition(shell, &binary(), &watch()));
+            emissions.extend(startup(shell, &binary()));
             for text in emissions {
                 let calls: Vec<&str> = text.matches("self activate --reconcile").collect();
                 assert!(!calls.is_empty(), "{shell}: no reconcile call to inspect: {text}");
@@ -2109,6 +2150,30 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn startup_exists_exactly_where_the_hook_does() {
+        for shell in Shell::value_variants() {
+            assert_eq!(
+                startup(*shell, &binary()).is_some(),
+                hooked().contains(shell),
+                "{shell}: only a hooked shell's next prompt reads what the start recorded"
+            );
+        }
+    }
+
+    #[test]
+    fn startup_reconciles_the_global_tier_online_and_keeps_its_errors_visible() {
+        for shell in hooked() {
+            let line = startup(shell, &binary()).unwrap_or_default();
+            assert!(line.contains("--global self activate --reconcile"), "{shell}: {line}");
+            for forbidden in [OFFLINE, "2>"] {
+                assert!(!line.contains(forbidden), "{shell}: {forbidden:?} in {line}");
+            }
+            // Uncaught, a failed start would end elvish's stream before the hook registers.
+            assert_eq!(line.starts_with("try {"), shell == Shell::Elvish, "{shell}: {line}");
         }
     }
 

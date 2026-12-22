@@ -97,6 +97,11 @@ impl SelfActivate {
     pub async fn execute(&self, options: &ContextOptions, color_config: ColorModeConfig) -> anyhow::Result<ExitCode> {
         // Before the first config load or project walk, which read the received policy.
         crate::app::install_received_policy(&exec_state::Inherited::from_process_env());
+        // The root `--global` marks the shell start's own reconcile; the prompt's never carries it.
+        if self.reconcile && options.global {
+            self.record_shell_start(options, color_config).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
         if self.reconcile {
             // Always exit 0 so the prompt renders; failures log at debug, and the emitted body discards stderr anyway.
             let carrier = ocx_env::__OCX_ENV_STATE.get_raw();
@@ -204,7 +209,8 @@ impl SelfActivate {
         // Exported before the hook registers, so the first prompt reads the claim and the tier list.
         let seed = match &mut login {
             Login::Entered { state, changed: true } => {
-                if hook_enabled {
+                // A startup file read again keeps its defined hook, and with it the membership that hook watches.
+                if hook_enabled && state.session.ws.is_empty() {
                     // This stream's own gate membership, or the first prompt redefines a byte-identical hook body.
                     state.session.ws = reconcile::watch_set_fingerprint(&watch);
                 }
@@ -269,7 +275,9 @@ fn claim_login(inherited: Inherited, shell: Option<&ShellProcess>, tiers: &[Path
         Inherited::Absent => (ExecState::default(), false),
         Inherited::Readable(mut state) => {
             let claim = activation::claim_session(&mut state, shell);
-            (state, claim != Claim::Held)
+            // `exec` keeps the process and so the claim, but what follows is again a shell's first prompt.
+            let had_prompt = !std::mem::take(&mut state.session.fp).is_empty();
+            (state, claim != Claim::Held || had_prompt)
         }
     };
     // The tier list lets a grant added to the `--config` file expire a cached `inert` verdict at the next prompt.
@@ -338,6 +346,83 @@ async fn resolve_target(state: &ExecState, cwd_project: Option<&ProjectIdentity>
                 pinned: true,
             }
         }
+    }
+}
+
+impl SelfActivate {
+    /// Apply the global tier at shell start and record it, so the first prompt can tell a value the startup file
+    /// changed from one ocx has yet to set.
+    ///
+    /// It prints only the changes and the record: diagnostics and the project belong to the first prompt.
+    async fn record_shell_start(&self, options: &ContextOptions, color_config: ColorModeConfig) -> anyhow::Result<()> {
+        let shell = self.target_shell()?;
+        // Before any emission: a Windows host spells paths for the runtime on `PATH`.
+        ocx_shell::shell::resolve_host_dialect(shell).await;
+        let file_structure = FileStructure::new();
+        let mut state = match exec_state::decode(ocx_env::__OCX_ENV_STATE.get_raw().as_deref()) {
+            Inherited::Absent => ExecState::default(),
+            Inherited::Readable(state) => state,
+            // The first prompt stands the hook down and prints the one notice.
+            Inherited::Unreadable { .. } => return Ok(()),
+        };
+        activation::claim_session(&mut state, self.shell_process().await.as_ref());
+        if matches!(state.selection, Selection::Pinned(_)) {
+            return Ok(());
+        }
+        // An outer shell applied the tier and owns the record; it is applied again because startup files can reset `PATH`.
+        let inherited = !activation::follow_cwd_composition(&state, None).global;
+
+        // `bin` needs no config, so a broken one cannot cost a shell its trampolines.
+        let mut refresh = None;
+        let (global, identities) = match global_activate_mode(file_structure.root()).await {
+            ActivateMode::None => return Ok(()),
+            ActivateMode::Bin => {
+                let trampolines = activation::path_entry(&file_structure.toolchain.bin());
+                (trampolines.into_iter().collect(), None)
+            }
+            ActivateMode::Env => {
+                // Cleared: `--global` refuses an exported `OCX_PROJECT`, and a shell start applies the global tier beside one.
+                let mut options = options.clone();
+                options.global = false;
+                let gate = crate::app::ManagedConfigGate {
+                    enforce_required: true,
+                    onboarding: false,
+                    tolerate_vanished_received_config: false,
+                    tolerate_retired_snapshot: false,
+                    ignore_patch_snapshot: false,
+                };
+                let context = crate::app::Context::try_init(&options, color_config, gate, None).await?;
+                let entries = global_prompt_entries(&context, &crate::conventions::platform_or_default(None)).await?;
+                refresh = Some(context);
+                entries
+            }
+        };
+        let mut outcome = Outcome::shell_start(&file_structure, global, identities);
+
+        // `plan_for_state` canonicalizes, so it hops.
+        let lines = tokio::task::spawn_blocking(move || {
+            let live = Env::new();
+            activation::forget_replaced_constants(&mut state, &live);
+            outcome.settle_defaults(&state, &live);
+            // Before planning: an entry the shell cannot spell is never written, so it is never recorded either.
+            outcome.retain_spellable(shell);
+            let plan = activation::plan_for_state(&state, &outcome, &[file_structure.root()], &live);
+            let mut lines = plan_lines(shell, &plan);
+            if !inherited {
+                let next = activation::shell_start_state(&state, &outcome, &live);
+                lines.extend(state_lines(shell, &activation::write_state(&next)));
+            }
+            lines
+        })
+        .await?;
+        for line in lines {
+            println!("{line}");
+        }
+        // The only refresh a terminal session runs on its own: the prompt's call skips it.
+        if let Some(context) = refresh {
+            crate::app::managed_config_check::check_for_managed_config_refresh(&context).await;
+        }
+        Ok(())
     }
 }
 
@@ -1065,7 +1150,7 @@ struct LoginStream<'a> {
     /// The **global** tier's resolved mode: `env` adds the packages, `bin` the trampolines, `none` nothing.
     activate: ActivateMode,
 
-    /// Whether the stream changes the environment (the `PATH` prepends and the global env eval).
+    /// Whether the stream changes the environment (`ocx` on `PATH` and what the global `activate` selects).
     ///
     /// `false` under an enclosing `ocx exec`, whose composed environment is the contract.
     apply_env: bool,
@@ -1122,14 +1207,19 @@ fn activation_lines(request: &LoginStream<'_>) -> Vec<String> {
     if apply_env && adds_ocx {
         lines.extend(path_prepend_line(shell, bin_path));
     }
-    if apply_env && activate == ActivateMode::Bin {
-        lines.extend(path_prepend_line(shell, toolchain_bin));
-    }
 
-    // ── Global toolchain env ─────────────────────────────────────────────────
+    // ── Global toolchain ─────────────────────────────────────────────────────
     // No `OCX_ACTIVATED` guard: re-sourcing is idempotent, and an exported guard would leak into children.
-    if apply_env && activate == ActivateMode::Env {
-        lines.push(format_global_env_eval(shell, &ocx_binary_path(bin_path)));
+    let recorded = hook_binary
+        .filter(|_| apply_env && activate != ActivateMode::None)
+        .and_then(|binary| hook::startup(shell, binary));
+    // Without a hook no prompt reads a record, so the tier is applied and nothing more.
+    if apply_env && recorded.is_none() {
+        match activate {
+            ActivateMode::Env => lines.push(format_global_env_eval(shell, &ocx_binary_path(bin_path))),
+            ActivateMode::Bin => lines.extend(path_prepend_line(shell, toolchain_bin)),
+            ActivateMode::None => {}
+        }
     }
 
     // ── Execution state (claim, tier list) ───────────────────────────────────
@@ -1137,6 +1227,9 @@ fn activation_lines(request: &LoginStream<'_>) -> Vec<String> {
     if let Some(seed) = seed {
         lines.extend(shell.export_constant(ocx_env::__OCX_ENV_STATE.name, seed));
     }
+    // After the seed, which it reads, and before the hook, whose first prompt reads what it records.
+    lines.extend(recorded);
+    lines.extend(hook_binary.and_then(|_| hook::forget_prompt(shell)));
 
     // ── Per-prompt hook + wrapper (emitted LAST) ─────────────────────────────
     // Last: the hook must follow the settled PATH prepend, and pwsh's `using namespace` must stay first.
@@ -1730,8 +1823,8 @@ mod login_stream_tests {
             .join("\n")
         };
         for (activate, added) in [
-            (ActivateMode::Env, "--global env"),
-            (ActivateMode::Bin, "toolchain/active/bin"),
+            (ActivateMode::Env, "--global self activate"),
+            (ActivateMode::Bin, "--global self activate"),
         ] {
             let owned = lines(activate, false);
             for environment in [added, "export PATH="] {
@@ -1832,6 +1925,7 @@ mod reconcile_tests {
             resolved: slot.is_some(),
             slot,
             inert: false,
+            global_only: false,
             spelled_for: None,
             messages: Vec::new(),
         }
@@ -1992,7 +2086,7 @@ mod reconcile_tests {
     }
 
     /// Order across the whole stream: completion, then the PATH
-    /// prepend, then the global env eval, then the per-prompt hook, then the
+    /// prepend, then the recorded global tier, then the per-prompt hook, then the
     /// wrapper. The hook body invokes the resolved binary, so it must not
     /// precede the PATH prepend it shares a stream with.
     #[test]
@@ -2007,7 +2101,7 @@ mod reconcile_tests {
 
         let completion = index("complete -F");
         let path = index("export PATH=");
-        let global = index("--global env --shell=bash");
+        let global = index("--global self activate --reconcile --shell=bash");
         let hook = index("__ocx_prompt_hook() {");
         // `\nocx() {` and not `ocx() {`: clap's bash completion defines
         // `_ocx() {`, which the shorter needle matches first — a false green
@@ -2015,7 +2109,7 @@ mod reconcile_tests {
         let wrapper = index("\nocx() {");
 
         assert!(completion < path, "completions lead the stream");
-        assert!(path < global, "the PATH prepend precedes the global env eval");
+        assert!(path < global, "the PATH prepend precedes the global tier");
         assert!(global < hook, "the hook registers after the env is in place");
         assert!(hook < wrapper, "the wrapper follows its own hook");
     }
@@ -2040,9 +2134,9 @@ mod reconcile_tests {
             "a disabled hook must emit no wrapper - it would have no stamp to refresh"
         );
         assert_eq!(
-            with.len() - 2,
+            with.len() - 3,
             without.len(),
-            "disabling the hook must drop exactly the registration and the wrapper"
+            "disabling the hook must drop exactly the gate reset, the registration and the wrapper"
         );
     }
 
@@ -3417,7 +3511,10 @@ mod bare_ocx_tests {
             // the subcommand. Anchoring on the bare `self activate --reconcile`
             // would find the flag one token late and read `--offline ` as the
             // preceding text, which is exactly what this guard exists to reject.
-            for flag in ["--global env", "--offline self activate --reconcile"] {
+            for flag in [
+                "--global self activate --reconcile",
+                "--offline self activate --reconcile",
+            ] {
                 let mut found = 0;
                 for (at, _) in stream.match_indices(flag) {
                     found += 1;
@@ -4098,6 +4195,7 @@ mod emitted_path_tests {
             resolved: true,
             slot: Some(identity()),
             inert: false,
+            global_only: false,
             spelled_for: None,
             messages: Vec::new(),
         }
@@ -4472,11 +4570,21 @@ mod global_activate_tests {
         ocx_shell::shell::Shell::Nushell,
     ];
 
+    /// The stream of a shell that registers no hook.
     fn login_stream(shell: ocx_shell::shell::Shell, activate: ActivateMode) -> Vec<String> {
         login_stream_with(shell, activate, true)
     }
 
     fn login_stream_with(shell: ocx_shell::shell::Shell, activate: ActivateMode, adds_ocx: bool) -> Vec<String> {
+        stream_for(shell, activate, adds_ocx, None)
+    }
+
+    fn stream_for(
+        shell: ocx_shell::shell::Shell,
+        activate: ActivateMode,
+        adds_ocx: bool,
+        hook_binary: Option<&std::path::Path>,
+    ) -> Vec<String> {
         super::activation_lines(&super::LoginStream {
             shell,
             bin_path: &bin_dir(),
@@ -4485,7 +4593,7 @@ mod global_activate_tests {
             activate,
             apply_env: true,
             completion: None,
-            hook_binary: Some(&super::ocx_binary_path(&bin_dir())),
+            hook_binary,
             wrapper_binary: None,
             watch: &ocx_shell::shell::reconcile::WatchSet::default(),
             seed: None,
@@ -4507,22 +4615,8 @@ mod global_activate_tests {
         stream.iter().any(|line| line.contains(needle))
     }
 
-    /// The other half — the **login** stream composes the global env in
-    /// `env` mode only.
-    ///
-    /// Two emitters put a global environment into a shell, and gating the
-    /// per-prompt arm left the other one ungated: `$OCX_HOME/env.sh` runs
-    /// `ocx self activate`, whose stream pushed the eval in every mode. A
-    /// global `activate = "bin"` therefore
-    /// looked inert — repaired at the first prompt in an interactive shell, and
-    /// never in a script, an `ssh host cmd`, a git hook or a plain `sh`, which
-    /// register no hook at all.
-    ///
-    /// The `env` arm is the positive control: without it, a stream that emitted
-    /// the eval in no mode at all would pass the `bin`/`none` assertions.
-    ///
-    /// Red state: drop the `activate == ActivateMode::Env` guard around
-    /// `format_global_env_eval` in `activation_lines`.
+    /// A script, an `ssh host cmd` or a plain `sh` registers no hook, so no later prompt repairs a stream that
+    /// composes in the wrong mode. The `env` arm is the control for the two negatives.
     #[test]
     fn a12_the_login_stream_composes_the_global_env_in_env_mode_only() {
         for shell in GATE_SHELLS {
@@ -4541,6 +4635,34 @@ mod global_activate_tests {
                 "{shell:?} in env mode must still compose the global env; got: {stream:#?}"
             );
         }
+    }
+
+    /// With a hook the start hands the tier to the one call that records it; an unrecorded line beside that call would
+    /// let the first prompt overwrite a value the startup file sets after ocx.
+    #[test]
+    fn a_hooked_login_stream_leaves_the_global_tier_to_the_recorded_call() {
+        let binary = super::ocx_binary_path(&bin_dir());
+        let mut hooked = 0;
+        for &shell in <ocx_shell::shell::Shell as clap::ValueEnum>::value_variants() {
+            let Some(recorded) = ocx_shell::shell::hook::startup(shell, &binary) else {
+                continue;
+            };
+            hooked += 1;
+            for mode in [ActivateMode::Env, ActivateMode::Bin, ActivateMode::None] {
+                let stream = stream_for(shell, mode, true, Some(&binary));
+                assert_eq!(
+                    stream.contains(&recorded),
+                    mode != ActivateMode::None,
+                    "{shell:?} in {mode} mode; got: {stream:#?}"
+                );
+                let trampolines = super::path_prepend_line(shell, &toolchain_bin_dir());
+                assert!(
+                    !composes_global_env(&stream, shell) && !trampolines.is_some_and(|line| stream.contains(&line)),
+                    "{shell:?} in {mode} mode adds the tier unrecorded; got: {stream:#?}"
+                );
+            }
+        }
+        assert_eq!(hooked, 5, "every shell with a hook is covered");
     }
 
     /// `activate` selects the trampolines, and only `bin` does; `ocx` itself is added when `PATH` lacks it.

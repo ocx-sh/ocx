@@ -4,9 +4,9 @@
 use super::{Context, background_check};
 
 /// Throttled background-refresh probe for the corporate managed-config tier, sibling of
-/// [`super::update_check::check_for_update`].
+/// `super::update_check::check_for_update`.
 ///
-/// Gated by [`background_check::skip_reason`] with the `OCX_NO_CONFIG_REFRESH` kill switch.
+/// Gated by `background_check::skip_reason` with the `OCX_NO_CONFIG_REFRESH` kill switch.
 /// Never fails the command (see
 /// [`ocx_package_manager::PackageManager::check_managed_config_refresh`]). Resolves the effective
 /// `[managed]` tier via [`ocx_config::managed::resolve_managed_target`] and hands off to

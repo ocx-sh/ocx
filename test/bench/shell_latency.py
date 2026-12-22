@@ -2042,7 +2042,12 @@ def _derive_reconcile_command(activation: str, ocx: Path) -> list[str]:
     the wall-clock arena does not populate, so it is replaced by the binary under
     test; every flag after it is whatever the hook emitted.
     """
-    lines = [line for line in activation.splitlines() if "self activate --reconcile" in line]
+    # Shell start runs a `--global` reconcile of its own; measuring that one would time a command no prompt runs.
+    lines = [
+        line
+        for line in activation.splitlines()
+        if "self activate --reconcile" in line and "--global self activate" not in line
+    ]
     if len(lines) != 1:
         raise RuntimeError(f"expected exactly one reconcile call site in the emitted hook, found {len(lines)}")
     line = lines[0]

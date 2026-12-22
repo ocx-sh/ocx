@@ -137,7 +137,7 @@ This is the trade a registry reference makes between a rolling tag and a digest.
 
 `--shell` needs the equals form, `--shell=bash` and not `--shell bash`, so an unquoted positional token cannot inject shell. A package missing from the object store is installed as part of composition, and one covered by a `[[trust.policy]]`, or whose root document lists publishers, is signature-verified first. `--no-pull` skips that fallback and keeps the command strictly offline. Unmaterialized packages are warned about on stderr and omitted, and nothing downloads.
 
-The global toolchain is lenient. `ocx --global env` never fails on an unconfigured or corrupt global toolchain and exports an empty environment instead. That rule does not depend on `--shell`. A corrupt global lock surfaces through the commands that rewrite it, and the project toolchain stays strict. The installer's `env.sh` and `env.ps1` call `ocx self activate` on every shell start. That evaluates `ocx --global env --shell=…` only when the global toolchain's `activate` is `env`. The nushell hook reads `ocx --format json --global env`. Global toolchain state cannot break either.
+The global toolchain is lenient. `ocx --global env` never fails on an unconfigured or corrupt global toolchain and exports an empty environment instead. That rule does not depend on `--shell`. A corrupt global lock surfaces through the commands that rewrite it, and the project toolchain stays strict. The installer's `env.sh` and `env.ps1` call `ocx self activate` on every shell start. That composes the global toolchain's packages only when its `activate` is `env`. The nushell hook reads `ocx --format json --global env`. Global toolchain state cannot break either.
 
 <ShellSession>
 

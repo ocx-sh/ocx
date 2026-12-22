@@ -230,6 +230,8 @@ pub struct Outcome {
     pub resolved: bool,
     /// Whether the resolved project was refused by consent.
     pub inert: bool,
+    /// Whether only the global tier was composed, so a recorded project layer is left alone.
+    pub global_only: bool,
     /// The shell [`retain_spellable`](Self::retain_spellable) filtered for; the `ocx` directory obeys it too.
     pub spelled_for: Option<ocx_shell::shell::Shell>,
     /// Deferred diagnostics, in emission order.
@@ -237,6 +239,30 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// What a shell start composes: the global tier alone, so a recorded project layer waits for the next prompt.
+    #[must_use]
+    pub fn shell_start(
+        file_structure: &file_structure::FileStructure,
+        global: Vec<Entry>,
+        global_identities: Option<LaunchIdentities>,
+    ) -> Self {
+        Self {
+            session: SessionPath::new(file_structure),
+            adds_ocx: true,
+            global,
+            project: Vec::new(),
+            global_identities,
+            project_identities: None,
+            owned_home: None,
+            slot: None,
+            resolved: false,
+            inert: false,
+            global_only: true,
+            spelled_for: None,
+            messages: Vec::new(),
+        }
+    }
+
     /// What this prompt declares of [`Self::session`], back to front: `ocx` itself when `live`'s `PATH` lacks it.
     ///
     /// With no record left (`repairs`) it also declares what `live` holds of the two. The repair guesses by
@@ -275,7 +301,7 @@ impl Outcome {
         if !has_default(&self.global) && !has_default(&self.project) {
             return;
         }
-        let kept = keeps_pinned_layer(&previous.selection, self);
+        let kept = keeps_project_layer(&previous.selection, self);
         let mut caller = live.clone();
         for record in previous.applied.iter().rev() {
             let recomposed = composed_scope(&record.owner).is_some_and(|scope| scope == ScopeId::Global || !kept);
@@ -531,6 +557,7 @@ pub async fn session(input: SessionInput<'_>) -> Result<Outcome, SessionError> {
         slot: None,
         resolved: input.project.is_some(),
         inert: false,
+        global_only: false,
         spelled_for: None,
         messages: Vec::new(),
     };
@@ -1272,22 +1299,27 @@ pub fn already_announced(state: &ExecState, messages: &[String]) -> bool {
 pub fn announced(previous: &ExecState, messages: &[String]) -> ExecState {
     let mut next = previous.clone();
     next.session.messages_fp = messages_fingerprint(messages);
+    // No fold produces this text, so the next prompt still runs in full; left empty, it would pass for the first one.
+    if next.session.fp.is_empty() {
+        next.session.fp = "refused".to_owned();
+    }
     next
 }
 
-/// Whether this prompt leaves a pinned project's recorded layer alone.
+/// Whether the recorded project layer is left alone: nothing is removed and nothing is rewritten.
 ///
-/// A pinned project that was not composed (refused by consent, unreadable, or not identifiable)
-/// keeps its spawn-time layer: nothing is removed and nothing is rewritten.
+/// A shell start composes no project. A pinned project that was not composed (refused by consent, unreadable,
+/// or not identifiable) keeps its spawn-time layer.
 #[must_use]
-pub fn keeps_pinned_layer(selection: &Selection, outcome: &Outcome) -> bool {
-    matches!(
+pub fn keeps_project_layer(selection: &Selection, outcome: &Outcome) -> bool {
+    let pinned = matches!(
         selection,
         Selection::Pinned(exec_state::Pinned {
             tier: PinnedTier::Project { .. },
             ..
         })
-    ) && outcome.slot.is_none()
+    );
+    outcome.global_only || (pinned && outcome.slot.is_none())
 }
 
 /// The scope a `Composed` session owner refreshes; `None` for every other owner.
@@ -1314,7 +1346,7 @@ pub fn session_desired(state: &ExecState, outcome: &Outcome, live: &Env) -> Vec<
 /// Diff `outcome` against the live environment, scoped by the state's records.
 pub fn plan_for_state(state: &ExecState, outcome: &Outcome, owned: &[&Path], current: &Env) -> Plan {
     let desired = session_desired(state, outcome, current);
-    if !keeps_pinned_layer(&state.selection, outcome) {
+    if !keeps_project_layer(&state.selection, outcome) {
         return reconcile::plan_session(&desired, current, state, owned);
     }
     // Shielded as inherited, the kept layer is neither retired nor claimed by the diff.
@@ -1324,7 +1356,20 @@ pub fn plan_for_state(state: &ExecState, outcome: &Outcome, owned: &[&Path], cur
             record.owner = Owner::Inherited;
         }
     }
-    reconcile::plan_session(&desired, current, &shielded, owned)
+    let mut plan = reconcile::plan_session(&desired, current, &shielded, owned);
+    // Written here, the global value would replace the project's, and the next prompt takes that for the user's.
+    plan.sets
+        .retain(|entry| entry.kind != ModifierKind::Constant || !project_sets_constant(state, &entry.key));
+    plan
+}
+
+/// Whether a recorded project layer holds a constant for `key`.
+fn project_sets_constant(state: &ExecState, key: &str) -> bool {
+    state.applied.iter().any(|record| {
+        record.kind == exec_state::ValueKind::Constant
+            && composed_scope(&record.owner) == Some(exec_state::ScopeId::Project)
+            && same_key(&record.key, key)
+    })
 }
 
 /// The state the next prompt reads: `previous` with the session records rebuilt from `outcome`.
@@ -1336,7 +1381,7 @@ pub fn plan_for_state(state: &ExecState, outcome: &Outcome, owned: &[&Path], cur
 pub fn next_state(previous: &ExecState, outcome: &Outcome, current: &Env, fingerprint: &str) -> ExecState {
     use exec_state::{ProjectScopeHint, ScopeId};
 
-    let kept = keeps_pinned_layer(&previous.selection, outcome);
+    let kept = keeps_project_layer(&previous.selection, outcome);
     let rebuilt = |owner: &Owner| composed_scope(owner).is_some_and(|scope| scope == ScopeId::Global || !kept);
 
     let mut next = previous.clone();
@@ -1345,9 +1390,19 @@ pub fn next_state(previous: &ExecState, outcome: &Outcome, current: &Env, finger
 
     // Each scope's priors are read from the environment the one before it left.
     let mut scratch = current.clone();
+    // A kept project layer stays newest: the planner reads the newest record of a constant as the live one.
+    let project_layer = |record: &exec_state::AppliedValue| composed_scope(&record.owner) == Some(ScopeId::Project);
+    let beneath = next
+        .applied
+        .iter()
+        .position(project_layer)
+        .unwrap_or(next.applied.len());
+    for record in next.applied.iter().rev().filter(|record| project_layer(record)) {
+        exec_state::revert(&mut scratch, record);
+    }
     let global = reconcile::session_writable(&outcome.global, previous);
-    next.applied
-        .extend(session_records(ScopeId::Global, &global, previous, &mut scratch));
+    let records = session_records(ScopeId::Global, &global, previous, &mut scratch);
+    next.applied.splice(beneath..beneath, records);
     if !kept {
         let project = reconcile::session_writable(&outcome.project, previous);
         next.applied
@@ -1386,6 +1441,50 @@ pub fn next_state(previous: &ExecState, outcome: &Outcome, current: &Env, finger
         });
     }
     next
+}
+
+/// The state a shell start hands the first prompt: [`next_state`] without a fingerprint.
+///
+/// The empty fingerprint is what makes the next prompt run in full, silently, and announce what this start
+/// deferred; what earlier prompts announced and decided is carried over.
+#[must_use]
+pub fn shell_start_state(previous: &ExecState, outcome: &Outcome, current: &Env) -> ExecState {
+    let mut next = next_state(previous, outcome, current, "");
+    next.session.messages_fp.clone_from(&previous.session.messages_fp);
+    next.session.verdict = previous.session.verdict;
+    next
+}
+
+/// Forgets every global constant whose live value ocx did not write, so a shell start sets it again.
+///
+/// A startup file sourced twice then ends as it did the first time: what it exports before the ocx line loses
+/// to the global toolchain, what it exports after wins. A project's record of such a key goes too, or the next
+/// prompt would read the global value as the user's and never put the project's back.
+pub fn forget_replaced_constants(state: &mut ExecState, live: &Env) {
+    let composed_scope_of_constant = |record: &exec_state::AppliedValue| {
+        (record.kind == exec_state::ValueKind::Constant)
+            .then(|| composed_scope(&record.owner))
+            .flatten()
+    };
+    let mut global: BTreeSet<String> = BTreeSet::new();
+    // The newest record alone names the value ocx left live: a project's shadows the global one.
+    let mut newest_is_live: BTreeMap<String, bool> = BTreeMap::new();
+    for record in &state.applied {
+        let Some(scope) = composed_scope_of_constant(record) else {
+            continue;
+        };
+        let exec_state::RecordedValue::Literal(value) = &record.value;
+        let is_live = live.get(&record.key).is_some_and(|held| held == value.as_str());
+        newest_is_live.insert(record.key.clone(), is_live);
+        if scope == exec_state::ScopeId::Global {
+            global.insert(record.key.clone());
+        }
+    }
+    state.applied.retain(|record| {
+        composed_scope_of_constant(record).is_none()
+            || !global.contains(&record.key)
+            || newest_is_live.get(&record.key) == Some(&true)
+    });
 }
 
 /// The session identity records of the names a scope composed its packages under, if any.
@@ -1857,6 +1956,7 @@ mod session_path_tests {
             resolved: true,
             slot: Some(identity()),
             inert: false,
+            global_only: false,
             spelled_for: None,
             messages: Vec::new(),
         }
@@ -2446,6 +2546,7 @@ mod settle_defaults_tests {
                 key: "a1b2c3d4e5f60718".to_owned(),
             }),
             inert: false,
+            global_only: false,
             spelled_for: None,
             messages: Vec::new(),
         }
@@ -5211,9 +5312,9 @@ mod hook_state_tests {
     use ocx_package::metadata::env::modifier::ModifierKind;
 
     use super::{
-        Outcome, ProjectIdentity, SessionPath, already_announced, announced, keeps_pinned_layer, next_state,
-        pinned_cd_notice, pinned_composition, pinned_groups, pinned_identity, plan_for_state, truncation_notice,
-        vanished_pin_notice, watched_config, write_state,
+        Outcome, ProjectIdentity, SessionPath, already_announced, announced, forget_replaced_constants,
+        keeps_project_layer, next_state, pinned_cd_notice, pinned_composition, pinned_groups, pinned_identity,
+        plan_for_state, shell_start_state, truncation_notice, vanished_pin_notice, watched_config, write_state,
     };
 
     const KEY: &str = "0123456789abcdef";
@@ -5277,6 +5378,7 @@ mod hook_state_tests {
             owned_home: None,
             resolved: slot.is_some(),
             inert: false,
+            global_only: false,
             spelled_for: None,
             slot,
             messages: Vec::new(),
@@ -5645,10 +5747,144 @@ mod hook_state_tests {
         let mut global = pinned("/w/p");
         global.tier = PinnedTier::Global;
 
-        assert!(keeps_pinned_layer(&pinned_project, &none));
-        assert!(!keeps_pinned_layer(&pinned_project, &some));
-        assert!(!keeps_pinned_layer(&Selection::Pinned(global), &none));
-        assert!(!keeps_pinned_layer(&Selection::FollowCwd, &none));
+        assert!(keeps_project_layer(&pinned_project, &none));
+        assert!(!keeps_project_layer(&pinned_project, &some));
+        assert!(!keeps_project_layer(&Selection::Pinned(global), &none));
+        assert!(!keeps_project_layer(&Selection::FollowCwd, &none));
+
+        let mut started = none;
+        started.global_only = true;
+        assert!(
+            keeps_project_layer(&Selection::FollowCwd, &started),
+            "a shell start composes no project"
+        );
+    }
+
+    // -- shell start --------------------------------------------------------------------------
+
+    /// A startup file sourced again inside a project: the project's layer stays, and the state asks the next prompt
+    /// for a full run without repeating a notice.
+    #[test]
+    fn a_shell_start_records_the_global_tier_and_leaves_the_project_alone() {
+        let mut previous = ExecState {
+            applied: vec![
+                record("PATH", "/old/global/bin", ValueKind::Path, composed(ScopeId::Global)),
+                record("PATH", "/w/p/bin", ValueKind::Path, composed(ScopeId::Project)),
+            ],
+            ..ExecState::default()
+        };
+        previous.session.fp = "fp-1".to_owned();
+        previous.session.messages_fp = "told".to_owned();
+        let live = env_with(&[(
+            "PATH",
+            &search_path(&["/w/p/bin", "/old/global/bin", "/ocx/install/bin", "/usr/bin"]),
+        )]);
+        let mut started = outcome(vec![path("/new/global/bin")], Vec::new(), None);
+        started.global_only = true;
+
+        let plan = plan_for_state(&previous, &started, &[Path::new("/ocx")], &live);
+        let removed: Vec<&str> = plan.removes.iter().map(|(_, element, _)| element.as_str()).collect();
+        assert_eq!(
+            removed,
+            ["/old/global/bin"],
+            "only the global tier's own stale entry goes"
+        );
+
+        let next = shell_start_state(&previous, &started, &live);
+        let recorded: Vec<(&RecordedValue, &Owner)> = records(&next, "PATH")
+            .into_iter()
+            .map(|record| (&record.value, &record.owner))
+            .collect();
+        let literal = |value: &str| RecordedValue::Literal(value.to_owned());
+        assert!(recorded.contains(&(&literal("/w/p/bin"), &composed(ScopeId::Project))));
+        assert!(recorded.contains(&(&literal("/new/global/bin"), &composed(ScopeId::Global))));
+        assert_eq!(recorded.len(), 2, "{recorded:?}");
+        assert_eq!(next.session.fp, "", "the next prompt must run in full");
+        assert_eq!(
+            next.session.messages_fp, "told",
+            "a notice already printed stays printed"
+        );
+    }
+
+    /// Red state: write the global value, or record it after the project's; leaving the project before the next
+    /// prompt then keeps the project's value in the shell.
+    #[test]
+    fn a_shell_start_leaves_a_constant_the_project_replaced() {
+        let global = vec![constant("SHARED", "global")];
+        let before = env_with(&[("SHARED", "profile")]);
+        let both = outcome(
+            global.clone(),
+            vec![constant("SHARED", "project")],
+            Some(identity("/w/p")),
+        );
+        let previous = next_state(&ExecState::default(), &both, &before, "fp-1");
+        let live = env_with(&[("SHARED", "project")]);
+        let mut started = outcome(global, Vec::new(), None);
+        started.global_only = true;
+
+        let mut updated = outcome(vec![constant("SHARED", "global, updated")], Vec::new(), None);
+        updated.global_only = true;
+        for start in [&started, &updated] {
+            let plan = plan_for_state(&previous, start, &[], &live);
+            assert!(
+                plan.sets.iter().all(|entry| entry.key != "SHARED") && plan.restores.is_empty(),
+                "{plan:?}"
+            );
+        }
+        let next = shell_start_state(&previous, &started, &live);
+        assert_eq!(
+            next.applied, previous.applied,
+            "the same records, in the same order, over the same priors"
+        );
+    }
+
+    /// Red state: keep a record whose value the live shell no longer holds; the start then takes the value for the
+    /// user's and leaves it.
+    #[test]
+    fn a_shell_start_forgets_only_the_global_constants_something_else_replaced() {
+        let global = |key| record(key, "global", ValueKind::Constant, composed(ScopeId::Global));
+        let project = |key| record(key, "project", ValueKind::Constant, composed(ScopeId::Project));
+        let mut state = ExecState {
+            applied: vec![
+                global("HELD"),
+                global("REPLACED"),
+                global("UNSET"),
+                global("PROJECT_OVER_GLOBAL"),
+                project("PROJECT_OVER_GLOBAL"),
+                global("REPLACED_OVER_BOTH"),
+                project("REPLACED_OVER_BOTH"),
+                global("GLOBAL_OVER_PROJECT"),
+                project("GLOBAL_OVER_PROJECT"),
+                project("PROJECT_ONLY"),
+                record("INHERITED", "outer", ValueKind::Constant, Owner::Inherited),
+                record("PATH", "/gone", ValueKind::Path, composed(ScopeId::Global)),
+            ],
+            ..ExecState::default()
+        };
+        forget_replaced_constants(
+            &mut state,
+            &env_with(&[
+                ("HELD", "global"),
+                ("REPLACED", "profile"),
+                ("PROJECT_OVER_GLOBAL", "project"),
+                ("REPLACED_OVER_BOTH", "profile"),
+                ("GLOBAL_OVER_PROJECT", "global"),
+                ("PROJECT_ONLY", "profile"),
+                ("INHERITED", "profile"),
+            ]),
+        );
+        let kept: Vec<&str> = state.applied.iter().map(|record| record.key.as_str()).collect();
+        assert_eq!(
+            kept,
+            [
+                "HELD",
+                "PROJECT_OVER_GLOBAL",
+                "PROJECT_OVER_GLOBAL",
+                "PROJECT_ONLY",
+                "INHERITED",
+                "PATH"
+            ]
+        );
     }
 
     // -- launch identities --------------------------------------------------------------------
@@ -5977,6 +6213,11 @@ mod hook_state_tests {
             "no messages are never 'already announced'"
         );
         assert_eq!(after.applied, previous.applied);
+        assert!(previous.session.fp.is_empty(), "the control: this was the first prompt");
+        assert!(
+            !after.session.fp.is_empty(),
+            "the prompt after a refused first one reports what it changes"
+        );
     }
 
     // -- writing ------------------------------------------------------------------------------

@@ -81,7 +81,7 @@ Not supported: busybox-w32, and a Windows `ocx.exe` called from inside WSL. OCX 
 
 ### The state carrier \{#activation-state-carrier\}
 
-The shell hook needs to remember, from one prompt to the next, exactly what it applied. Otherwise it cannot tell "a value OCX wrote" from "a value you typed," and reverting one would risk clobbering the other. That memory lives in one private environment variable, [`__OCX_ENV_STATE`][env-ocx-env-state]. It travels with the shell like any other variable, so a subshell or a nested `bash -c` inherits it along with the environment it describes.
+The shell hook needs to remember exactly what shell start and every earlier prompt applied. Otherwise it cannot tell "a value OCX wrote" from "a value you typed," and reverting one would risk clobbering the other. That memory lives in one private environment variable, [`__OCX_ENV_STATE`][env-ocx-env-state]. It travels with the shell like any other variable, so a subshell or a nested `bash -c` inherits it along with the environment it describes.
 
 The value has two parts. A plaintext header carries the narrowing policy the invocation was started with (`n=offline`, `n=frozen` and the like) and the OCX home (`h=`). A compressed payload follows with the values OCX applied, the policy it received and the session selection. The header stays readable so a consumer that cannot decode the payload still honors the policy.
 
