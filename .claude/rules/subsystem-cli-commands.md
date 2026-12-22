@@ -126,7 +126,7 @@ See `subsystem-cli.md` § Cross-Cutting: `--global` Toolchain Tier (root flag, p
 | Command | Purpose | Key Flags |
 |---------|---------|-----------|
 | `self setup [VERSION]` | Bootstrap specified or latest ocx, write env shims, add managed activation block to shell profiles, and register the ocx install `bin` dir plus `$OCX_HOME/toolchain/active/bin` on the **session** PATH (global tier only). `--toolchain-activate MODE` additionally writes `activate` into `$OCX_HOME/ocx.toml` | `--no-modify-path`, `--profile PATH`, `--toolchain-activate MODE`, `--dry-run`, `--force` |
-| `self activate` | Emit eval-safe PATH prepend + completions + global env eval for the detected shell | `--shell[=NAME]` |
+| `self activate` | Emit eval-safe PATH prepend + completions + what the global `activate` selects for the detected shell | `--shell[=NAME]` |
 | `self update` | Check and install the latest released ocx version | — |
 | `self update --check` | Query registry for newer version; no install | `--check` |
 
@@ -226,7 +226,7 @@ All `ConfigGroup` variants are exempt from the required-snapshot gate; `config s
 | `ocx which` | `ocx package which` |
 | `ocx deps` | `ocx package deps` |
 | `ocx ci` | Removed as a command; CI export is the `--ci[=PROVIDER]` flag on `ocx env` / `ocx package env` |
-| `ocx shell hook` | Removed (login-shell activation via `$OCX_HOME/env.sh` + `ocx --global env --shell=sh`; per-prompt reconciliation for a consenting project now rides the emitted hook body's hidden `ocx self activate --reconcile` arm — `adr_shell_env_overhaul.md` Decision 3/5 — never a resurrected `ocx shell hook`) |
+| `ocx shell hook` | Removed (login-shell activation via `$OCX_HOME/env.sh` + `ocx self activate`; per-prompt reconciliation for a consenting project now rides the emitted hook body's hidden `ocx self activate --reconcile` arm — `adr_shell_env_overhaul.md` Decision 3/5 — never a resurrected `ocx shell hook`) |
 | `ocx shell init` | Removed (`ocx self setup` owns profile modification) |
 | `ocx shell env` | `ocx env` (toolchain) or `ocx package env` (per-package) |
 
