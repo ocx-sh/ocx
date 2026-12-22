@@ -146,9 +146,9 @@ This is not a gap unique to OCX: [direnv's stdlib][direnv] and [mise's own hooks
 :::
 
 :::tip[A warning from powerlevel10k's instant prompt]
-[powerlevel10k][p10k] warns about any output between its instant-prompt preamble and the first prompt. OCX prints nothing there when a terminal opens outside a project.
+[powerlevel10k][p10k] warns about any output between its instant-prompt preamble and the first prompt. OCX prints no `ocx: +PATH ...` line there, inside a project or outside one. The line appears from the next change on, for example when you `cd` into a project.
 
-A terminal that opens inside a project prints one line, `ocx: +PATH ...`, which names what the project changed. That line draws the warning, as output from [direnv, mise and nvm][p10k-instant-prompt] does. To keep the line and drop the warning, set this in `~/.p10k.zsh`:
+A notice you have to act on still prints, such as the one for a project you have not allowed yet. It draws the warning, as output from [direnv, mise and nvm][p10k-instant-prompt] does. To keep such notices and drop the warning, set this in `~/.p10k.zsh`:
 
 ```zsh title="~/.p10k.zsh"
 typeset -g POWERLEVEL9K_INSTANT_PROMPT=quiet

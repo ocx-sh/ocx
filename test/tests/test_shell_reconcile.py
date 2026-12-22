@@ -3498,11 +3498,19 @@ def _carrier_of(result: subprocess.CompletedProcess[str]) -> str:
 
 
 def test_summary_marks_a_first_apply_as_added(arena: Arena) -> None:
-    """A variable no previous ledger recorded is ``+VAR``."""
+    """A variable no previous ledger recorded is ``+VAR``, except at a shell's first prompt, which is silent."""
     project = _locked_project(arena, "alpha", 'WP15_CONST = "alpha"\nPATH = { type = "path", value = "binA" }\n')
     (project / "binA").mkdir()
+    outside = arena.projects.parent / "outside"
+    outside.mkdir()
 
-    assert _summary(matrix.reconcile(arena.ocx, "bash", project, arena.env())) == "ocx: +PATH +WP15_CONST"
+    opened_inside = matrix.reconcile(arena.ocx, "bash", project, arena.env())
+    assert "export WP15_CONST='alpha'" in opened_inside.stdout, "the first prompt must still apply the project"
+    assert _summary(opened_inside) is None, "a new shell prints no summary, inside a project either"
+
+    carrier = _carrier_of(matrix.reconcile(arena.ocx, "bash", outside, arena.env()))
+    entered = matrix.reconcile(arena.ocx, "bash", project, arena.env(), carrier=carrier)
+    assert _summary(entered) == "ocx: +PATH +WP15_CONST"
 
 
 def test_summary_folds_a_variable_that_is_both_set_and_pruned_into_one_token(arena: Arena) -> None:

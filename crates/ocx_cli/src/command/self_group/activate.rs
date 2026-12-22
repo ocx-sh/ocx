@@ -3020,6 +3020,13 @@ mod reconcile_tests {
         );
     }
 
+    /// A state an earlier prompt recorded: a shell's first prompt prints no summary.
+    fn later_prompt() -> ExecState {
+        let mut state = ExecState::default();
+        state.session.fp = "fp-0".to_owned();
+        state
+    }
+
     /// The resolved colour reaches the emitted stream, in both directions.
     ///
     /// `shell::reconcile::plan` proves what the marks are inked *with*; this
@@ -3046,7 +3053,7 @@ mod reconcile_tests {
         let emitted = |theme: &Theme| {
             reconcile_lines(
                 Shell::Bash,
-                &ExecState::default(),
+                &later_prompt(),
                 "fp-1",
                 None,
                 &applied,
@@ -3116,7 +3123,7 @@ mod reconcile_tests {
         for shell in ALL_SHELLS {
             let lines = reconcile_lines(
                 shell,
-                &ExecState::default(),
+                &later_prompt(),
                 "fp-1",
                 None,
                 &applied,

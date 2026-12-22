@@ -545,7 +545,8 @@ def test_a_tmux_pane_inside_ocx_shell_activates_for_its_cwd_and_owns_none_of_the
             ]
 
         lines = [
-            f"{tmux} new-session -d -s s -x 200 -y 50 -c '{world.q}'",
+            # `world.env()` empties PS1 and the pane's first prompt prints nothing, so give it something to draw.
+            f"{tmux} new-session -d -s s -x 200 -y 50 -e 'PS1=pane> ' -c '{world.q}'",
             # Ready when the pane's shell has drawn a prompt; a deadline replaces a fixed guess.
             (
                 f"for i in $(seq 100); do [ -n \"$({tmux} capture-pane -p -t s 2>/dev/null)\" ] && break; "
