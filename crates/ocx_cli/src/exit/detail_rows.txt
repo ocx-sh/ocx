@@ -8,6 +8,7 @@ ambiguous_trust_root	ConfigError	The payload declares both trusted_root and trus
 announce_failed	Failure	Announcing failed with an unclassified cause
 any_pin_not_advertised_as_any	DataError	A dependency pinned as `any` is not published for any platform
 any_pin_provenance_unavailable	Failure	Verifying an `any` pin's provenance failed with an unclassified cause
+archive_entry_case_collision	DataError	Two archive entry names differ only in case and the file system ignores case
 archive_entry_escape	DataError	An archive entry path escapes the extraction root
 archive_extracted_no_entries	DataError	The archive extracted no entries
 archive_extraction_cap_exceeded	DataError	Extraction exceeded the decompressed-size cap

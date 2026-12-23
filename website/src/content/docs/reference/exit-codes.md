@@ -161,6 +161,7 @@ Input data is malformed or fails verification.
 | `agnostic_platform_libc_claim` | A libc-agnostic platform ships a binary that needs a libc |
 | `ambiguous_host_platform_manifest` | ocx.lock pins several platforms this host could run, none preferred |
 | `any_pin_not_advertised_as_any` | A dependency pinned as `any` is not published for any platform |
+| `archive_entry_case_collision` | Two archive entry names differ only in case and the file system ignores case |
 | `archive_entry_escape` | An archive entry path escapes the extraction root |
 | `archive_extracted_no_entries` | The archive extracted no entries |
 | `archive_extraction_cap_exceeded` | Extraction exceeded the decompressed-size cap |

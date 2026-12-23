@@ -26,6 +26,13 @@ pub enum Error {
         summary = "An archive entry path escapes the extraction root"
     )]
     EntryEscape(PathBuf),
+    #[error("archive entries '{}' and '{}' have the same name on this file system, which ignores case", first.display(), second.display())]
+    #[exit(
+        DataError,
+        slug = "archive_entry_case_collision",
+        summary = "Two archive entry names differ only in case and the file system ignores case"
+    )]
+    CaseCollision { first: PathBuf, second: PathBuf },
     #[error("symlink '{link}' with target '{target}' escapes the root directory", link = .link.display(), target = .target.display())]
     #[exit(
         DataError,

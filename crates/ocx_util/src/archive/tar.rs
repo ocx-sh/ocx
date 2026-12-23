@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::backend::Backend;
+use super::case_collision::refine;
 use super::error::{Error, Result};
 use super::symlink_record::Recorder;
 
@@ -243,7 +244,9 @@ fn extract_from_archive<R: std::io::Read>(
         // Before creating anything (CWE-22): a planted symlink ancestor redirects `create_dir_all`/`unpack` outside.
         // `Some(canonical_root)` trusts the root's own ancestry, such as a symlinked `$OCX_HOME`.
         crate::fs::refuse_if_symlink_in_path_sync(&out, Some(&canonical_root)).map_err(|e| match e {
-            crate::fs::SymlinkWalkError::Ancestor { .. } => Error::EntryEscape(path.clone()),
+            crate::fs::SymlinkWalkError::Ancestor { .. } => {
+                refine(&canonical_root, &stripped, Error::EntryEscape(path.clone()))
+            }
             // An unstat-able component is an I/O fault (74), not a containment verdict (65).
             crate::fs::SymlinkWalkError::Io { path, source } => Error::Io { path, source },
         })?;
@@ -263,7 +266,8 @@ fn extract_from_archive<R: std::io::Read>(
                 crate::fs::symlink::validate_target(&canonical_root, &dst, target.as_ref())?;
                 match recorder.as_mut() {
                     Some(recorder) => recorder.record(&dst, target.as_ref())?,
-                    None => crate::fs::symlink::create(target.as_ref(), &dst)?,
+                    None => crate::fs::symlink::create(target.as_ref(), &dst)
+                        .map_err(|e| refine(&canonical_root, &stripped, e.into()))?,
                 }
             }
         } else if entry.header().entry_type() == tar::EntryType::Link {
@@ -274,9 +278,12 @@ fn extract_from_archive<R: std::io::Read>(
                     target: target.clone(),
                 }
             })?;
-            std::fs::hard_link(&source, &dst).map_err(|e| Error::Io {
-                path: dst.clone(),
-                source: e,
+            std::fs::hard_link(&source, &dst).map_err(|e| {
+                let error = Error::Io {
+                    path: dst.clone(),
+                    source: e,
+                };
+                refine(&canonical_root, &stripped, error)
             })?;
         } else {
             // Captured before `unpack`, which writes the raw 0o7777 including setuid and group/other write.
@@ -352,8 +359,7 @@ mod tests {
         Link(&'static str, &'static str),
     }
 
-    /// Extracts `items` in record mode into `<scratch>/content`, the sidecar landing at `<scratch>/symlinks.json`.
-    fn extract_recording(scratch: &std::path::Path, items: &[Item]) -> Result<()> {
+    fn tar_bytes(items: &[Item]) -> Vec<u8> {
         let mut builder = ::tar::Builder::new(Vec::new());
         for item in items {
             match item {
@@ -374,7 +380,12 @@ mod tests {
                 }
             }
         }
-        let bytes = builder.into_inner().unwrap();
+        builder.into_inner().unwrap()
+    }
+
+    /// Extracts `items` in record mode into `<scratch>/content`, the sidecar landing at `<scratch>/symlinks.json`.
+    fn extract_recording(scratch: &std::path::Path, items: &[Item]) -> Result<()> {
+        let bytes = tar_bytes(items);
         let sidecar = scratch.join(crate::archive::SYMLINKS_FILENAME);
         super::extract_returning_reader(std::io::Cursor::new(bytes), &scratch.join("content"), 0, Some(&sidecar)).0
     }
@@ -441,6 +452,45 @@ mod tests {
         let error = extract_recording(scratch.path(), &[Item::File("a"), Item::Link("a", "b")]).unwrap_err();
 
         assert!(matches!(error, Error::EntryEscape(_)), "got {error}");
+    }
+
+    fn assert_collision(result: Result<()>, collides: bool, first: &str, second: &str) {
+        match result {
+            Ok(()) => assert!(!collides, "'{first}' and '{second}' must be refused"),
+            Err(Error::CaseCollision { first: a, second: b }) => {
+                assert!(collides);
+                assert_eq!((a, b), (first.into(), second.into()));
+            }
+            Err(error) => panic!("got {error}"),
+        }
+    }
+
+    /// Regression for #872: only the macOS and Windows legs reach the refusal, a Linux run checks that both names land.
+    #[test]
+    fn a_link_whose_name_differs_only_in_case_is_a_collision() {
+        let scratch = tempfile::tempdir().unwrap();
+        let collides = crate::archive::case_collision::ignores_case(scratch.path());
+        for (name, first) in [("links", Item::Link("d/Name", "x")), ("file", Item::File("d/Name"))] {
+            let items = [first, Item::Link("d/name", "x")];
+            let recorded = scratch.path().join(format!("recorded-{name}"));
+            std::fs::create_dir(&recorded).unwrap();
+            // Recorded links are not on disk, and the recorder folds case on Windows alone.
+            let recorder_collides = if name == "links" { cfg!(windows) } else { collides };
+            assert_collision(
+                extract_recording(&recorded, &items),
+                recorder_collides,
+                "d/Name",
+                "d/name",
+            );
+
+            #[cfg(unix)]
+            {
+                let output = scratch.path().join(name);
+                let bytes = tar_bytes(&items);
+                let (result, _) = super::extract_returning_reader(&bytes[..], &output, 0, None);
+                assert_collision(result, collides, "d/Name", "d/name");
+            }
+        }
     }
 
     /// Builds a tar containing `dir/original.txt` plus a hard-link entry

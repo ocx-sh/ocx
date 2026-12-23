@@ -3734,6 +3734,8 @@ pub enum ErrorDetail {
     AnyPinNotAdvertisedAsAny,
     /// Verifying an `any` pin's provenance failed with an unclassified cause
     AnyPinProvenanceUnavailable,
+    /// Two archive entry names differ only in case and the file system ignores case
+    ArchiveEntryCaseCollision,
     /// An archive entry path escapes the extraction root
     ArchiveEntryEscape,
     /// The archive extracted no entries
@@ -4922,6 +4924,7 @@ impl ErrorDetail {
             Self::AnnounceFailed => "announce_failed",
             Self::AnyPinNotAdvertisedAsAny => "any_pin_not_advertised_as_any",
             Self::AnyPinProvenanceUnavailable => "any_pin_provenance_unavailable",
+            Self::ArchiveEntryCaseCollision => "archive_entry_case_collision",
             Self::ArchiveEntryEscape => "archive_entry_escape",
             Self::ArchiveExtractedNoEntries => "archive_extracted_no_entries",
             Self::ArchiveExtractionCapExceeded => "archive_extraction_cap_exceeded",
@@ -5517,6 +5520,7 @@ impl ErrorDetail {
             "announce_failed" => Self::AnnounceFailed,
             "any_pin_not_advertised_as_any" => Self::AnyPinNotAdvertisedAsAny,
             "any_pin_provenance_unavailable" => Self::AnyPinProvenanceUnavailable,
+            "archive_entry_case_collision" => Self::ArchiveEntryCaseCollision,
             "archive_entry_escape" => Self::ArchiveEntryEscape,
             "archive_extracted_no_entries" => Self::ArchiveExtractedNoEntries,
             "archive_extraction_cap_exceeded" => Self::ArchiveExtractionCapExceeded,

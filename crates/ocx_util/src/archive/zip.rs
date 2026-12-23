@@ -10,6 +10,7 @@ use zip::write::SimpleFileOptions;
 use crate::compression;
 
 use super::backend::Backend;
+use super::case_collision::refine;
 use super::error::{Error, Result};
 use super::symlink_record::Recorder;
 
@@ -292,7 +293,9 @@ pub(super) fn extract(
         // Before creating anything (CWE-22): a planted symlink ancestor redirects `create_dir_all` and the write outside.
         // `Some(canonical_root)` trusts the root's own ancestry.
         crate::fs::refuse_if_symlink_in_path_sync(&out, Some(&canonical_root)).map_err(|e| match e {
-            crate::fs::SymlinkWalkError::Ancestor { .. } => Error::EntryEscape(enclosed_name.clone()),
+            crate::fs::SymlinkWalkError::Ancestor { .. } => {
+                refine(&canonical_root, &stripped, Error::EntryEscape(enclosed_name.clone()))
+            }
             // An unstat-able component is an I/O fault (74), not a containment verdict (65).
             crate::fs::SymlinkWalkError::Io { path, source } => Error::Io { path, source },
         })?;
@@ -323,7 +326,8 @@ pub(super) fn extract(
             crate::fs::symlink::validate_target(&canonical_root, &dst, Path::new(&target))?;
             match recorder.as_mut() {
                 Some(recorder) => recorder.record(&dst, Path::new(&target))?,
-                None => crate::fs::symlink::create(Path::new(&target), &dst)?,
+                None => crate::fs::symlink::create(Path::new(&target), &dst)
+                    .map_err(|e| refine(&canonical_root, &stripped, e.into()))?,
             }
         } else {
             // `create_new` never follows a planted symlink at `dst`; an occupant is replaced, never written through.
