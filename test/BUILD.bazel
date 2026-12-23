@@ -283,7 +283,10 @@ acceptance_suite(
         "tests/test_sigstore_instances.py": _PROJECT_TOOLCHAIN,
         "tests/test_trust_root_distribution.py": _PROJECT_TOOLCHAIN,
         "tests/test_bench_smoke.py": [":bench_inputs"],
-        "tests/test_catalog_readme.py": ["//:packaging/ocx/CATALOG.md"],
+        "tests/test_catalog_readme.py": [
+            "//:packaging/ocx/CATALOG.md",
+            "//:packaging/sdkgen/CATALOG.md",
+        ],
         # `test/tests/fixtures/cosign.py` runs `ocx --project <root>/ocx.toml`,
         # which reads the lock beside it too.
         "tests/test_cosign_interop.py": _PROJECT_TOOLCHAIN,

@@ -109,6 +109,7 @@ exports_files(
         "ocx.lock",
         "ocx.toml",
         "packaging/ocx/CATALOG.md",
+        "packaging/sdkgen/CATALOG.md",
         "taplo.toml",
     ],
     visibility = ["//test:__pkg__"],

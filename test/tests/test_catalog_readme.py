@@ -23,8 +23,11 @@ import pytest
 
 pytestmark = pytest.mark.command("index_catalog")
 
-# The readme `release.yml`'s publish job hands to `ocx package description push --readme`.
-CATALOG_READMES = [Path(__file__).parents[2] / "packaging" / "ocx" / "CATALOG.md"]
+# The readmes `release.yml` and `sdkgen-publish.yml` hand to `ocx package description push --readme`.
+CATALOG_READMES = [
+    Path(__file__).parents[2] / "packaging" / "ocx" / "CATALOG.md",
+    Path(__file__).parents[2] / "packaging" / "sdkgen" / "CATALOG.md",
+]
 
 # Markdown `![alt](target)` / `[text](target)`, HTML `src="target"` /
 # `href="target"`, reference-style definitions (`[key]: target` — how the
@@ -48,7 +51,7 @@ def _targets(text: str) -> list[str]:
     return [group for match in _REFERENCES.findall(text) for group in match if group]
 
 
-@pytest.mark.parametrize("readme", CATALOG_READMES, ids=lambda path: path.name)
+@pytest.mark.parametrize("readme", CATALOG_READMES, ids=lambda path: path.parent.name)
 def test_catalog_readme_has_no_repo_relative_references(readme: Path) -> None:
     """Every link and image target in a published catalog readme resolves
     without the repository around it."""

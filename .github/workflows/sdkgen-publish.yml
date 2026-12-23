@@ -131,6 +131,15 @@ jobs:
       - name: Install OCX from the release build
         # The ocx this release just built drives the push.
         uses: ./.github/actions/release-ocx
+      # The catalog page of `ocx/sdkgen` (the `__ocx.desc` tag), as release.yml does for `ocx/cli`. Before the package
+      # push, so a failure here leaves no new tag behind.
+      - name: Push the catalog description
+        env:
+          OCX_AUTH_ghcr_io_USER: ${{ github.actor }}
+          OCX_AUTH_ghcr_io_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ocx package description push "$SDKGEN_REPOSITORY" --readme packaging/sdkgen/CATALOG.md --logo assets/logo.svg
       - name: Package and push
         id: push
         shell: bash

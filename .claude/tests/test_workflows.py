@@ -4645,6 +4645,33 @@ def test_the_description_sweep_reds_a_description_after_the_cascade_and_a_missin
     assert _description_findings(documents)
 
 
+def _sdkgen_description_findings(documents: list[tuple[str, dict]]) -> list[str]:
+    steps = dict(documents)["sdkgen-publish.yml"]["jobs"]["publish"]["steps"]
+    desc, push = _step_index(steps, "package description push"), _step_index(steps, "package push")
+    if desc is None or push is None:
+        return [f"the sdkgen publish has no unique description/push step: {(desc, push)}"]
+    run = _step_run(steps[desc])
+    findings = [] if desc < push else ["the description is pushed after the package"]
+    findings += [f"the description push lacks {flag}" for flag in ("--readme packaging/sdkgen/CATALOG.md", "--logo assets/logo.svg") if flag not in run]
+    return findings
+
+
+def test_the_sdkgen_publish_refreshes_its_catalog_description_before_the_package() -> None:
+    assert _sdkgen_description_findings(_documents()) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("--readme packaging/sdkgen/CATALOG.md", "--readme packaging/ocx/CATALOG.md", id="readme-of-the-cli"),
+        pytest.param("--logo assets/logo.svg", "--logo assets/other.svg", id="wrong-logo"),
+        pytest.param("ocx package description push", "true", id="no-description"),
+    ],
+)
+def test_the_sdkgen_description_sweep_reds_a_wrong_readme_a_wrong_logo_and_a_missing_push(old: str, new: str) -> None:
+    assert _sdkgen_description_findings(_mutated("sdkgen-publish.yml", old, new))
+
+
 _IDENTITY_LITERAL = re.compile(r"^\$\{\{ github\.server_url \}\}/ocx-sh/ocx/\.github/workflows/release\.yml@refs/heads/main$")
 
 
