@@ -912,6 +912,7 @@ def pty_session(
     env: dict[str, str],
     timeout: int = 120,
     controlling_tty: bool = False,
+    fed_mark: str = "",  # put into the transcript before each fed line
 ) -> str:
     """Run ``command`` on a real pty and return the whole transcript.
 
@@ -1018,6 +1019,7 @@ def pty_session(
             # CR, never LF: a line editor puts the pty in raw mode, where the
             # Enter key is carriage return. PSReadLine buffers an LF as
             # ordinary input and never evaluates the line.
+            collected.extend(fed_mark.encode())
             os.write(master, (pending.pop(0) + "\r").encode())
             quiet_ticks = 0
             answered = False

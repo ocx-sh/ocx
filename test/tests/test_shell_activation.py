@@ -667,6 +667,73 @@ def test_the_first_prompt_keeps_a_value_the_profile_sets_after_ocx(shell: str, t
     assert probes == {"start": "from-ocx", "first": "mine"}, f"{shell}: saw {probes}\n{transcript}"
 
 
+_FED_MARK = "\n@@fed@@\n"
+
+# Colours, cursor moves, window titles.
+_TERMINAL_CONTROL = re.compile(r"\x1b\[[0-9;?<>=]*[a-zA-Z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[78=>]")
+
+# elvish shows this until it has computed its prompt, so whether it appears is a race.
+_ELVISH_UNFINISHED_PROMPT = "???>"
+
+
+def _open_terminal(shell: str, shell_abs: str, home: Path, project: Path) -> tuple[list[str], str]:
+    """Open a terminal in ``project`` and leave it: what it printed before a keystroke, and after."""
+    # nushell without its banner, which prints how long the start took, and without the clock beside its prompt.
+    nushell = ["--no-std-lib", "--login", "--execute", "$env.PROMPT_COMMAND_RIGHT = ''"]
+    login = {"elvish": ["-i"], "nushell": nushell}.get(shell) or list(_HOOK_ARMS[shell].login)
+    env = _clean_env(home, shell_abs)
+    env["TERM"] = "dumb"
+    transcript = matrix.pty_session(
+        [shell_abs, *login],
+        [matrix.cd_to(shell, project.parent)],
+        cwd=project,
+        env=env,
+        timeout=60,
+        controlling_tty=True,
+        fed_mark=_FED_MARK,
+    )
+    opening, _, later = _TERMINAL_CONTROL.sub("", transcript).partition(_FED_MARK)
+    # A line editor pads and redraws its prompt, so text far apart on one line counts as separate output.
+    printed = [text.strip() for text in re.split(r"[\r\n]|\s{2,}", opening)]
+    return [text for text in printed if text not in ("", _ELVISH_UNFINISHED_PROMPT)], later
+
+
+@pytest.mark.parametrize("shell", [*sorted(_HOOK_ARMS), "elvish", "nushell"])
+def test_a_new_terminal_prints_nothing_before_the_first_keystroke(shell: str, tmp_path: Path) -> None:
+    """Prompt themes with an instant prompt warn about any output there, a shell error included (ocx#874)."""
+    binary = "nu" if shell == "nushell" else shell
+    shell_abs = matrix.which_arm(shell) or _require(binary)
+    if shell in _HOOK_ARMS:
+        home, ocx_home, _ = _hook_arm_home(_HOOK_ARMS[shell], shell_abs, tmp_path, "home")
+    else:
+        home = tmp_path / "home"
+        home.mkdir()
+        ocx_home = home / ".ocx"
+        _dedicated_setup(binary, shell_abs, home, ocx_home)
+    project = tmp_path / "project"
+    matrix.write_project(project, f'{_KEPT_CONSTANT} = {{ type = "constant", value = "from-project" }}')
+    lock = matrix.run_lock(_OCX, project, _clean_env(home, "/bin/sh", ocx_home=ocx_home))
+    assert lock.returncode == 0, lock.stderr
+
+    # The same terminal without ocx comes first: it shows the shell's own banner, first-run notes and prompt.
+    startup_files = {
+        path: path.read_bytes()
+        for path in home.rglob("*")
+        if path.is_file() and ocx_home not in path.parents
+    }
+    for path in startup_files:
+        path.write_bytes(b"")
+    without_ocx, _ = _open_terminal(shell, shell_abs, home, project)
+    assert without_ocx, f"{shell}: no prompt was drawn, so the comparison proves nothing"
+    for path, content in startup_files.items():
+        path.write_bytes(content)
+
+    opening, later = _open_terminal(shell, shell_abs, home, project)
+    assert re.search(rf"ocx: .*-{_KEPT_CONSTANT}", later), f"{shell}: leaving the project must be reported:\n{later}"
+    added = [text for text in opening if text not in without_ocx]
+    assert added == [], f"{shell}: opening a terminal must print nothing, got {added}"
+
+
 _SEPARATOR_PROBE = "OCX_SEPARATOR:"
 
 
