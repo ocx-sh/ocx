@@ -48,6 +48,11 @@ any of them. Then run them, exactly as written; stay in character — a
 first-time user does not read the source, an automation script does not
 answer a prompt. Never edit the target.
 
+Protect the machine: name each container you start with a run prefix and
+stop only those; no unfiltered stop, rm or prune; no pkill or killall. Wait
+on your own command through its completion notice or `tail --pid`, never a
+`pgrep -f` loop. If a tool call is refused, take another route or return.
+
 Return:
 ## Simulation: <pattern>
 ### Scenario (the steps, as written before running)

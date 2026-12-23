@@ -54,7 +54,14 @@ attached, then one class up, then defer as residue and keep the loop going.
   may add at most two more mid-run, for a very big finished chunk with much
   still to come: **three calls per run at most**. Each reads `anchor..HEAD`
   ([the last-reviewed anchor](#the-last-reviewed-anchor)), so later edits to
-  reviewed code are included next time.
+  reviewed code are included next time. A call is its round 1 plus the fix
+  rounds that follow it ([the loop](#the-loop)); those rounds belong to
+  their call.
+- **What a call runs.** With a finder configured
+  ([`config.md`](config.md#key-vocabulary) `finder`), a call runs the
+  finder, the adversary, the deterministic gates and one hex seat, in one
+  batch (`adr_0028` item 4); otherwise the staged panel (item 6). The counts
+  above are unchanged either way (item 9).
 - **Seats are `standard` at every tier**; tier scales the seat count only.
   Seats are split per pipeline, plus one for the seams between pipelines.
   `deep` seats run only when the user asks.
@@ -73,10 +80,41 @@ attached, then one class up, then defer as residue and keep the loop going.
     perspectives next round.
   - **Deferred** — surface it in the summary with context; never block the
     loop on it.
-- **Fix rounds** — fix, then re-check the **fix delta only**
-  ([delta scope](#delta-round-scope)), re-running only the perspectives
-  with actionable findings. A finding that surfaces two rounds running
-  (oscillating) auto-defers.
+- **Fix rounds** — fix, then re-check the **fix delta**
+  ([delta scope](#delta-round-scope), which says when it widens), re-running only the perspectives
+  with actionable findings. `/hex-execute` runs the fixers, and findings in one
+  file go to one fixer, also when two pipelines list that file; `/hex-review`
+  runs every round, round 1 and each re-check alike, because it alone
+  records verdicts. `/hex-execute` starts a re-check as
+  `/hex-review --fix-round --base=<the SHA the previous round reviewed>`
+  ([the flag](../../hex-review/SKILL.md#argument-syntax)) and names the
+  previous round's actionable findings, with their files and perspectives,
+  the ledger key and the call number in the brief. `/hex-review` derives the
+  round: 1 on a fresh call; on `--fix-round`, 1 plus the rounds
+  `hex review ledger --json` lists for the call, and at least 2
+  ([§ The review call](../../hex-review/SKILL.md#the-review-call)). A re-check is a round of the call that began at round 1,
+  not a new call. The round closes in `hex review verdict`: a finding of
+  the call not re-reported there becomes fixed, a gate finding only when the
+  round re-ran the gates over the call's full range and they did not report it.
+  Silence never closes a finding of an earlier call. The verdict lists what
+  earlier calls left open, and `hex review ledger --fixed <fingerprint>` closes
+  one that a re-check found fixed. For a gate finding it needs a gate run of a
+  later call, from the same base or an older one, that did not report it.
+  "The same finding again" is a fingerprint match in the
+  carry-forward ledger ([`hex review add`](protocol.md#calling-the-spine)).
+  The fingerprint covers file, symbol, class and anchor, or the summary when
+  there is no anchor. So report a finding that is still open by passing its
+  record from `hex review ledger --json` on unchanged, not by writing it anew.
+  A fingerprint that `review add` reports as persistent (still open after a
+  fix round) or oscillating (it returned after being marked fixed)
+  auto-defers (`hex review ledger --defer`) and is reported; oscillation
+  halts the fix loop for that finding.
+- **Every round records its verdict** on the plan's Status block, as any
+  review does ([`/hex-review` § The review report](../../hex-review/SKILL.md#the-review-report)).
+  The brief carries the integration gate's result on the round's head, and
+  the round draws its verdict once that result and its panel are both in. A
+  red gate is an actionable finding of the round: the one fix pass serves
+  both.
 - **Cap: 2 fix rounds** (a red gate re-runs after its fix pass under the
   same cap, [the two gates](verify.md#the-two-gates)). Actionable findings
   left after the cap: **stop and escalate to the user** with the outstanding
@@ -90,8 +128,19 @@ attached, then one class up, then defer as residue and keep the loop going.
   built from an accepted ADR reviews only its decomposition, never the
   ADR's decisions again ([`/hex-plan`](../../hex-plan/SKILL.md)). Re-enabling multi-round artifact loops takes an **explicit**
   `artifact loop rounds: N` limit in `hex.md › Preferences`.
-- **Exit** — no actionable findings remain, the integration gate is green
-  on the final state, and deferred findings are documented for handoff.
+- **Exit** — the round that leaves no actionable finding, with the
+  integration gate green on its head and the
+  [convergence check](#convergence-contract) Converged, records Approve;
+  deferred findings are documented for handoff. That Approve is the run's:
+  `/hex-review` writes `Reviewed: <head>` and the terminal review state,
+  runs Fold-Back and Upkeep, and clears the active-plan pointer
+  ([`archive.md` § Plan archive](archive.md#plan-archive)), exactly as for
+  any Approve. Round 1 is itself the exit round on a clean run: one
+  invocation, no second pass. A fix round runs the convergence check only
+  when it would otherwise be the exit round. A free-text target has no plan
+  artifact and so no Status block: its exit round records the Approve in
+  the report only. Where the cap ends with actionable findings, the plan
+  stays at a non-terminal state and the residue goes to the user.
 
 ### The last-reviewed anchor
 
@@ -100,12 +149,12 @@ A review round reads `<last-reviewed>..HEAD`, where `<last-reviewed>` is the
 SHA the previous round **of the same scope** reviewed.
 
 - **Round scope** — across the fix rounds inside one review call, the
-  anchor is the SHA round N−1 reviewed. It is held in the orchestrator's
-  session state and **is not persisted**.
+  anchor is the SHA round N−1 reviewed. `/hex-execute` holds it in its
+  session state and passes it as `--base`; it **is not persisted**.
 - **Branch scope** — across review calls and `/hex-review` invocations on
   the feature branch, the anchor must survive the session and **is
   persisted** as one Status-block line: `- Reviewed: <full 40-char SHA>`,
-  following the `Repos:` ledger's full-SHA precedent (C-324) for exactly the
+  following the `Repos:` ledger's full-SHA precedent for exactly the
   same reason — a short SHA or a ref name is not a stable identity.
   **Placement: immediately after `Next:` and *before* the `Repos:`
   ledger**, because the `Repos:` ledger is multi-row and unbounded, so a
@@ -114,8 +163,11 @@ SHA the previous round **of the same scope** reviewed.
   head is `<sha>` writes `Reviewed: <sha>`. It means precisely *"every
   commit reachable from this SHA has been through at least one review
   pass"* — nothing about verdicts, and nothing about whether findings
-  remain. A round-scope round **never** writes the field. Absent field ⇒
-  never reviewed ⇒ full-branch review.
+  remain. A round-scope round **never** writes the field, with one
+  exception: the exit round writes `Reviewed: <head>` when it approves,
+  because at exit every commit reachable from the head has had a review
+  pass — round 1 over the branch range, each fix round over its delta.
+  Absent field ⇒ never reviewed ⇒ full-branch review.
 
 ### Anchor validation
 
@@ -159,8 +211,11 @@ design.
 ### Delta round scope
 
 **Round 1 is the full pass.** It reads the anchor's range where one is
-valid (see above), the full branch diff otherwise. Round N ≥ 2 reads **the
-fix delta plus finding-adjacent files** — the files named by the prior
+valid (see above), the full branch diff otherwise. Round N ≥ 2 reads the
+range `hex review anchor --fix-round --base=<sha> --ledger <key> --call
+<n>` returns: **the fix delta**, or round 1's range read in full again once
+the delta's changed lines exceed round 1's (`adr_0028` item 7), plus
+**finding-adjacent files** — the files named by the prior
 round's actionable findings, in full, even where the delta does not touch
 them, because a fix's correctness is judged against its surroundings. Round
 1 absorbs what delta scoping cannot: **review non-determinism on unchanged
@@ -168,7 +223,9 @@ code** and **semantic conflicts** (two independently correct changes
 combining broken with zero textual overlap). **Collateral breakage through a
 shared symbol** — a fix changes a signature and breaks an *unchanged*
 caller, in neither the delta nor the adjacent set — is what the gates catch. Delta scoping shrinks the diff *in
-addition to*, never instead of, shrinking the perspective set.
+addition to*, never instead of, shrinking the perspective set. The gates are the
+exception: a fix round runs them over the call's full range (round 1's base to
+the head), so the verdict can mark a gate finding fixed.
 
 ## Convergence contract
 
@@ -185,13 +242,15 @@ target traces to a plan artifact.
   at the end of the plan's Parallelization table, with matching new
   Implementation Steps entries, `Depends on` the delivered pipelines; their
   **wave derives** as the next topological level (no explicit wave to
-  assert). Existing pipelines, steps, and IDs are never rewritten or
-  renumbered.
+  assert). A gap row may list files of a pipeline it depends on, directly or
+  through others, because it starts from that pipeline's result. Two gap rows
+  that share a file need an order between them too. Existing pipelines, steps,
+  and IDs are never rewritten or renumbered.
 - **Byte-identical when clean**: nothing unmet → the plan file is not
   touched at all and the report states "Converged".
 - **Verdict interplay**: unconverged gaps cap the review verdict at
   Needs Work — never Approve — with `Next: /hex-execute <plan path>`.
-- **Composition with fold-back (C-412)**: convergence runs **first and
+- **Composition with fold-back**: convergence runs **first and
   unconditionally**; the [spec fold-back](archive.md) phase runs **only** on
   a `Converged` result. They are mirrors on the same `C-###`/`S-###` join
   key — convergence asks *does the delivered code cover the plan's IDs* and
@@ -199,9 +258,9 @@ target traces to a plan artifact.
   what the plan delivered* and appends to the spec (spec ← plan); neither
   rewrites what the other wrote. A `Needs Work` verdict means fold-back never
   runs at all.
-- **Federation — a plan carrying a `Repo` column (C-310):** the mechanism
+- **Federation — a plan carrying a `Repo` column:** the mechanism
   above is unchanged; coverage is evaluated against the **union diff** (the
-  lead plus every distinct `Repo` value, `/hex-review`'s C-309 scope),
+  lead plus every distinct `Repo` value, `/hex-review`'s federation scope),
   satellite delivery is located via the `Hex-Plan:` commit trailer
   (`git -C <repo> log --grep`), and an appended gap row carries a `Repo` value
   like any other row. `C-`/`S-` IDs stay plan-scoped and are therefore global

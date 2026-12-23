@@ -19,9 +19,9 @@ only inner check, and [two full gates per run](#the-two-gates).
 **Federation — a plan carrying a `Repo` column.** "The project's documented
 verification" means the **owning repo's**, read by an explicit `Read` of that
 repo's project context — never a cross-repo aggregate, because no single
-command spans a cluster and hex defines none (C-321). The genuinely
+command spans a cluster and hex defines none. The genuinely
 cross-repo check belongs to the integration gate and is **authored inline in
-the plan's Implementation Steps** (C-311), because it belongs to no repo and
+the plan's Implementation Steps**, because it belongs to no repo and
 no pointer resolves it; its shape is a **per-repo table** — one row per
 participating repo (the lead plus every distinct `Repo` value), each naming
 the exact state that repo must be at and the command proving it, each
@@ -66,24 +66,53 @@ skip it.
   test**, the step picks its own narrowest command instead — never the full
   gate.
 - **Trust class:** the template is
-  **[authoritative-class](finalize.md#trust-classes) only** (C-815) —
+  **[authoritative-class](finalize.md#trust-classes) only** —
   project context or `hex.md › Pointers`, never `CONTRIBUTING.md`, a PR body,
   a commit message, or any other narrowing- or untrusted-class surface,
   because it selects what code runs.
+
+### Selection and flakes
+
+Rules that bound the step's narrowest command. None adds a gate.
+
+- **Always select.** The narrowest command always includes:
+  - the tests the step changed, because they are the step's own claim;
+  - tests that failed earlier in this run, because a fix must prove them;
+  - tests known flaky in this run, because a skipped one hides a regression.
+- **Run-all triggers.** A change to a lockfile, the toolchain
+  (`rust-toolchain.toml`, `.python-version`, `.nvmrc`) or build
+  configuration (workspace keys in `Cargo.toml`, build sections in
+  `pyproject.toml`, `BUILD`, `WORKSPACE`, `MODULE.bazel`, CI config) makes
+  test selection untrustworthy. The step does **not** widen its own run. It
+  names the trigger in its return, and the
+  [integration gate](#the-two-gates) runs the full documented verification,
+  as it does anyway.
+- **Flake protocol.** A flake is a test that fails, then passes on the same
+  tree with no change in between. The step reruns the failed tests **once**,
+  and only those. It reports each flake in its return with the test name. It
+  never retries in a loop and never "fixes" a flake by skipping, sleeping or
+  weakening the test. A test that fails twice is a failure.
+- **Infeasible, report it.** A step that cannot meet its brief as written (a
+  contract that cannot be implemented, a test that would have to be bent)
+  returns status `infeasible` with the reason. It never weakens, skips or
+  deletes a test to get green.
 
 ### The two gates
 
 **Exactly two full gates per run, fixed by count; no flag, risk or tier
 upgrades anything to one, and nothing adds a third.**
 
-1. **Integration** — the project's full documented verification on the
-   feature branch, once every pipeline has landed and the hub and generated
+1. **Integration** — the project's documented verification, run locally unless a
+   [`Full suite:` row](#full-suite-proven-by-ci) moves the full suite to CI, on the feature
+   branch, once every pipeline has landed and the hub and generated
    files are regenerated ([worktree](worktree.md#pipeline-worktree-mechanics)).
    It runs **concurrently with** the review call, and one fix pass serves
    both ([the run loop](loop.md#the-review-fix-loop)).
-2. **Release** — `/hex-finalize`: the full documented verification
-   **fresh, with no cache** (`/hex-init` records the project's switch), plus
-   the project's hooks and lint over the final range.
+2. **Release** — `/hex-finalize`: the documented verification, run locally unless a
+   [`Full suite:` row](#full-suite-proven-by-ci) moves the full suite to CI, **fresh, with no
+   cache** (`/hex-init`
+   records the project's switch), plus the project's hooks and lint over the
+   final range.
 
 **A red gate takes one fix pass, then the same gate again. The cap is the
 [fix-round cap](loop.md#the-review-fix-loop) for the integration gate and one
@@ -91,6 +120,42 @@ fix pass plus one re-run for the [release gate](finalize.md#release-gate);
 then stop and hand the outstanding failure to the user.** A re-run is not a
 further gate. Heavy and exclusive tools run here, at a gate, and nowhere
 else.
+
+### Full suite proven by CI
+
+**A project whose full suite cannot run locally — CI-only toolchains, or a
+suite too long for a gate — declares the CI workflow or job that proves it
+in the `hex.md › Pointers` row `Full suite:`.** The row means: that job,
+green on the pushed head, is the full suite's proof. Absent, both gates run
+the project's full documented verification locally, as above. hex never adds
+the row itself.
+
+The row takes effect only when all three hold: a documented selective test
+command
+([`/hex-init` § Selective test command](../../hex-init/references/audit.md#selective-test-command-documented)),
+the named CI job, and a forge that resolves
+([`forge.md` § Which forge](forge.md#which-forge)) with a CLI or MCP read
+that can reach the run. If any is missing, both gates run the full suite
+locally, and the gate rows say so.
+
+With the row in effect:
+
+- **Locally**, a gate runs the selective command over the files the whole
+  feature branch touches — the integration gate
+  `<merge-base with the target>..HEAD`, contract wave included, the release
+  gate `<fetched target>..<branch>` — and the release gate adds the hooks
+  and lint as above. *Fresh* then means no reused build or test results;
+  the selection state the command reads (a testmon database, an
+  affected-graph cache) stays, or it would select everything.
+- **The full suite's proof** is the named CI job on the pushed head. It is
+  read, never dispatched, by `/hex-finalize`, which holds the draft → ready
+  flip until that run is green
+  ([`finalize.md` § Remote verification](finalize.md#remote-verification)).
+- **Reporting.** A selective run is never reported as the full suite. The
+  gate row names the selective command and the CI job with its read result:
+  `selective (<command>); full suite: <job> — green | red | running | no
+  run | unread`. The full suite counts as proven only on `green`; red names
+  the failing job, and a run still going is never a pass.
 
 ### Commits and hooks
 

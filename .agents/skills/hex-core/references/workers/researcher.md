@@ -32,6 +32,8 @@ Explore the neighborhood around the topic, not just the literal question:
 competing options, rising alternatives, adoption signals (stars,
 downloads, backers), what is declining. Cite a URL for every claim; flag
 anything older than ~18 months for re-verification. Be opinionated.
+Put no project-private content (names, paths, code) into a search query or
+URL: the query leaves the machine.
 
 competitive-research: for each comparable tool, cover how it solves the
 problem, its feature set relative to ours, and what it deliberately does

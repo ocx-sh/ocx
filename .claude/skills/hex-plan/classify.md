@@ -2,16 +2,16 @@
 
 Signal-to-tier map for `/hex-plan` when `tier=auto`, plus the overlay
 triggers that stack on the chosen tier. The classifier reads the free-text
-target and any GitHub context (PR/issue title, body, labels), and emits a
+target and any forge context (PR/issue title, body, labels), and emits a
 tier — **only `low`, `medium`, `high`, or `xhigh`** — with zero or more overlays.
 
-The classifier **never emits `max`** — that tier is explicit only,
-`--tier=max` or a plan whose Status block says `Tier: max`
-([`protocol.md`](../hex-core/references/protocol.md#tier-grammar)). When signals
-split across adjacent tiers, or the overlay mix is unusual, mark
-**low-confidence** — that forces the meta-plan gate in
-[`SKILL.md`](SKILL.md) step 5. Never fire a mid-flow question; ambiguity is
-resolved at the single gate.
+The classifier emits no `max`: that tier is explicit only, by `--tier=max` or
+a plan whose Status block says `Tier: max`, because its cost is the point
+([`protocol.md`](../hex-core/references/protocol.md#tier-grammar)). When
+signals split across adjacent tiers, or the overlay mix is unusual, mark
+**low-confidence**, which forces the meta-plan gate in
+[`SKILL.md`](SKILL.md) step 5. Ask no mid-flow question; the single gate
+resolves ambiguity.
 
 ## Tier signal table
 
@@ -39,8 +39,7 @@ working tier.
   one `high`), or the target is terse with no discriminating cue. Flag it;
   [`SKILL.md`](SKILL.md) routes into the blocking meta-plan gate.
 
-Never manufacture a question when confident: *announce and proceed*, or *let
-the gate handle it*.
+When confident, announce and proceed; when not, the gate handles it.
 
 ## Overlay triggers
 
@@ -65,7 +64,7 @@ Project hints in the Preferences section of `.agents/memory/hex.md`
 into these suggestions before the gate
 ([spawn-selection precedence](../hex-core/references/protocol.md#spawn-selection-precedence)).
 
-## GitHub context as a classification input
+## Forge context as a classification input
 
 When `/hex-plan <N>` resolves to a PR or issue, feed the fetched context into
 the signal matcher alongside the free-text prompt:
@@ -78,16 +77,16 @@ the signal matcher alongside the free-text prompt:
 
 ## Examples
 
-1. `/hex-plan "add a --json flag to the list command"` → tier **medium**, no
+1. `/hex-plan "fix the typo in the README"` → tier **low** (one file, no
+   code), confident; the orchestrator edits inline, zero spawns.
+2. `/hex-plan "add a --json flag to the list command"` → tier **medium**, no
    overlays, confident.
-0. `/hex-plan "fix the typo in the README"` → tier **low** (one file, no
-   code), confident — the orchestrator edits inline, zero spawns.
-2. `/hex-plan "refactor the pull pipeline"` → tier **high** (cross-area counts
+3. `/hex-plan "refactor the pull pipeline"` → tier **high** (cross-area counts
    never raise past `high`), no overlays when an accepted ADR already covers
    the design; with no ADR and a new public-API one-way door → `architect=on`
    + `adversary=on`.
-3. `/hex-plan "extend the index cache"` → **low-confidence** (split between
+4. `/hex-plan "extend the index cache"` → **low-confidence** (split between
    `medium` — "extend" — and `high` — "cache-layout change"). The gate fires.
-4. `/hex-plan 143` where PR #143 carries `breaking-change` + `enhancement` →
+5. `/hex-plan 143` where PR #143 carries `breaking-change` + `enhancement` →
    tier **high**; `adversary=on` only when no accepted ADR covers the
    breaking change. Resolve at the gate if unclear.

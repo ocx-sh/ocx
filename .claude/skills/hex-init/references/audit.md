@@ -1,493 +1,327 @@
 # hex-init Audit Checklist
 
-The checklist `/hex-init` runs in Step 1, and the copy-ready blocks it
-proposes in Steps 2 and 6. Every item names what to look for, where to
-look, and what "documented" (or "resolved") actually looks like — a
-project passes an item only when the concrete bar below is met, not on a
-vague impression that "it's probably in there somewhere."
+The checklist `/hex-init` runs in Step 1, and the copy-ready blocks it proposes in Steps 2 and 6.
+Each item names what to look for, where, and what "documented" looks like. A project passes an item
+only when that concrete bar is met. Items that `hex doctor`, `hex config check` or `hex
+config resolve` decide are stubs: the call is the check, the stub keeps the fix.
 
 ## Audit items
 
 ### Verification documented?
 
-- **Look for:** a section describing how to build, test, and lint the
-  project.
-- **Where:** the project-context file(s) directly, or a doc they point to
-  (README, CONTRIBUTING.md, a docs/ page).
-- **Documented looks like:** a runnable command (or a short named set of
-  them) stated explicitly — "run `make check`" — not just "there's a test
-  suite" or a bare mention that tests exist. A command buried three links
-  deep with no pointer from project context does not count as documented.
-- **De facto discovery:** before proposing a best-practice block, scan
-  where verification actually lives undocumented — CI workflow files
-  (`.github/workflows/*`, `.gitlab-ci.yml`), `Makefile` / `Taskfile.yml` /
-  `justfile` targets, package-manifest scripts (`package.json` scripts,
-  `pyproject`/`tox`, Cargo aliases). A found command is proposed for
-  **adoption via pointer** — document what exists, don't invent a new one.
+- **Look for:** how to build, test and lint the project.
+- **Where:** the project-context file(s), or a doc they point to (README, CONTRIBUTING.md, `docs/`).
+- **Documented looks like:** a runnable command or short named set, stated explicitly ("run `make
+  check`"), reachable from project context. "There is a test suite" does not count.
+- **De facto discovery:** scan CI workflows, `Makefile` / `Taskfile.yml` / `justfile` targets and
+  package-manifest scripts. A found command is proposed for adoption via pointer; do not invent one.
 
 ### Selective test command documented?
 
-- **Look for:** a command that runs the tests a change affects, rather
-  than the whole suite — the project's own selective / affected-tests
-  entry point, named alongside the full one.
-- **Where:** project context and checked-in files only. This item performs
-  no network read.
-- **Documented looks like:** a runnable template with its placeholders —
-  `nx affected -t test --base={base}`, `pytest --testmon`, or
-  `npx jest --findRelatedTests {files}`. Not "we use Nx", and not a suite
-  name with no command behind it.
-- **De facto discovery:** `nx.json` or `turbo.json` at the repo root, a
-  `.testmondata` entry in `.gitignore`, an `affected`-shaped CI job. A
-  found command is proposed for **adoption via pointer**, never invented;
-  only what the user consents to record in project context is what hex
-  runs — see
-  [`verify.md`](../../hex-core/references/verify.md).
+- **Look for:** a command that runs the tests a change affects, named beside the full one.
+- **Where:** project context and checked-in files. No network read.
+- **Documented looks like:** a runnable template with placeholders, such as `nx affected -t test
+  --base={base}`, `pytest --testmon` or `npx jest --findRelatedTests {files}`. Not "we use Nx".
+- **De facto discovery:** `nx.json` or `turbo.json`, a `.testmondata` entry in `.gitignore`, an
+  `affected`-shaped CI job. Adopt via pointer; only what the user consents to record is what hex
+  runs ([`verify.md`](../../hex-core/references/verify.md)).
 
 ### Single-build job count recorded?
 
-- **Look for:** one build's parallel-job setting — the budget live
-  pipelines share (live pipelines × jobs per pipeline ≤ this number).
-- **Where:** build configs (`.cargo/config.toml` `jobs`, `make -j` in a
-  Makefile or task, `bazel --jobs`, `ninja -j`, `pytest -n`), and
-  `hex.md › Pointers`.
-- **Documented looks like:** a `Build jobs: <n>` row, or a number the
-  project documents. Where nothing is configured, record `unset` and
-  propose a number only with consent — never fabricate one.
-- **De facto discovery:** read the configs above; the tool's own default
-  (all cores) counts as the number only when the user confirms it.
+- **Look for:** one build's parallel-job setting, the budget live pipelines share.
+- **Where:** build configs (`.cargo/config.toml` `jobs`, `make -j`, `bazel --jobs`, `ninja -j`,
+  `pytest -n`) and `hex.md › Pointers`.
+- **Documented looks like:** a `Build jobs: <n>` row. Where nothing is configured, record `unset`;
+  propose a number only with consent. The tool's default (all cores) counts only when the user confirms.
 
 ### No worker-side build locks?
 
-- **Look for:** an instruction or script that makes a worker wait — a
-  build lock, a semaphore, a "take the heavy slot" step, a serialized
-  wrapper around the build or test command.
-- **Where:** project lessons (`hex.md › Memory`, `.agents/` lessons and
-  worker briefs such as a shared brief file), project scripts and task
-  wrappers (`flock`, lock-directory loops, `*lock*` tasks).
-- **Clean looks like:** none, or the exclusive tool runs at the
-  orchestrator's gates only. Workers never wait: a step that needs an
-  exclusive check hands it to the orchestrator and returns.
-- **Fix:** propose the exact reword or removal as a diff; write it only with
-  consent.
+- **Look for:** an instruction or script that makes a worker wait: a build lock, a semaphore, a
+  "take the heavy slot" step, a serialized wrapper around build or test.
+- **Where:** project lessons (`.agents/memory/hex-archive.md`, `.agents/` lessons, shared worker briefs), project
+  scripts and task wrappers (`flock`, lock-directory loops, `*lock*` tasks).
+- **Clean looks like:** none, or the exclusive tool runs at the orchestrator's gates only. A step that
+  needs one hands it to the orchestrator and returns.
+- **Fix:** propose the exact reword or removal as a diff; write it only with consent.
 
 ### Verify-before-commit lines carry a hex-run carve-out?
 
-- **Look for:** always-on lines in project context that tell every agent
-  to run the full verification before committing.
-- **Where:** the project-context file(s); also commit hooks (hex commits
-  with `--no-verify`).
-- **Documented looks like:** each such line states that a hex run is the
-  exception — the run's integration and release gates satisfy it. Without
-  that, the line is injected into every subagent and puts the full gate
-  back on every step.
-- **Fix:** propose the one carve-out sentence as a diff; consent-gated.
+- **Look for:** always-on lines telling every agent to run the full verification before committing;
+  commit hooks (hex commits with `--no-verify`).
+- **Documented looks like:** each such line says a hex run is the exception, because the run's
+  integration and release gates satisfy it. Without that, the line reaches every subagent and puts the
+  full gate on every step.
+- **Fix:** propose the one carve-out sentence (see the blocks below) as a diff; consent-gated.
 
 ### Scoped commands that escalate to full?
 
-- **Look for:** a selective or "affected" test command, task or script that
-  falls through to the full suite on some input — a shared crate, a
-  lockfile, a config touched.
-- **Where:** task runners and scripts behind the selective command found
-  above.
-- **Clean looks like:** the narrow command a step may use (package-level
-  test, one test file) never escalates; any escalation is confined to the
-  gates.
-- **Fix:** report it and propose naming the plain narrow command in project
-  context; consent-gated.
+- **Look for:** a selective or "affected" command that falls through to the full suite on some input
+  (a shared crate, a lockfile, a config touched). **Where:** the task runners and scripts behind the
+  selective command.
+- **Clean looks like:** the narrow command a step may use (one package, one file) never escalates;
+  escalation is confined to the gates.
+- **Fix:** report it and propose naming the plain narrow command in project context; consent-gated.
 
 ### Hub / generated file list documented?
 
-- **Look for:** files pipelines must never commit — lockfiles, baselines,
-  goldens, generated schemas, snapshots — and the minimal command that
-  regenerates each (no dependency upgrade).
-- **Where:** project context; the repo root and test trees.
-- **Documented looks like:** a `Hub files: <location>` row pointing at a
-  list with the regeneration command per entry.
-- **De facto discovery:** lockfiles (`Cargo.lock`, `uv.lock`,
-  `package-lock.json`), `*.snap`, `golden/` or `baselines/` trees, files
-  headed "generated" or "do not edit". Proposed for **adoption via
-  pointer**.
+- **Look for:** files pipelines must not commit (lockfiles, baselines, goldens, generated schemas,
+  snapshots) and the minimal command that regenerates each, with no dependency upgrade.
+- **Documented looks like:** a `Hub files: <location>` row pointing at a list with the command per entry.
+- **De facto discovery:** `Cargo.lock`, `uv.lock`, `package-lock.json`, `*.snap`, `golden/` or
+  `baselines/` trees, files headed "generated" or "do not edit". Adopt via pointer.
 
 ### Release gate no-cache switch documented?
 
-- **Look for:** the project's way to run the full verification fresh, with
-  no cache — the release gate (`/hex-finalize`) runs it that way.
-- **Where:** project context, CI config, task runners.
-- **Documented looks like:** a runnable switch or command — a clean target,
-  `--no-cache`, an env var — recorded as a `Fresh gate:` row; or an explicit
-  "no cache in this project".
+- **Look for:** the project's way to run the full verification fresh, with no cache; the release gate
+  (`/hex-finalize`) runs it that way. **Where:** project context, CI config, task runners.
+- **Documented looks like:** a runnable switch (a clean target, `--no-cache`, an env var) recorded as a
+  `Fresh gate:` row, or an explicit "no cache in this project".
+
+### Full suite proven by CI documented? (conditional)
+
+Asked only when project context, CI config or the run history shows the full suite cannot run locally
+(CI-only toolchains, a suite too long for a gate, failures by design outside CI).
+
+- **Look for:** the CI workflow or job that runs the full suite on the pushed head, plus a documented
+  [selective command](#selective-test-command-documented) to run locally in its place
+  ([`verify.md` § Full suite proven by CI](../../hex-core/references/verify.md#full-suite-proven-by-ci)).
+- **Documented looks like:** a `Full suite: <CI workflow or job>` row with the selective command beside
+  it. Absent is the default and silent: both gates run the full verification locally. Never inferred
+  from one slow run.
+
+### Forge declared? (conditional)
+
+Asked only when detection is ambiguous: the `origin` host is neither `github.com` nor `gitlab.com` and
+neither CLI is signed in for it, or the project uses a forge or self-hosted instance the CLIs cannot
+identify. **Look for:** which forge, and for a self-hosted instance its host
+([`forge.md` § Which forge](../../hex-core/references/forge.md#which-forge)). **Where:** project
+context, `git remote get-url origin`, a `Forge:` row. **Documented looks like:** a `Forge:` row
+(`github`, `gitlab` or `none`, optional host), proposed with consent, never guessed from a URL path.
 
 ### Commit and landing requirements documented?
 
-- **Look for:** whether the project requires DCO sign-off, signed commits,
-  or a commit-message convention; which suites count as release-grade; and
-  which workflows are the release gate.
-- **Where:** project context and checked-in files only. This item performs
-  **no network read** — nothing here queries a forge, and every forge read
-  in hex lives inside `/hex-finalize`, behind its gate, where it is
-  disclosed.
-- **Documented looks like:** a named requirement paired with its
-  enforcement point — "commits must carry `Signed-off-by`, enforced by the
-  `dco` check" — not "we use conventional commits, probably". A convention
-  nobody enforces and a check nobody documented are both gaps.
-- **De facto discovery:** commitlint-family configs
-  (`commitlint.config.*`, `.commitlintrc*`, `cog.toml`, `.gitlint`),
-  `CONTRIBUTING.md`, and the last ~20 non-merge commits' own dialect. A
-  found requirement is proposed for **adoption via pointer**, never
-  invented.
-- **Recommend the control that actually holds:** protection on the target
-  branch — "restrict force pushes" plus a required pull request. Say why:
-  it is enforced server-side, so it binds regardless of what any agent's
-  prompt says, which no shipped instruction text can claim. Recommend it
-  whether or not the project already documents commit requirements.
-- **Series-shape offer (conditional, consent-gated).** Only when discovery
-  finds **both** axes undocumented — the default commit count per PR
-  (squash-to-one versus a bisectable series) and which test triggers the
-  squash decision — offer to record the team's preference as prose in
-  `hex.md › Preferences`, with consent. Name the alternative in the offer:
-  without it, `/hex-finalize` ships a **minimal bisectable series** — one
-  commit per user-facing change, riders split out. A project whose
-  convention is already documented is **not** asked; that documentation
-  wins over any hint recorded here.
+- **Look for:** DCO sign-off, signed commits, a commit-message convention; which suites are
+  release-grade; which workflows are the release gate.
+- **Where:** project context and checked-in files only. No network read: every forge read in hex lives
+  inside `/hex-finalize`, behind its gate.
+- **Documented looks like:** a named requirement paired with its enforcement point ("commits must carry
+  `Signed-off-by`, enforced by the `dco` check"). A convention nobody enforces and a check nobody
+  documented are both gaps.
+- **De facto discovery:** commitlint-family configs (`commitlint.config.*`, `.commitlintrc*`,
+  `cog.toml`, `.gitlint`), `CONTRIBUTING.md`, the dialect of the last ~20 non-merge commits. Adopt via
+  pointer.
+- **Recommend the control that holds:** protection on the target branch (restrict force pushes, require
+  a pull request). It is enforced server-side, so it binds whatever any agent's prompt says. Recommend
+  it even when commit requirements are documented.
+- **Series-shape offer (conditional, consent-gated).** Only when discovery finds both axes undocumented
+  (the default commit count per PR, and which test triggers a squash), offer to record the team's
+  preference as prose in `hex.md › Preferences`. Name the alternative in the offer: without it,
+  `/hex-finalize` ships a minimal bisectable series, one commit per user-facing change with riders
+  split out. A documented convention wins and is not asked.
 
 ### Spec / plan / ADR conventions documented?
 
-- **Look for:** where specs, plans, and ADRs live, and what format or
-  template they follow.
-- **Where:** same as above.
-- **Documented looks like:** a named location plus a named format — even
-  "plain markdown, no fixed template" counts — not silence, and not "look
-  at the last one we wrote."
-- **De facto discovery:** glob for practiced-but-undocumented homes —
-  `docs/adr*`, `docs/decisions*`, `docs/plans*`, `specs/`, an existing
-  `.agents/` artifact tree. A found scheme is proposed for
-  **adoption via pointer**; the shipped hex templates are the last
-  resort, never the first proposal.
+- **Look for:** where specs, plans and ADRs live and what format or template they follow.
+- **Documented looks like:** a named location plus a named format ("plain markdown, no fixed template"
+  counts). Silence does not.
+- **De facto discovery:** `docs/adr*`, `docs/decisions*`, `docs/plans*`, `specs/`, an existing
+  `.agents/` tree. Adopt via pointer; the shipped templates are the last resort.
 
 #### Spec home documented (conditional)
 
-A **conditional** sub-check, not a standalone item — asked only when a
-plan carries an unresolved `## Spec Deltas` block (`Target: unresolved`),
-**or** the conventions entry found above names plans and ADRs but no
-specs. A project that has never planned anything is asked nothing.
+Asked only when a plan carries an unresolved `## Spec Deltas` block (`Target: unresolved`) or the
+conventions entry names plans and ADRs but no specs.
 
-- **Proposal order:** an existing practiced location first — the de facto
-  glob above, `docs/specs/`, `specs/` — else `.agents/specs/` as
-  the **last resort**, with consent.
-- **ID-marker question:** does the resolved home's contracts use the
-  default heading shape, or a project-specific marker? A non-default
-  answer is recorded as `Spec ID marker:` prose in `hex.md › Preferences`
-  (user-owned, written only by `/hex-init`, never edited by a run).
-- **Seed offer:** when the resolved home is empty, offer to copy
-  [`../assets/templates/spec.md`](../assets/templates/spec.md) to
-  `<home>/spec_<slug>.md`, **copy-only-if-absent**, with consent.
-- The mechanics this question feeds — resolution order, the ID-marker
-  convention, containment, the no-spec-home defer — are defined once in
-  [`archive.md`](../../hex-core/references/archive.md#destination-resolution);
-  this item only asks and records the answer, never restates them.
+- **Proposal order:** an existing practiced location (the glob above, `docs/specs/`, `specs/`), else
+  `.agents/specs/` as the last resort, with consent.
+- **ID-marker question:** default heading shape or a project marker? A non-default answer is `Spec ID
+  marker:` prose in `hex.md › Preferences` (user-owned; only `/hex-init` writes it).
+- **Seed offer:** when the home is empty, copy [`spec.md`](../assets/templates/spec.md) to
+  `<home>/spec_<slug>.md`, only if absent, with consent. Resolution and containment:
+  [`archive.md`](../../hex-core/references/archive.md#destination-resolution).
 
 ### Discussions home documented (conditional)
 
-A **conditional** item — asked only when a discussion artifact already
-exists, **or** the user asks for one. A project that has never discussed
-anything is asked nothing, and hex never raises the question on its own.
+Asked only when a discussion artifact exists or the user asks; hex never raises it first.
 
-- **Proposal order:** an existing practiced location first — a
-  `docs/discussions*` or `discussions/` tree the project already uses —
-  else `.agents/discussions/` as the **last resort**, with consent.
-- **Recorded as:** one `hex.md › Pointers` row —
-  ``- Discussions: `<home>` — pre-plan discussion artifacts (/hex-discuss).``
-  `<home>` is the location the user consented to, `.agents/discussions/`
-  only when the last resort was taken.
-- **Seed offer:** when the resolved home is empty, offer to copy
-  [`../assets/templates/discussion.md`](../assets/templates/discussion.md)
-  to `<home>/_template.md`, **copy-only-if-absent**, with consent. The
-  underscore prefix marks the file as never a discussion — say so in the
-  offer, so nothing scanning the home for a live one picks it up.
-- Verify-on-consumption and the re-audit apply unchanged — this item adds
-  no staleness mechanism of its own. The mechanics it feeds are defined
-  once: home resolution in
-  [`memory.md`](../../hex-core/references/memory.md#location-and-resolution),
-  containment in
-  [`archive.md`](../../hex-core/references/archive.md#destination-resolution),
-  whose **path** conditions bind every write under `<home>` — the seed
-  copy above and `/hex-discuss`'s own `<home>/<slug>.md` alike (its
-  already-exists and git-tracked conditions belong to the fold; the
-  no-symlink, no-directory clause still binds — a dangling symlink reads
-  as absent). This item only asks and records the answer, never restates
-  them.
+- **Proposal order:** an existing practiced location (`docs/discussions*`, `discussions/`), else
+  `.agents/discussions/` as the last resort, with consent.
+- **Recorded as:** ``- Discussions: `<home>` — pre-plan discussion artifacts (/hex-discuss).``
+- **Seed offer:** when the home is empty, copy [`discussion.md`](../assets/templates/discussion.md) to
+  `<home>/_template.md`, only if absent, with consent; say that the underscore marks it as never a
+  discussion, so nothing scanning for a live one picks it up.
+- Home resolution is [`memory.md`](../../hex-core/references/memory.md#location-and-resolution);
+  containment is [`archive.md`](../../hex-core/references/archive.md#destination-resolution), whose
+  path conditions bind every write under `<home>`.
 
 ### Goals home documented (conditional)
 
-A **conditional** item — asked only when a goal file already exists,
-**or** the user asks for one. A project that has never run a goal loop is
-asked nothing, and hex never raises the question on its own.
+Asked only when a goal file exists or the user asks.
 
-- **Proposal order:** an existing practiced location first — a
-  `docs/goals*` or `goals/` tree the project already uses — else
-  `.agents/goals/` as the **last resort**, with consent.
-- **Recorded as:** one `hex.md › Pointers` row —
-  ``- Goals: `<home>` — per-run goal files (/hex-loop).``
-  `<home>` is the location the user consented to, `.agents/goals/` only
-  when the last resort was taken. `/hex-loop` reads this row, never
-  writes it.
-- **No seed offer:** goal files are written only by `/hex-loop`, one per
-  run, from [`../assets/templates/goal.md`](../assets/templates/goal.md);
-  nothing is copied into the home.
-- Verify-on-consumption and the re-audit apply unchanged — this item adds
-  no staleness mechanism of its own. The mechanics it feeds are defined
-  once: home resolution in
-  [`memory.md`](../../hex-core/references/memory.md#location-and-resolution),
-  containment in
-  [`archive.md`](../../hex-core/references/archive.md#destination-resolution),
-  whose **path** conditions bind `/hex-loop`'s `<home>/<slug>.md` write.
-  This item only asks and records the answer, never restates them.
+- **Proposal order:** an existing practiced location (`docs/goals*`, `goals/`), else `.agents/goals/`
+  as the last resort, with consent.
+- **Recorded as:** ``- Goals: `<home>` — per-run goal files (/hex-loop).`` `/hex-loop` reads the row
+  and never writes it.
+- **No seed offer:** only `/hex-loop` writes goal files, one per run, from
+  [`goal.md`](../assets/templates/goal.md).
+- Resolution and containment as for the discussions home.
 
 ### Goal-loop defaults recorded? (optional)
 
-- **Look for:** a `- Goal loop:` prose hint in `hex.md › Preferences`.
-- **Where:** `.agents/memory/hex.md` only. No network read; executes
-  nothing.
-- **Documented looks like:** a `- Goal loop:` bullet whose sub-items
-  follow the grammar defined once in
-  [`hex-loop/SKILL.md`](../../hex-loop/SKILL.md#preferences-hint), or an
-  explicit note that the shipped defaults are accepted.
-- **De facto discovery:** a `hex.md › Memory` note of a hand-written goal
-  prompt — a value it repeated run after run — proposes the matching
-  `Goal loop:` sub-item for adoption as `hex.md › Preferences` prose, with
-  consent. It is prose, never a config key: `config.md`'s vocabulary gains
-  nothing here.
-- **Optional** — no candidates and no hint means the shipped defaults
-  apply and the item stays silent.
+- **Look for:** a `- Goal loop:` prose hint in `hex.md › Preferences`, following the grammar of
+  [`hex-loop/SKILL.md`](../../hex-loop/SKILL.md#preferences-hint), or an explicit note that the shipped
+  defaults are accepted.
+- **De facto discovery:** a note in `hex.md › Memory` or its archive of a hand-written goal prompt with a value it repeated
+  run after run proposes the matching sub-item as Preferences prose, with consent. Prose, not a config
+  key. Propose `issues:` only when the user asks for runs to open issues on this repo.
+- No candidate and no hint: the item stays silent.
 
 ### Rules carry architectural context?
 
-- **Look for:** rules or conventions that state module boundaries,
-  invariants, a golden path, or which paths are security-sensitive — not
-  just formatting or lint rules.
-- **Where:** project-context file(s), or a rules/ or docs/ directory they
-  point to.
-- **Documented looks like:** a rule that would change how a reviewer or
-  architect reasons about a diff (e.g. "code under `src/auth/**` is
-  security-sensitive," "never call X directly, use Y"). Style-only rules
-  (naming, formatting) don't count toward this item, however plentiful.
-- **De facto discovery:** check `CONTRIBUTING*`, `docs/`, and any
-  design/architecture docs for rules that carry weight but aren't linked
-  from project context — propose a pointer to them, not a rewrite.
+- **Look for:** rules stating module boundaries, invariants, a golden path, or security-sensitive paths,
+  not only formatting or lint.
+- **Documented looks like:** a rule that would change how a reviewer or architect reasons about a diff
+  ("code under `src/auth/**` is security-sensitive"). Style-only rules do not count.
+- **De facto discovery:** `CONTRIBUTING*`, `docs/`, design docs not linked from project context.
+  Propose a pointer, not a rewrite.
 
 ### Product context documented?
 
-- **Look for:** what the product *is*, who uses it and where it runs,
-  related repositories, spec/doc homes beyond the code, useful
-  web-research keywords, and comparable tools.
-- **Where:** the project-context file(s) directly (a short product
-  section), or a product doc — README, `docs/`, or a provisioned
-  `.agents/product.md` — reached from a one-line index entry in the
-  context file.
-- **Documented looks like:** a reader who has never seen the repo could
-  say in two sentences what the product does and for whom, and name at
-  least one comparable tool. Missing pieces are gathered from the user in
-  Step 2's wizard questions — this is the one audit item whose answers
-  usually cannot be discovered from the repo alone.
+- **Look for:** what the product is, who uses it and where it runs, related repositories, doc homes,
+  research keywords, comparable tools.
+- **Where:** a short section in the project-context file(s), or a product doc (README, `docs/`,
+  provisioned `.agents/product.md`) reached from a one-line index entry in the context file.
+- **Documented looks like:** a reader new to the repo can say in two sentences what it does and for
+  whom, and name one comparable tool. Gaps become wizard questions: this is the one item whose answers
+  usually cannot be discovered from the repo.
 
-### Constitution / governing principles pointer?
+### Constitution / governing principles pointer? (optional)
 
-- **Look for:** a governing-principles or constitution doc — a named
-  file of binding decisions that plans are checked against.
-- **Where:** the project-context file(s), or its cached location in the
-  Pointers section of `.agents/memory/hex.md`.
-- **Documented looks like:** a named file of binding principles
-  (boundaries, non-negotiables) — not a style or lint guide. **Optional**
-  — absent is fine and the gate stays off silently; see
-  [`protocol.md#constitution-gate`](../../hex-core/references/protocol.md#constitution-gate).
+A named file of binding decisions plans are checked against, in project context or cached in
+`hex.md › Pointers`. Not a style guide. Absent is fine and the gate stays off
+([`protocol.md#constitution-gate`](../../hex-core/references/protocol.md#constitution-gate)).
 
 ### Worktree path gitignored?
 
-- **Look for:** whether the path `/hex-execute` uses for parallel pipelines (`.agents/worktrees/` by default, or a project-declared
-  alternative) is excluded from version control.
-- **Where:** the ignore file (`.gitignore` or equivalent), and
-  `hex.md › Pointers` for a declared alternative path.
-- **Resolved looks like:** the exact path (with trailing slash) present in
-  the ignore file. Flag it if `.agents/` is ignored wholesale — that drops
-  the team-shared `.agents/memory/hex.md` from version control and
-  must be narrowed to `.agents/worktrees/` specifically.
+Checked by `hex doctor` (`ignore-local`). Fix offered: add the worktree path (default
+`.agents/worktrees/`, or the path `hex.md › Pointers` declares) to the ignore file, as the [hex ignore
+block](#hex-ignore-block) shows, with a diff and consent. Which hex paths git ignores is
+[`memory.md` § Version control](../../hex-core/references/memory.md#version-control).
 
 ### Retro home gitignored? (conditional)
 
-Asked only when a retro home exists (`.agents/retro/`, or the Pointers `Retro:` row), or the user asks.
+Checked by `hex doctor` (`ignore-local`), which probes `<retro home>/inbox/` only when the retro
+home exists. Fix offered: add `<home>/inbox/` to the ignore file with a diff and consent. When a retro
+home is in use, record it as one `hex.md › Pointers` row, ``- Retro: `<home>`; owner /hex-retro.``;
+`/hex-retro` reads it and never writes it.
 
-- **Look for:** the retro inbox (`<home>/inbox/`) excluded from version control.
-- **Where:** the ignore file, and `hex.md › Pointers` for a declared home.
-- **Resolved looks like:** the exact path `<home>/inbox/` (trailing slash) in the ignore file, with `<home>/ledger/` and `<home>/reports/` **not** ignored. Flag `.agents/` or `<home>/` ignored wholesale — that drops the committed ledger and reports.
-- **Recorded as:** one `hex.md › Pointers` row — ``- Retro: `<home>` — inbox (gitignored), ledger + reports (committed); owner /hex-retro.`` `/hex-retro` reads this row, never writes it.
+### Versioned hex homes not ignored?
+
+Checked by `hex doctor` (`ignore-versioned`): one `git check-ignore` probe per versioned home
+(`hex.md`'s directory, each artifact home, the retro ledger, `.agents/workers/`,
+`.agents/workflows/`), on a path that does not exist, so a rule hiding only real artifacts counts. A
+hit names its `<source>:<line>:<pattern>`. The usual source is an ignore line added to silence an
+uncommitted plan instead of leaving it uncommitted; a wholesale `.agents/` line is the same defect.
+
+- **Fix offered:** delete the matching line, or narrow it to the two local paths, with a diff and
+  consent. Never add an un-ignore (`!...`) line: it keeps one path versioned and leaves the rule in
+  place. A hit in `.git/info/exclude` or `core.excludesFile` is outside the repository: report it with
+  its source and leave the file alone.
 
 ### Cross-model adversary skill installed?
 
-- **Look for:** an installed skill's `SKILL.md` frontmatter carrying a
-  `metadata` map with a `hex-adversary-scopes` key; whether
-  `hex.md › Preferences` already names an `adversary:` skill.
-- **Where:** `grim status --format json`'s top-level `items[]` array — each
-  entry's `outputs[]` carries the installed paths (`outputs_pending[]`
-  before install) — when the project uses grim: the supported way to script
-  against install locations, because the on-disk vendor layout is not a
-  stable contract.
-  Without grim, the client's own skill install roots — for Claude Code,
-  `.claude/skills/*/SKILL.md` and `~/.claude/skills/*/SKILL.md`. This item
-  performs **no network read**, and executes nothing — frontmatter only.
-- **Documented looks like:** an explicit `adversary: <skill-name>` line
-  naming an installed skill.
-- **De facto discovery:** a marker found with **no pin** proposes
-  `adversary: <skill-name>` for **adoption via pointer**, folded into Step
-  4½'s single consent-gated diff. Never writes unasked, and never removes or
-  overwrites a user-typed pin. A marker-less skill such as `codex:rescue` is
-  untouched.
-- **Drift:** a pin naming a skill that is **not installed** is reported, not
-  repaired — the no-overwrite rule above owns that pin, so there is nothing
-  to propose. Report it, because a dangling pin makes every adversary pass
-  log a skip forever and no one sees why.
-- **Optional** — no marker found, no pin proposed, and the item stays
-  silent.
-
-### Review settings tuned?
-
-- **Look for:** whether `hex.md › Preferences` carries a `review:` block
-  ([`config.md`](../../hex-core/references/config.md#key-vocabulary)
-  `review.*`), and whether `hex.md › Memory` records a review-config
-  or checklist candidate a prior run surfaced under the
-  [upkeep step](../../hex-core/references/protocol.md#upkeep-step).
-- **Where:** `.agents/memory/hex.md` only. No network read; executes
-  nothing.
-- **Documented looks like:** a `review:` block whose values differ from the
-  shipped defaults for a stated reason, or an explicit note that the
-  defaults are accepted.
-- **De facto discovery:** a Memory entry naming a budget expiry, a residue
-  line, a round count, or a finding class that recurred — each proposes the
-  matching `review.*` key, or a project-rule line the
-  [checklist](../../hex-core/references/checklist.md#composition) will pick
-  up, for adoption, folded into Step 4½'s single consent-gated diff.
-- **Optional** — no candidates and no block means the shipped defaults
-  apply and the item stays silent.
+- **Look for:** an installed skill whose `SKILL.md` frontmatter carries a `metadata` map with a
+  `hex-adversary-scopes` key; whether `config resolve` shows an `adversary` value.
+- **Where:** `grim status --format json`'s `items[]` (each entry's `outputs[]` lists installed paths;
+  `outputs_pending[]` before install), the supported way to find install locations. Without grim, the
+  client's skill roots (Claude Code: `.claude/skills/*/SKILL.md`, `~/.claude/skills/*/SKILL.md`).
+  Frontmatter only: no network read, nothing executed.
+- **De facto discovery:** a marker with no pin proposes `adversary: <skill-name>`, folded into Step 4½'s
+  single diff. A user-typed pin is never overwritten or removed. A marker-less skill such as
+  `codex:adversarial-review` is untouched.
+- **Drift:** a pin naming a skill that is not installed is reported, not repaired: a dangling pin makes
+  every adversary pass log a skip and no one sees why.
 
 ### Agent worktrees excluded from watchers and indexers?
 
-- **Look for:** whether the path `/hex-execute` uses for parallel pipelines (`.agents/worktrees/` by default, or a project-declared
-  alternative) is excluded from IDE file watchers, project-wide search
-  indexes, and other background indexing tools — a concern distinct
-  from version control: an untracked worktree can still be watched,
-  indexed, and churned on by an editor or a search tool.
-- **Where:** editor/IDE workspace settings (e.g. `.vscode/settings.json`'s
-  `files.watcherExclude` and `search.exclude`, a JetBrains excluded-folder
-  mark), and any project-wide file-watch or search-index config the
-  project already carries.
-- **Documented looks like:** the worktree path named in at least one
-  such exclusion list, or an explicit note in project context that no
-  watcher or indexer runs against this repo. Silence, with an editor
-  known to index the repo, does not count as documented.
-- **De facto discovery:** a run creates and destroys several worktrees
-  in quick succession; an unexcluded watcher or indexer churns on that
-  traffic, burning cycles re-scanning generated build artifacts and, on
-  a platform with a low file-watch limit, exhausting it outright. Scan
-  the exclusion configs above for what the project already carries and
-  propose adding the resolved worktree path to it — **adoption via
-  pointer**, never inventing a new watcher or indexer config for a
-  project that runs none.
+- **Look for:** whether the worktree path is excluded from IDE file watchers, search indexes and other
+  background indexers. An untracked worktree can still be watched and churned on.
+- **Where:** `.vscode/settings.json` (`files.watcherExclude`, `search.exclude`), a JetBrains excluded
+  folder, any file-watch or index config the project carries.
+- **Documented looks like:** the worktree path in at least one exclusion list, or a note in project
+  context that no watcher or indexer runs here. Silence does not count when an editor is known to
+  index the repo.
+- **Fix:** propose adding the resolved path to the exclusion config the project already has; never
+  invent a watcher config for a project that runs none.
 
 ### Scratch / temp convention documented?
 
-- **Look for:** the project's own scratch/temp convention — where
-  build tools, test runners, and the project's own scripts are expected
-  to write transient files — and whether the project has opted `HOME`
-  into the per-run scratch redirect.
-- **Where:** project context, and `hex.md › Pointers`'s `Scratch:`
-  entry — the disk-backed per-run root (`TMPDIR`, `XDG_CACHE_HOME`,
-  `XDG_STATE_HOME`) a run redirects its scratch environment to by
-  default.
-- **Documented looks like:** a named scratch/temp location, or an
-  explicit "no convention, tools use their own defaults" — not silence.
-  Where the project takes the `HOME` opt-in below, one line recording
-  that consent in project context.
-- **De facto discovery:** `HOME` is deliberately **not** among the
-  three variables redirected by default, because redirecting it breaks
-  every tool that reads real credentials from it — git identity, `gh`
-  auth, registry tokens, ssh. Offer the `HOME`-redirect **opt-in**,
-  recorded as project-context prose only with consent, and name **two**
-  reasons a project might take it: a test suite **known to write to
-  `$HOME`**, and **credential exposure to a verification command the
-  project does not fully trust** — hex runs that command unattended and
-  N-way concurrent, with read access to `~/.ssh`, `~/.config/gh`, and
-  `~/.aws`. Never redirect `HOME` without that consent, and never
-  propose it as the default.
+- **Look for:** where tools and scripts write transient files, and whether the project opted `HOME`
+  into the per-run scratch redirect. **Where:** project context; the `Scratch:` row (the per-run root
+  that `TMPDIR`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` are redirected to by default).
+- **Documented looks like:** a named scratch location, or "no convention, tools use their defaults".
+  With the `HOME` opt-in, one line recording the consent.
+- **`HOME` is not redirected by default:** redirecting it breaks every tool that reads real
+  credentials from it (git identity, `gh` auth, registry tokens, ssh). Offer the opt-in, recorded as
+  project-context prose with consent, for two reasons: a suite known to write to `$HOME`, and
+  credential exposure to a verification command the project does not fully trust (hex runs it
+  unattended and N-way concurrent, with read access to `~/.ssh`, `~/.config/gh`, `~/.aws`). Do not
+  redirect `HOME` without that consent; do not propose it as the default.
 
 ### Existing `hex.md › Pointers` and index lines still resolve?
 
-- **Look for:** every pointer in the `hex.md › Pointers` section
-  (verification location, conventions location, doc/product homes, key
-  rules, worktree deviation) and every one-line index entry hex seeded
-  in the context file still points at something that exists and still
-  says what it claims.
-- **Where:** `.agents/memory/hex.md` and the project-context
-  file(s), cross-checked against the current tree.
-- **Resolved looks like:** the file or section a pointer or index line
-  names still exists and still covers what it describes. A pointer to a
-  moved or rewritten section is drift — report it, don't silently trust
-  it.
+`hex doctor` (`pointers`) checks that each pointer naming a path exists. What stays here: a pointer
+to a section (`CLAUDE.md › "Verification"`) still says what it claims, and each one-line index entry
+hex seeded in the context file still resolves. A pointer to a moved or rewritten section is drift:
+report it and re-point with consent, do not trust it silently.
+
+### hex.md holds active state only?
+
+- **Look for:** `## Memory` entries that are over by [`memory.md` § What leaves
+  Memory](../../hex-core/references/memory.md#what-leaves-memory). `hex status --json` has each plan's
+  `State`.
+- **Fix:** one move, with a diff and consent. Append those entries word for word to
+  `.agents/memory/hex-archive.md` under a dated heading, then delete them from `hex.md`. What stays:
+  open plans, open hand-offs, candidates the user has not answered, and any entry you cannot place.
+- **Merge:** branches append lessons at the same spot, so propose the `.gitattributes` line
+  `.agents/memory/hex-archive.md merge=union`. Never set it for `hex.md`: it would merge
+  `Preferences` conflicts silently.
 
 ### Federation pointers still resolve? (lead repos)
 
-- **Look for:** in a repo whose `hex.md › Pointers` carries one or more
-  `Federation:` bullets, whether each declared satellite `<path>` still
-  exists and each bullet's verification clause still points at where that
-  satellite documents verification.
-- **Where:** the lead's `.agents/memory/hex.md` `Federation:`
-  bullets, cross-checked against the current tree and each satellite's
-  project context. The `<remote>` is recorded for identity only and is
-  never fetched — nothing here reaches the network.
-- **Resolved looks like:** the `<path>` resolves to the satellite and the
-  verification clause still covers what it claims. A moved path, or a
-  verification target that no longer exists, is drift — re-detect from the
-  satellite's project context and re-point in the same run, the same
-  verify-on-consumption re-audit shape used for the Existing
-  `hex.md › Pointers` item above; never silently trust it.
+- **Look for:** in a repo whose `hex.md › Pointers` carries `Federation:` bullets, whether each
+  satellite `<path>` exists and each verification clause still points at where that satellite
+  documents verification. The `<remote>` is identity only and is never fetched.
+- **Resolved looks like:** the path resolves and the clause still covers what it claims. A moved path
+  or a missing verification target is drift: re-detect from the satellite's project context and
+  re-point in the same run.
 
 ### Federation back-pointer slugs still live?
 
-- **Look for:** in a repo whose `hex.md › Pointers` carries a
-  `Federation lead:` bullet, whether each plan slug the bullet lists still
-  names a live, unfinished plan in the lead. `/hex-init` is **exempt** from
-  the satellite halt ([`memory.md` § Location and
-  resolution](../../hex-core/references/memory.md#location-and-resolution))
-  precisely so it can run this audit and offer removal.
-- **Where:** the satellite's `.agents/memory/hex.md`
-  `Federation lead:` bullet, and the lead repo it names (resolved by the
-  bullet's own path) — check each slug against the lead's plans and their
-  Status `State`.
-- **Resolved looks like:** every listed slug names a plan that still exists
-  in the lead and has not reached State `done`. Offer removal for any slug
-  whose lead-side plan is absent or `done`; when the slug list empties,
-  delete the bullet — and the `hex.md` file too, if it held nothing else
-  (C-313). A second `Federation lead:` bullet naming a different lead is a
-  design smell — report it, never auto-merge.
+- **Look for:** in a satellite whose `hex.md › Pointers` carries a `Federation lead:` bullet, whether
+  each listed plan slug names a live, unfinished plan in the lead. `/hex-init` is exempt from the
+  satellite halt ([`memory.md` § Location and
+  resolution](../../hex-core/references/memory.md#location-and-resolution)) so it can run this audit.
+- **Where:** the bullet, and the lead repo it names; check each slug against the lead's plans and
+  their Status `State` (`hex status --json` in the lead).
+- **Resolved looks like:** every slug names a plan that exists and is not `done`. Offer removal for any
+  that is absent or `done`; when the list empties, delete the bullet, and the file too if it held
+  nothing else. A second `Federation lead:` bullet naming a different lead is a design smell: report
+  it, never merge.
 
 ### Workflow fork stamps current?
 
-- **Look for:** every file a `workflows.<skill>.<tier>` pointer names, and
-  its `Forked from … @ hex <version>` stamp.
-- **Where:** `.agents/workflows/` (the fork files) and the
-  `workflows` key in `hex.md › Preferences`.
-- **Resolved looks like:** the fork file exists, carries a stamp, and the
-  stamped hex version matches the installed one. A stamped version older
-  than installed is **drift** — report it with the [fork-drift
-  block](#workflow-fork-drift-report) below and show what changed in the
-  shipped tier file; never auto-merge or rewrite the fork. A pointer naming
-  a missing file, or a fork with no stamp, is reported the same way (the
-  run itself falls back to the shipped tier file per
-  [`config.md` § Workflows](../../hex-core/references/config.md#workflows)).
+`hex config check` covers each `workflows.<skill>.<tier>` pointer: the file exists, parses, and
+carries a `Forked from ... @ hex <version>` stamp. What stays here: compare the stamped version with
+the installed hex version (the spine cannot see it). An older stamp is drift: report it with the
+[drift block](#workflow-fork-drift-report) and show what changed in the shipped tier file. Never
+auto-merge or rewrite the fork; runs use it as-is, and fall back to the shipped file when `config
+check` fails it ([`config.md` § Workflows](../../hex-core/references/config.md#workflows)).
 
 ## Best-practice blocks
 
-Copy-ready templates `/hex-init` proposes for the gaps above. Fill the
-placeholders from what the audit actually found; never paste these
-unfilled.
+Copy-ready templates `/hex-init` proposes for the gaps above. Fill the placeholders from what the
+audit found; never paste them unfilled.
 
 ### Verification section
 
@@ -500,29 +334,28 @@ relevant.>
 
 ### Selective test command block
 
-Extends the Verification section above. The fenced line below is proposed
-only when the audit found a selective command, or the user named one.
+Extends the Verification section; proposed only when the audit found a selective command or the user
+named one.
 
 ```markdown
 Selective tests: run `<template, e.g. nx affected -t test --base={base}>`
 for the tests a change affects; `<command>` still runs the full suite.
 ```
 
-A `hex.md › Pointers` row records where it is documented, in this grammar:
+A `hex.md › Pointers` row records where it is documented:
 
 ``- Selective tests: `<location>` — where the selective test command is documented.``
 
 ### Run-cost rows
 
-Three more `hex.md › Pointers` rows, proposed from the run-cost items above
-and written only with consent:
+Four `hex.md › Pointers` rows, proposed from the run-cost items above and written only with consent:
 
 ``- Build jobs: `<n>` — one build's parallel jobs; live pipelines × jobs per pipeline stay within it.``
 ``- Hub files: `<location>` — lockfiles, baselines, goldens, with regeneration commands; pipelines never commit them.``
 ``- Fresh gate: `<command or switch>` — the no-cache full verification the release gate runs.``
+``- Full suite: `<CI workflow or job>` — proves the full suite on the pushed head; the gates run the selective command locally.`` (only when the full suite cannot run locally)
 
-When a verify-before-commit line has no carve-out, the proposed sentence
-for project context is:
+When a verify-before-commit line has no carve-out, the sentence for project context is:
 
 ```markdown
 In a hex run (a /hex-execute pipeline or step), the run's integration and
@@ -547,9 +380,8 @@ release gates satisfy "verify before commit"; commits use `--no-verify`.
 
 ### Product doc (provisioned)
 
-A standalone product doc, written to a de-facto home when one exists
-(`README`, `docs/`) or to a provisioned `.agents/product.md` — no hex
-markers; it is ordinary project documentation.
+A standalone product doc, written to a de facto home when one exists (`README`, `docs/`) or to a
+provisioned `.agents/product.md`. No hex markers: it is ordinary project documentation.
 
 ```markdown
 # Product
@@ -563,27 +395,32 @@ markers; it is ordinary project documentation.
 
 ### Product index line (context file)
 
-One line in the project-context file so every agent discovers the doc
-ambiently; `hex.md › Pointers` records the same location.
+One line in the project-context file so every agent finds the doc; `hex.md › Pointers` records the same
+location.
 
 ```markdown
 Product overview: `<path/to/product-doc>` — what it is, who uses it,
 comparable tools.
 ```
 
-Short facts may instead live directly as a `## Product` section in the
-context file when there is too little to warrant a separate doc
+Short facts may instead live as a `## Product` section in the context file
 ([`memory.md`](../../hex-core/references/memory.md#destination-of-knowledge)).
 
-### Worktree gitignore line
+### hex ignore block
 
 ```gitignore
+# hex: only these two paths stay local (the defaults; a moved worktree path
+# or retro home changes the lines). Everything else hex writes is versioned.
+# Never add a line here to keep an artifact out of a change: leave it
+# uncommitted.
 .agents/worktrees/
+.agents/retro/inbox/
 ```
 
-Never `.agents/` wholesale — `.agents/memory/hex.md` is team-shared
-memory and belongs in version control; only the transient worktree
-checkouts are ignored.
+Proposed by the worktree and retro items; with a declared worktree path or retro home, the lines name
+those. Never `.agents/` wholesale and never one artifact home
+([`memory.md` § Version control](../../hex-core/references/memory.md#version-control) has the full
+table). The comment ships with the lines because it sits where the next edit happens.
 
 ### Discovery note block
 
@@ -596,10 +433,8 @@ Commands: `/hex-init`, `/hex-discuss`, `/hex-loop`, `/hex-plan`, `/hex-execute`,
 
 ### Workflow fork drift report
 
-Emitted by the re-audit for a fork whose stamped version differs from the
-installed hex version (or whose file is missing / unstamped). It points at
-what changed upstream and never applies a patch — hex never auto-merges a
-fork.
+Emitted by the re-audit for a fork whose stamped version differs from the installed hex version. It
+points at what changed upstream and applies no patch.
 
 ```
 Workflow drift: .agents/workflows/<skill>-<tier>.md

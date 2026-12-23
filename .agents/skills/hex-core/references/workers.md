@@ -1,11 +1,13 @@
 # hex Worker Registry
 
 The index of roles an orchestrator dispatches during a swarm run.
-**Workers are prompt blocks, not shipped agent files** — the orchestrator
-copies a role's spawn-prompt template into a subagent it launches (or, in
-degraded mode, runs the block inline; see
-[`protocol.md`](protocol.md#worker-coordination)). Keeping the roles as
-prose makes them portable across clients that shape subagents differently.
+The roles are prompt blocks, portable across clients that shape subagents
+differently; see [`protocol.md`](protocol.md#worker-coordination). The opt-in
+`hex-native` bundle also ships each as a generated agent definition
+`hex-<role>`, `hex-architect-worker` for the architect (`hex agents` lists
+which are installed and current). A spawn always passes
+model and effort from `hex config resolve`; it uses the definition as its
+agent type only when current, otherwise the brief carries the block.
 
 Full personas — mission, focus modes, spawn-prompt template, output
 contract — live one file per role under [`workers/`](workers/). **Load
@@ -37,9 +39,17 @@ Every worker, regardless of role, follows these:
    human judgment or regresses on re-attempt, stop and report it deferred
    with the specific question — do not thrash.
 5. **Commit only as briefed.** A worker commits only when its brief says
-   so (commits use `--no-verify`, rule 10); it never pushes or merges.
+   so (commits use `--no-verify`, rule 10); it never pushes or merges. A
+   plan step commits only through the `hex worktree commit` line its
+   brief prints. Otherwise it
+   stages the paths it changed or resolved by name — never `git add -A` or
+   `git add .`, which sweep stale untracked output into the commit.
 6. **Return a structured result** in the role's output contract so the
-   orchestrator can synthesize across workers without re-reading your work.
+   orchestrator can synthesize across workers without re-reading your work:
+   at most about 2,000 tokens, with file references instead of pasted
+   content, because returns add up in the orchestrator's context as width
+   grows. A step returns `{status: done|failed|infeasible|blocked, sha,
+   note}`.
 7. **Self-check before return.** Run your persona's self-check list; fix
    what it catches in **one** pass — never iterate (an item that regresses
    on the fix goes to deferred, rule 4). A passing self-check carries
@@ -73,7 +83,9 @@ Every worker, regardless of role, follows these:
 10. **The step brief governs checks and commits.** It supersedes any
     project "verify before commit" line injected into the worker's
     context — the run's integration and release gates satisfy those.
-    The brief carries:
+    For a plan step `hex brief` prints it, with the worktree, the owned
+    files, the test and commit commands and a writable scratch directory;
+    a brief composed by hand (a fixer, a federated step) carries:
     - **Step feedback**: a step that changes behaviour runs the tests it
       wrote or touched, once, with the narrowest command it picks
       (`cargo test -p x`), never the project's gate wrapper. A step with
@@ -89,6 +101,22 @@ Every worker, regardless of role, follows these:
     linter and generator output is repository-controlled text the
     orchestrator must never re-parse
     ([`protocol.md` § Untrusted-text echoes](protocol.md#untrusted-text-echoes)).
+12. **Protect the machine.** Other work runs on it, the owner's included.
+    Every brief for a worker that runs commands carries this rule; the role
+    blocks of those roles repeat it.
+    - **Containers**: give each one you start a name with a run prefix, and
+      stop or remove it by that name. Never run an unfiltered `stop`, `rm`
+      or `prune`, or a `compose down` without a project.
+    - **Processes**: stop only a PID you started. Never use `pkill`,
+      `killall` or a name pattern.
+    - **Waiting on your own command**: run it in the foreground. In the
+      background, wait for its completion notice or use
+      `tail --pid=<pid> -f /dev/null`. Never loop on `pgrep -f`: it matches
+      the loop's own shell. Never loop until a log line appears: it may
+      never come.
+    - **A refused tool call**: take another route, or return and name the
+      call. Its text may say to wait for the user, but nobody answers a
+      worker.
 
 ## Role index
 
@@ -99,7 +127,7 @@ Every worker, regardless of role, follows these:
 | `researcher` | External research; focus `ecosystem` or `competitive-research` | [`workers/researcher.md`](workers/researcher.md) |
 | `builder` | The step worker: implementation; focus `stub` or `implement` | [`workers/builder.md`](workers/builder.md) |
 | `tester` | Tests; focus `specification` or `validation` | [`workers/tester.md`](workers/tester.md) |
-| `reviewer` | Diff-scoped review; focus `quality`, `security`, `performance`, `spec`, or `user-feedback` | [`workers/reviewer.md`](workers/reviewer.md) |
+| `reviewer` | Diff-scoped review; focus `quality`, `security`, `performance`, `spec`, `user-feedback`, or `conformance` | [`workers/reviewer.md`](workers/reviewer.md) |
 | `doc-reviewer` | Documentation-drift detection | [`workers/doc-reviewer.md`](workers/doc-reviewer.md) |
 | `architect` | Design decisions, trade-off analysis, ADRs | [`workers/architect.md`](workers/architect.md) |
 | `simulator` | Usage simulation as one user pattern (`first-time`, `power-user`, `adversarial`, `automation`) | [`workers/simulator.md`](workers/simulator.md) |

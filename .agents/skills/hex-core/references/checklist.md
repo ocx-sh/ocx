@@ -5,7 +5,7 @@ A topic file of the hex swarm protocol; the spine is
 
 ## The shipped checklist
 
-**The single home for review criteria** (`adr_0016` C-989). Every review
+**The single home for review criteria** (`adr_0016`). Every review
 brief that carries a checklist inlines sections from this file; a reviewer
 never opens it — the load map gives a `reviewer` spawn `severity.md` and
 nothing else ([`protocol.md`](protocol.md)'s load map),
@@ -25,6 +25,7 @@ Which sections a brief carries is decided once, here, by seat:
 |---|---|
 | inline (a tier-`low` orchestrator reviewing its own edit) | `spec` + `quality`, answered by the orchestrator itself before it commits |
 | a `/hex-review` panel seat | the section of its own focus; `user-feedback` when that seat fires |
+| the hex seat (`conformance`, finder path) | the `spec` section, plus the project's own rules below |
 
 Two rules sit on top of the table:
 
@@ -55,6 +56,9 @@ Two rules sit on top of the table:
   types — verify by diffing the excerpt's surface list against the stubs.
 - A partial delivery says so: a TODO, a stub body, a skipped test, or a
   deferred branch is a finding, never a note.
+- No work rests on an open decision — verify that nothing in the diff builds
+  on a choice the excerpt leaves open; work resting on an open decision is a
+  finding.
 
 ## quality
 
@@ -125,6 +129,9 @@ Two rules sit on top of the table:
 - A one-way-door change — schema, wire format, public API, storage
   layout — is named in the excerpt and has a migration or compatibility
   story; verify by reading the excerpt's reversibility note.
+- A commit carrying `Hex-Assumes: <id>` rests on a decision the human may
+  still reverse — verify with `hex queue ledger <id>` that its diff matches the
+  record's `blocks`, and that a one-way door it touched is parked.
 - A shared symbol the diff changes has every caller in the diff or
   unaffected — verify by grep for the symbol across the tree.
 

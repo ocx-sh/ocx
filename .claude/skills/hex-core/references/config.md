@@ -1,500 +1,182 @@
 # hex config vocabulary
 
-The single definition site for the `hex.md › Preferences` config block —
-its keys, their effects, and the ten rules that resolve them. Roles are in
-[`workers.md`](workers.md); model classes in [`models.md`](models.md); the
-memory file in [`memory.md`](memory.md); spawn precedence and the
-concurrency cap in [`protocol.md`](protocol.md).
+The single definition site for the `hex.md › Preferences` config block: its keys, effects, merge
+rules and the workflow-fork file format. Roles are in [`workers.md`](workers.md); model classes in
+[`models.md`](models.md); spawn precedence and the cap in [`protocol.md`](protocol.md). Read this
+file only when `hex.md › Preferences` contains a fenced `yaml` block.
 
-**Conditional-load.** Read this file **only** when `hex.md › Preferences`
-contains a fenced `yaml` block (C-203). An unconfigured project has no block
-— shipped defaults apply and nothing here is consulted, so a default run
-pays zero context for it.
-
-**No parser reads the block.** The yaml is a *convention an orchestrator
-reads*, not a schema — sections are conventions, not schema
-([`memory.md`](memory.md)). Every rule below is one an LLM applies while
-reading a small file; a missing, misspelled, or malformed key degrades
-gracefully ([merge rules](#merge-rules) 8–10), never aborts a run.
+`hex config resolve --json` reads the block ([§ Calling the
+spine](protocol.md#calling-the-spine)). It returns each key's value with its source
+(`default`, `block`, `clamped`, `legacy`) and line, `warnings` (the `Error:`/`Fix:` text and a check
+id), and `announcements` (tier shift, model rename, clamps) that the gate prints verbatim. `hex
+config check --json` lists what a hand edit must fix. A bad key degrades to its default; a run
+never aborts.
 
 ## Carrier and placement
 
-One fenced `yaml` block, the **first content** under `## Preferences` in
-`.agents/memory/hex.md`. Prose bullets continue below the block and
-still carry nuance the keys cannot ("security review means the
-token-exchange path, not the CRUD handlers"). A missing file, section, or
-block is **normal** — shipped defaults apply and skills suggest `/hex-init`
-([`memory.md`](memory.md)). The block is written **only by `/hex-init` with
-consent**; orchestrators read it and never edit it. Not frontmatter:
-`hex.md` has three sections with three owners, and frontmatter would hoist
-user-owned config above the skill-managed sections. (C-202)
+One fenced `yaml` block opens `## Preferences` in `.agents/memory/hex.md`; prose bullets follow. A
+missing file, section or block is normal: skills suggest `/hex-init`, the only writer of the block
+(with consent); orchestrators and the spine read it.
 
 ## Key vocabulary
 
-**Versions; only v1 froze at first release.**
+The block's first comment, `# hex config, vocabulary vN`, states the version it was written against;
+the reader implements v7. `workflows` is v2; the other top-level keys are v1.
+v4: the `<tier>` segment is `low | medium | high | xhigh | max`; `adversary` may be a list. A block
+written at v3 or lower is read with every tier segment one step up (`low` to `medium` ... `high` to
+`xhigh`), announced once and not rewritten (the block is user-owned). v5: the `models.*` leaves are
+the four classes. A block written at v4 or lower reads `models.fast-balanced` as `standard` and
+`models.deep-reasoning` as `deep`, announced once and not rewritten. `review` and `limits.heavy` are
+gone: unknown keys. v6 adds `finder` (`adr_0028`). v7 adds `one-way-doors` (`adr_0032`). Old keys are never renamed.
 
-- **v1 — the six Tier A keys** (`models`, `adversary`, `limits`,
-  `perspectives`, `research-axes`, `tiers`). Ships in Wave 2 and **freezes
-  at the first `grim release`**: renaming a frozen key is a silent no-op in
-  every consumer `hex.md`.
-- **v2 — v1 plus `workflows`**, whose file format is defined in
-  [§ Workflows](#workflows) below. A **v1 reader** — one whose merge rule 8
-  enumeration predates `workflows` — treats it as an unknown key (merge rule 8
-  — warn once, ignore, continue), which is correct because that reader has no
-  dispatch interception to run. `workflows` ships in Wave 3 and freezes at the
-  release after. (C-223)
-- **v4 — v2 under the five-value tier segment** (`adr_0017` C-997): the
-  `<tier>` segment of `tiers.<skill>.<tier>` and `workflows.<skill>.<tier>`
-  is `low | medium | high | xhigh | max`, and `adversary` also accepts a
-  list. A block whose comment says `v3` or lower is read with every tier
-  segment shifted one step up (`low` → `medium`, `medium` → `high`, `high` →
-  `xhigh`), announced once at the gate, never rewritten
-  ([`protocol.md` § Tier grammar](protocol.md#tier-grammar)).
-- **v5 — v4 under the four model classes** ([`models.md`](models.md)): the
-  `models.*` leaves are `light`, `standard`, `standard-high`, `deep`, and the
-  per-join-level `review` key and `limits.heavy` are gone. A block whose
-  comment says `v4` or lower is read with `models.fast-balanced` as
-  `models.standard` and `models.deep-reasoning` as `models.deep`, announced
-  once at the gate, never rewritten. A leftover `review` or `limits.heavy`
-  is an unknown key (merge rule 8).
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `models.light`, `.standard`, `.standard-high`, `.deep` | string (literal model) | unset: shipped class prose | Instantiates the class for this harness ([`models.md`](models.md)). `deep` is never an orchestrator-class model. |
+| `models.overrides` | map `role[:focus]` to class | `{}` | Per-role class override at every tier. Escalation above the shipped cell is the orchestrator's, on repeated failure ([`models.md`](models.md)). |
+| `adversary` | skill name, list of names, or `none` | unset: the adversary contract's per-tier default | Names the cross-model adversary ([`adversary.md`](adversary.md#adversary-contract)). A list launches every entry at tier `max`; below `max` its order is the fallback order: the first available entry runs. It must be read-only: a write-capable delegate such as `codex:rescue` is not an adversary. The documented example is `nox-review`; without nox installed, the read-only `codex:adversarial-review` stands in. |
+| `finder` | map `skill`, `high`, `xhigh` | unset: no finder, the panel runs | Names the client's review skill as the finder of a review call ([`loop.md`](loop.md#review-calls)). `skill` is its name (Claude Code's `code-review`, as an example); `high` is the argument string for tiers `medium` and `high` (`high --max-findings all`); `xhigh` for `xhigh` and `max` (`xhigh --max-findings all`). `/hex-init` offers the line when it detects a usable finder. |
+| `one-way-doors` | list of repository globs | `[]` | Public interfaces, wire formats and schemas a goal loop's decision queue classes as one-way doors. It only adds rules; `hex goal start` snapshots the set, so a mid-run edit changes nothing ([`queue.md`](queue.md#classes)). |
+| `limits.max-workers` | `auto` or int >= 1 | `auto` | A concurrency ceiling, not a panel size. `hex width` resolves `auto` from the machine and the work; an integer is its preference bound. No clamp ([`protocol.md`](protocol.md#worker-coordination)). |
+| `limits.loop-rounds` | int >= 1 | 2 | Ceiling on `--loop-rounds`. Never raises the loop's cap ([`loop.md`](loop.md#the-review-fix-loop)); a larger value clamps to it. |
+| `limits.artifact-loop-rounds` | int >= 1 | 1 | Plan and ADR loop rounds. No ceiling: the one limit a value raises ([`loop.md`](loop.md#the-review-fix-loop)). |
+| `limits.adversary-timeout` | int minutes >= 1 | 5 | Stall window for a pollable background adversary call, and only that ([`adversary.md`](adversary.md#adversary-contract)). A larger value clamps to 5. |
+| `perspectives.always` | list of rule objects | `[]` | Adds a seat to the review and artifact panels ([§ Perspectives](#perspectives)). |
+| `perspectives.never` | list of `role[:focus]` | `[]` | Removes a perspective from the resolved panel, applied last. Rules 4 and 5 limit it. |
+| `perspectives.security-sensitive-paths` | the literal `none` | unset | Attestation that the project has no security-sensitive path. Required to suppress the security reviewer (rule 5). |
+| `research-axes` | list of strings | `[]` | Pre-seeds the candidate axes of `/hex-architect` and `/hex-plan`; never auto-selects. |
+| `tiers.<skill>.<tier>.inherits` | `low\|medium\|high\|xhigh\|max` | unset | Starts this project's tier from that shipped baseline ([§ tiers](#tiers)). |
+| `tiers.<skill>.<tier>.counts` | map `<Phase>.<role[:focus]>` to int >= 0 | `{}` | Spawn count for a role in a phase, against the resolved baseline. `0` removes it. |
+| `tiers.<skill>.<tier>.overlays` | map axis to value | `{}` | Per-project default for an overlay axis (`review: full`), below a user flag. |
+| `workflows.<skill>.<tier>` | path to a markdown file | unset | Dispatch reads this fork instead of the shipped `tier-<tier>.md`. |
 
-The block's opening `# hex config, vocabulary vN` comment states the version
-the file was **written** against; merge rule 8's key enumeration lists the
-version the **reader** implements.
-
-| Key | v1 | Type | Default | Effect |
-|---|:--:|---|---|---|
-| `models.light` | ✅ | string (literal model name) | unset → shipped class prose | Instantiates the class for this harness ([`models.md`](models.md)). |
-| `models.standard` | ✅ | string | unset | As above. |
-| `models.standard-high` | ✅ | string | unset → `models.standard` at high effort | As above. |
-| `models.deep` | ✅ | string | unset | As above. Never an orchestrator-class model (`adr_0001` C-002). |
-| `models.overrides` | ✅ | map `role[:focus]` → capability class | `{}` | Per-role class override at every tier. Escalation above the shipped cell is the orchestrator's alone, on repeated failure ([`models.md`](models.md)). |
-| `adversary` | ✅ | string skill name, a list of skill names (v4 — every entry launches at tier `max`, the first entry only below it, `adr_0017` C-995), or `none` | unset → adversary contract's per-tier default | Names the cross-model adversary skill ([`adversary.md`](adversary.md#adversary-contract)). |
-| `limits.max-workers` | ✅ | int ≥ 1 | 8 | **A concurrency ceiling, never a floor and never a panel size.** Its enforcement (effective cap `min(8, max-workers)`, batch-never-drop-baseline) is C-201, defined in [`protocol.md` § Worker coordination](protocol.md#worker-coordination); its ceiling is that section's 8 ([merge rule 9](#merge-rules)). This file adds only the phase ceiling that bounds preference-added spawns ([merge rule 6](#merge-rules)). |
-| `limits.loop-rounds` | ✅ | int ≥ 1 | the loop's cap ([`loop.md`](loop.md#the-review-fix-loop)) | Ceiling on `--loop-rounds`. Never raises the loop's cap; its own ceiling is that cap ([merge rule 9](#merge-rules)). |
-| `limits.artifact-loop-rounds` | ✅ | int ≥ 1 | 1 | Plan/ADR-scope loop rounds. Opt-in only; `1` is shipped behaviour. **No ceiling** — the one limit a value raises, honoured as written ([`loop.md`](loop.md#the-review-fix-loop)'s explicit re-enable). |
-| `limits.adversary-timeout` | ✅ | int minutes ≥ 1 | 5 — the mode-(b) stall window | **The stall window for a pollable background adversary call, and only that.** The key name is frozen; [`adversary.md` § Adversary contract](adversary.md#adversary-contract) owns the observation modes, which call this key governs and which it does not, how a mode resolves and the enforcement — beyond the default this table's `Default` column carries, this row restates none of it. Its ceiling is that default ([merge rule 9](#merge-rules)). |
-| `perspectives.always` | ✅ | list of rule objects | `[]` | Adds a perspective: a seat in `/hex-review`'s panel and in `/hex-plan`'s and `/hex-architect`'s artifact panels, carrying its checklist section ([`checklist.md`](checklist.md#composition)). See [Perspectives](#perspectives). |
-| `perspectives.never` | ✅ | list of `role[:focus]` | `[]` | Removes a perspective from the resolved panel. Applied last. `reviewer:security` additionally requires the attestation below (merge rule 5). |
-| `perspectives.security-sensitive-paths` | ✅ | the literal `none`, or unset | unset | **Attestation, required to suppress the security reviewer.** `none` asserts this project has no security-sensitive path. Any other value, or absence, makes `never: [reviewer:security]` fail closed (merge rule 5). |
-| `research-axes` | ✅ | list of strings | `[]` | Pre-seeds hex-architect's and hex-plan's candidate axis list; never auto-selects. |
-| `tiers.<skill>.<tier>.inherits` | ✅ | one of `low\|medium\|high\|xhigh\|max` | unset | This project's `<tier>` starts from the shipped `<inherits>` baseline instead of its own. Resolved **first** ([tiers](#tiers)). |
-| `tiers.<skill>.<tier>.counts` | ✅ | map `<Phase>.<role[:focus]>` → int ≥ 0 | `{}` | Sets the spawn count for that role in that phase, against the resolved `inherits` baseline. `0` removes the spawn. `<Phase>` is a [phase identifier](#phase-identifiers). |
-| `tiers.<skill>.<tier>.overlays` | ✅ | map axis → value | `{}` | Per-project default for an overlay axis (e.g. `review: full`), below a user flag in precedence. Applied last within `tiers`. |
-| `workflows.<skill>.<tier>` | **v2** | path to a markdown file | unset | Dispatch reads this file instead of the shipped `tier-<tier>.md`. File format: [§ Workflows](#workflows). A v1 reader warns and ignores it (merge rule 8). |
-
-Literal model names appear **only** as `models.*` values a user sets — never
-as a hardcoded default anywhere in this file or a shipped one; the currency
-elsewhere is the capability classes `light` / `standard` / `standard-high` /
-`deep` ([`models.md`](models.md)).
-
-## Dotted keys
-
-**Nested and flat spellings are one key (C-222).** `tiers: {hex-plan:
-{medium: …}}` and `tiers: {hex-plan.medium: …}` denote the same leaf path; a
-reader normalizes every dotted segment to the nested form **before** any
-merge rule runs, so `models.overrides` written flat and nested merge as one
-map (merge rule 2).
-
-- **Duplicate leaf** — normalization producing two declarations of the same
-  leaf with different values: the **later declaration in block order wins**,
-  and the collision prints `Error: duplicate key
-  'tiers.hex-plan.medium.counts' declared as both nested and flat. Fix: keep
-  one spelling; the later one (line N) was used.`
-- **Type conflict** — a flat scalar colliding with a nested *map* (e.g.
-  `tiers.hex-plan.medium` scalar while `tiers: {hex-plan: {medium: {counts:
-  …}}}` exists) falls to merge rule 9: the scalar is dropped, the map kept,
-  warned. Never a silent merge of two shapes.
-
-The `<skill>` segment is `hex-plan` / `hex-review` / `hex-architect`; the `<tier>` segment is `low` / `medium` / `high` / `xhigh` / `max` (never
-`auto` — `auto` is a classifier input, not a tier).
+`<skill>` is `hex-plan`, `hex-review` or `hex-architect`; `<tier>` is not `auto`, a classifier
+input. A literal model name appears only as a `models.*` value a user sets. Nested and flat
+spellings (`tiers: {hex-plan: {medium: ...}}`, `tiers: {hex-plan.medium: ...}`) are one key.
 
 ## Perspectives
 
-**`perspectives.always` rule object** (C-205).
+A `perspectives.always` rule object:
 
 | Field | Type | Default | Effect |
 |---|---|---|---|
-| `role` | `role[:focus]`, required | — | A shipped role ([`workers.md`](workers.md)) or a project-local persona (`.agents/workers/<role>.md`). **This is the persona→panel wiring** — naming a project persona here is how it enters a launch list. |
-| `when` | path glob (below) | unset = every run | Rule fires only when at least one path in the run's **target file set** matches. |
+| `role` | `role[:focus]`, required | none | A shipped role ([`workers.md`](workers.md)) or a project persona (`.agents/workers/<role>.md`). Naming a persona here is how it enters a launch list. |
+| `when` | path glob | unset: every run | Fires only when a path in the run's target file set matches. |
 | `skills` | list of skill names | all three panel skills | Limits the rule's scope. |
-| `phase` | [phase identifier](#phase-identifiers) | the skill's review phase | Which phase the spawn joins. |
+| `phase` | [phase identifier](#phase-identifiers) | the skill's review phase | The phase the spawn joins. |
 
-**Glob semantics (C-217).** Not a regex and not a shell expansion; the
-gitignore-style subset every hex harness already reads:
+Glob syntax (`config check` validates it; you apply it): repository-relative, `/`-separated, no
+leading `/` or `./`. `?` is one character within a segment; `*` stays within a segment; `**` matches
+zero or more whole segments (`a/**/b` matches `a/b`); `{x,y}` is alternation; `[a-z]` a class. No
+wildcard matches that exact path; a trailing `/` or `/**`, or a bare directory, matches the subtree.
+Case-sensitive; dotfiles are ordinary; a symlink matches by its own path. `!`, `..`, an absolute
+path and an unterminated class are invalid.
 
-- Paths are **repository-relative**, `/`-separated, no leading `/` or `./`.
-  The root is the run's git worktree root.
-- `?` matches one character within a segment. `*` matches zero or more within
-  one segment and **never crosses `/`**. `**` matches zero or more whole
-  segments, including none (`a/**/b` matches `a/b`). `{x,y}` is alternation,
-  `[abc]` / `[a-z]` character classes.
-- No-wildcard pattern matches that exact path. A pattern ending in `/` or
-  `/**` matches the whole subtree. A bare directory (`src/ui`) reads as
-  `src/ui/**`.
-- **Case-sensitive**; dotfiles are ordinary (`*`/`**` match a leading `.`);
-  **symlinks match by their own path, never their target's**.
-- Anything else — an unterminated class, a `!` negation, a `..` segment, an
-  absolute path — is unparseable and falls to merge rule 9 (ignore that
-  rule, warn, continue).
-
-**Target file set, per skill.** `when:` needs a path set:
-
-| Skill | Target file set |
-|---|---|
-| `hex-review` | Every path added, modified or deleted in the diff. A **rename contributes both** old and new path; a deletion contributes its path. |
-| `hex-plan` | The file lists named by the input issue/PR/task, plus every path Discover read, plus every path named in a drafted pipeline. |
-| `hex-architect` | Every path named in the decision input plus every path Discover read. |
-
-An **empty target file set** (a green-field plan naming no files) makes every
-`when:`-carrying rule not fire; a rule with no `when:` is unaffected. Normal
-outcome, not a warning.
+The orchestrator computes the **target file set** for `when`: for `hex-review`, every path added,
+modified or deleted in the diff (a rename contributes both paths); for `hex-plan`, the files the
+input names, every path Discover read and every path a drafted pipeline names; for `hex-architect`,
+the paths the decision input names plus every path Discover read. An empty set makes every rule with
+a `when` not fire; that is normal, not a warning.
 
 ## tiers
 
-`inherits`, `counts` and `overlays` may all appear in one
-`tiers.<skill>.<tier>` block; their order is **fixed and total** (C-219):
-
-1. **`inherits` first.** The layer-1 baseline for `<skill>.<tier>` becomes
-   the *shipped* `<skill>.<inherits>` tier file **in full** — its phase set,
-   phase identifiers, roles, counts and overlay defaults. The declaring
-   tier's own shipped file contributes nothing; a replacement, not a merge.
-   `hex-review.high: {inherits: medium}` resolves to
-   `hex-review/tier-medium.md`'s baseline; high's shipped phases are not
-   consulted.
-2. **`counts` second, against the result of step 1** — never the declaring
-   tier's own shipped file. Under `inherits: medium`, `counts` keys are
-   validated against *medium's* phase identifiers and deltas computed against
-   *medium's* baseline; a phase existing only in `high` is an unknown phase
-   (merge rule 9). This is why the order is stated: the two readings differ
-   in which keys are valid and what delta is announced.
-3. **`overlays` third**, applied to the result of steps 1–2, still below any
-   user flag in precedence.
-4. Then the panel resolution of [merge rule 3](#merge-rules) (`baseline ∪
-   always(matching) − never`), then merge rule 6's phase ceiling.
-
-**`inherits` is not transitive and never chains.** It may name only a
-*shipped* tier, and that tier's own project redefinition (if the same
-`hex.md` also declares it) is **not** applied to the inheriting tier — a
-redefinition is always one sentence: "high here = shipped medium, plus these
-deltas." `inherits` naming the declaring tier itself, or a value outside
-`low|medium|high|xhigh|max`, is malformed (merge rule 9): ignored, warned, shipped
-baseline stands. Tier *vocabulary* stays `low|medium|high|xhigh|max` + `auto`; only
-tier *content* is redefinable (C-206).
+`inherits`, `counts` and `overlays` may share one `tiers.<skill>.<tier>` block, applied in this
+order: `inherits` first (the baseline becomes the shipped `<skill>.<inherits>` tier file in full;
+the declaring tier's own file contributes nothing), `counts` second (validated and applied against
+that result), `overlays` third (still below any user flag). Then the panel of [rule 3](#merge-rules)
+and rule 6's phase ceiling. `inherits` names only a shipped tier and never chains; naming the
+declaring tier or a non-tier value is malformed.
 
 ## Phase identifiers
 
-`tiers.*.counts` keys and `perspectives.always[].phase` both name a phase, so
-"what is a valid phase name" is answerable from the files already open
-(C-220):
-
-> **A phase identifier is the text of a tier file's `## Phase N:` heading,
-> taken after the colon and cut at the first `(` or ` — `, then trimmed.**
-> The identifier set for a `<skill>.<tier>` pair is exactly that tier file's
-> heading identifiers, in file order.
-
-`## Phase 3: Classify — skipped` → `Classify`.
-`## Phase 5: Review (plan panel, `full` checklist)` → `Review`.
-`## Phase 2: Stage 1 — Correctness (2 workers)` → `Stage 1`. Matching
-is case-insensitive and whitespace-normalized; identifiers are unique within
-a tier file by construction.
-
-**hex ships no phase-index file, deliberately.** A shipped enumeration would
-be a second source of truth for a fact each tier file's headings already
-state, and would go stale on the first edit. The heading *is* the index; a
-reader validating a `counts` key opens the tier file it is already opening to
-dispatch. Identifiers are **per skill and per tier, not portable** — a key
-naming a phase absent from the target tier file is malformed (merge rule 9):
-dropped, warned, siblings unaffected — `Error: unknown phase 'Reserch' in
-tiers.hex-plan.medium.counts. Fix: valid phases for hex-plan medium are
-Discover, Research, Classify, Design, Decompose, Review.`
-
-**Under an active workflow fork, the fork is the phase index.** When
-`workflows.<skill>.<tier>` resolves to a valid workflow file, every phase
-identifier for that pair resolves against the **workflow file's** `Phase`
-column. A preference naming a phase the fork removed is **ignored per entry**
-— never a fallback to the shipped phase (it is not running) and never a
-relocation to a neighbour (silently moving a security reviewer is worse than
-not running it) — warned once naming the workflow file, and the run
-continues. When a workflow file **fails** validation, dispatch falls back to
-the shipped tier file and phase identifiers fall back with it.
+A phase identifier is the text of a tier file's `## Phase N:` heading after the colon, cut at the
+first `(` or ` — `, then trimmed: `## Phase 5: Review (plan panel)` is `Review`; `## Phase 2: Stage
+1 — Correctness` is `Stage 1`. Matching ignores case and whitespace. The heading is the index. Under
+an active workflow fork the fork's `Phase` column is the index: a preference naming a phase the fork
+removed is ignored per entry (never relocated: moving a security reviewer silently is worse than not
+running it) and warned once.
 
 ## Merge rules
 
-The three-input precedence is **unchanged** ([`protocol.md`](protocol.md#spawn-selection-precedence)).
-`tiers` and `workflows` do not add a fourth input — they *rewrite layer 1*
-before layers 2 and 3 apply. (C-204)
+Precedence is the three inputs of [`protocol.md`](protocol.md#spawn-selection-precedence); `tiers`
+and `workflows` rewrite layer 1 first. The spine applies the rules marked Spine when it resolves
+the block; the orchestrator applies the rest at spawn time.
 
-1. **Scalars** (`adversary`, all `limits.*`, all `models.*` leaves,
-   `inherits`, `workflows.<skill>.<tier>`) — later layer replaces earlier. A
-   `workflows` entry never composes: the last-declared path for a given
-   `<skill>.<tier>` wins outright; there is no stacking of two workflow files.
-2. **Maps** (`models.overrides`, `tiers.*.counts`, `tiers.*.overlays`) —
-   merged per key. An override for one key never disturbs another.
-3. **Lists** (`perspectives.always`, `perspectives.never`, `research-axes`) —
-   **replace wholesale across layers, never append**. Within a layer the
-   panel resolves once: `baseline ∪ always(matching) − never`.
-4. **`never` cannot remove `reviewer:spec`.** The traceability check is a
-   contract gate, not a perspective ([`protocol.md`](protocol.md#traceability-ids)).
-5. **`never: [reviewer:security]` is fail-closed (C-218).** Honoured **only**
-   when both hold: (a) the block declares
-   `perspectives.security-sensitive-paths: none`, and (b) no
-   security-sensitive path matched this run — no `always` rule whose `when:`
-   names a security path, and no hit on `classify.md`'s shipped security
-   markers. Every other case, **including the ambiguous one where the reader
-   is unsure whether a path is sensitive**, is a refusal: the security
-   reviewer runs and the announce block prints the reason.
-   - Missing attestation → `Error: never [reviewer:security] refused — no
-     perspectives.security-sensitive-paths attestation. Fix: add
-     'security-sensitive-paths: none' to assert this project has no
-     security-sensitive path, or drop the never entry.`
-   - Attestation present but a path matched → `Error: never
-     [reviewer:security] refused — <glob> matched, contradicting
-     security-sensitive-paths: none. Fix: narrow the always rule's when:
-     glob, or drop the attestation and the never entry.`
-   - Both conditions met → honoured, printed as a **warning line**, never a
-     quiet omission.
-
-   The attestation puts the *forgetful* path on the safe side: a reader that
-   skips this rule finds no attestation and runs the reviewer. This is
-   guidance to an AI reviewer, **not an enforced policy** — a project with a
-   compliance obligation must not treat `perspectives` as satisfying it.
-6. **The concurrency cap batches; the phase ceiling displaces (C-216).** Two
-   different limits — do not conflate them.
-   - `min(8, max-workers)` is a **concurrency cap** on workers running *at
-     once*, not a panel size: a phase exceeding it runs in sequential
-     batches and **never drops a baseline perspective for the cap alone**
-     (mechanics in [`protocol.md`](protocol.md#worker-coordination)).
-   - The **phase ceiling** is what preferences may not exceed:
-     `ceiling = max(shipped phase baseline total, min(8, max-workers))`. The
-     baseline term keeps a saturated shipped phase runnable; the cap term
-     preserves headroom for a project that raised `counts` on a small phase.
-     Only **preference-added** spawns displace — `always` entries and
-     `counts` *above* baseline. `counts` at or below baseline (including `0`)
-     are the project's own reduction and are never restored.
-   - **Reduction procedure**, run when a phase's resolved total exceeds its
-     ceiling:
-     1. `overshoot = resolved total − ceiling`.
-     2. While `overshoot > 0` and any `always`-added spawn remains in this
-        phase: drop the **last-declared** one (reverse declaration order
-        within `perspectives.always`), `overshoot -= 1`, announce the drop
-        with `— phase ceiling N reached`.
-     3. While `overshoot > 0`: among this phase's `counts` entries currently
-        **above** their shipped baseline, reduce the one with the largest
-        absolute excess by **one**; `overshoot -= 1`; ties break by the
-        fully-qualified key `<Phase>.<role[:focus]>` in ascending ASCII.
-        Re-evaluate after every single step — never reduce an entry to its
-        baseline in one move.
-     4. Stop. Termination is guaranteed: steps 2 and 3 each strictly
-        decrease `overshoot` by 1, their combined supply is exactly the
-        preference-added spawn count, after which the resolved set equals the
-        shipped baseline (total ≤ ceiling by the `max(…)` definition).
-   - **Never** silently exceed the ceiling, and **never** reduce a baseline
-     spawn below its shipped value. `reviewer:spec`'s unremovability (rule 4)
-     is a separate, stronger guarantee that also survives an explicit
-     `counts: 0` (rule 7).
-7. **`counts` of `0`** removes a spawn — except for a role the tier file
-   marks mandatory, where it is refused with a warning naming the file.
-8. **Unknown key** — warn once, ignore, continue. The warning pairs
-   complaint and remedy: `Error: unknown key 'perspective.always'. Fix: did
-   you mean 'perspectives.always'? Valid top-level keys: models, adversary,
-   limits, perspectives, research-axes, tiers.` The enumeration lists the
-   vocabulary version the **reader** implements — a v1 reader omits
-   `workflows` and treats it as unknown; a v2 or later reader appends it.
-9. **Malformed value** (wrong type, a value outside a non-numeric key's
-   stated vocabulary, a value below the floor the key's `Type` column
-   states, unparseable glob, unknown role, unknown skill/tier/phase segment,
-   or a `workflows` path naming no readable file) — ignore that key only,
-   keep the shipped default for it, warn with the same `Error:`/`Fix:`
-   shape. A bad field never blocks a run and never invalidates its siblings.
-
-   **A well-formed value above a limit's ceiling is not malformed.** Where a
-   `limits.*` row names a ceiling, this rule owns the outcome and the row
-   restates none of it: the value **clamps to that ceiling**, announced
-   under the [clamp grammar](protocol.md#the-meta-plan-approval-gate). A row
-   naming no ceiling — `limits.artifact-loop-rounds` — has none, and a
-   well-formed value stands as written. So `limits.adversary-timeout: 0` is
-   malformed (below the `≥ 1` floor: ignored, warned, default 5 stands),
-   while `limits.adversary-timeout: 45` clamps to 5 and `loop-rounds: 5`
-   clamps to the loop's cap.
-10. **Unparseable YAML block** — the whole block is skipped, announced once,
-    prose bullets in the section still apply, run continues on shipped
-    defaults.
+1. Scalars: a later layer replaces an earlier one. A `workflows` entry never composes. (Spine.)
+2. Maps merge per key. (Spine.)
+3. Lists replace wholesale across layers, never append. Within a layer the panel is `baseline ∪
+   always(matching) − never`. (Orchestrator: it knows the target file set and the tier baseline.)
+4. `never` cannot remove `reviewer:spec`: a traceability gate, not a perspective. (Spine refuses.)
+5. `never: [reviewer:security]` is honoured only when the block declares
+   `perspectives.security-sensitive-paths: none` and no security-sensitive path matched this run (no
+   `always` rule whose `when` names one, no hit on `classify.md`'s markers). Any other case, doubt
+   included, refuses it: the reviewer runs and the gate prints why. An honoured entry prints a
+   warning line. `config check` reports the static half (`config-security`); the orchestrator
+   checks the run's paths. The rule guides an AI reviewer and enforces no policy, so a compliance
+   obligation is not met by `perspectives`.
+6. The cap batches; the phase ceiling displaces. The cap is the width `hex width` returns: a
+   phase above it runs in sequential batches and keeps every baseline perspective. The ceiling
+   bounds what preferences add: `ceiling = max(shipped phase baseline total, width)`. Only
+   preference-added spawns displace (`always` entries, `counts` above baseline). Over the ceiling:
+   drop the last-declared `always` spawn of the phase, one at a time, announcing `— phase ceiling N
+   reached`; then lower by one the `counts` entry furthest above its baseline (ties by
+   `<Phase>.<role[:focus]>`, ascending), re-evaluating each step. A baseline spawn keeps its
+   shipped value, because preferences only add. (Orchestrator.)
+7. `counts: 0` removes a spawn, except a role the tier file marks mandatory. (Spine warns.)
+8. An unknown key warns once with a did-you-mean and is ignored. (Spine.)
+9. A malformed value (wrong type, below a floor, bad glob, unknown role, skill, tier or phase, a
+   `workflows` path naming no readable file) is ignored, its default kept, and warned; a well-formed
+   value above a ceiling clamps and is announced. (Spine.)
+10. An unparseable block is skipped whole and announced; prose bullets still apply. (Spine.)
 
 ## Workflows
 
-`workflows.<skill>.<tier>` points dispatch at a project-authored **workflow
-file** in place of the shipped `tier-<tier>.md`. This section is the single
-definition of that file's format; the four `SKILL.md` dispatch steps and
-`/hex-init` point here and never restate it. `workflows` is **vocabulary v2**
-— see [the version note](#key-vocabulary) for the v1/v2 split.
+`workflows.<skill>.<tier>` points dispatch at a project-authored fork of a shipped tier file, with
+one header table added at the top, in place of `tier-<tier>.md`. A fork is executed, not read for
+guidance: every cell must resolve to a definite value before its phase runs. `/hex-init workflows`
+creates and tracks forks. The stamp `Forked from <shipped tier file> @ hex <version>` is required
+(`config check`) and read by drift detection. The header table has one row per phase:
 
-A workflow file is a **fork of a shipped tier file**: markdown, in the shape
-tier files already use, with one header table added at the top. It is
-*executed, not read for guidance* — every table cell must resolve to a
-definite value before its phase runs.
+| Column | Meaning |
+|---|---|
+| `Phase` | A [phase identifier](#phase-identifiers), unique in the file; matches its `## Phase: <id>` heading. |
+| `Depends on` | Comma-separated `Phase` ids, or `—`. Happens-before edges within one file; phases with no unmet dependency run concurrently under the cap. |
+| `Roles` | `role[:focus]` list, or `—`. |
+| `Count` | An integer >= 1: that many spawns of each role. Or `—`: no spawns, the phase runs inline, and `Roles` is `—` too. A range is not a count: it is read as its lower bound and warned. |
+| `Gate` | A machine or verification condition before a dependent phase starts. Never a question to the user: the single meta-plan gate is the only approval point. |
 
-### Node schema (C-208)
-
-One header table, one `## Phase: <id>` section per node, and a stamp.
-
-**Stamp** — `Forked from <shipped tier file> @ hex <version>`, naming the file
-the fork descends from and the hex version it was cut at. Both validation
-(check 6) and drift detection read it; a fork missing the stamp cannot be
-validated and falls back (below).
-
-**Header table** — one row per node:
-
-| Column | Type | Meaning |
-|---|---|---|
-| `Phase` | [phase identifier](#phase-identifiers), unique in file | Node id; matches its `## Phase: <id>` heading verbatim. |
-| `Depends on` | comma-separated `Phase` ids, or `—` | Incoming happens-before edges. |
-| `Roles` | `role[:focus]` list, or `—` | Spawn set for the phase. |
-| `Count` | a [Count](#count-grammar-c-221) form | Per-role spawn count. |
-| `Gate` | free text | Machine/verification condition that must hold before a dependent phase starts — never a user question (check 7). |
-
-Each `## Phase: <id>` section holds the phase body (what its workers do, its
-gate). `<id>` is the [C-220 identifier](#phase-identifiers) and matches its
-table row verbatim; a renamed heading is a renamed phase.
-
-**Edges** are happens-before, **within one file only** — no cross-file or
-cross-skill edges. A phase is eligible once every phase it `Depends on` has
-passed its gate; phases with no unmet dependency run concurrently under the
-concurrency cap.
-
-### Count grammar (C-221)
-
-Two forms, no others:
-
-| Form | Resolves to | Available in |
-|---|---|---|
-| `<int>` | Exactly that many spawns **of each role** in `Roles`. `0` is not legal — delete the row instead. | all skills |
-| `—` | No spawns; the phase runs inline in the orchestrator. `Roles` must also be `—`. | all skills |
-
-A **range is not a `Count`.** Shipped tier files write ranges ("2–4 explorer
-workers") as prose guidance to a classifier; a workflow table is the resolved
-answer. A range in a `Count` cell is malformed: read as its **lower bound**
-and warned — `Error: Count '2-4' in phase Discover is a range, not a count.
-Fix: write one integer; 2 was used.` The lower bound is used because it cannot
-exceed the phase ceiling. A non-integer or a
-negative is likewise malformed: the row's phase falls back to the shipped tier
-file's count for the same identifier if one exists, else to `1`, warned either
-way.
-
-### Validation — the seven checks (C-209)
-
-A skill applies these while reading the file — a reader, not a parser — **in
-this order** (the first three are OpenSpec's only three structural checks):
-
-1. Every `Phase` id is unique.
-2. Every `Depends on` target names a declared `Phase`.
-3. No cycle — walk the edges; report the full cycle path.
-4. Every `Roles` entry resolves to [`workers.md`](workers.md)'s role index or
-   a file under `.agents/workers/`.
-5. Every `Count` cell resolves to a **definite, finite integer** under the
-   grammar above (so every phase's resolved total is finite). The concurrency
-   cap is *not* checked here: a phase over the ceiling is **batched and
-   displaced by [merge rule 6](#merge-rules) at run time**, not rejected as an
-   invalid file.
-6. **Skill invariants hold.** The **required phase-identifier set is derived at
-   validation time** from the shipped tier files the stamp names (per
-   [§ Phase identifiers](#phase-identifiers) / C-220): the *intersection* of
-   the skill's three shipped tier files' `## Phase N:` headings is required,
-   the rest optional. hex ships **no** static required-phase list here — the
-   derivation tracks the tier files and never goes stale. Each required
-   identifier must appear both as a `Phase` row **and** as a non-empty
-   `## Phase: <id>` section that discharges the duty below (a renamed phase is
-   a missing phase, matched case-insensitively; an empty or duty-less section
-   fails even when the row exists). Optional identifiers may be deleted
-   freely; forbidden ones may not appear at all.
-
-   The table below is keyed by identifier — it is **not** the required-set
-   declaration. Set membership comes from the derivation; a phase absent from a
-   skill's derived required set is not checked, and a future required phase
-   enters the check the moment the shipped tier files carry it as a `## Phase
-   N:` heading, with no edit here.
-
-   | Skill | Duty each required identifier must discharge (dependency order) | Forbidden |
-   |---|---|---|
-   | `hex-review` | **Stage 1** ≥1 reviewer role producing classified findings · **Verdict & Output** emits the verdict, resolves one fold target in the `### Fold-Back` sub-block it carries and applies the delta set or states why not, prints that Fold-Back block, and **writes nothing** but the plan Status block, the convergence rows, and — under the Fold-Back phase's four preconditions — the one resolved spec file and fold receipt. (`Discover` leads.) | any phase writing a file outside `hex-review/SKILL.md` § Constraints |
-   | `hex-plan` | **Decompose** emits pipelines (steps, file lists) · **Review** ≥1 reviewer role. (`Discover`, `Classify`, `Design` lead.) | — |
-   | `hex-architect` | **Reason & Design** emits the ADR or system design · **Review** ≥1 reviewer role. (`Discover`, `Classify` lead.) | `Decompose` |
-
-   **Security-reviewer invariant — fail-closed, the same guard as [merge rule
-   5](#merge-rules) / C-218.** A fork is a second path to the outcome merge
-   rule 5 refuses: dropping `reviewer:security`. So the same attestation gates
-   it. Where the stamped shipped tier file spawns `reviewer` (focus
-   `security`) — conditionally, on security-sensitive paths — a fork that
-   omits that role from a **kept required-duty phase** (`hex-review`
-   Stage 1) is **malformed unless** the block
-   declares `perspectives.security-sensitive-paths: none`. Without the
-   attestation: `Error: fork <file> drops reviewer:security from <phase> with
-   no security-sensitive-paths attestation. Fix: keep the role in the fork, or
-   add 'perspectives.security-sensitive-paths: none' to the block.` On failure
-   the fork falls back to the shipped tier file (below), so the security
-   reviewer returns either way — a fork is never the quiet path around C-218.
-
-   **Fold-safety invariant — fail-closed, the same fallback as the
-   security-reviewer guard above.** A `hex-review` fork whose **Verdict &
-   Output** phase writes a spec file — i.e. performs the fold — is **malformed
-   unless** that phase discharges [`archive.md` § Safety
-   envelope](archive.md#safety-envelope) **in full**: the census, the
-   stale-base guard (C-405), the no-shrink guard (C-416), containment (C-418),
-   destination cleanliness, and the single whole-file write. A fork that keeps
-   the fold but drops any envelope step is a second path to the silent wrong
-   write archive.md exists to prevent — the same shape as a fork dropping
-   `reviewer:security`. On this failure: `Error: fork <file> folds in <phase>
-   without archive.md § Safety envelope. Fix: keep the envelope discharge in
-   the phase, or drop the fold.` — the fork is rejected and dispatch falls
-   back to the shipped tier file (below), so the fold either runs under the
-   full envelope or does not run as a fork at all. The envelope steps are not
-   restated here — archive.md owns them.
-
-7. **No phase declares a user gate.** The single meta-plan approval gate is the
-   only approval point ([`protocol.md`](protocol.md#the-meta-plan-approval-gate));
-   a `Gate` cell is a machine/verification condition, never a question.
-
-**On any failure**: announce `Error: <what>. Fix: <where>`, **fall back to the
-shipped `tier-<tier>.md`** for that skill and tier, and run. A broken workflow
-file degrades to shipped behaviour — never an abort, never a half-applied
-fork. Phase identifiers fall back with it (see
-[§ Phase identifiers](#phase-identifiers)).
-
-### v2 vocabulary (C-223)
-
-`workflows` is the **v2** addition to the config vocabulary ([Key vocabulary](#key-vocabulary)). The six Tier A
-keys (v1) froze at the first `grim release`; `workflows` and this format ship
-in Wave 3 and freeze at the release after. A **v1 reader** — one whose merge
-rule 8 enumeration predates `workflows` — treats the key as unknown ([merge
-rule 8](#merge-rules): warn once, ignore, continue), which is correct: without
-this section a reader has no dispatch interception to run. The block's
-`# hex config, vocabulary vN` comment states the version it was **written**
-against; merge rule 8's enumeration states the version the **reader**
-implements.
+Each `## Phase: <id>` section holds the phase body; a renamed heading is a renamed phase. `config
+check` runs the seven checks as `workflow-1` to `workflow-7`: unique ids; `Depends on` targets
+exist; no cycle; roles resolve; counts are definite; the required phase set (derived from the
+skill's shipped tier files) is present, forbidden phases (`Decompose` in `hex-architect`) are
+absent, and the stamp exists; no Gate asks the user. A fork failing a check, or one of the
+invariants below (judgement about prose, not spine checks), is not used: dispatch announces the
+`Error:`/`Fix:` and falls back to the shipped tier file and its phase identifiers.
+- A required phase discharges its duty, not merely exists: `hex-review` Verdict & Output emits the
+  verdict, resolves the fold target and prints the Fold-Back block; `hex-plan` Decompose emits
+  pipelines; `hex-architect` Reason & Design emits the ADR.
+- A `hex-review` fork writes only what `hex-review/SKILL.md` § Caps and halts allows (the plan Status
+  block, convergence rows, the folded spec), and one that folds discharges [`archive.md` § Safety
+  envelope](archive.md#safety-envelope) in full.
+- A fork that drops `reviewer:security` from a kept review phase carries the rule 5 attestation.
 
 ## Complete example
 
 ````markdown
 ## Preferences
-
 ```yaml
-# hex config, vocabulary v5. Unknown keys warn once and are ignored.
-# (v1 = these keys minus `workflows`; see Key vocabulary.)
+# hex config, vocabulary v7. Unknown keys warn once and are ignored.
 models:
   light: <this harness's light model>
   standard: <this harness's standard model>
   deep: <this harness's deep model>
   overrides:
     researcher: light
-adversary: codex:rescue
-
+adversary: nox-review
 limits:
-  max-workers: 6            # effective cap = min(8, 6) = 6
+  max-workers: 6            # default auto: derived from the machine
   loop-rounds: 2            # ceiling on --loop-rounds
   artifact-loop-rounds: 1   # 1 = shipped behaviour
-  adversary-timeout: 3      # below the default, so it lowers the stall
-                            # window. See Key vocabulary
-
+  adversary-timeout: 3      # below the default: lowers the stall window
 perspectives:
   always:
     - role: reviewer:security
@@ -502,13 +184,8 @@ perspectives:
     - role: reviewer:accessibility     # .agents/workers/ persona
       when: "src/ui/**"
       skills: [hex-review, hex-plan]
-  never:
-    - doc-reviewer
-
-research-axes:
-  - registry ecosystems
-  - OCI spec evolution
-
+  never: [doc-reviewer]
+research-axes: [registry ecosystems, OCI spec evolution]
 tiers:
   hex-plan.medium:
     counts:
@@ -518,80 +195,7 @@ tiers:
       adversary: on
   hex-review.high:
     inherits: medium                   # this repo's "high" is medium's panel
-
-workflows:                 # v2 — file format in § Workflows
+workflows:
   hex-plan.medium: .agents/workflows/plan-docs.md
 ```
-
-- Security review means the contract files under `hex-core/references/`,
-  not the prose in the skill dispatchers.
 ````
-
-## Reproducing a role/phase swarm as config
-
-hex was generalized from a per-client, per-skill swarm (`DESIGN.md`).
-A project that ran that swarm — one `SKILL.md` per role, hardcoded phase and
-agent counts, per-role model literals, a cross-model adversary, path-scoped
-roles — can **drop those skills and reproduce their whole role/phase
-structure as `hex.md › Preferences`**, using only the vocabulary defined
-above. This section maps each swarm construct to its config key and links to
-the key's definition; it **restates no grammar and no merge rule** — those
-live once, above.
-
-| Swarm construct | hex config key | Definition |
-|---|---|---|
-| A role that always runs (a `builder` / `qa-engineer` / `security-auditor` skill) | `perspectives.always[].role` — a shipped role ([`workers.md`](workers.md)) or a project persona at `.agents/workers/<role>.md` | [Perspectives](#perspectives) |
-| A path-scoped role (security-auditor only under `auth/**`) | the same rule's `when:` path glob | [Perspectives › Glob semantics](#perspectives) |
-| Per-phase / per-agent spawn counts (2 builders, 3 reviewers) | `tiers.<skill>.<tier>.counts` | [tiers](#tiers) |
-| Per-role model choice | `models.overrides` — a map to a **capability class**, never a literal model name | [Key vocabulary](#key-vocabulary), [`models.md`](models.md) |
-| "This project's `high` behaves like the shipped `medium` panel" | `tiers.<skill>.<tier>.inherits` | [tiers](#tiers) |
-| The cross-model adversary (a `codex-adversary` skill) | `adversary` | [Key vocabulary](#key-vocabulary) |
-| A wholesale per-tier **phase reshaping** (different phases, different order) | `workflows.<skill>.<tier>` — a fork of the shipped tier file | [Workflows](#workflows) |
-
-Which role fills which swarm seat: a swarm `builder` → hex `builder`
-(focus `stub`/`implement`); `qa-engineer` → hex `tester` (and
-`reviewer:quality`); `security-auditor` → `reviewer:security`; `code-check`
-→ `reviewer:quality` / `doc-reviewer`; `architect` → `architect`;
-`codex-adversary` → the `adversary` skill, not a perspective role. Roles the
-swarm shipped that hex has no built-in for become project personas under
-`.agents/workers/`, wired into a panel by naming them in
-`perspectives.always` ([`workers.md`](workers.md) § Project-local personas).
-
-**`workflows` is v2 and not yet built** — it is schedule-gated (Wave 3), not
-design-gated: the format is fully specified in [§ Workflows](#workflows)
-above and freezes the release after, but a project needing full phase
-reshaping today has only `tiers.counts` (reshape spawn *counts* within the
-shipped phases), not a phase fork. Everything else in the table ships in
-Wave 2 (the [six Tier A keys](#key-vocabulary)).
-
-A worked reproduction — a swarm that ran a security-auditor scoped to auth
-paths, three reviewers at its default tier, its architect on
-the strongest class, and a Codex adversary — is the [Complete
-example](#complete-example) above, read as config rather than as new
-vocabulary: `perspectives.always` with a `when:` glob is the scoped auditor,
-`tiers.*.counts` are the agent counts, `models.overrides` is the per-role
-routing, `adversary` is the cross-model pass.
-
-### A known fidelity gap
-
-This is an honest limit of the mapping, not a gap to be closed:
-**config adds a role to a panel; it cannot add a slash command.** A swarm
-that shipped standalone single-role commands (`/builder`, `/qa-engineer`)
-let a user invoke one role directly. hex ships no such per-role commands,
-and **no config key can create one** — `perspectives.always` enrolls a
-role into an orchestrator's launch list, so the reproduced role runs
-*inside* `/hex-plan` / `/hex-review` / `/hex-architect`, never as its own
-command.
-
-### What config cannot express: milestone autonomy
-
-Every key above reshapes the inside of **one** hex run. The one swarm
-capability that is not a run's internals — the outer autonomous loop across
-**many** hex invocations (a milestone split into a dependency-ordered issue
-set, delivered issue-by-issue on a long-living branch, with a resumable
-cursor: the `swarm-x` / `swarm-loop` layer) — is categorically a new
-orchestrator, not configuration, and no fork of a tier file reaches across
-run boundaries ([§ Workflows](#workflows): edges are within one file only).
-That gap is the subject of
-`adr_0007`
-(Proposed), not this config surface.

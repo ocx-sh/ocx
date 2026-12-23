@@ -49,10 +49,11 @@ runs the session. Tier never changes a class; it scales seat counts only.
 3. **Plan marks reach `standard-high` only**, on at most 1 in 4 pipelines.
 4. **Instantiation.** `/hex-init` writes each class as an agent definition
    with `model` and `effort` frontmatter. Claude Code supports per-agent
-   `effort` (`low`…`max`); the Agent tool has no per-spawn effort, hence
-   the definitions. On a Claude harness, for example: `light` → Haiku,
-   `standard` → Sonnet, `standard-high` → Sonnet at `effort: high`,
-   `deep` → Opus. Per-role overrides: `models.overrides`
+   `effort` (`low`…`max`), and the Agent tool takes `effort` per spawn
+   (Claude Code 2.1.292 and later). Several current models default to
+   medium, so every spawn sets `effort` explicitly. On a Claude harness,
+   for example: `light` → Haiku, `standard` → Sonnet, `standard-high` →
+   Sonnet at `effort: high`, `deep` → Opus. Per-role overrides: `models.overrides`
    ([`config.md`](config.md#key-vocabulary)), a map `role[:focus]` → class.
 5. **The ladder outranks any harness-global routing table** for hex
    spawns; global routing applies outside hex runs.

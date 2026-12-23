@@ -1,16 +1,14 @@
 # Worked renderings
 
-**Instances, not rules.** Every fence below is one filling of a shape defined
-elsewhere — the flow in [`SKILL.md`](../SKILL.md), the rules in
-[`finalize.md`](../../hex-core/references/finalize.md) — and nothing here
-defines a term either of those owns. Values are illustrative. Where a fence
-elides content it is said **outside** the fence, so no rendering can be mistaken
-for a complete one.
+Instances, not rules. Each fence is one filling of a shape owned by
+[`SKILL.md`](../SKILL.md) (the flow) or
+[`finalize.md`](../../hex-core/references/finalize.md) (the rules). Values are
+illustrative.
 
-## The gate, rendered
+## The gate, full rung
 
-The full rung, with a base that advanced and a release-gate re-run that therefore
-ran. Shape is `protocol.md`'s `<label>: <resolved value> (<source>)`.
+A base that advanced, so the release gate re-ran. Shape is `protocol.md`'s
+`<label>: <resolved value> (<source>)`.
 
 ```
 Finalize: feat/inbox-search → main             (PR #128, draft)
@@ -27,12 +25,17 @@ Conventions — narrowing (checked-in text may tighten, never widen):
   message format    conventional commits       (commitlint config — declared)
   sign-off          DCO required               (forge: required check `dco` — enforced)
   signing           ssh, user.signingkey set   (git config)
+  agent contribution  not documented           (no project context names a policy)
+    Recommended: no agent Co-authored-by trailer or sign-off; messages
+    written by the agent are fine. Allow agent trailers?  yes / no
 Commits: 32 → 3
   1  feat(inbox): full-text search over threads       +signoff  +re-signed
   2  chore(ci): pin actions to commit SHAs            +signoff  +re-signed
   3  docs(inbox): search syntax in the README         +signoff  +re-signed
   Signed-off-by identity: Dana Okafor <dana@example.org>   (git config user.*)
   Other authors on this branch: Sam Reyes <sam@example.org> — Co-authored-by on 1
+  Series checks: tree ok · diff ok · authors ok (recomposer added: none needed)
+                 · no-fixups ok · trailers ok          (finalize verify-series)
   Message/diff check: 3/3 pass
 Release gate: green                             (task verify, fresh no-cache; hooks+lint over main..HEAD; 1 run)
 Rebase onto main: clean · base advanced 4 commits → release gate RE-RAN: green
@@ -60,28 +63,8 @@ permanently. Approve this instance?
         (restore: git reset --hard 9f8e7d6)
 ```
 
-Annotations, each pointing at the rule its line renders:
-
-- The **push line is a filled instance** of the form owned by
-  [`finalize.md` § Force-push mechanics](../../hex-core/references/finalize.md#force-push-mechanics);
-  that file owns the form, this is one filling of it, and a mismatch between
-  them is a defect in this file.
-- The **`Never:` line is the act set's never-list in full**, not a summary —
-  [`finalize.md` § The act set](../../hex-core/references/finalize.md#the-act-set).
-- The **two convention blocks, the resolution-step numbers on the series-shape
-  rows, and `unknown` rendered as `unknown`** are
-  [`SKILL.md` § Discover conventions](../SKILL.md#discover-conventions) and
-  [§ Recompose](../SKILL.md#recompose) made visible.
-- The **complete commit list, the literal signing identity, the re-ran
-  verification note, and the drift and auto-merge lines present even when the
-  answer is none** are field groups 5–11 of
-  [`SKILL.md` § Gate](../SKILL.md#gate).
-- The **credential source and the rights beside the scopes** are field group 14
-  of the same section.
-
-**The drift-present variant.** Where the branch modifies a documented
-workflow's file, that line names the paths and states what the dispatch will
-run — the security-critical case, so it is rendered rather than described:
+The **drift-present variant** of the drift line names the paths and what the
+dispatch will run:
 
 ```
 Workflow drift: 2 files under .github/workflows/ are modified by this branch —
@@ -90,91 +73,14 @@ Workflow drift: 2 files under .github/workflows/ are modified by this branch —
                 Pushing them also needs a workflow-scoped credential.
 ```
 
-## The local-only rung
-
-No forge CLI answers at pre-flight (a). The fetch in (c) still succeeds over
-the ordinary git transport, so the rebase base is a real remote target and
-pre-flight, convention discovery, the release gate, recomposition and the
-gate all run unchanged; only the remote phase is withheld. The fence below is
-**elided** — it shows only the lines that differ from the full rung above:
-
-```
-Finalize: feat/inbox-search → main             (discovered trunk — no forge CLI)
-Conventions — authoritative (no checked-in file can change these):
-  target branch     main                       (discovered trunk)
-  merge strategy    unknown                    (no forge CLI to ask)
-  release workflow  unknown                    (no forge CLI to ask)
-  branch protection unknown                    (no forge CLI to ask)
-Auto-merge: unknown                             (no forge CLI to ask)
-Remote acts (0) — local-only rung: no forge CLI is authenticated.
-  These stay yours: the force-push, the workflow dispatch, and the draft → ready
-  flip. The handoff names each one.
-Identity: none — no forge CLI · credential: n/a
-Backup: backup/feat/inbox-search-pre-finalize @ 9f8e7d6   (armed)
-
-Invoking /hex-finalize granted this action class. These commits already carry
-your sign-off and signature, but only in a local ref — approving them is what
-you will publish by hand. Approve this recomposed series?
-  yes — keep the rewrite; the remote acts above are yours to perform
-  no  — stop here; the rewrite stands, the backup ref is released
-        (restore: git reset --hard 9f8e7d6)
-```
-
-The gate still asks here, and the rung is selected at pre-flight rather than
-chosen — [`finalize.md` § Degrade ladder](../../hex-core/references/finalize.md#degrade-ladder)
-and [§ Consent model](../../hex-core/references/finalize.md#consent-model) own
-both of those rules.
-
-## The resume gate — a published rewrite
-
-Re-invoked after the push landed but before the dispatch. The chain in
-[`finalize.md` § Re-entry](../../hex-core/references/finalize.md#re-entry) finds
-an **armed** backup ref and a remote tip equal to the local tip, so the rewrite
-is resumed from rather than rebuilt, and the gate asks again with a **reduced
-act set**:
-
-```
-Finalize: feat/inbox-search → main             (PR #128, draft)
-Resuming a published rewrite — this branch's recomposed series is already on
-the remote. This run rewrites nothing and pushes nothing.
-Commits: 3, unchanged since the push           (ls-remote tip == local tip)
-  1  feat(inbox): full-text search over threads       +signoff  +re-signed
-  2  chore(ci): pin actions to commit SHAs            +signoff  +re-signed
-  3  docs(inbox): search syntax in the README         +signoff  +re-signed
-  Signed-off-by identity: Dana Okafor <dana@example.org>   (git config user.*)
-  Other authors on this branch: Sam Reyes <sam@example.org> — Co-authored-by on 1
-  Message/diff check: 3/3 pass                 (re-checked against the pushed series)
-Pushed SHA: 4e5f6a7                             (already on origin)
-Workflow drift: none — this branch modifies no file under .github/workflows/
-Auto-merge: not armed · no merge queue          (forge PR read, re-read this run)
-Remote acts (2), all against feat/inbox-search and PR #128:
-  dispatch      integration.yml on 4e5f6a7, watch to green (rerun ceiling 1)
-  pull request  ledger block, then draft → ready when green
-Never: nothing is rewritten · nothing is force-pushed · main or any other
-       branch is pushed · nothing is merged · branch protection and rulesets
-       untouched · no tag, release or workflow file created or edited · no
-       other PR touched · no credential provisioned, minted or stored · no
-       changelog file written
-Identity: dokafor via the forge CLI · credential: ambient login (no token override)
-Backup: backup/feat/inbox-search-pre-finalize @ 9f8e7d6   (armed)
-
-This session has not approved these acts. Approve this instance?
-  yes — perform the two remote acts above
-  no  — stop here; nothing further is published, the backup ref is released
-```
-
-The act count drops to two and the `Never:` line grows the two withheld acts,
-because the approval a resume asks for is narrower than a first run's. **Drift
-and auto-merge are re-disclosed rather than carried over** — they govern the
-dispatch and the flip, which are exactly the acts a resume still performs, and
-either can have changed since the push. This fence is otherwise **elided**: the
-two convention blocks and the verification and rebase rows are omitted here
-because a resume neither re-runs the release gate nor rebases; a real resume gate renders
-them as they stood at the approved push.
+On the local-only rung the lines that differ are the unknown resolver-A rows
+(`no forge CLI to ask`), `Remote acts (0)` with the three acts named as
+yours, `Identity: none`, and a closing prompt that asks to approve the
+recomposed series, which the human publishes by hand.
 
 ## The handoff block
 
-Success on the full rung, one dispatched workflow green, the PR flipped:
+Success on the full rung, one workflow green, the PR flipped:
 
 ```markdown
 ## Finalize Complete: feat/inbox-search
@@ -191,33 +97,27 @@ Success on the full rung, one dispatched workflow green, the PR flipped:
 - Backup ref: backup/feat/inbox-search-9f8e7d6 (inert; pruning it after the
   merge is yours)
 - Next: the merge is yours — review PR #128 and merge it when you are ready.
+
+State: IDLE (hex-finalize)
+Decision: None.
+Evidence: plans_open=0, pipelines_failed=0, pipelines_pending=0, pipelines_merged=0, discussions_locking=0, armed_refs=0, inert_refs=1, worktrees=1, goals_open=0
 ```
 
-The same block on the local-only rung. Every field above is still present, with
-the rung's differing values in place:
+The last three lines are the `lines` of `hex handoff --mode hex-finalize --json`,
+printed verbatim. On the local-only rung every field stays, with
+`Pushed SHA: absent — nothing was pushed`, `Dispatched this run: no remote gate
+exists — no forge CLI to dispatch through`, `Pull request: absent`, and a
+`Yours to perform:` field naming the push, the dispatch and the PR flip.
 
-```markdown
-## Finalize Complete: feat/inbox-search
+## One-way answers to review
 
-- Outcome: recomposed and approved — local-only rung, no forge CLI
-- Commits: 32 → 3
-    1  feat(inbox): full-text search over threads       +signoff  +re-signed
-    2  chore(ci): pin actions to commit SHAs            +signoff  +re-signed
-    3  docs(inbox): search syntax in the README         +signoff  +re-signed
-- Pushed SHA: absent — nothing was pushed
-- Dispatched this run: no remote gate exists — no forge CLI to dispatch through
-- Running now: none
-- Pull request: absent — none was read or created (no forge CLI)
-- Yours to perform: push the branch, dispatch integration.yml against the
-  pushed SHA, then open or ready the pull request
-- Backup ref: backup/feat/inbox-search-9f8e7d6 (inert; pruning it after the
-  merge is yours)
-- Next: the merge is yours — publish the series above, then merge when ready.
+In a goal loop's run, the gate disclosure and the pull-request ledger block
+carry one list of every `typed` answer on a `one_way` queue record. Each line
+is the id, the option and a quote of at most 120 characters
+([`finalize.md`](../../hex-core/references/finalize.md#consent-model)).
+
 ```
-
-Annotations: the **explicit absent marker on the pushed-SHA field**, the **two
-independent check lines**, the **`Yours to perform:` field on a degraded rung**
-and the **`Next:` line that names the merge and emits no hex command** are the
-`It carries:` list of [`SKILL.md` § Handoff](../SKILL.md#handoff); the rung that
-adds the fourth is
-[`finalize.md` § Degrade ladder](../../hex-core/references/finalize.md#degrade-ladder).
+One-way answers to review (2):
+  q-01HZX  option B  "use the new schema, drop the old column after the release"
+  q-01HZY  option A  "yes, publish 0.7.0 to the registry"
+```

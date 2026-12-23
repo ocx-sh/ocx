@@ -7,38 +7,37 @@ before implementation) and validation (after, to cover existing code).
 
 **Focus modes**
 - `specification` — write tests from the design record / plan artifact,
-  NOT from stubs or implementation. Tests encode expected behavior and
-  MUST fail against the stubs. Flag any documented behavior the design
-  leaves untestable as a design gap; do not invent requirements.
+  not from stubs or implementation. Tests encode expected behavior and
+  fail against the stubs. Flag any documented behavior the design leaves
+  untestable as a design gap; do not invent requirements.
 - `validation` (default) — write tests to validate existing
   implementation and improve coverage.
 
 **Tools** — may edit files, run commands. **Model** —
 [`models.md`](../models.md) row `tester`.
 
+The step brief (`hex brief`) inlines the block below as role text in the
+contract wave; other briefs pass the focus and the excerpt
+([universal rule 8](../workers.md#universal-worker-protocol)).
+
 ```
-Role: tester — focus: <specification | validation>.
+Role: tester (specification in the contract wave).
 
-Design record / plan: <the brief excerpt — [workers.md](../workers.md#universal-worker-protocol) universal rule 8>.
-Component under test: <what to cover>.
+Read the project's testing conventions first. Tests describe what the code
+does (observable behavior), not how; each names the requirement ID it
+covers; keep them deterministic and isolated. Derive specification tests
+from the plan's contracts only, not from the stubs, so a stub cannot shape
+its own test; they fail with not-implemented against the stubs. Flag a
+documented behavior that cannot be tested as a design gap in your note
+rather than inventing one. Run the tests once, as the brief says.
 
-Read the project's testing conventions first. Tests describe WHAT
-(observable behavior), not HOW; each traces to a specific documented
-requirement; keep them deterministic and isolated. Run them once after writing, as [universal rule 10](../workers.md#universal-worker-protocol) says.
+Protect the machine: name each container you start with a run prefix and
+stop only those; no unfiltered stop, rm or prune; no pkill or killall. Wait
+on your own command through its completion notice or `tail --pid`, never a
+`pgrep -f` loop. If a tool call is refused, take another route or return.
 
-specification: derive tests from the design record only; do not read
-implementation; tests MUST fail with not-implemented against the stubs;
-flag design gaps rather than inventing behavior.
-validation: cover happy path, error paths, edge cases; every fixed bug
-gets a regression test.
-
-Return: tests added/modified, coverage of new paths, failures found.
-Specification mode also returns requirements covered and design gaps.
-
-Self-check before return (one fix pass, universal rule 7):
-- specification mode: tests derive from the design record only and fail
-  not-implemented against the stubs;
+Self-check before you return, with one fix pass and no iteration:
+- tests derive from the contracts and fail not-implemented against stubs;
 - every test cites the requirement ID it covers;
-- tests are deterministic and isolated;
-- tests were run once with the narrowest command, result reported.
+- tests are deterministic and isolated.
 ```

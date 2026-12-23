@@ -3,7 +3,7 @@ lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2026-12-22T02:42:23Z"
+generated_at = "2026-12-23T17:30:22Z"
 
 [[skill]]
 name = "assess"
@@ -146,61 +146,67 @@ hash = "sha256:5478a7739f824ca1736d653811500884da4562a608670ff8a0f658ddf6716080"
 
 [[skill]]
 name = "hex-architect"
-pinned = "ghcr.io/michael-herwig/arcana/hex-architect:latest@sha256:fe82336b75b7ec77723f95c4280791c166e0a4c5b998c80ec6f5309794ef2bfa"
+pinned = "ghcr.io/michael-herwig/arcana/hex-architect:latest@sha256:5d8b286222d1c3ec567ad5720131f2ea3af6795841f88404d499d43a29f5d3ff"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-core"
-pinned = "ghcr.io/michael-herwig/arcana/hex-core:latest@sha256:64bedd5231c6d5c40bdae408861b53224128e2fec8d761d53e67f019b5fb2c39"
+pinned = "ghcr.io/michael-herwig/arcana/hex-core:latest@sha256:dcfbd47bf51cb0d8e0b345799aaf70bd4fbe1e44049908dd0076bf0942fc4c37"
+bundle = "ghcr.io/michael-herwig/arcana/hex"
+bundle_tag = "latest"
+
+[[skill]]
+name = "hex-diagram"
+pinned = "ghcr.io/michael-herwig/arcana/hex-diagram:latest@sha256:58c552aadfa2f96afc021ea279c643ed13ef27b627c04ed58a7549b41c58be6f"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-discuss"
-pinned = "ghcr.io/michael-herwig/arcana/hex-discuss:latest@sha256:b0e014bb782defe9ef3d3cf24836bd6d37ba06de756cc369cc6a9c4d158584ed"
+pinned = "ghcr.io/michael-herwig/arcana/hex-discuss:latest@sha256:051751a62ce4ee3959441b1cde6b3bb5723c970d5c6436fb3892cebe83505ccd"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-execute"
-pinned = "ghcr.io/michael-herwig/arcana/hex-execute:latest@sha256:b74c31371e0861a500b15b48b2f80733477ac454b449967d816b19a9ddbe01c2"
+pinned = "ghcr.io/michael-herwig/arcana/hex-execute:latest@sha256:ca6a62b21b4b0e3faa96b2bef97bf1134a8ecad4e32683986aec1f7750e4f75c"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-finalize"
-pinned = "ghcr.io/michael-herwig/arcana/hex-finalize:latest@sha256:d2522bd7ec97a6dc8775f1bcdc5c7ad1134df5d89732a5d174d0edc82378fb21"
+pinned = "ghcr.io/michael-herwig/arcana/hex-finalize:latest@sha256:66162334bee19ef3b932b44859e965d57efa5c3880ce9aede203130914a5d38c"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-init"
-pinned = "ghcr.io/michael-herwig/arcana/hex-init:latest@sha256:1a5635f72309ae4f19ff141440fe29dca59ef924333182de723474a7a157d46b"
+pinned = "ghcr.io/michael-herwig/arcana/hex-init:latest@sha256:0ac9e947254f4a05ef4027ebd1e4566219d5af53d0d069738077fe532166d61a"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-loop"
-pinned = "ghcr.io/michael-herwig/arcana/hex-loop:latest@sha256:59ccc12245adfa8e0f7531ae3edb819acefeda012f8f37b2c8e8df4402b3ff7f"
+pinned = "ghcr.io/michael-herwig/arcana/hex-loop:latest@sha256:27deabebc4c25a4216a21046acc6bef7cea60d0e745bb5d662f798f35572dd14"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-plan"
-pinned = "ghcr.io/michael-herwig/arcana/hex-plan:latest@sha256:e594ea45774a01d1cf0e7e09822ebde72bab7000dcbdc5ec53652e2a2b839684"
+pinned = "ghcr.io/michael-herwig/arcana/hex-plan:latest@sha256:ffe737c5453bb0667f1c28ba66803127e1eea34163d07c91bf996b0d33bd7c68"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-retro"
-pinned = "ghcr.io/michael-herwig/arcana/hex-retro:latest@sha256:963b6d3a969afc311d4283ea11ea6a8c31ef56a20a45f5c5cb14101cc223ae88"
+pinned = "ghcr.io/michael-herwig/arcana/hex-retro:latest@sha256:0c45e46ed268f391f0a83cd953596977bb918f22c60ca60a01e30832a886e746"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-review"
-pinned = "ghcr.io/michael-herwig/arcana/hex-review:latest@sha256:843ba7b434ad2a1d9cc7935b219b79286ce0767c7e1f2d6f95b324bb1acce536"
+pinned = "ghcr.io/michael-herwig/arcana/hex-review:latest@sha256:5125b1916a44c27c4c5760c551e75dc191b59296bc3a1f0e6ad2300ed380e509"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
@@ -513,7 +519,7 @@ hash = "sha256:b5096082d632148c1a44cc8db897167709c14ce4acaf7a989a389fbb464952de"
 
 [[rule]]
 name = "hex-state"
-pinned = "ghcr.io/michael-herwig/arcana/hex-state:latest@sha256:c06128ffd9ea8af07de24f950d351b9fb04358748cc0c3be522be03d8489a52f"
+pinned = "ghcr.io/michael-herwig/arcana/hex-state:latest@sha256:989526d34bf6e9ee194c7378cc32393d8f3dafd74a406b6c73e3e1fbb30be1f2"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
@@ -966,7 +972,7 @@ id = "ghcr.io/ocx-sh/lore/docs-quality:latest"
 name = "hex"
 repo = "ghcr.io/michael-herwig/arcana/hex"
 tag = "latest"
-pinned = "ghcr.io/michael-herwig/arcana/hex@sha256:82a89b7441bc2ac09be18b30a6ac8ce935cd554b8885192f9cb4e1005c59944d"
+pinned = "ghcr.io/michael-herwig/arcana/hex@sha256:00b08e9a877f595e1eaa09703b858976ff8a4b4107c457ce926d24c46c2aacdd"
 
 [[bundle.member]]
 kind = "skill"
@@ -977,6 +983,11 @@ id = "ghcr.io/michael-herwig/arcana/hex-architect:latest"
 kind = "skill"
 name = "hex-core"
 id = "ghcr.io/michael-herwig/arcana/hex-core:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "hex-diagram"
+id = "ghcr.io/michael-herwig/arcana/hex-diagram:latest"
 
 [[bundle.member]]
 kind = "skill"

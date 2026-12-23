@@ -33,14 +33,17 @@ layer up.
 
 | Mode | Opens beyond the spine |
 |---|---|
-| `/hex-plan` | `decompose.md`, `loop.md` |
-| `/hex-execute` | `decompose.md`, `worktree.md`, `loop.md`, `verify.md` |
+| `/hex-plan` | `phases.md`, `decompose.md`, `loop.md` |
+| `/hex-execute` | `worktree.md`, `loop.md`, `verify.md` |
 | `/hex-review` | `decompose.md`, `loop.md`, `severity.md` |
-| `/hex-architect` | `loop.md` |
+| `/hex-architect` | `phases.md`, `loop.md` |
 | `/hex-finalize` | `verify.md` |
 | any of the above with `adversary=on` | `+ adversary.md` |
 | any of the above composing a review brief | `+ checklist.md` — read by the orchestrator, inlined into the brief; the seat never opens it |
 | `/hex-review` on a federated target | `+ worktree.md` |
+| `/hex-loop`, and a mode run as a track inside a goal loop | `+` [`tracks.md`](tracks.md), [`queue.md`](queue.md) — the track contract and the decision queue |
+| a phase that writes a design question, an option, an `## Interface changes` section or a review record | `+` [`record-blocks.md`](record-blocks.md) — the authoring rules for those blocks and the console link rule |
+| a phase that writes a record holding structure, flow or a data model | `+` [`hex-diagram`](../../hex-diagram/SKILL.md) — when to draw, which type, the limits and the lint loop |
 | `builder` worker | `verify.md` only |
 | `reviewer` worker | `severity.md` only |
 | `simulator` worker | `verify.md` only |
@@ -58,9 +61,56 @@ Each skill ships this as a `SKILL.md` dispatcher plus `classify.md`,
 `overlays.md`, and `tier-{low,medium,high,xhigh,max}.md` files —
 except `/hex-execute`, which has no tier: it skips classify and ships none.
 
+## Calling the spine
+
+The spine is the `hex` binary from the ocx package `ocx.sh/arcana/hex`. It
+carries the state machines, checks, routes and renders a mode would
+otherwise work out by hand; the mode keeps the judgement. In hex text,
+`hex <command>` stands for this exact command:
+
+`ocx package exec ocx.sh/arcana/hex:0.7.3 -- hex <command> ...`
+
+- Run it exactly so, from anywhere in the project. Never swap in a `hex`
+  found on PATH, and never add `--offline` or `--format json`: the
+  version is pinned to these skills.
+- Pass `--json` whenever the result is read: the command then prints
+  exactly one JSON object carrying `ok` and `command`. Exit 0 is ok, 1 is
+  a finding, a halt or a refused move (the object says which), 2 is a
+  usage error with nothing on stdout. 101 is a defect in hex: report it.
+- Any other result came from ocx, with nothing on stdout. Stop and report
+  the matching two lines, with the exit code filled in. A mechanism the
+  spine owns has no prose fallback; `/hex-loop` alone goes on without the
+  CLI, and writes its goal file and paste itself.
+  - 127, 9009 in `cmd`, or `CommandNotFoundException` in PowerShell:
+    `Error: the hex spine needs ocx, and ocx is not on PATH (exit 127)`
+    `Fix: install it with curl -fsSL https://setup.ocx.sh/sh | sh (PowerShell: irm https://setup.ocx.sh/pwsh | iex), then open a new shell`
+  - 75: `Error: ocx could not reach the registry for ocx.sh/arcana/hex:0.7.3 (exit 75)`
+    `Fix: run the same command again once the network is back`
+  - 79: `Error: ocx.sh/arcana/hex:0.7.3 is not published (exit 79)`
+    `Fix: run grim update so the hex skills pin a published version`
+  - 81: `Error: ocx is offline and ocx.sh/arcana/hex:0.7.3 is not cached (exit 81)`
+    `Fix: run the command once online, or unset OCX_OFFLINE`
+  - 65: `Error: ocx.sh/arcana/hex:0.7.3 was withdrawn or its data is invalid (exit 65)`
+    `Fix: run grim update to move to a current version`
+  - 77: `Error: ocx did not accept the signature of ocx.sh/arcana/hex:0.7.3 (exit 77)`
+    `Fix: do not retry; report it, since the package may not be the one hex publishes`
+  - any other code from 64 to 82, or 1 with empty stdout:
+    `Error: ocx could not start the hex spine (exit <code>)`
+    `Fix: run ocx version and read the ocx message above`
+- `hex retro` has its own codes: 0 ok, 2 invalid input, 3 an environment
+  error it names on stderr. Exit 3 from `hex retro` is hex's, not ocx's.
+- One call per shell invocation, with no `&&` chain and no variable
+  prefix, because a permission rule matches one command at a time. A
+  denied call means the rule is missing: run `hex doctor --fix` in an
+  interactive session.
+- These skills speak spine contract 1. After an exit 2 on a command a
+  skill named, run `hex version --json`. Another `contract` is reported as
+  `Error: the hex skills speak spine contract 1, but ocx.sh/arcana/hex:0.7.3 speaks contract <N>`
+  and `Fix: run grim update so every hex skill and the spine share one version`.
+
 ## Tier grammar
 
-Five tiers plus `auto` (`adr_0017` C-991). The grammar serves `/hex-plan`,
+Five tiers plus `auto` (`adr_0017`). The grammar serves `/hex-plan`,
 `/hex-architect` and `/hex-review`; `/hex-execute` has no tier:
 
 | Tier | Intent | Typical spawns | Gate depth |
@@ -82,7 +132,7 @@ Tier **vocabulary** is fixed to the rows above: `low` / `medium` / `high`
 counts and inherited baseline — is project-redefinable, via the `tiers`
 key ([`config.md`](config.md#tiers)).
 
-**The grammar a plan was written in** (`adr_0017` C-997). `adr_0017`
+**The grammar a plan was written in** (`adr_0017`). `adr_0017`
 shifted every pre-existing tier one step up — old `low` → `medium`, old
 `medium` → `high`, old `high` → `xhigh` — and inserted the inline `low`
 below them. A plan's `Tier:` is read under the grammar it was written in:
@@ -117,10 +167,11 @@ each named here with its own stated ground and no criterion to
 interpret — `/hex-init`, a configuration wizard, not an orchestrator,
 which spawns nothing; `hex-discuss`, which keeps exactly one
 approval gate, positioned at the drain, with workers that are read-only,
-capped by its own contract (C-706), and never on the critical path, so
-there is no swarm to strand; `/hex-loop`, which spawns nothing and starts
-nothing, writes one goal file inside its own home, and whose approval is
-the user's paste of the prompt it prints; `/hex-retro`, which spawns
+capped by its own contract, and never on the critical path, so
+there is no swarm to strand; `/hex-loop`, which spawns and starts
+nothing, writes one goal file inside its own home, asks nothing, prints
+the run's permissions in one line, and whose approval is the user's paste
+of the prompt it prints; `/hex-retro`, which spawns
 nothing, whose one gate is a single structured question at the point
 it would apply a local edit, and whose loop-mode edits land before
 the loop branch's closing `/hex-review` and pass it and the human's
@@ -200,11 +251,11 @@ Federation: lead `.` + mirror, mcp — 3 repos, 4 pipelines (2 satellite)
 
 Line 1 is mandatory (the lead, every distinct `Repo` value in table order,
 then repo / pipeline / satellite-pipeline counts). Line 2 appears once per satellite found
-on a non-trunk branch (C-304). Line 3 appears only when a back-pointer will be
-written that does not already exist — the C-308 disclosure at the **existing**
-gate, never a second gate. The C-303 pre-flight echo lines sit under this block
+on a non-trunk branch. Line 3 appears only when a back-pointer will be
+written that does not already exist — the back-pointer disclosure at the **existing**
+gate, never a second gate. The pre-flight echo lines sit under this block
 at execution. Absent a `Repo` column the whole block is absent and every other
-line is unchanged. (C-315)
+line is unchanged.
 
 **Config-disclosure lines.** When a `hex.md › Preferences` config block
 changes what the run does, the announce block prints one disclosure line per
@@ -303,53 +354,51 @@ spawn-prompt templates in [`workers.md`](workers.md), and synthesizes their
 structured returns. Workers never share state. **Two orchestration levels**:
 the orchestrator, which dispatches every step and review seat and merges,
 and the workers it spawns. Workers are leaves and never spawn. The depth is
-**hex-enforced** — the spawn prompts bound it, not the harness.
+**hex-enforced** — the spawn prompts bound it, not the harness. That is a
+mode run's count; a goal loop adds one level above where the client allows it, defined in
+[`tracks.md`](tracks.md#levels). A track orchestrator is a mode run on one
+track and reads its `Width: <n>` brief line as `--share <n>` of `hex width`
+and `hex next`; it waits by files, never by a foreground spawn
+([`tracks.md` § Waiting](tracks.md#waiting)).
 
 - **Workers never wait.** A worker that would wait on a lock, a gate or a poll
   returns instead, stating what it needs. Heavy or exclusive tools (bazel
   servers, a docker acceptance project) are **gate-only**
-  ([`resources.md`](resources.md)); a step that needs one hands it to the
-  orchestrator in the background and does not wait for it. No shipped text and
-  no learned project lesson may add a worker-side lock.
+  ([`resources.md`](resources.md)). No shipped text and no learned project
+  lesson may add a worker-side lock, because a waiting worker holds a slot
+  the ready work needs.
 - **The build-job budget.** Parallel builds share **one build's** budget: live
-  pipelines × jobs per pipeline ≤ the project's single-build jobs. Shared
-  caches do not substitute for it.
-- **Concurrency cap: at most 8 workers at once**, counting agents doing model
-  compute. Dispatch a concurrent batch in a single
-  step; keep prompts focused for fast startup. The effective number of live
-  pipelines is `min(|ready set|, effective max-workers, single-build jobs ÷
-  jobs per pipeline)` — those three terms and no fourth. This is the
-  invariant's one home; [Parallel-by-default
-  decomposition](decompose.md#parallel-by-default-decomposition) reads against
-  it and restates none of it.
-- **A `max-workers` value in `hex.md › Preferences` lowers the cap and
-  never raises it**: the effective cap is `min(8, max-workers)`, the ceiling
-  [`config.md` merge rule 9](config.md#merge-rules) clamps and announces
-  against. The cap bounds **how many workers run at once, not how many a phase
-  spawns** — a phase whose resolved set exceeds it runs in **sequential
-  batches of at most the cap, in declaration order**, and the phase gate holds
-  until the last batch returns; it never silently drops a perspective the tier
-  baseline calls for, and it announces the batch split and the cap's source.
-  **Federated (a plan carrying a `Repo` column):** the cap counts **across all
-  participating repos**, and the **lead's** `max-workers` is the only one read
-  — a satellite's `hex.md` is never resolved (C-318,
-  [`memory.md`](memory.md)).
-- **The phase ceiling is a separate limit from the cap above** — it
+  pipelines × jobs per pipeline ≤ the project's single-build jobs. A step
+  brief (`hex brief`) carries the pipeline's share. Shared caches do not
+  substitute for it.
+- **Width.** At most `hex width` workers run at once, counting agents doing
+  model compute, with `limits.max-workers` (default `auto`) as its preference
+  bound ([§ Calling the spine](#calling-the-spine)); for a plan,
+  `hex next` and `hex next --driver` apply it. The width bounds **how
+  many run at once, not how many a phase spawns**: a larger phase runs in
+  sequential batches of at most the width, in declaration order, announced
+  with the width's source, and it never drops a perspective the tier
+  baseline calls for. **Federated (a plan carrying a `Repo` column):** the
+  width counts across all participating repos, and only the **lead's**
+  `max-workers` is read; a satellite's `hex.md` is never resolved
+  ([`memory.md`](memory.md)).
+- **The phase ceiling is a separate limit from the width** — it
   bounds what preference-added spawns (`always` entries, `counts` above
   baseline) may add to a phase. Its displacement procedure is defined
   once, in [`config.md` § Merge rules, rule 6](config.md#merge-rules).
 - Workers return structured results; the orchestrator does the synthesis —
   it never dumps raw worker output onward.
-- **Federation adds no recursion level (C-319).** The orchestrator that owns
-  a federated plan is *the* orchestrator; it drives satellites with `git -C`
-  and ordinary workers and **never spawns a per-repo `/hex-execute`**. A
-  Satellite pipelines are driven by the same orchestrator. Vacuous without a `Repo` column.
+- **Federation adds no recursion level.** The orchestrator that owns
+  a federated plan drives its satellite pipelines itself, with `git -C` and
+  ordinary workers, and never spawns a per-repo `/hex-execute`. Vacuous
+  without a `Repo` column.
 - **Event-driven, never polling.** A worker's completion notice wakes the
-  orchestrator; its main loop only dispatches and merges, and anything slow
-  runs in the background. The fallback is a wake at most every **20 minutes**
-  (never faster) that re-reads the plan's Status column, dispatches whatever
-  is ready, and treats a worker that returned no notice as a failed step —
-  [`models.md`](models.md) owns the escalation sequence.
+  orchestrator; a `hex-drive` workflow run sends one notice for the whole
+  run. The main loop only dispatches and merges, and anything slow runs in
+  the background. The fallback is a wake at most every **20 minutes** (never
+  faster, since a faster tick only spends turns) that re-reads `hex next`,
+  dispatches whatever is ready, and treats a worker that returned no notice
+  as a failed step ([`models.md`](models.md) owns the escalation sequence).
 
 **Degraded mode (no subagent spawning).** On a client that cannot spawn
 subagents, the orchestrator runs each worker prompt block **inline, one at
@@ -427,8 +476,11 @@ constitution / governing-principles location (cached in
 constitution of its own, and an absent pointer skips the gate silently —
 no output, no empty table.
 
-When the pointer is set:
+When the pointer is set, the gate reads only the file it names — never a
+frozen or history copy kept beside it:
 
+- **hex-architect's Design and Review phases check the ADR against it**;
+  a deviation is justified in the ADR's Architectural Conventions entry.
 - **hex-plan's Design and Review phases check the plan against it.**
   Every violation requires a row in the plan's **Constitution
   deviations** table — `Violation | Why needed | Simpler alternative
@@ -441,8 +493,8 @@ When the pointer is set:
 artifact, so the **lead's** constitution pointer governs it and its
 `Constitution deviations` table, unchanged. A satellite's own constitution is
 **never merged in** — merging governance documents is not hex's act; when a
-satellite names one, the gate's federation announce block (C-315) names it as
-**unapplied**, so the gap is visible rather than silently inherited (C-322).
+satellite names one, the gate's federation announce block names it as
+**unapplied**, so the gap is visible rather than silently inherited.
 No new gate, no new table.
 
 ## Handoff contract
@@ -454,7 +506,11 @@ what stands. After emitting it, the orchestrator MAY ask **one** optional
 proceed question (e.g. "run the `Next step` command now?") — the
 single-gate rule governs *pre-work* approval and is not violated by a
 post-completion offer. Never more than one question, and never a question
-in place of the block.
+in place of the block. `hex handoff` counts a program plan and the open plans
+naming it in `Program:` as one unit, and `Active plan:` names the program;
+`PLANS-AMBIGUOUS` needs more than one unit, and never comes from a mode that
+resolves no plan, such as a discussion drain. A `PLANS-AMBIGUOUS` token inside a
+goal loop whose brief named the plan is a report only, never a reason to stop.
 
 **Retro nudge.** When the retro inbox ([`hex-retro` §
 Entry](../../hex-retro/SKILL.md#entry)) holds at least the nudge count
@@ -463,52 +519,48 @@ Entry](../../hex-retro/SKILL.md#entry)) holds at least the nudge count
 `Retro inbox: <N> entries — /hex-retro`. No inbox, below the count, or
 `hex-retro` not installed prints nothing.
 
-**An execution run's block carries a timing rollup — six figures, read from
-the plan the run just wrote** (the schedule log's `step` and `merged`
-lines, [Parallel-by-default
-decomposition](decompose.md#parallel-by-default-decomposition)): total wall clock,
-per-pipeline wall clock, per-step wall clock, the work/wait split,
-review calls and rounds, and gate time — the last two from the
-orchestrator's own `date -u +%FT%TZ` brackets around each review call and
-each gate, which no `<pipeline>/<n>` line can carry. **Where the `step` lines are absent or partial the block
-names which figures are missing** rather than dropping
-the rollup or estimating them — an absent line is a run that predates it,
-not an error. The tier files link here and restate none of it.
+**An execution run's block reports counts, not timings**: steps committed
+and residue from `hex next`, merges from git, gate and review results.
+Timing is the client's record (a `hex-drive` run, an eval transcript); no
+plan section carries it.
 
 ## Upkeep step
 
 Every orchestrator's **final phase** re-points any `hex.md › Pointers` entry
 this run revealed as drifted — a verification command that changed, a new
-artifact home, a moved rule file — and updates `hex.md › Memory` (active
-plan pointer, artifact index, learned facts). On a review run reaching a
-plan's **terminal review state** (`State: done`, or `landing` for a plan
-carrying a `Repo` column), that update **clears** the active-plan pointer —
-the first clear in the bundle; the archive mechanic and what is recorded are
-defined in [`archive.md`](archive.md#plan-archive) (C-410).
+artifact home, a moved rule file — and updates `hex.md › Memory`, which
+holds active state only. Finished work leaves it, and its lessons go to the
+archive file: [`memory.md`](memory.md#what-leaves-memory) says what moves and
+when, [`archive.md`](archive.md#plan-archive) what happens to the plan.
 Verify-on-consumption already
 repaired whatever a phase acted on mid-run; upkeep sweeps the remainder.
 `hex.md › Preferences` is user-owned and is **never edited here**: a
 preference the run surfaced is recorded in `hex.md › Memory` and proposed at
-the next `/hex-init` run. Two candidate classes, named so a run knows what
+the next `/hex-init` run. Three candidate classes, named so a run knows what
 to record: a perspective that should become an always-on
-hint; and a finding class that recurred across seats or runs and belongs in the
-project's own rules as a checklist item
+hint; a `hex.md › Preferences` value the run's residue argued for (the
+`review-value` class; it names any Preferences value, the old
+`review.<level>.*` keys being gone); and a finding class that recurred across
+seats or runs and belongs in the project's own rules as a checklist item
 ([`checklist.md`](checklist.md#composition)). This is part of the flow (portable, no hooks needed); because the file
 holds pointers rather than copies, upkeep is cheap. The section specs and
 staleness rules are in [`memory.md`](memory.md).
 
+**Inside a goal loop** a track defers its `hex.md` and `INDEX.md` rows: they
+go to the track report, and the meta applies them.
+
 The upkeep duties in this section belong to the four orchestrators; a
 **non-orchestrator hex skill makes an upkeep write only where its own
-contract names one**: `hex-discuss`'s post-gate discussion hand-off
-record and index rows (C-708) and `hex-retro`'s candidate lines (C-1444)
+contract names one**: `hex-discuss`'s post-gate hand-off line and
+promotion candidates and `hex-retro`'s candidate lines
 are the only such cases.
 
 `hex-retro`'s candidate lines, in `hex.md › Memory`: `- Retro candidate
 (<perspective|review-value|checklist-item|project-context>): "<≤120
 chars>" — ledger <id>, <report path>.` One line per ledger id (skip when
-a line naming that id exists). `project-context` rides the C-711
+a line naming that id exists). `project-context` rides the project-context
 promotion route; the other three ride this section's own three candidate
-classes (C-990). No `hex.md` on disk → no candidate lines are written; a
+classes. No `hex.md` on disk → no candidate lines are written; a
 report note says so.
 
 **Which sections bind a spawning non-orchestrator skill.** Bound:
@@ -524,7 +576,7 @@ substance by [`models.md`](models.md#rules) rule 1; and
 [Spawn-selection precedence](#spawn-selection-precedence) — exempt in its
 *carriers* (an announce block showing the resolved set, a user picking
 perspectives at an entry gate) and in its layered precedence, moot for a
-skill with no tier baseline and no overlays, while persona loading still binds (C-706). [Handoff
+skill with no tier baseline and no overlays, while persona loading still binds. [Handoff
 contract](#handoff-contract) binds in substance via the skill's own drain
 block — its `Next:` command and terminal-state report, not the
 orchestrator-specific fields.
@@ -538,13 +590,13 @@ feature branch is contained in that repo's **local** trunk; hex never fetches
 and its target, which pins the force-push lease and never informs a landing
 claim (see [`finalize.md`](finalize.md#scope)) — and never infers landing from
 anything weaker) — advancing the plan to `done`
-only when **every** row is confirmed landed (C-324); a row's `landed` flag may
-**also** be set by an explicit human override (C-324), not only by this
+only when **every** row is confirmed landed; a row's `landed` flag may
+**also** be set by an explicit human override, not only by this
 mechanical `--is-ancestor` check, so a satellite permanently unreachable from
 this session is not a hard dead end; and, once a plan reaches
 `done`, it removes that plan's slug from every participating satellite's
 `Federation lead:` bullet, deleting the bullet — and the satellite's `hex.md`
-file, if the bullet was its only content — when the slug list empties (C-313).
+file, if the bullet was its only content — when the slug list empties.
 Removal on `done`, not `landing`, keeps the satellite lock across the
 broken-integration window. The active-plan-pointer clear (above) is unchanged,
 and `hex.md › Preferences` stays never-edited in every repo.

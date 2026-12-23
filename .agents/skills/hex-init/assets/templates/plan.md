@@ -23,13 +23,13 @@ the project's plan location. Read and mutated by /hex-plan, /hex-execute,
 
 - State:   plan-approved      <!-- planning → plan-approved → executing → review → done; federated plans only (`Repo` column present): review → landing → done -->
 - Tier:    [low | medium | high | xhigh | max]
-- Tier-grammar: 5   <!-- written by /hex-plan; the grammar `Tier:` was written in. Absent ⇒ pre-`adr_0017` grammar: `Tier:` is read one step higher (low→medium, medium→high, high→xhigh) and announced, never rewritten — hex-core references/protocol.md § Tier grammar (C-997). -->
+- Tier-grammar: 5   <!-- written by /hex-plan; the grammar `Tier:` was written in. Absent ⇒ pre-`adr_0017` grammar: `Tier:` is read one step higher (low→medium, medium→high, high→xhigh) and announced, never rewritten — hex-core references/protocol.md § Tier grammar. -->
 - Updated: [YYYY-MM-DD]
 - Next:    /hex-execute [this plan's path]
 - Reviewed: <full 40-char SHA>   <!-- optional — the last-reviewed anchor. Written by the reviewer, not the plan author: whoever completes a review pass over a diff headed at that SHA writes it. It records that every commit reachable from that SHA saw at least one pass, not that the pass was clean. Absent line ⇒ never reviewed ⇒ full-branch review — never an error, never a migration prompt. Mechanics: hex-core references/loop.md § The Review-Fix Loop. Delete this line until a review pass has run. -->
 - Repos:   <!-- optional — present only when the table carries a `Repo`
-  column (C-324); written once at execution start, frozen, never
-  re-resolved (C-317). Mechanics: hex-core references/worktree.md.
+  column; written once at execution start, frozen, never
+  re-resolved. Mechanics: hex-core references/worktree.md.
   Delete this line and its rows when the plan is single-repo. -->
   - `[key]` [/absolute/path/to/repo]  trunk `[branch]`  base `[full 40-char SHA]`  landed: [yes|no]
 
@@ -78,6 +78,13 @@ Alternatives considered, adoption signals, trade-offs.]
 
 ### Key Decisions
 
+<!--
+A decision that still weighs options is a `choice` of `option` containers
+(hex-core references/record-blocks.md): each option opens with an
+`Effect:` item, what changes for a user of the tool, then `Pro:`, `Con:`
+and `Cost:`.
+-->
+
 | Decision | Rationale |
 |----------|-----------|
 | [Decision 1] | [Why] |
@@ -122,6 +129,26 @@ pipeline and test. -->
 |---|---|---|---|
 | S-001 | [user action] | [observable result] | [what happens on failure] |
 
+## Interface changes
+
+<!--
+Every plan keeps this section. Authoring rules and examples: hex-core
+references/record-blocks.md. For each changed surface (a CLI call, a
+config key, a wire message, a file format, an exit code) write one
+`interface-change` block with `pseudo` examples and `planned` evidence
+tied to the step that writes the test (`step=`), and add a step "write the
+black-box test" for each interface change that has none. /hex-execute
+upgrades a `pseudo` example to `executed` for the steps it finishes.
+With no interface change, keep the sentence and the one `not-verified`
+block below.
+-->
+
+No interface change.
+
+:::not-verified{#nv-1}
+- [What no step covers yet, or "No interface change to verify."]
+:::
+
 ## Parallelization
 
 <!--
@@ -129,8 +156,9 @@ A few pipelines cut along contracts: one worktree each, steps run serially
 inside, no gate or review between them; pipelines run in parallel and share
 only contracts. Splitting into steps is cheap (small contexts); splitting
 into pipelines pays only where a contract can be fixed up front. Expected
-files are disjoint across pipelines (with a Repo column: disjoint
-`(Repo, path)` pairs). Pipelines never edit contract-wave files and never
+files are disjoint across pipelines that can run together (with a Repo
+column: disjoint `(Repo, path)` pairs); pipelines ordered by Depends on
+may share files. Pipelines never edit contract-wave files and never
 commit hub/generated files (lockfiles, baselines, goldens) - those
 regenerate once at integration. Wave is computed, not asserted: a pipeline
 is in wave N iff every dependency sits in an earlier wave and N is minimal;
@@ -140,11 +168,11 @@ most one pipeline in four) or `review` (the pipeline is reviewed on its own
 before it lands) - rare. Status is pending | active | merged | failed.
 Repo is the pipeline's repo: a Federation key from `hex.md › Pointers`, or
 `.` (also the empty-cell default) for the lead - absent the column, a plan
-is single-repo and every federation rule is inert (C-302); delete the
+is single-repo and every federation rule is inert; delete the
 `Repo` column entirely when the plan is single-repo, its presence is the
 federation signal. A plan using a `Repo` value other than `.` must carry a
 mandatory integration pipeline - see hex-core references/verify.md
-§ Verification (C-311). A one-pipeline plan has no contract wave.
+§ Verification. A one-pipeline plan has no contract wave.
 Substance: hex-core references/decompose.md § Parallel-by-default
 decomposition; mechanics: hex-core references/worktree.md § Pipeline
 worktree mechanics. This table is the source of truth; the diagram is a
@@ -159,6 +187,8 @@ visual index and may be dropped by renderers.
 
 ```mermaid
 graph TD
+    accTitle: Pipeline waves
+    accDescr: [Which pipelines run in parallel and which wait]
     subgraph W1["Wave 1 — parallel"]
         P1[P1]
         P2[P2]

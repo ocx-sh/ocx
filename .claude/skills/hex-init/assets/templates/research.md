@@ -16,6 +16,9 @@ decisions. Findings decay - check the Expires date before trusting them.
 **Domain:** [devops | web | cli | testing | ci-cd | packaging | security | observability]
 **Triggered by:** [feature/decision prompting this research]
 **Expires:** [re-verify date — typically 6-12 months out]
+**Status:** current
+**Supersedes:** [older research files this replaces, or none]
+**Feeds:** [the ADRs, plans or discussions it informs]
 
 ## Direct Answer
 

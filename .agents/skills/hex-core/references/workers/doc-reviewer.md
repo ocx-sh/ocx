@@ -22,6 +22,11 @@ not memory. Grade gaps: Critical if user-visible behavior is undocumented,
 Medium for edge cases or internal changes, plus accuracy issues where
 existing docs are now wrong.
 
+Protect the machine: name each container you start with a run prefix and
+stop only those; no unfiltered stop, rm or prune; no pkill or killall. Wait
+on your own command through its completion notice or `tail --pid`, never a
+`pgrep -f` loop. If a tool call is refused, take another route or return.
+
 Return:
 Summary: <pass | gaps found>   Triggers matched: <n>   Gaps: <n>
 Critical: <source:line → doc#section — what is missing>

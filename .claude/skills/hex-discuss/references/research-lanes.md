@@ -8,30 +8,25 @@ fixed, opt-in, and the one judgment-question exception.
 
 Every lane spawn extends the researcher's base spawn template
 ([`researcher.md`](../../hex-core/references/workers/researcher.md)) with a
-lane-specific topic and the decision it informs; this file adds only what
-differs per lane, never restates the base fields.
+lane-specific topic and the decision it informs. Each prompt also says:
 
-Lane spawns override one base-template field: the `### Recommendation`
-self-check that template mandates does not apply here — a lane returns
-findings, `negative:`, and `leads:` only, no recommendation of its own. The
-one exception is the council lane below, where the user's own selection is
-already the judgment call; what comes back there is the orchestrator's
-synthesis across seats, never a single seat's opinion.
+- Work alone and spawn no agent. An adjacent topic goes in `leads:`.
+- Read basis: the checkout path and commit. Before a recon brief, compare
+  `HEAD` with the default branch and name the one that has the code in question.
+- No `### Recommendation`: a lane returns findings, `negative:` and `leads:`.
 
-Neutrality itself is owned by
-[`../SKILL.md` § Grill ruleset rule (d)](../SKILL.md#grill-ruleset), not restated
-here — what this file adds: the exception is lexically scoped to opt-in lanes (the
-council lane below may target a judgment question outright, because the user's own
-selection is the position-taking, not the researcher's), and council seats carry
-one further blindness rule (d) doesn't state — blind to each other's output, not
-just to the user's leaning.
+Neutrality is rule (d) of [`../SKILL.md` § Grill
+ruleset](../SKILL.md#grill-ruleset). Its one exception is the council lane below,
+which may target a judgment question because the user's own selection takes the
+position, not the researcher.
 
-Findings that outgrow a paragraph persist as an artifact using the research
-template's header contract
-([`research.md`](../../hex-init/assets/templates/research.md)) — a
-`# Research: [Topic]` title line and a `## Metadata` block — so a later
-`/hex-plan` or `/hex-architect` run can pick the file up cold; anything
-shorter stays inline in the return.
+Findings that outgrow a paragraph persist as an artifact with the title line
+and every `## Metadata` field of
+[`research.md`](../../hex-init/assets/templates/research.md), so a later run
+can pick the file up cold; anything shorter stays inline in the return. A lane
+that cannot write files returns the whole body and the orchestrator saves it
+unchanged. The orchestrator, never a lane, adds the `INDEX.md` row where the
+research home has an index.
 
 ## Lane menu
 
@@ -77,7 +72,8 @@ bundle adds on top:
 ## Council
 
 Council is the opt-in lane that targets a judgment question outright — the
-Preamble's exception, exercised. Picking it sends one design question to N
+Preamble's exception, exercised. Dispatch it only after the recon it rests on
+has landed. Picking it sends one design question to N
 researcher seats, default 3, bounded above by the effective concurrency cap
 ([`protocol.md#worker-coordination`](../../hex-core/references/protocol.md#worker-coordination));
 N above the cap batches per that section, announced. Council seats count
@@ -90,7 +86,8 @@ Each seat gets a distinct perspective from this file's own list — a
 worker-prompt framing, not a shared technique: premortem seat,
 user-advocate seat, operability seat, simplicity seat, and any others this
 file later adds. Seats are blind to the user's leaning on the question and
-blind to each other's output. No mutual ranking, ever: same-family seats
+blind to each other's output, and each cites at least one source it read
+itself. No mutual ranking, ever: same-family seats
 scoring each other measures noise, not signal.
 
 The orchestrator synthesizes the N returns into one aside: agreements,

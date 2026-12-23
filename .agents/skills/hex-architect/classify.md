@@ -6,12 +6,12 @@ classifier reads the free-text decision and emits a tier — **only `low`,
 `medium`, `high`, or `xhigh`** — with a confidence flag and a ranked list of candidate
 research axes.
 
-The classifier **never emits `max`** — that tier is explicit only,
-`--tier=max` or a plan whose Status block says `Tier: max`
+The classifier emits no `max`: that tier is explicit only, by `--tier=max` or
+a plan whose Status block says `Tier: max`, because its cost is the point
 ([`protocol.md`](../hex-core/references/protocol.md#tier-grammar)). When
-signals split across adjacent tiers, mark **low-confidence** — that forces
-the meta-plan gate in [`SKILL.md`](SKILL.md) step 4. Never fire a mid-flow
-question; ambiguity is resolved at the single gate.
+signals split across adjacent tiers, mark **low-confidence**, which forces the
+meta-plan gate in [`SKILL.md`](SKILL.md) step 4. Ask no mid-flow question; the
+single gate resolves ambiguity.
 
 ## Decision-weight signals
 
@@ -58,8 +58,7 @@ re-researched.
   scope given). Flag it; [`SKILL.md`](SKILL.md) routes into the blocking
   meta-plan gate.
 
-Never manufacture a question when confident: *announce and proceed*, or *let
-the gate handle it*.
+When confident, announce and proceed; when not, the gate handles it.
 
 ## Research axis candidates
 
@@ -101,7 +100,7 @@ or what success looks like**, the classifier emits up to 3
 (users/context, constraints, success criteria). They ride the **existing
 single gate** exactly like artifact markers
 ([`protocol.md`](../hex-core/references/protocol.md#the-meta-plan-approval-gate));
-never a separate question round. The project's product knowledge (located
+not a separate question round. The project's product knowledge (located
 via `hex.md › Pointers`) answers the users/context slot by default —
 suppress a question whose answer it already holds, and fold that answer
 into the recommendation instead.

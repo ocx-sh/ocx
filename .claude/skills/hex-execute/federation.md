@@ -9,7 +9,7 @@ cannot address the plan's satellite repos and must not execute a partial plan.
 Every `Repo` value must resolve to a declared Federation key, or halt the same
 way.
 
-## Pre-flight (C-303)
+## Pre-flight
 
 Run in the pre-announce window — after memory and target are resolved,
 **before any branch, worktree, commit or back-pointer**. It *realizes* the
@@ -43,15 +43,15 @@ git -C <path> check-ignore -q .agents/worktrees/                 # (vi)  worktre
 - **(v) trunk discovery, in order — `main` is never assumed:** (1) `origin/HEAD`
   above, stripping the remote prefix, authoritative when present; (2) else the
   trunk documented in **that repo's project context**, read by an explicit
-  `Read` (C-318 forbids reading its swarm memory); (3) else **halt and ask**,
+  `Read` (reading its swarm memory is forbidden: [`memory.md`](../hex-core/references/memory.md#destination-of-knowledge)); (3) else **halt and ask**,
   naming the repo, with the `git -C <path> remote set-head origin --auto` fix.
   Whatever (1) or (2) yields must exist as a local ref
   (`git -C <path> rev-parse --verify refs/heads/<trunk>`) or the same halt fires.
 - **(vi)** on a miss, **halt and offer to add `.agents/worktrees/`** to that
-  repo's ignore file — never `.agents/` wholesale
-  (`.agents/memory/hex.md` is version-controlled). A satellite may never
-  have run `/hex-init` (exempt there), so nothing else guarantees the path is
-  ignored.
+  repo's ignore file, and only that line
+  ([`memory.md` § Version control](../hex-core/references/memory.md#version-control)).
+  A satellite may never have run `/hex-init` (exempt there), so nothing else
+  guarantees the path is ignored.
 - **Barrier, not a per-repo gate.** Issue the run's first
   `git -C <satellite> branch` / `worktree` / commit / back-pointer write only
   after the **last** key has cleared all six clauses — a partially accessible or
@@ -63,8 +63,7 @@ git -C <path> check-ignore -q .agents/worktrees/                 # (vi)  worktre
 - **Freeze and record the bases here.** In this same step, resolve each
   participating repo's frozen base (its trunk tip; the lead's is its resolved
   feature-branch tip) and trunk, and write them **once** into the plan's
-  `Repos:` ledger ([below](#the-repos-ledger-c-324)) — never re-resolved later
-  (C-317/C-324).
+  `Repos:` ledger ([below](#the-repos-ledger)) — never re-resolved later.
 - **Echo per key.** Emit one pre-flight line per key into the announce block —
   `toplevel`, `common-dir`, `clean`, `writable`, `trunk=<branch> (<source>)` —
   so clause (i), the one whose omission is silent, is auditable:
@@ -76,13 +75,13 @@ git -C <path> check-ignore -q .agents/worktrees/                 # (vi)  worktre
   ```
 
 `/hex-plan` never runs this pre-flight (planning needs no satellite access);
-`/hex-review` runs its read-only subset (C-320).
+`/hex-review` runs its read-only subset.
 
-## The `Repos:` ledger (C-324)
+## The `Repos:` ledger
 
 A plan carrying a `Repo` column carries one `Repos:` sub-block inside its
 Status block — one line per participating repo: key, absolute path, resolved
-trunk (C-304), full 40-character base SHA (C-317) and a `landed:` flag.
+trunk, full 40-character base SHA and a `landed:` flag.
 
 ```markdown
 - Repos:   <!-- frozen at execution start; bases are never re-resolved -->
@@ -95,7 +94,7 @@ trunk (C-304), full 40-character base SHA (C-317) and a `landed:` flag.
   are never re-written.
 - **Read, never re-resolved**, by resume, `/hex-review`, merge-time file-set
   re-validation and convergence: `<base>` for every diff is that SHA, never a
-  trunk ref that may have moved since (C-317).
+  trunk ref that may have moved since.
 - **Resume halt.** A resumed run that finds the block **absent while the table
   carries a `Repo` column and any pipeline row is not `pending`** cannot
   recover its bases and **halts** — diffing against a moved baseline is silent
@@ -104,7 +103,7 @@ trunk (C-304), full 40-character base SHA (C-317) and a `landed:` flag.
 
 The field layout is the plan template's
 ([`plan.md`](../hex-init/assets/templates/plan.md)) and the persistence
-invariant is worktree.md's (§ Pipeline worktree mechanics, C-317); this
+invariant is worktree.md's (§ Pipeline worktree mechanics); this
 section owns only the write moment and the read-never-re-resolve rule.
 
 ## A pipeline whose `Repo` is a satellite key
@@ -113,18 +112,18 @@ The mechanics are worktree.md's (§ Pipeline worktree mechanics —
 satellite worktrees, merge serialization, the `Hex-Plan:` trailer); this
 section owns only what hex-execute *does*.
 
-- **Project context per owning repo (C-306, C-318).** A satellite pipeline's
+- **Project context per owning repo.** A satellite pipeline's
   rules and verification are read by an explicit `Read` of **that repo's**
   project context, never ambient — `--add-dir` does not load a satellite's
   `CLAUDE.md`. Its steps run in the satellite worktree, commit and merge there
   via `git -C <repo>`, onto that repo's `hex/<plan-slug>`.
-- **Satellite worktree from the frozen SHA (C-305).** Create the branch and
+- **Satellite worktree from the frozen SHA.** Create the branch and
   worktree in the owning repo:
   `git -C <path> branch hex/<plan-slug> <base>` — where `<base>` is that repo's
   **frozen base SHA read from the `Repos:` ledger**, never a trunk ref — then
-  `git -C <path> worktree add .agents/worktrees/<pipeline-slug> hex/<plan-slug>--<pipeline-slug>`.
+  `git -C <path> worktree add .agents/worktrees/<plan-slug>--<pipeline-slug> hex/<plan-slug>--<pipeline-slug>`.
   The worktree lives under the **satellite's** own `.agents/worktrees/`.
-- **Lazy back-pointer write (C-308).** At the **first** satellite worktree
+- **Lazy back-pointer write.** At the **first** satellite worktree
   creation for this plan, append the plan slug to that satellite's
   `Federation lead:` bullet under `## Pointers` in
   `<path>/.agents/memory/hex.md` — the satellite's **main checkout
@@ -134,10 +133,10 @@ section owns only what hex-execute *does*.
   holding only this bullet if the satellite has none; the slug list never holds
   duplicates. Leave it **uncommitted** — hex does not commit it, and its
   presence never blocks the (iii) `status --porcelain` check. The write is
-  disclosed in the announce block (C-315); the bullet grammar and the
+  disclosed in the announce block; the bullet grammar and the
   `Error:`/`Fix:` halt it later triggers are defined once in
   [`memory.md` § Location and resolution](../hex-core/references/memory.md#location-and-resolution).
-- **`Hex-Plan:` trailer (C-307).** Every commit hex makes in a satellite carries
+- **`Hex-Plan:` trailer.** Every commit hex makes in a satellite carries
   `Hex-Plan: <remote-slug>:<repo-relative plan path>` in its trailer block — the
   only satellite-side record of the plan.
 - **Gates run per repo.** The integration gate runs in each participating
@@ -151,22 +150,22 @@ its satellite feature branches being landed into their trunks — is a
 Federation landing-confirmation
 [upkeep step](../hex-core/references/protocol.md#upkeep-step) — the step that
 advances the plan to `done` once every `Repos:` row is confirmed landed and
-then releases the C-313 satellite locks. Upkeep cleared the active-plan
+then releases the satellite `Federation lead:` locks. Upkeep cleared the active-plan
 pointer at `landing`, so a no-argument re-run cannot resolve it: pass the
 explicit plan path.
 
 Upkeep additionally offers to confirm each `Repos:`-ledger row's landing,
-advancing a `landing` plan to `done` only when every row is landed (C-324),
+advancing a `landing` plan to `done` only when every row is landed,
 and on `done` removes the plan's slug from each satellite's `Federation lead:`
-bullet — deleting the bullet, and the file if it held nothing else (C-313).
+bullet — deleting the bullet, and the file if it held nothing else.
 
 ## Handoff addendum
 
 The handoff additionally enumerates the per-repo feature branches in required
 landing order and names the window in which the satellites do not build against
-lead trunk (C-312); hex never pushes and records no landing it did not observe
+lead trunk; hex never pushes and records no landing it did not observe
 locally. It also lists the **uncommitted `Federation lead:` back-pointer files**
-written into each satellite's main checkout (C-308) for the human to commit —
+written into each satellite's main checkout for the human to commit —
 until then the FM6 guard is machine-local.
 
 ```

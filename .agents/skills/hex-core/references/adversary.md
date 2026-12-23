@@ -13,13 +13,26 @@ points at an adversary skill from another.
   `plan-artifact` (a markdown plan or ADR file).
 - **One-shot — never loops.** Two-family stylistic thrash is the failure
   mode it exists to avoid.
-- **`adversary` may name a list** (`config.md` v4, `adr_0017` C-995). At
-  tier `max` **every** listed skill launches in the same batch under the
-  concurrent-launch bullet below, and their findings are union-triaged
-  with the same duplicate merge; below `max` only the first entry runs.
-  One configured entry at `max` runs it and announces
-  `max: 1 adversary configured`. Each listed skill resolves its own
-  observation mode and bound; the join waits for all of them.
+- **`adversary` may name a list** (`config.md` v4, `adr_0017`). The
+  list order is a **fallback order**. Below `max` the first available entry
+  runs: an entry that produces no review gets its skip line
+  ([§ Graceful skip](#graceful-skip)) and the next entry is tried, still one
+  adversary review below `max`. At `max` **every** listed skill launches in
+  the same batch under the concurrent-launch bullet below, and their
+  findings are union-triaged with the same duplicate merge. One configured
+  entry at `max` runs it and announces `max: 1 adversary configured`. Each
+  listed skill resolves its own observation mode and bound; the join waits
+  for all of them.
+- **A direct harness call closes stdin** (`… </dev/null`), unless the prompt
+  itself arrives there. In a background shell the harness otherwise waits for
+  more input and burns the whole bound. `nox-review` closes it itself.
+- **Availability count.** The report carries `Adversary: <ran> of
+  <configured> ran`, produced by `hex review verdict --adversary
+  NAME=ran|NAME=skipped:<reason>` ([§ Calling the spine](protocol.md#calling-the-spine)), never counted in prose.
+- **Severity needs evidence.** An adversary finding never raises a severity
+  by itself; it raises one only with evidence it read or reproduced
+  ([`severity.md`](severity.md#finding-severity), `adr_0028` amending
+  `adr_0016`).
 - **Concurrent launch — a member of the review's batch, never a serial tail.**
   When the axis is on, the adversary is launched **in the same batch as the
   native seats it gates**: the Stage 2 batch in `/hex-review`; the Round 1
@@ -90,7 +103,8 @@ points at an adversary skill from another.
   output on a cadence no coarser than the window — a coarser one measures a
   silence hex never looked for. Waiting on a completion notification
   measures nothing and resolves no stall.
-  [`limits.adversary-timeout`](config.md#key-vocabulary) is that window; its
+  [`limits.adversary-timeout`](config.md#key-vocabulary) is that window,
+  lower-only: a project may shorten it and never raise it. Its
   default and its ceiling are config.md's, restated nowhere here beyond the
   worked render in the [clamp grammar](protocol.md#the-meta-plan-approval-gate), under
   which a clamp announces like every other limit's.
@@ -114,8 +128,10 @@ points at an adversary skill from another.
   degrade axis ([§ Worker coordination](protocol.md#worker-coordination)).
 
   **(b) and (c) are properties of the call, never claims about the skill.**
-  `codex:rescue` spawned as a foreground subagent is mode (c); the same
-  skill launched as a background task is mode (b).
+  `codex:adversarial-review` spawned as a foreground subagent is mode (c);
+  the same skill launched as a background task is mode (b). `nox-review`
+  is mode (a): the skill is invoked through its own `nox.pyz` command and
+  enforces its own published bounds.
 
   On elapse of whichever bound the mode resolved to, the orchestrator
   **stops waiting**, takes the graceful skip below and proceeds.
@@ -130,8 +146,8 @@ points at an adversary skill from another.
   settable timeout** — a spawn hex handed a
   deadline it can enforce. Where the spawn carries none, hex regains
   control only when the call returns, and the backstop is **nominal**: a
-  bound hex documents but cannot enforce. `codex:rescue` as a foreground
-  subagent — the worked example above — is exactly that case. The accepted
+  bound hex documents but cannot enforce. `codex:adversarial-review` as a
+  foreground subagent — the worked example above — is exactly that case. The accepted
   cost is stated: an adversary that hangs under such a call blocks the run
   until it returns.
 - **4-way triage** of its findings:
@@ -147,38 +163,50 @@ points at an adversary skill from another.
   - **deferred** — handed off with context;
   - **stated-convention** — dropped, counted;
   - **trivia** — dropped, counted.
-- **Graceful skip whenever the adversary produced no review.** Two cases,
-  one rule: the named skill is **unavailable**, or it **ran and did not
-  complete a review** — it could not reach its harness, was refused
-  credentials or quota, ran out of time, or returned something it could not
-  itself classify. Each adversary skill states its own outcome vocabulary;
-  read it there rather than guessing at one here. In **both** cases log
-  "Cross-model review skipped: `<reason>`", carrying the reason the skill
-  itself gave, and continue — it is a gate, not a blocker. **Never wait for
-  quota or credentials to return, and never retry**: the skip line is the
-  whole response. The skip is
-  surfaced **prominently at tier `xhigh` and `max`**, where the adversary pass is a
-  default part of the flow.
-- **Reason attribution — orthogonal under (a) and (b), a disclosed race
-  under (c).** The skip-line grammar above is unchanged, and in every mode an
-  outcome the skill reported is logged with the skill's own word. Under
-  **(a)** hex defers to the skill's verdict outright: `timed_out` is the
-  logged reason, and hex writes no `deadline` for a call the skill's own
-  bound reached — hex's clock does not start until that bound has elapsed
-  unheard, so a `deadline` under (a) reports only a skill process that
-  never returned at all. Under **(b)** the two are genuinely orthogonal —
-  a skill's own
-  `timed_out` bounds *its* run from the inside, hex's `deadline` is silence
-  *hex* actually observed over the output — so neither can launder the
-  other, and `deadline` is written **only** where the stall window elapsed
-  with no output growth. **(c) is the disclosed race:** with no observable
-  output the backstop measures the same quantity a skill's own timeout
-  would, so the two genuinely race, and a `deadline` logged under (c)
-  asserts only that **hex stopped waiting** — never that the adversary
-  failed, timed out, or found nothing. Neither reason is ever a clean pass.
-- **An empty finding list is never a clean pass.** An adversary that did not
-  review has nothing to report, so zero findings is the *expected* shape of
-  a failure, not evidence of agreement. A "triage is complete" gate is
-  therefore satisfied by exactly two things — the triage of a review that
-  completed, or the skip logged above — and never by an untriaged emptiness.
 
+### Graceful skip
+
+**Whenever the adversary produced no review.** This is the only copy of the
+skip clause in the bundle: every tier, overlay and phase file links here and
+restates nothing but a skill-specific label. Two cases, one rule: the named
+skill is **unavailable**, or it **ran and did not complete a review** — it
+could not reach its harness, was refused credentials or quota, ran out of
+time, or returned something it could not itself classify. **A reviewer that
+saw no target did not review:** a result that says the document or the diff
+was missing or empty is this skip, whatever status it carries. Each adversary
+skill states its own outcome vocabulary; read it there rather than guessing
+at one here. In **both** cases log `Cross-model review skipped: <reason>`,
+carrying the reason the skill itself gave, and continue — it is a gate, not
+a blocker. A `nox-review` result of `incompatible` or `invalid_config` is
+this skip too: its line names that reason with the result's `detail:` and
+says the adversary is **configured but unusable**, so it is never read as
+"none configured".
+**Never wait for quota or credentials to return, and never retry**: the skip
+line is the whole response. With a list-valued `adversary`, the skip line
+names the entry and the next entry is tried below `max`. The skip is
+surfaced **prominently at tier `xhigh` and `max`**, where the adversary pass
+is a default part of the flow.
+
+**Reason attribution — orthogonal under (a) and (b), a disclosed race
+under (c).** The skip-line grammar above is unchanged, and in every mode an
+outcome the skill reported is logged with the skill's own word. Under
+**(a)** hex defers to the skill's verdict outright: `timed_out` is the
+logged reason, and hex writes no `deadline` for a call the skill's own
+bound reached — hex's clock does not start until that bound has elapsed
+unheard, so a `deadline` under (a) reports only a skill process that
+never returned at all. Under **(b)** the two are genuinely orthogonal —
+a skill's own
+`timed_out` bounds *its* run from the inside, hex's `deadline` is silence
+*hex* actually observed over the output — so neither can launder the
+other, and `deadline` is written **only** where the stall window elapsed
+with no output growth. **(c) is the disclosed race:** with no observable
+output the backstop measures the same quantity a skill's own timeout
+would, so the two genuinely race, and a `deadline` logged under (c)
+asserts only that **hex stopped waiting** — never that the adversary
+failed, timed out, or found nothing. Neither reason is ever a clean pass.
+
+**An empty finding list is never a clean pass.** An adversary that did not
+review has nothing to report, so zero findings is the *expected* shape of
+a failure, not evidence of agreement. A "triage is complete" gate is
+therefore satisfied by exactly two things — the triage of a review that
+completed, or the skip logged above — and never by an untriaged emptiness.

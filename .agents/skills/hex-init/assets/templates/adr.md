@@ -1,174 +1,224 @@
-# ADR: [Decision Title]
+# ADR: [The decision, as a question or a short noun phrase]
 
 <!--
-Architecture Decision Record. Filename and location: this project's
-documented ADR convention; `.agents/adrs/adr_NNNN_[topic].md`
-(e.g. adr_0001_database_choice.md) if undocumented.
-Owner: /hex-architect or a human. Handoff to: /hex-execute; the
-reviewer:security perspective covers security implications during
-/hex-review.
+slot-errors-from: 2026-12-06
+Architecture Decision Record, guided form. File: this project's ADR
+home, else `.agents/adrs/adr_NNNN_[topic].md`. Owner: /hex-architect or
+a human. Handoff to: /hex-execute.
 
-Format: MADR (Markdown Any Decision Records) - https://adr.github.io/madr/
-Best practices: write before the implementing commit; keep short,
-specific, comparable across the codebase; one decision per ADR, not a
-group of decisions; quantify where possible (SLOs, latency budgets, cost
-envelopes).
+Every `##` heading below is a slot. Keep the slots, their names and their
+order. The comment under each slot says whether it is required and gives
+its bound; `hex lint` checks the same table (slot-missing, slot-empty,
+slot-order, slot-long). Write "N/A" under an optional slot you weighed and
+skipped; delete an optional slot you never needed. Any other `##` heading
+is an extra slot.
 
-Mark unresolved ambiguity inline as
-`[NEEDS CLARIFICATION: <question>] Recommended: <answer> — <reason>` -
-hard cap 3 per artifact. Each marker carries a recommended answer; a
-plain approval at the meta-plan gate accepts all recommendations.
+Never write a Decisions section: the console builds it from this record.
+
+Mark unresolved ambiguity as
+`[NEEDS CLARIFICATION: <question>] Recommended: <answer> — <reason>`,
+at most 3, under ## Open questions.
 -->
 
 ## Metadata
 
-**Status:** Proposed | Accepted | Deprecated | Superseded
+<!-- slot: required · at most 15 lines · the first Status word is
+Proposed, Accepted, Rejected, Deprecated or Superseded; anything more goes
+on the Status note line -->
+
+**Status:** Proposed
+**Status note:** [optional, one sentence]
 **Date:** [YYYY-MM-DD]
-**Deciders:** [People involved]
-**Issue/Ticket:** [link or N/A]
-**Related PRD:** [Link to PRD]
-**Architectural Conventions:**
-- [ ] Decision follows this project's stated architectural conventions /
-      golden path
-- [ ] OR the deviation is justified in the Rationale section below
+**Deciders:** [people]
+**Tier:** [low | medium | high | xhigh | max]
+**Conventions:** [follows | deviates]
 **Domain Tags:** [security | data | integration | infrastructure | api | frontend | devops]
-**Supersedes:** [adr_NNNN if applicable]
-**Superseded By:** [adr_NNNN if applicable]
+**Related:** `[adr_NNNN](adr_NNNN_topic.md)` · `[plan_x](../plans/plan_x.md)`
+**Supersedes:** [adr_NNNN or none]
+**Superseded By:** [adr_NNNN or N/A]
+
+One-way door: [none | low | medium | high]
 
 ## Context
 
-[What issue motivates this decision or change?]
+<!-- slot: required · at most 30 lines · what forces this decision now,
+with sources; no option names · keep the diagram when the decision spans
+more than one container, else delete it -->
+
+[Context]
+
+```mermaid
+flowchart TB
+  accTitle: [Name]
+  accDescr: [One sentence: what to conclude]
+  A["[Container] [type: technology]"] -->|"[what flows, how]"| B["[Container] [type: technology]"]
+```
 
 ## Decision Drivers
 
-- [Driver 1: e.g., scalability requirements]
-- [Driver 2: e.g., team expertise]
-- [Driver 3: e.g., time constraints]
-- [Driver 4: e.g., cost considerations]
+<!-- slot: required · 3 to 7 bullets, each at most 2 lines · most
+important first -->
+
+- [Driver]
+- [Driver]
+- [Driver]
 
 ## Industry Context & Research
 
-[Landscape research informing this decision, if a researcher pass ran.
-Trending alternatives, adoption signals, design patterns.]
+<!-- slot: optional · at most 20 lines · link the research note and state
+the one finding that matters; write N/A if no research ran -->
 
-**Research artifact:** [location per project conventions] or N/A
-**Trending approaches:** [Where the industry is moving]
-**Key insight:** [Top finding driving the decision]
+**Research artifact:** [link]
+**Key insight:** [one sentence]
 
 ## Considered Options
 
-### Option 1: [Name]
+<!-- slot: required · one choice of 2 to 5 options with previews (2 to 9
+without) · each option at most 40 lines · each option: one summary
+sentence, at least one Effect item, Pro, Con and Cost items in the same
+order in every option, a preview when the options differ in a config key,
+file format, CLI call, wire message or file layout · mark at most one
+recommended=true and give the reason in its summary · add a matrix for 3
+or more criteria -->
 
-**Description:** [Brief description]
+::::choice[What should we decide?]{#decision}
 
-| Pros | Cons |
-|------|------|
-| [Pro 1] | [Con 1] |
-| [Pro 2] | [Con 2] |
+:::option[First option]{#o1 value=o1}
+[One summary sentence.]
 
-### Option 2: [Name]
+- Effect: [what changes for a user of the tool]
+- Pro: [gain]
+- Con: [cost or loss]
+- Cost: [effort or budget]
+- Risk: [optional]
+- Consequence: [optional: what follows if this is chosen]
+- Touches: [optional: C-ids or paths]
 
-**Description:** [Brief description]
+```toml {title="[file › section]"}
+[key] = "[value]"
+```
+:::
 
-| Pros | Cons |
-|------|------|
-| [Pro 1] | [Con 1] |
-| [Pro 2] | [Con 2] |
+:::option[Second option]{#o2 value=o2 recommended=true}
+[One summary sentence that says why it is recommended.]
 
-### Option 3: [Name]
+- Effect: [what changes for a user of the tool]
+- Pro: [gain]
+- Con: [cost or loss]
+- Cost: [effort or budget]
 
-**Description:** [Brief description]
+```toml {title="[file › section]"}
+[key] = "[other value]"
+```
+:::
 
-| Pros | Cons |
-|------|------|
-| [Pro 1] | [Con 1] |
-| [Pro 2] | [Con 2] |
+::::
 
 ## Decision Outcome
 
-**Chosen Option:** [Option N]
+<!-- slot: required · at most 15 lines · Recommended Option while
+Proposed, Chosen Option once Accepted; the value is an option value -->
 
-**Rationale:** [Why this was picked over the others]
+**Recommended Option:** [o2]
 
-### Quantified Impact (where applicable)
-
-| Metric | Before | After | Notes |
-|--------|--------|-------|-------|
-| Latency (p99) | [X]ms | [Y]ms | [Context] |
-| Cost | $[X]/mo | $[Y]/mo | [Context] |
-| Throughput | [X] req/s | [Y] req/s | [Context] |
-| SLO Impact | [X]% | [Y]% | [Context] |
+**Rationale:** [why it beats the others, citing the drivers]
 
 ### Consequences
 
+<!-- slot: required · at most 25 lines -->
+
 **Positive:**
-- [Consequence 1]
-- [Consequence 2]
+- [gain]
 
 **Negative:**
-- [Consequence 1]
-- [Consequence 2]
+- [cost]
 
 **Risks:**
-- [Risk 1 and its mitigation]
+- [risk]. Mitigation: [how]
+
+**Confirmation:** [how we will know it worked]
+Reversibility: [two-way | one-way, and why]
+
+## Sub-choices
+
+<!-- slot: optional · at most 15 rows · smaller decisions you took; the
+owner may overturn each with a comment -->
+
+| Axis | Chosen | Alternatives | Why |
+|---|---|---|---|
+| [question] | [answer] | [others] | [reason] |
+
+## Architectural deviations
+
+<!-- slot: required when Conventions says deviates · at most 15 lines ·
+which convention, why, and the simpler alternative rejected -->
+
+N/A
+
+## Interface changes
+
+<!-- slot: required when any option has a preview · one interface-change
+per changed surface, with examples and evidence (record-blocks.md) -->
+
+No interface change.
+
+:::not-verified{#nv-1}
+- [What no run covers, or "No interface change to verify."]
+:::
 
 ## Non-Functional Requirements
 
-<!--
-Cover each axis or state "not affected". Quantify where possible.
--->
+<!-- slot: required at tier medium and above · fill every axis or write
+"not affected" -->
 
 | Axis | Impact of this decision |
 |---|---|
-| Scalability | [or "not affected"] |
+| Scalability | [or not affected] |
 | Availability | |
 | Latency | |
 | Security | |
 | Cost | |
 | Operability | |
 
-## Technical Details
+## Contracts
 
-### Architecture
+<!-- slot: required at tier high and above · group under ### headings ·
+each contract at most 12 lines -->
 
-```
-[Diagram or description of the architecture]
-```
+### 1. [Group]
 
-### API Contract
+**C-[n] [Name].** [The contract, testable.]
 
-```
-[Key interfaces, endpoints, or contracts]
-```
+## Scenarios
 
-### Data Model
+<!-- slot: required when Contracts exists · one row per scenario -->
 
-```
-[Key entities and relationships]
-```
-
-## Implementation Plan
-
-1. [ ] [Step 1]
-2. [ ] [Step 2]
-3. [ ] [Step 3]
+| ID | Given | When | Then | Contracts | Test |
+|---|---|---|---|---|---|
+| S-[n] | [state] | [action] | [result] | C-[n] | `[test_name]` |
 
 ## Validation
 
-- [ ] Perf benchmarks meet requirements
-- [ ] Security review done
-- [ ] Cost analysis approved
+<!-- slot: required · each item names a test, a command or a scenario -->
+
+- [ ] [check]
+
+## Open questions
+
+<!-- slot: required · at most 3 markers, or the word None. -->
+
+None.
 
 ## Links
 
-- Related ADR: [adr_NNNN_topic.md]
-- Related PRD: [prd_feature.md]
-- External documentation: [link]
+<!-- slot: optional -->
 
----
+- [Related record or research]
 
 ## Changelog
 
+<!-- slot: required · the console shows it as the timeline -->
+
 | Date | Author | Change |
-|------|--------|--------|
-| [Date] | [Name] | Initial draft |
+|---|---|---|
+| [YYYY-MM-DD] | [name] | Initial draft |

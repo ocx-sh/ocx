@@ -17,24 +17,16 @@ Never fire a mid-flow question; ambiguity is resolved at the single gate.
 
 ## Primary signal: diff metrics
 
-Computed once at classification start, against the baseline
-[`SKILL.md`](SKILL.md) step 2 resolved:
+`hex review anchor` returns the numbers once, for the range
+[`SKILL.md`](SKILL.md) step 2 resolved: `files`, `insertions`, `deletions`
+(`lines` is their sum). Derive from them and the changed paths:
 
-```
-git diff <base>...<target> --name-only    # → changed-file list
-git diff <base>...<target> --shortstat    # → lines added/removed
-```
-
-Derive:
-
-- **file_count** — count of the changed-file list.
-- **lines_changed** — added + removed from `--shortstat`.
-- **areas_touched** — match each changed path against the project's own
-  module/area boundaries, discovered from project rules and structure
-  (project context, cached in `hex.md › Pointers`) — **never** a hardcoded
-  table.
-- **structural_markers** — see the table below.
-- **pr_labels** — only when the target resolved to a PR.
+- **file_count** and **lines_changed**: `files` and `lines`.
+- **areas_touched**: match each changed path against the project's own
+  module and area boundaries, discovered from project rules and structure
+  (project context, cached in `hex.md › Pointers`), never a hardcoded table.
+- **structural_markers**: see the table below.
+- **pr_labels**: only when the target resolved to a PR.
 
 ## Tier metric table
 
@@ -145,7 +137,7 @@ no metric ambiguity to flag.
 2. `/hex-review --base=HEAD~1` on a one-line flag change → tier **low**
    (one file, ≤30 lines) — the orchestrator reviews inline, zero spawns;
    the same change across three files → tier **medium**,
-   `breadth=minimal`, `rca=off`, `adversary=off`, confident.
+   `breadth=minimal`, `rca=off`, `adversary=on`, confident.
 3. `/hex-review 143` where PR #143 carries `breaking-change` +
    `enhancement` and touches a new package manifest → tier **xhigh**,
    `breadth=adversarial`, `adversary=on`, confident.
