@@ -4191,7 +4191,7 @@ def test_release_tools_come_from_the_pinned_toolchain_never_a_floating_install()
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        pytest.param("      - name: Setup OCX\n        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1\n        with:\n          version: '0.6.8'\n          cache: false\n      - name: Download the release assets", "      - name: Install git-cliff\n        uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29\n        with:\n          tool: git-cliff\n      - name: Download the release assets", id="floating-install-in-the-release-job"),
+        pytest.param("      - name: Setup OCX\n        uses: ocx-sh/setup-ocx@808def05c25eb1e127026591d3dedcf104183821 # v1.4.2\n        with:\n          version: '0.6.8'\n          cache: false\n      - name: Download the release assets", "      - name: Install git-cliff\n        uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29\n        with:\n          tool: git-cliff\n      - name: Download the release assets", id="floating-install-in-the-release-job"),
         pytest.param("ocx exec -g release -- git-cliff --unreleased", "git-cliff --unreleased", id="bare-git-cliff"),
     ],
 )
