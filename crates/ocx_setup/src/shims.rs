@@ -386,7 +386,7 @@ fn swap(text: &'static str, from: &str, to: &str) -> String {
 /// `env.sh` as written on `host`.
 fn env_sh(host: Host) -> Cow<'static, str> {
     match host {
-        Host::Unix => Cow::Borrowed(ENV_SH),
+        Host::Unix | Host::MacOs => Cow::Borrowed(ENV_SH),
         Host::Windows => Cow::Owned(swap(ENV_SH, SH_STORE_UNIX, SH_STORE_WINDOWS).replacen(
             "unset _ocx_bin ",
             "unset _ocx_home _ocx_bin ",
@@ -398,7 +398,7 @@ fn env_sh(host: Host) -> Cow<'static, str> {
 /// `env.fish` as written on `host`.
 fn env_fish(host: Host) -> Cow<'static, str> {
     match host {
-        Host::Unix => Cow::Borrowed(ENV_FISH),
+        Host::Unix | Host::MacOs => Cow::Borrowed(ENV_FISH),
         Host::Windows => Cow::Owned(swap(
             ENV_FISH,
             FISH_STORE_UNIX,
@@ -438,7 +438,7 @@ pub fn fish_conf_body() -> &'static str {
 #[must_use]
 pub fn fish_conf_body_on(host: Host) -> Cow<'static, str> {
     match host {
-        Host::Unix => Cow::Borrowed(FISH_CONF),
+        Host::Unix | Host::MacOs => Cow::Borrowed(FISH_CONF),
         Host::Windows => Cow::Owned(swap(
             FISH_CONF,
             FISH_CONF_STORE_UNIX,

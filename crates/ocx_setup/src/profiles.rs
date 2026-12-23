@@ -24,7 +24,8 @@ pub enum ProfileKind {
 pub enum DedicatedShell {
     /// fish — `${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/ocx.fish`.
     Fish,
-    /// nushell — `${XDG_DATA_HOME:-$HOME/.local/share}/nushell/vendor/autoload/ocx.nu`.
+    /// nushell — `${XDG_DATA_HOME:-$HOME/.local/share}/nushell/vendor/autoload/ocx.nu`; on macOS the
+    /// default is `$HOME/Library/Application Support`.
     Nushell,
 }
 
@@ -70,6 +71,18 @@ impl HomeEnv {
             .unwrap_or_else(|| self.home.join(".local/share"))
     }
 
+    /// The nushell vendor autoload file on `host`.
+    ///
+    /// On macOS nushell reads its own data directory under `~/Library`, never `~/.local/share`.
+    fn nushell_autoload(&self, host: Host) -> PathBuf {
+        let data = if host == Host::MacOs && self.xdg_data_home.is_none() {
+            self.home.join("Library").join("Application Support")
+        } else {
+            self.data_home()
+        };
+        data.join("nushell").join("vendor").join("autoload").join("ocx.nu")
+    }
+
     /// `$ZDOTDIR`, or `$HOME` when unset or unsafe.
     fn zsh_dir(&self) -> PathBuf {
         match &self.zdotdir {
@@ -108,8 +121,10 @@ impl HomeEnv {
 /// The kind of machine `ocx self setup` runs on, which decides the profile targets and the shim text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Host {
-    /// Linux, macOS and every other non-Windows host.
+    /// Linux and every other non-Windows host but macOS.
     Unix,
+    /// macOS: as [`Host::Unix`] but for the directory nushell reads.
+    MacOs,
     /// A Windows host: native shells and any MSYS2, Cygwin or Git Bash runtime on it.
     Windows,
 }
@@ -117,7 +132,13 @@ pub enum Host {
 impl Host {
     /// The host this process runs on.
     pub fn current() -> Self {
-        if cfg!(windows) { Self::Windows } else { Self::Unix }
+        if cfg!(windows) {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::MacOs
+        } else {
+            Self::Unix
+        }
     }
 }
 
@@ -303,6 +324,12 @@ fn detect_windows_targets(home_env: &HomeEnv, windows: &WindowsEnv) -> Vec<Profi
     targets
 }
 
+/// The nushell file an earlier setup wrote on macOS, where current nushell does not read it.
+pub fn superseded_nushell_file(host: Host, home_env: &HomeEnv) -> Option<PathBuf> {
+    let written = home_env.nushell_autoload(Host::Unix);
+    (host == Host::MacOs && written != home_env.nushell_autoload(host)).then_some(written)
+}
+
 /// Resolve the profile files a `ocx self setup` run should target on a unix host, in write order.
 ///
 /// PowerShell `$PROFILE` is not included; see [`detect_powershell_profile`].
@@ -324,14 +351,8 @@ pub fn detect_targets_on(host: Host, home_env: &HomeEnv, windows: &WindowsEnv) -
             }];
         }
         "nu" => {
-            let path = home_env
-                .data_home()
-                .join("nushell")
-                .join("vendor")
-                .join("autoload")
-                .join("ocx.nu");
             return vec![ProfileTarget {
-                path,
+                path: home_env.nushell_autoload(host),
                 kind: ProfileKind::DedicatedFile(DedicatedShell::Nushell),
             }];
         }
@@ -639,6 +660,30 @@ mod tests {
         env.xdg_data_home = Some(PathBuf::from("/data"));
         let targets = detect_targets(&env);
         assert_eq!(targets[0].path, PathBuf::from("/data/nushell/vendor/autoload/ocx.nu"));
+    }
+
+    #[test]
+    fn nushell_on_macos_targets_the_directory_nushell_reads_there() {
+        let mut env = home_env("/Users/dev", "/opt/homebrew/bin/nu");
+        let macos = |env: &HomeEnv| detect_targets_on(Host::MacOs, env, &WindowsEnv::default());
+        assert_eq!(
+            paths(&macos(&env)),
+            [PathBuf::from(
+                "/Users/dev/Library/Application Support/nushell/vendor/autoload/ocx.nu"
+            )]
+        );
+        assert_eq!(
+            superseded_nushell_file(Host::MacOs, &env),
+            Some(PathBuf::from("/Users/dev/.local/share/nushell/vendor/autoload/ocx.nu"))
+        );
+        assert_eq!(superseded_nushell_file(Host::Unix, &env), None);
+
+        env.xdg_data_home = Some(PathBuf::from("/data"));
+        assert_eq!(
+            paths(&macos(&env)),
+            [PathBuf::from("/data/nushell/vendor/autoload/ocx.nu")]
+        );
+        assert_eq!(superseded_nushell_file(Host::MacOs, &env), None);
     }
 
     #[test]
