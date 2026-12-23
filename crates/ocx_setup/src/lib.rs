@@ -85,7 +85,7 @@ if ([System.IO.File]::Exists($_ocxEnv)) { . $_ocxEnv }"#;
 /// The POSIX fence payload for `host`.
 fn posix_body(host: Host) -> &'static str {
     match host {
-        Host::Unix => POSIX_BODY,
+        Host::Unix | Host::MacOs => POSIX_BODY,
         Host::Windows => POSIX_BODY_WINDOWS,
     }
 }
@@ -93,7 +93,7 @@ fn posix_body(host: Host) -> &'static str {
 /// The elvish fence payload for `host`.
 fn elvish_body(host: Host) -> &'static str {
     match host {
-        Host::Unix => ELVISH_BODY,
+        Host::Unix | Host::MacOs => ELVISH_BODY,
         Host::Windows => ELVISH_BODY_WINDOWS,
     }
 }
@@ -823,6 +823,7 @@ fn compose_targets_on(
 /// update respects an original `--no-modify-path` install.
 async fn apply_target(
     host: Host,
+    ocx_home: &Path,
     target: &ProfileTarget,
     force: bool,
     heal_only: bool,
@@ -836,7 +837,8 @@ async fn apply_target(
             rewrite_dedicated(&target.path, &shims::fish_conf_body_on(host), heal_only, dry_run).await
         }
         ProfileKind::DedicatedFile(DedicatedShell::Nushell) => {
-            rewrite_dedicated(&target.path, shims::nu_autoload_body(), heal_only, dry_run).await
+            let superseded = profiles::superseded_nushell_file(host, &home_env_from_environment(ocx_home));
+            rewrite_nushell(&target.path, superseded.as_deref(), heal_only, dry_run).await
         }
     }
 }
@@ -860,6 +862,7 @@ async fn apply_profile_phase(
     for target in targets {
         let outcome = apply_target(
             Host::current(),
+            ocx_home,
             &target,
             options.force,
             options.handoff,
@@ -931,6 +934,37 @@ async fn rewrite_dedicated(
         return Ok(ProfileOutcome::SkippedUnwritable(skipped));
     }
     Ok(ProfileOutcome::Completed)
+}
+
+/// Write the nushell file at `path` and remove the ocx-written one at `superseded`.
+///
+/// A file at `superseded` is an earlier opt-in, so a `heal_only` run writes the new one too.
+async fn rewrite_nushell(
+    path: &Path,
+    superseded: Option<&Path>,
+    heal_only: bool,
+    dry_run: bool,
+) -> Result<ProfileOutcome, error::Error> {
+    let mut written_earlier = None;
+    if let Some(file) = superseded {
+        let content = tokio::fs::read_to_string(file).await.unwrap_or_default();
+        let header = content.lines().next().unwrap_or_default().to_ascii_lowercase();
+        written_earlier = header.contains("managed by ocx installer").then_some(file);
+    }
+    let heal_only = heal_only && written_earlier.is_none();
+    let outcome = rewrite_dedicated(path, shims::nu_autoload_body(), heal_only, dry_run).await?;
+    // The old file goes last: a refused write must leave the setup an older nushell still reads.
+    if let Some(file) = written_earlier
+        && !dry_run
+        && !matches!(outcome, ProfileOutcome::SkippedUnwritable(_))
+        && let Err(err) = tokio::fs::remove_file(file).await
+    {
+        log::warn!(
+            "could not remove {}, which nushell no longer reads: {err}",
+            file.display()
+        );
+    }
+    Ok(outcome)
 }
 
 /// Read a profile file to a `String`; a missing file reads as empty.
@@ -2765,6 +2799,58 @@ mod tests {
             .unwrap();
         assert_eq!(outcome, ProfileOutcome::Completed);
         assert!(!path.exists(), "dry-run must not create the dedicated file");
+    }
+
+    // ── rewrite_nushell (the file moves on macOS) ────────────────────────────
+
+    /// An old and a new nushell file path under `dir`, the old one holding `content`.
+    fn nushell_files(dir: &Path, content: &str) -> (PathBuf, PathBuf) {
+        let old = dir.join("old").join("ocx.nu");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, content).unwrap();
+        (old, dir.join("new").join("ocx.nu"))
+    }
+
+    #[tokio::test]
+    async fn an_update_moves_the_nushell_file_an_earlier_setup_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = nushell_files(dir.path(), "# OCX shell environment - managed by ocx installer.\n");
+
+        let planned = rewrite_nushell(&new, Some(&old), true, true).await.unwrap();
+        assert_eq!(planned, ProfileOutcome::Completed);
+        assert!(old.exists() && !new.exists(), "a dry run moves nothing");
+
+        let outcome = rewrite_nushell(&new, Some(&old), true, false).await.unwrap();
+        assert_eq!(outcome, ProfileOutcome::Completed);
+        assert_eq!(read(&new), shims::nu_autoload_body());
+        assert!(!old.exists(), "the file nushell no longer reads is gone");
+    }
+
+    #[tokio::test]
+    async fn a_nushell_file_ocx_did_not_write_is_neither_moved_nor_an_opt_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = nushell_files(dir.path(), "# mine\n");
+
+        let outcome = rewrite_nushell(&new, Some(&old), true, false).await.unwrap();
+        assert_eq!(outcome, ProfileOutcome::NoOp);
+        assert!(!new.exists(), "an update must not introduce the file");
+
+        rewrite_nushell(&new, Some(&old), false, false).await.unwrap();
+        assert!(new.exists());
+        assert_eq!(read(&old), "# mine\n");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_refused_nushell_write_keeps_the_earlier_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = nushell_files(dir.path(), shims::nu_autoload_body());
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("missing"), &new).unwrap();
+
+        let outcome = rewrite_nushell(&new, Some(&old), false, false).await.unwrap();
+        assert!(matches!(outcome, ProfileOutcome::SkippedUnwritable(_)), "{outcome:?}");
+        assert!(old.exists());
     }
 
     // ── profiles_changed / profiles_dirty predicates ────────────────────────

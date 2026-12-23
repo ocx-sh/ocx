@@ -40,7 +40,7 @@ The recordings below run in a shell that carries no hook yet, so each one types 
 |------|-------|----------|
 | `$OCX_HOME/env.sh` | bash, zsh, dash, ash, ksh (also Git Bash, MSYS2 and Cygwin on Windows) | a managed block in `~/.profile`, `~/.bashrc`, `~/.zprofile` and `~/.zshrc`, plus `~/.bash_profile` when it exists; `ZDOTDIR` moves the zsh files |
 | `$OCX_HOME/env.fish` | fish (also under MSYS2 and Cygwin on Windows) | `$XDG_CONFIG_HOME/fish/conf.d/ocx.fish`, else `~/.config/fish/conf.d/ocx.fish` |
-| `$OCX_HOME/env.nu` | nushell | `$XDG_DATA_HOME/nushell/vendor/autoload/ocx.nu`, else `~/.local/share/nushell/vendor/autoload/ocx.nu`; auto-sourced; on Windows `%APPDATA%\nushell\vendor\autoload\ocx.nu` |
+| `$OCX_HOME/env.nu` | nushell | `$XDG_DATA_HOME/nushell/vendor/autoload/ocx.nu`, else `~/.local/share/nushell/vendor/autoload/ocx.nu`; auto-sourced; on macOS `~/Library/Application Support/nushell/vendor/autoload/ocx.nu`; on Windows `%APPDATA%\nushell\vendor\autoload\ocx.nu` |
 | `$OCX_HOME/env.elv` | elvish | a managed block in `$XDG_CONFIG_HOME/elvish/rc.elv`, else `~/.config/elvish/rc.elv`; on Windows `%AppData%\elvish\rc.elv` |
 | `$OCX_HOME/env.ps1` | PowerShell | a managed block in `$PROFILE` |
 

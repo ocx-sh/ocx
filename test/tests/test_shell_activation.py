@@ -257,7 +257,8 @@ def _dedicated_setup(shell: str, shell_abs: str, home: Path, ocx_home: Path) -> 
     if shell == "fish":
         return home / ".config" / "fish" / "conf.d" / "ocx.fish"
     if shell == "nu":
-        return home / ".local" / "share" / "nushell" / "vendor" / "autoload" / "ocx.nu"
+        data = Path("Library/Application Support") if sys.platform == "darwin" else Path(".local/share")
+        return home / data / "nushell" / "vendor" / "autoload" / "ocx.nu"
     if shell == "elvish":
         return home / ".config" / "elvish" / "rc.elv"
     raise AssertionError(f"unexpected dedicated shell {shell}")

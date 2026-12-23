@@ -1458,7 +1458,8 @@ XDG configuration directory.
 XDG data directory.
 
 `ocx self setup` writes the nushell autoload file under `$XDG_DATA_HOME/nushell/vendor/autoload/`,
-else under `~/.local/share/nushell/vendor/autoload/`.
+else under `~/.local/share/nushell/vendor/autoload/`, on macOS
+`~/Library/Application Support/nushell/vendor/autoload/`.
 
 - Audience: foreign
 - Value: `path`
