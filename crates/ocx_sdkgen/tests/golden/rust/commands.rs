@@ -620,7 +620,7 @@ impl AddArgs {
     /// Materialize resolved packages into the object store, installing on a local miss. `true`
     /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
     /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
-    /// `None` passes neither flag and leaves the choice to ocx.
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
         self.pull = Some(value);
@@ -629,7 +629,7 @@ impl AddArgs {
 
     /// Also delete each package this command unlinks, when nothing else references it. `true`
     /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
-    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    /// clean`. The default. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
         self.purge = Some(value);
@@ -837,8 +837,8 @@ impl ConfigPushArgs {
 
     /// Record the signature in the Rekor transparency log \[config:
     /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
-    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\].
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
         self.rekor_upload = Some(value);
@@ -1128,7 +1128,7 @@ impl DirenvExportArgs {
     /// Materialize resolved packages into the object store, installing on a local miss. `true`
     /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
     /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
-    /// `None` passes neither flag and leaves the choice to ocx.
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
         self.pull = Some(value);
@@ -1296,7 +1296,7 @@ impl EnvArgs {
     /// Materialize resolved packages into the object store, installing on a local miss. `true`
     /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
     /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
-    /// `None` passes neither flag and leaves the choice to ocx.
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
         self.pull = Some(value);
@@ -1318,8 +1318,8 @@ impl EnvArgs {
     }
 
     /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
-    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. Without
+    /// this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_pinned(mut self, value: bool) -> Self {
         self.pinned = Some(value);
@@ -1479,8 +1479,8 @@ impl ExecArgs {
     }
 
     /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
-    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. Without
+    /// this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_pinned(mut self, value: bool) -> Self {
         self.pinned = Some(value);
@@ -1512,8 +1512,8 @@ impl ExecArgs {
 
     /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
     /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
-    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
-    /// ocx.
+    /// activation \[env: `OCX_NO_CONSENT`\]. Without this call, neither flag is passed and ocx
+    /// decides.
     #[must_use]
     pub fn with_consent(mut self, value: bool) -> Self {
         self.consent = Some(value);
@@ -1609,8 +1609,8 @@ impl ExportArgs {
 
     /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default). `true`
     /// passes `--referrers`. `false` passes `--no-referrers`. Leave the signatures, `SBOMs` and
-    /// attestations out; an offline import cannot verify them. `None` passes neither flag and
-    /// leaves the choice to ocx.
+    /// attestations out; an offline import cannot verify them. Without this call, neither flag is
+    /// passed and ocx decides.
     #[must_use]
     pub fn with_referrers(mut self, value: bool) -> Self {
         self.referrers = Some(value);
@@ -1709,7 +1709,7 @@ impl IndexCatalogArgs {
 
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
     /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
-    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    /// `OCX_NO_VERIFY`\]. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
         self.verify = Some(value);
@@ -1770,7 +1770,7 @@ impl IndexListArgs {
 
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
     /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
-    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    /// `OCX_NO_VERIFY`\]. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
         self.verify = Some(value);
@@ -1906,8 +1906,8 @@ impl IndexSignArgs {
 
     /// Record the signature in the Rekor transparency log \[config:
     /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
-    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\].
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
         self.rekor_upload = Some(value);
@@ -1970,7 +1970,7 @@ impl IndexSyncArgs {
 
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
     /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
-    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    /// `OCX_NO_VERIFY`\]. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
         self.verify = Some(value);
@@ -2009,7 +2009,7 @@ impl IndexUpdateArgs {
 
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set. `true` passes `--verify`.
     /// `false` passes `--no-verify`. Skip the signed index catalog check for this run \[env:
-    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    /// `OCX_NO_VERIFY`\]. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
         self.verify = Some(value);
@@ -2043,8 +2043,8 @@ impl InitArgs {
 
     /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
     /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
-    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
-    /// ocx.
+    /// activation \[env: `OCX_NO_CONSENT`\]. Without this call, neither flag is passed and ocx
+    /// decides.
     #[must_use]
     pub fn with_consent(mut self, value: bool) -> Self {
         self.consent = Some(value);
@@ -2243,7 +2243,7 @@ impl LockArgs {
     /// Materialize resolved packages into the object store, installing on a local miss. `true`
     /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
     /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
-    /// `None` passes neither flag and leaves the choice to ocx.
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
         self.pull = Some(value);
@@ -2252,7 +2252,7 @@ impl LockArgs {
 
     /// Also delete each package this command unlinks, when nothing else references it. `true`
     /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
-    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    /// clean`. The default. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
         self.purge = Some(value);
@@ -2327,7 +2327,7 @@ impl LoginArgs {
 
     /// Probe the registry with the credentials before storing them (default). `true` passes
     /// `--probe`. `false` passes `--no-probe`. Store the credentials without probing the registry.
-    /// `None` passes neither flag and leaves the choice to ocx.
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_probe(mut self, value: bool) -> Self {
         self.probe = Some(value);
@@ -2706,8 +2706,8 @@ impl PackageAttestArgs {
 
     /// Record the signature in the Rekor transparency log \[config:
     /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
-    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\].
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
         self.rekor_upload = Some(value);
@@ -3065,8 +3065,8 @@ impl PackageCopyArgs {
     }
 
     /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default). `true`
-    /// passes `--keep-tag`. `false` passes `--no-keep-tag`. Skip the keep tag. `None` passes
-    /// neither flag and leaves the choice to ocx.
+    /// passes `--keep-tag`. `false` passes `--no-keep-tag`. Skip the keep tag. Without this call,
+    /// neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_keep_tag(mut self, value: bool) -> Self {
         self.keep_tag = Some(value);
@@ -3075,7 +3075,7 @@ impl PackageCopyArgs {
 
     /// Carry the signatures, `SBOMs` and attestations anchored to each manifest (default). `true`
     /// passes `--referrers`. `false` passes `--no-referrers`. Leave the signatures, `SBOMs` and
-    /// attestations behind. `None` passes neither flag and leaves the choice to ocx.
+    /// attestations behind. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_referrers(mut self, value: bool) -> Self {
         self.referrers = Some(value);
@@ -3225,7 +3225,7 @@ impl PackageCreateArgs {
     /// Scan the content tree for executables the package puts on `PATH`, verifying a declared
     /// `binaries` claim or filling an absent one. `true` passes `--bin-scan`. `false` passes
     /// `--no-bin-scan`. Skip the executable scan; the `binaries` field passes through unchanged,
-    /// whether declared or absent. `None` passes neither flag and leaves the choice to ocx.
+    /// whether declared or absent. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_bin_scan(mut self, value: bool) -> Self {
         self.bin_scan = Some(value);
@@ -3968,8 +3968,8 @@ impl PackageExportArgs {
 
     /// Carry the signatures, `SBOMs` and attestations of each exported manifest (default). `true`
     /// passes `--referrers`. `false` passes `--no-referrers`. Leave the signatures, `SBOMs` and
-    /// attestations out; an offline import cannot verify them. `None` passes neither flag and
-    /// leaves the choice to ocx.
+    /// attestations out; an offline import cannot verify them. Without this call, neither flag is
+    /// passed and ocx decides.
     #[must_use]
     pub fn with_referrers(mut self, value: bool) -> Self {
         self.referrers = Some(value);
@@ -4161,7 +4161,7 @@ impl PackageInstallArgs {
 
     /// Verify the package's Sigstore signature before installing (default). `true` passes
     /// `--verify`. `false` passes `--no-verify`. Skip Sigstore signature verification \[env:
-    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    /// `OCX_NO_VERIFY`\]. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
         self.verify = Some(value);
@@ -4329,7 +4329,7 @@ impl PackagePullArgs {
 
     /// Verify the package's Sigstore signature before installing (default). `true` passes
     /// `--verify`. `false` passes `--no-verify`. Skip Sigstore signature verification \[env:
-    /// `OCX_NO_VERIFY`\]. `None` passes neither flag and leaves the choice to ocx.
+    /// `OCX_NO_VERIFY`\]. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
         self.verify = Some(value);
@@ -4527,8 +4527,8 @@ impl PackagePushArgs {
 
     /// Record the signature in the Rekor transparency log \[config:
     /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
-    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\].
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
         self.rekor_upload = Some(value);
@@ -4564,8 +4564,8 @@ impl PackagePushArgs {
     }
 
     /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default). `true`
-    /// passes `--keep-tag`. `false` passes `--no-keep-tag`. Skip the keep tag. `None` passes
-    /// neither flag and leaves the choice to ocx.
+    /// passes `--keep-tag`. `false` passes `--no-keep-tag`. Skip the keep tag. Without this call,
+    /// neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_keep_tag(mut self, value: bool) -> Self {
         self.keep_tag = Some(value);
@@ -4764,8 +4764,8 @@ impl PackageSbomArgs {
     }
 
     /// Cover the named package and every package in its dependency closure. `true` passes
-    /// `--dependencies`. `false` passes `--no-dependencies`. Cover the named package alone. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// `--dependencies`. `false` passes `--no-dependencies`. Cover the named package alone. Without
+    /// this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_dependencies(mut self, value: bool) -> Self {
         self.dependencies = Some(value);
@@ -4806,7 +4806,7 @@ impl PackageSbomArgs {
     /// Require a verified signature; refuse unsigned attachments. `true` passes `--verify`. `false`
     /// passes `--no-verify`. List documents without verifying anything; `--output` still writes the
     /// document, with one stderr warning naming the referrer digest \[env: `OCX_NO_VERIFY`\].
-    /// `None` passes neither flag and leaves the choice to ocx.
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_verify(mut self, value: bool) -> Self {
         self.verify = Some(value);
@@ -5012,8 +5012,8 @@ impl PackageSignArgs {
 
     /// Record the signature in the Rekor transparency log \[config:
     /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
-    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\].
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
         self.rekor_upload = Some(value);
@@ -5296,7 +5296,7 @@ impl PackageUninstallArgs {
 
     /// Also delete each package this command unlinks, when nothing else references it. `true`
     /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
-    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    /// clean`. The default. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
         self.purge = Some(value);
@@ -5388,7 +5388,7 @@ impl PackageVendorArgs {
 
     /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]. `true` passes
     /// `--vendor-patches`. `false` passes `--no-vendor-patches`. Write the packages as published,
-    /// without site patches. `None` passes neither flag and leaves the choice to ocx.
+    /// without site patches. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_vendor_patches(mut self, value: bool) -> Self {
         self.vendor_patches = Some(value);
@@ -5867,8 +5867,8 @@ impl PatchPushArgs {
 
     /// Record the signature in the Rekor transparency log \[config:
     /// `sigstore.{name}.rekor_upload`\]. `true` passes `--rekor-upload`. `false` passes
-    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\].
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_rekor_upload(mut self, value: bool) -> Self {
         self.rekor_upload = Some(value);
@@ -6199,8 +6199,8 @@ impl PullArgs {
 
     /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
     /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
-    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
-    /// ocx.
+    /// activation \[env: `OCX_NO_CONSENT`\]. Without this call, neither flag is passed and ocx
+    /// decides.
     #[must_use]
     pub fn with_consent(mut self, value: bool) -> Self {
         self.consent = Some(value);
@@ -6269,7 +6269,7 @@ impl RemoveArgs {
 
     /// Also delete each package this command unlinks, when nothing else references it. `true`
     /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
-    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    /// clean`. The default. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
         self.purge = Some(value);
@@ -6330,7 +6330,7 @@ impl SelfActivateArgs {
     /// Force shell-completion injection on, regardless of session interactivity \[config:
     /// shell.completions\]. `true` passes `--completion`. `false` passes `--no-completion`. Force
     /// shell-completion injection off \[env: `OCX_NO_COMPLETION`\] \[config: shell.completions\].
-    /// `None` passes neither flag and leaves the choice to ocx.
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_completion(mut self, value: bool) -> Self {
         self.completion = Some(value);
@@ -6339,8 +6339,8 @@ impl SelfActivateArgs {
 
     /// Force the per-prompt hook on, regardless of session interactivity \[config: shell.hook\].
     /// `true` passes `--hook`. `false` passes `--no-hook`. Force the per-prompt hook off \[env:
-    /// `OCX_NO_HOOK`\] \[config: shell.hook\]. `None` passes neither flag and leaves the choice to
-    /// ocx.
+    /// `OCX_NO_HOOK`\] \[config: shell.hook\]. Without this call, neither flag is passed and ocx
+    /// decides.
     #[must_use]
     pub fn with_hook(mut self, value: bool) -> Self {
         self.hook = Some(value);
@@ -6418,8 +6418,8 @@ impl SelfSetupArgs {
 
     /// Turn the per-prompt shell hook on: writes `\[shell\] hook = true` \[config: shell.hook\].
     /// `true` passes `--hook`. `false` passes `--no-hook`. Turn the per-prompt shell hook off:
-    /// writes `\[shell\] hook = false` \[env: `OCX_NO_HOOK`\] \[config: shell.hook\]. `None` passes
-    /// neither flag and leaves the choice to ocx.
+    /// writes `\[shell\] hook = false` \[env: `OCX_NO_HOOK`\] \[config: shell.hook\]. Without this
+    /// call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_hook(mut self, value: bool) -> Self {
         self.hook = Some(value);
@@ -6429,7 +6429,7 @@ impl SelfSetupArgs {
     /// Turn shell completions on: writes `\[shell\] completions = true` \[config:
     /// shell.completions\]. `true` passes `--completion`. `false` passes `--no-completion`. Turn
     /// shell completions off: writes `\[shell\] completions = false` \[env: `OCX_NO_COMPLETION`\]
-    /// \[config: shell.completions\]. `None` passes neither flag and leaves the choice to ocx.
+    /// \[config: shell.completions\]. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_completion(mut self, value: bool) -> Self {
         self.completion = Some(value);
@@ -6593,8 +6593,8 @@ impl ShellArgs {
     }
 
     /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
-    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. `None`
-    /// passes neither flag and leaves the choice to ocx.
+    /// passes `--no-pinned`. Compose through the toolchain links instead of digest paths. Without
+    /// this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_pinned(mut self, value: bool) -> Self {
         self.pinned = Some(value);
@@ -6618,8 +6618,8 @@ impl ShellArgs {
 
     /// Record a consent stamp (the default unless `OCX_NO_CONSENT` is set). `true` passes
     /// `--consent`. `false` passes `--no-consent`. Run without consenting to this project's shell
-    /// activation \[env: `OCX_NO_CONSENT`\]. `None` passes neither flag and leaves the choice to
-    /// ocx.
+    /// activation \[env: `OCX_NO_CONSENT`\]. Without this call, neither flag is passed and ocx
+    /// decides.
     #[must_use]
     pub fn with_consent(mut self, value: bool) -> Self {
         self.consent = Some(value);
@@ -6862,7 +6862,7 @@ impl UpdateArgs {
     /// Materialize resolved packages into the object store, installing on a local miss. `true`
     /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
     /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
-    /// `None` passes neither flag and leaves the choice to ocx.
+    /// Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_pull(mut self, value: bool) -> Self {
         self.pull = Some(value);
@@ -6871,7 +6871,7 @@ impl UpdateArgs {
 
     /// Also delete each package this command unlinks, when nothing else references it. `true`
     /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
-    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    /// clean`. The default. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
         self.purge = Some(value);
@@ -6976,7 +6976,7 @@ impl UpgradeArgs {
 
     /// Also delete each package this command unlinks, when nothing else references it. `true`
     /// passes `--purge`. `false` passes `--no-purge`. Leave unlinked packages on disk for `ocx
-    /// clean`. The default. `None` passes neither flag and leaves the choice to ocx.
+    /// clean`. The default. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_purge(mut self, value: bool) -> Self {
         self.purge = Some(value);
@@ -7081,7 +7081,7 @@ impl VendorArgs {
 
     /// Apply site patches to the vendored packages \[env: `OCX_VENDOR_PATCHES`\]. `true` passes
     /// `--vendor-patches`. `false` passes `--no-vendor-patches`. Write the packages as published,
-    /// without site patches. `None` passes neither flag and leaves the choice to ocx.
+    /// without site patches. Without this call, neither flag is passed and ocx decides.
     #[must_use]
     pub fn with_vendor_patches(mut self, value: bool) -> Self {
         self.vendor_patches = Some(value);
