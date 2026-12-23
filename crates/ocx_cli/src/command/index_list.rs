@@ -79,7 +79,7 @@ impl IndexList {
             }
         }
 
-        let index = context.default_index_for_run(self.verify.explicit());
+        let index = context.default_index_for_run(self.verify.explicit(), self.platforms);
         let resolved = self.resolve_tags(&index, identifiers).await?;
 
         if self.variants {

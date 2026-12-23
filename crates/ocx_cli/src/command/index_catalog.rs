@@ -39,7 +39,7 @@ impl IndexCatalog {
             self.registries.clone()
         };
 
-        let chain = context.default_index_for_run(self.verify.explicit());
+        let chain = context.default_index_for_run(self.verify.explicit(), false);
         let mut repositories = Vec::new();
         for registry in &registries {
             let repos = chain.list_repositories(registry).await?;

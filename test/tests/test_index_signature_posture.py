@@ -11,6 +11,7 @@ client spells is warned about.
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -67,6 +68,17 @@ def tampered_index(
         ocx, server, index_signature="enforce", index_publishers=[key_a.entry]
     )
     sign_index(ocx, server.root, key=key_b)
+
+
+def signed_index(
+    ocx: OcxRunner, server: static_index.StaticIndexServer, key: Key, repository: str
+) -> None:
+    """Serve `repository` under `enforce`, with a catalog the listed key signed."""
+    write_index(server.root, [repository])
+    sign_index(ocx, server.root, key=key)
+    configure_index(
+        ocx, server, index_signature="enforce", index_publishers=[key.entry]
+    )
 
 
 def installable_tampered_index(
@@ -178,6 +190,53 @@ def test_index_catalog_remote_no_verify_skips_the_check_with_one_warning(
     assert len(skipped) == 1, f"one warning line, got:\n{result.stderr}"
 
 
+def test_index_list_remote_no_verify_skips_the_check_with_one_warning(
+    ocx: OcxRunner, unique_repo: str, server, key_a: Key, key_b: Key
+) -> None:
+    repository = f"{unique_repo}/pkg0"
+    tampered_index(ocx, server, key_a, key_b, repository)
+
+    result = ocx.run(
+        "--remote", "index", "list", "--no-verify", f"ocx.sh/{repository}", check=False
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert server.count(SIGNATURE_URL_PATH) == 0
+    skipped = [
+        line for line in result.stderr.splitlines() if "no-verify" in line.lower()
+    ]
+    assert len(skipped) == 1, f"one warning line, got:\n{result.stderr}"
+
+
+@pytest.mark.parametrize(
+    ("flags", "env"),
+    [(["--no-verify"], {}), ([], {"OCX_NO_VERIFY": "1"})],
+    ids=["flag", "env"],
+)
+@pytest.mark.parametrize("verb", ["catalog", "list"])
+def test_a_local_listing_never_claims_it_skipped_a_check(
+    ocx: OcxRunner,
+    unique_repo: str,
+    server,
+    key_a: Key,
+    verb: str,
+    flags: list[str],
+    env: dict[str, str],
+) -> None:
+    repository = f"{unique_repo}/pkg0"
+    signed_index(ocx, server, key_a, repository)
+    ocx.run("index", "update", f"ocx.sh/{repository}")
+    server.requests.clear()
+    operand = "ocx.sh" if verb == "catalog" else f"ocx.sh/{repository}"
+
+    result = ocx.run("index", verb, *flags, operand, check=False, env_overlay=env)
+
+    assert result.returncode == 0, result.stderr
+    assert repository in result.stdout
+    assert server.requests == [], "a local listing reads no source"
+    assert "no-verify" not in result.stderr.lower(), result.stderr
+
+
 def test_index_list_remote_verify_checks_the_catalog_though_the_env_opts_out(
     ocx: OcxRunner, unique_repo: str, server, key_a: Key, key_b: Key
 ) -> None:
@@ -282,6 +341,8 @@ def test_enforce_refuses_a_registry_mirror_that_hides_the_index(
     message = json.loads(result.stdout)["error"]["message"]
     assert '[mirrors."ocx.sh"]' in message, message
     assert "signed index catalog cannot be checked through a registry mirror" in message
+    # Any command that reads an index prints this, and most of them have no such flag.
+    assert "OCX_NO_VERIFY" in message and "--no-verify" not in message, message
 
 
 def test_enforce_through_a_registry_mirror_refuses_index_sync(ocx: OcxRunner) -> None:
@@ -412,23 +473,61 @@ def test_an_uppercase_registry_key_warns_naming_both_spellings(
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+def committed_under_warn(
+    ocx: OcxRunner,
+    server: static_index.StaticIndexServer,
+    key_a: Key,
+    key_b: Key,
+    repository: str,
+) -> None:
+    """Commit `repository` under `warn` from a catalog the listed key did not sign, then switch to `enforce`."""
+    write_index(server.root, [repository])
+    sign_index(ocx, server.root, key=key_a)
+    sign_index(ocx, server.root, key=key_b)
+    configure_index(ocx, server, index_signature="warn", index_publishers=[key_a.entry])
+    committed = ocx.run("index", "update", f"ocx.sh/{repository}", check=False)
+    assert committed.returncode == 0, committed.stderr
+    configure_index(
+        ocx, server, index_signature="enforce", index_publishers=[key_a.entry]
+    )
+
+
 def test_index_update_after_switching_to_enforce_rereads_a_root_committed_under_warn(
     ocx: OcxRunner, unique_repo: str, server, key_a: Key, key_b: Key
 ) -> None:
     repository = f"{unique_repo}/pkg0"
-    write_index(server.root, [repository])
-    sign_index(ocx, server.root, key=key_a)
-    sign_index(
-        ocx, server.root, key=key_b
-    )  # the served signature is not from the listed key
-    configure_index(ocx, server, index_signature="warn", index_publishers=[key_a.entry])
+    committed_under_warn(ocx, server, key_a, key_b, repository)
 
-    committed = ocx.run("index", "update", f"ocx.sh/{repository}", check=False)
-    assert committed.returncode == 0, committed.stderr
-
-    configure_index(
-        ocx, server, index_signature="enforce", index_publishers=[key_a.entry]
-    )
     refused = ocx.run("index", "update", f"ocx.sh/{repository}", check=False)
+
+    assert_refused(refused, 65, "index_signature_invalid")
+
+
+def test_index_sync_after_switching_to_enforce_refuses_a_catalog_that_does_not_verify(
+    ocx: OcxRunner, unique_repo: str, server, key_a: Key, key_b: Key
+) -> None:
+    committed_under_warn(ocx, server, key_a, key_b, f"{unique_repo}/pkg0")
+
+    refused = ocx.run("index", "sync", "ocx.sh", check=False)
+
+    assert_refused(refused, 65, "index_signature_invalid")
+
+
+def test_deleting_the_local_index_of_a_registry_makes_the_next_read_check_the_root_again(
+    ocx: OcxRunner, unique_repo: str, server, key_a: Key, key_b: Key
+) -> None:
+    repository = f"{unique_repo}/pkg0"
+    committed_under_warn(ocx, server, key_a, key_b, repository)
+    read = ("package", "inspect", f"ocx.sh/{repository}:1.0.0")
+    server.requests.clear()
+    ocx.run(*read, check=False)
+    assert server.count(SIGNATURE_URL_PATH) == 0, (
+        "a committed root is not checked again"
+    )
+
+    subtree = Path(ocx.env["OCX_HOME"]) / "index" / "ocx.sh"
+    assert (subtree / "p").is_dir(), sorted(subtree.iterdir())
+    shutil.rmtree(subtree)
+    refused = ocx.run(*read, check=False)
 
     assert_refused(refused, 65, "index_signature_invalid")

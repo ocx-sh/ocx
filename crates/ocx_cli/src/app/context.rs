@@ -1175,10 +1175,14 @@ impl Context {
     }
 
     /// The default-mode index, its sources checking their signed catalog as `flag` resolves it; warns on a bypass.
-    pub fn default_index_for_run(&self, flag: Option<bool>) -> ocx_index::Index {
-        if self
-            .index_check
-            .bypass_warning_due(flag, &self.checked_index_sources, &self.refused_namespaces)
+    ///
+    /// Without `--remote` a listing reads the local index alone, so it skips no check and owes no warning.
+    /// `resolves_manifests` says the command also resolves manifests, which asks a source on a local miss.
+    pub fn default_index_for_run(&self, flag: Option<bool>, resolves_manifests: bool) -> ocx_index::Index {
+        if (self.recorded_config.remote || resolves_manifests)
+            && self
+                .index_check
+                .bypass_warning_due(flag, &self.checked_index_sources, &self.refused_namespaces)
         {
             ocx_util::diagnostic_warn!("index catalog signature check skipped via --no-verify or OCX_NO_VERIFY");
         }

@@ -11,12 +11,12 @@ use super::boxed;
 pub enum Index {
     /// List available repositories in the registry
     ///
-    /// Uses the local index by default; with the root `--remote` option it queries the registry directly
-    /// without writing through to the local index. Repository names are always prefixed with their
-    /// registry (for example `ocx.sh/nodejs/node`), and the registry defaults to `OCX_DEFAULT_REGISTRY`
-    /// (or `ocx.sh`) when none is given. With the root `--remote` option, a registry served by an index
-    /// is listed from that index's catalog, and fails when the index serves none rather than listing
-    /// nothing.
+    /// Uses the local index by default; with the root `--remote` option it queries the registry directly without
+    /// writing through to the local index. Repository names are always prefixed with their registry (for example
+    /// `ocx.sh/nodejs/node`), and the registry defaults to `OCX_DEFAULT_REGISTRY` (or `ocx.sh`) when none is given.
+    /// With the root `--remote` option, a registry served by an index is listed from that index's catalog, and
+    /// fails when the index serves none rather than listing nothing. Only that option checks the signed catalog; a
+    /// local listing checks nothing, even with `--verify`.
     Catalog(super::index_catalog::IndexCatalog),
     /// List available versions of a package
     ///
@@ -25,9 +25,9 @@ pub enum Index {
     /// (`@sha256:...`) is rejected, because a digest narrows nothing in a tag listing; use `ocx
     /// package description pull <pkg>@<digest>` for a single artifact, or drop the digest.
     ///
-    /// A tag-only identifier (`<pkg>:<tag>`) filters the returned list. With `--platforms`, a
-    /// digest-bearing identifier is accepted and resolves directly to that artifact's platform set,
-    /// offline when already cached locally.
+    /// A tag-only identifier (`<pkg>:<tag>`) filters the returned list. With `--platforms`, a digest-bearing
+    /// identifier is accepted and resolves directly to that artifact's platform set, offline when already cached
+    /// locally. `--verify` checks only reads of an index source: `--remote`, or `--platforms` on a local miss.
     #[command(visible_alias = "ls")]
     List(super::index_list::IndexList),
     /// Refresh the local index for one or more packages
