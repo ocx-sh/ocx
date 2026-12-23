@@ -261,7 +261,7 @@ Component contracts and sketches: system design. This section fixes the rules.
 |---|---|---|---|---|
 | Report roots | `reports` JSON Schema | `ocx.sh/schemas/reports/v1.json` | per-root `schema_version` | yes |
 | Error document + exit/category/slug registry | `errors` JSON Schema (new) | `ocx.sh/schemas/errors/v1.json` | in-band `schema_version` = `$id` major | yes |
-| CLI grammar, command→output mapping, env manifest (Public, Foreign, Plumbing; SDKs use Public) | `cli.json` data + `cli` JSON Schema | **unpublished** (golden; embedded in `ocx-sdkgen`) | per-command `version`; document `schema_version` for layout | yes |
+| CLI grammar, command→output mapping, env manifest (Public, Foreign, Plumbing; SDKs use Public) | `cli.json` data + `cli` JSON Schema | written by `ocx-sdkgen --lang json`, layout experimental (2026-12-23); no URL, and the `cli` JSON Schema stays unpublished | per-command `version`; document `schema_version` for layout | yes |
 | `metadata`, `config`, `config-v2`, `project`, `project-lock`, `patch`, `patch-v2`, `execution-record`, `vendor-manifest`, `index` | existing | unchanged | existing ADR rules | from the v0.7.0 baseline, by class (`crates/ocx_schema/contract/contract.toml`) |
 
 Persisted input documents are listed and rotated with the others, but their breaks are not yet gated: the input-direction differ is not built (`KNOWN-MISSES.md`, "Persisted TOML documents in the Rust gate"). State files under `OCX_HOME` are not an interface and carry no class.
@@ -641,3 +641,4 @@ Counts: 94 findings, 47 after merging duplicates. A 86 (generator ownership leav
 | 2026-11-07 | hex-execute (Sonnet) | SDK spawn contract amendment: exact child-environment spec (`__OCX_ENV_STATE` stripped, user `OCX_*` stripped, pin written last) and the `conformance/spawn/cases.json` fixture (plan_exec_env_model, SDK) |
 | 2026-11-23 | hex-execute (Opus) | § Env contract decision: a change in meaning of an `OCX_*` variable is recorded by its `cli.json` fields and the `!` commit subject, with no ledger entry kind; what the gate checks for variables; revisit conditions ([ocx-sh/ocx#765](https://github.com/ocx-sh/ocx/issues/765)) |
 | 2026-11-07 | hex-execute (Sonnet) | D-45 amendment: the SDK strips nothing; child = parent, caller pairs, `OCX_BINARY_PIN` last; corpus and generated Rust spawner follow (plan_exec_env_model, A2 SATS) |
+| 2026-12-23 | Owner ruling | Contract scope: `ocx-sdkgen --lang json` writes `cli.json` beside `reports.json` and `errors.json`; the layout of `cli.json` is experimental, so 0.7.0 does not freeze it |

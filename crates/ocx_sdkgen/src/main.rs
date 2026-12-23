@@ -14,14 +14,14 @@ const REPORTS: &str = include_str!("../../ocx_schema/tests/golden/reports.json")
 const ERRORS: &str = include_str!("../../ocx_schema/tests/golden/errors.json");
 const CLI: &str = include_str!("../../ocx_schema/tests/golden/cli.json");
 
-/// Generate an OCX SDK from the published machine-interface documents.
+/// Generate an OCX SDK from the machine-interface documents, or write the documents themselves.
 #[derive(Debug, Parser)]
 #[command(name = "ocx-sdkgen", version)]
 struct Cli {
-    /// Language of the generated SDK.
+    /// Language of the generated SDK, or `json` for the contract documents themselves.
     #[arg(long, value_enum)]
     lang: Lang,
-    /// Directory the generated sources are written to; created if absent.
+    /// Directory the output is written to; created if absent.
     #[arg(long)]
     out: PathBuf,
     /// Read `reports.json`, `errors.json` and `cli.json` from this directory instead of the embedded copies.

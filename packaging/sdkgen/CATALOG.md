@@ -27,11 +27,29 @@ ocx package exec "ocx.sh/ocx/sdkgen:<version>" -- ocx-sdkgen --lang python --out
 
 | Option | Meaning |
 |---|---|
-| `--lang` | `rust`, `python` or `java` |
+| `--lang` | `rust`, `python`, `java`, or `json` for the contract itself |
 | `--out` | Directory to write to; created if absent |
 | `--contract` | Read `reports.json`, `errors.json` and `cli.json` from this directory instead of the embedded copies |
 
 The generator never deletes files. Remove sources it no longer writes by hand.
+
+## Build your own generator
+
+`--lang json` writes the contract instead of an SDK, for languages and tools
+this generator does not cover:
+
+```sh
+ocx package exec "ocx.sh/ocx/sdkgen:<version>" -- ocx-sdkgen --lang json --out contract
+```
+
+| File | Holds |
+|---|---|
+| `cli.json` | Commands, flags, report type per command and `OCX_*` variables. Experimental: its layout may change in any 0.7.x release. |
+| `reports.json` | JSON Schema of every `--format json` report |
+| `errors.json` | JSON Schema of the error document, with exit codes and error slugs |
+
+`cli.json` also lists hidden commands and variables that are not public. Check
+`hidden`, `stability` and a variable's `visibility` before you build on an entry.
 
 ## What is in the package
 

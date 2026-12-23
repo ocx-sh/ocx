@@ -55,6 +55,8 @@ An experimental command opens its help with `(experimental)`. The level is also 
 
 At 0.7.0 the experimental commands are `vendor`, `export`, `import` and their `package` variants. The internal commands are `launcher exec`, `launcher shim` and `shell state`, together with the `__OCX_*` variables.
 
+`ocx-sdkgen --lang json` writes the machine interface as JSON files. The layout of its `cli.json` is experimental at 0.7.0.
+
 ## Deprecation and removal {#deprecation}
 
 A deprecation ships in a minor or patch release. The old spelling keeps working and warns on stderr, in JSON mode too:

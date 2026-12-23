@@ -155,12 +155,17 @@ pub enum ReadError {
     },
 }
 
-/// The language of a generated SDK.
+/// The language of a generated SDK, or the contract itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Lang {
+    /// Rust SDK sources
     Rust,
+    /// Python SDK sources
     Python,
+    /// Java SDK sources
     Java,
+    /// The contract itself: `reports.json`, `errors.json` and `cli.json` (the layout of `cli.json` is experimental)
+    Json,
 }
 
 /// Why an SDK could not be generated.
@@ -194,8 +199,23 @@ pub fn generate_sdk(lang: Lang, documents: &Documents, out: &Path) -> Result<(),
             python::generate(&ir)
         }
         Lang::Java => java::generate(&ir).map_err(|reason| GenerateError::Backend { reason })?,
+        Lang::Json => contract_files(documents),
     };
     write_files(out, &files)
+}
+
+/// The three documents under the names [`Documents::read_dir`] reads, in the bytes the schema generator commits.
+fn contract_files(documents: &Documents) -> Vec<GeneratedFile> {
+    [
+        ("reports.json", &documents.reports),
+        ("errors.json", &documents.errors),
+        ("cli.json", &documents.cli),
+    ]
+    .map(|(name, document)| GeneratedFile {
+        path: name.into(),
+        contents: format!("{document:#}\n"),
+    })
+    .into()
 }
 
 /// Writes every file under `out`, creating `out` and each file's parent directory; a file not in `files` is left alone.
@@ -272,6 +292,28 @@ mod tests {
     }
 
     #[test]
+    fn the_json_output_is_the_committed_contract_and_reads_back() {
+        let out = tempfile::tempdir().expect("temp dir");
+        generate_sdk(Lang::Json, &ir::tests::documents(), out.path()).expect("the contract is written");
+        assert_eq!(
+            names(out.path()),
+            ["cli.json", "errors.json", "reports.json"].map(str::to_owned).into()
+        );
+        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ocx_schema/tests/golden");
+        for name in names(out.path()) {
+            assert!(
+                std::fs::read(out.path().join(&name)).expect("written")
+                    == std::fs::read(golden.join(&name)).expect("golden"),
+                "{name} differs from the committed document"
+            );
+        }
+        assert_eq!(
+            Documents::read_dir(out.path()).expect("--contract reads the output"),
+            ir::tests::documents()
+        );
+    }
+
+    #[test]
     fn write_files_creates_nested_directories() {
         let out = tempfile::tempdir().expect("temp dir");
         let file = GeneratedFile {
@@ -323,7 +365,7 @@ mod tests {
 
     #[test]
     fn an_output_path_that_cannot_be_a_directory_names_itself_in_the_error() {
-        for lang in [Lang::Rust, Lang::Python, Lang::Java] {
+        for lang in [Lang::Rust, Lang::Python, Lang::Java, Lang::Json] {
             let out = tempfile::NamedTempFile::new().expect("temp file");
             let failed = generate_sdk(lang, &ir::tests::documents(), out.path()).expect_err("a file is no directory");
             assert!(

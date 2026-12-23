@@ -22,7 +22,7 @@ It reads the documents as JSON and links no `ocx_*` crate, so a waiver or golden
 
 ## Generator
 
-`ocx-sdkgen --lang rust|python|java --out <dir>` writes an SDK from the contract documents. The Rust and Python SDKs are one
+`ocx-sdkgen --lang rust|python|java|json --out <dir>` writes an SDK, or with `json` the contract itself, from the contract documents. The Rust and Python SDKs are one
 module per file listed below; the Java SDK is a tree of classes, described under Java layout.
 
 | `--lang` | Files |
@@ -30,6 +30,10 @@ module per file listed below; the Java SDK is a tree of classes, described under
 | `rust` | `commands.rs` `contract.rs` `env.rs` `exit.rs` `lib.rs` `runtime.rs` `spawn.rs` `types.rs` `wire.rs` |
 | `python` | `__init__.py` `commands.py` `contract.py` `env.py` `exit.py` `runtime.py` `spawn.py` `types.py` `wire.py` |
 | `java` | 431 files under `sh/ocx/sdk/`, `sh/ocx/sdk/json/` and `sh/ocx/sdk/types/` |
+| `json` | `reports.json` `errors.json` `cli.json`, byte for byte the documents in `crates/ocx_schema/tests/golden/` |
+
+The `json` output is what `--contract` reads. The layout of `cli.json` is experimental: it may change in any 0.7.x
+release, and `schema_version` in the file moves when it does.
 
 When the documents load, the generator refuses one choice id with two different value sets, two values of one set that
 would get the same variant name, and a flag `x` with a bare form beside a sibling `x_bare`. A `cli.json` change that adds
