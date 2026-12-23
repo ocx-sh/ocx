@@ -19,7 +19,7 @@ List available repositories in the registry.
 
 Uses the local index by default; with the root `--remote` option it queries the registry directly without writing through to the local index. Repository names are always prefixed with their registry (for example `ocx.sh/nodejs/node`), and the registry defaults to `OCX_DEFAULT_REGISTRY` (or `ocx.sh`) when none is given.
 
-With the root `--remote` option, a registry served by an index is listed from that index's catalog, and fails when the index serves none rather than listing nothing.
+With the root `--remote` option, a registry served by an index is listed from that index's catalog, and fails when the index serves none rather than listing nothing. Only that option checks the signed catalog; a local listing checks nothing, even with `--verify`.
 
 ```text
 ocx index catalog [OPTIONS] [REGISTRIES]...
@@ -38,6 +38,8 @@ List available versions of a package.
 A pure query: with the root `--remote` option it contacts the registry without writing the local index; run `ocx index update` to refresh the persistent snapshot. An identifier carrying a digest (`@sha256:...`) is rejected, because a digest narrows nothing in a tag listing; use `ocx package description pull <pkg>@<digest>` for a single artifact, or drop the digest.
 
 A tag-only identifier (`<pkg>:<tag>`) filters the returned list. With `--platforms`, a digest-bearing identifier is accepted and resolves directly to that artifact's platform set, offline when already cached locally.
+
+`--verify` checks only reads of an index source: `--remote`, or `--platforms` on a local miss.
 
 - Alias: `ls`
 

@@ -706,11 +706,20 @@ mod tests {
 
     /// A verifier whose resolved roots are `roots`, writing its trust-root cache under `state`.
     fn verifier_over(policy: CompiledPolicy, roots: Vec<ResolvedRoot>, state: &SigningStatePaths) -> IndexTrust {
+        verifier_over_when(policy, roots, state, false)
+    }
+
+    fn verifier_over_when(
+        policy: CompiledPolicy,
+        roots: Vec<ResolvedRoot>,
+        state: &SigningStatePaths,
+        offline: bool,
+    ) -> IndexTrust {
         let verifier = trust(policy, IndexExpiryMode::Check).with_trust_roots(IndexTrustRoots {
             home_root_of: Box::new(|_| None),
             state: state.clone(),
             rekor_cache_key: "rekor.example".to_owned(),
-            offline: false,
+            offline,
         });
         verifier.roots.set(roots).expect("the roots are not resolved yet");
         verifier
@@ -829,6 +838,28 @@ mod tests {
                 fetched: false,
             }],
             &state,
+        );
+        let (payload, bundle) = catalog_and_bundle().await;
+
+        assert_eq!(
+            verdict_name(&judge(&verifier, &payload, Some(&bundle)).await),
+            "verified"
+        );
+        assert!(cached_key(&state).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_offline_run_seeds_nothing_even_after_a_catalog_verified() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let state = SigningStatePaths::new(tmp.path().join("state"));
+        let verifier = verifier_over_when(
+            key_policy(GOLDEN_PUBLIC_KEY),
+            vec![ResolvedRoot {
+                root: root_pinning(&[1, 2, 3]),
+                fetched: true,
+            }],
+            &state,
+            true,
         );
         let (payload, bundle) = catalog_and_bundle().await;
 

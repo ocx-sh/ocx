@@ -308,7 +308,7 @@ pub enum Error {
         "[mirrors.\"{namespace}\"] pins this namespace at a registry mirror, so its signed index catalog \
          cannot be checked through a registry mirror, yet [registries.\"{namespace}\"] sets \
          index_signature = \"enforce\"; remove the [mirrors.\"{namespace}\"] entry, set index_signature \
-         to \"warn\" or \"off\", or opt out with --no-verify or OCX_NO_VERIFY"
+         to \"warn\" or \"off\", or opt out with OCX_NO_VERIFY=1"
     )]
     #[exit(
         ConfigError,
