@@ -44,6 +44,10 @@ public final class ErrorDetail extends Model {
      */
     public static final ErrorDetail ANY_PIN_PROVENANCE_UNAVAILABLE = new ErrorDetail("any_pin_provenance_unavailable", ExitCode.FAILURE, true);
     /**
+     * Two archive entry names differ only in case and the file system ignores case
+     */
+    public static final ErrorDetail ARCHIVE_ENTRY_CASE_COLLISION = new ErrorDetail("archive_entry_case_collision", ExitCode.DATA_ERROR, true);
+    /**
      * An archive entry path escapes the extraction root
      */
     public static final ErrorDetail ARCHIVE_ENTRY_ESCAPE = new ErrorDetail("archive_entry_escape", ExitCode.DATA_ERROR, true);
@@ -2374,12 +2378,12 @@ public final class ErrorDetail extends Model {
             Wire.index(ACTIVATION_FAILED, AGNOSTIC_PLATFORM_LIBC_CLAIM,
                     AMBIGUOUS_EXTRA_CA_CERTS, AMBIGUOUS_HOST_PLATFORM_MANIFEST,
                     AMBIGUOUS_TRUST_ROOT, ANNOUNCE_FAILED, ANY_PIN_NOT_ADVERTISED_AS_ANY,
-                    ANY_PIN_PROVENANCE_UNAVAILABLE, ARCHIVE_ENTRY_ESCAPE,
-                    ARCHIVE_EXTRACTED_NO_ENTRIES, ARCHIVE_EXTRACTION_CAP_EXCEEDED,
-                    ARCHIVE_GNU_SPARSE_UNSUPPORTED, ARCHIVE_HARD_LINK_ESCAPE, ARCHIVE_INTERNAL,
-                    ARCHIVE_IO, ARCHIVE_SYMLINK_ESCAPE, ARCHIVE_TAR_INVALID,
-                    ARCHIVE_UNSUPPORTED_FORMAT, ARCHIVE_ZIP_INVALID, ARTIFACT_NOT_A_PACKAGE,
-                    ATTESTATION_BUDGET_EXHAUSTED, ATTESTATION_NOT_FOUND,
+                    ANY_PIN_PROVENANCE_UNAVAILABLE, ARCHIVE_ENTRY_CASE_COLLISION,
+                    ARCHIVE_ENTRY_ESCAPE, ARCHIVE_EXTRACTED_NO_ENTRIES,
+                    ARCHIVE_EXTRACTION_CAP_EXCEEDED, ARCHIVE_GNU_SPARSE_UNSUPPORTED,
+                    ARCHIVE_HARD_LINK_ESCAPE, ARCHIVE_INTERNAL, ARCHIVE_IO, ARCHIVE_SYMLINK_ESCAPE,
+                    ARCHIVE_TAR_INVALID, ARCHIVE_UNSUPPORTED_FORMAT, ARCHIVE_ZIP_INVALID,
+                    ARTIFACT_NOT_A_PACKAGE, ATTESTATION_BUDGET_EXHAUSTED, ATTESTATION_NOT_FOUND,
                     ATTESTATION_PAYLOAD_TOO_LARGE, ATTESTATION_TOO_LARGE, AUTH_ENV_MISSING,
                     BIN_SCAN_FAILED, BIN_SCAN_UNSUPPORTED_HOST, BINDING_ALREADY_EXISTS,
                     BINDING_AMBIGUOUS, BINDING_FROM_INVALID, BINDING_NOT_FOUND,

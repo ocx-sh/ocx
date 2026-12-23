@@ -132,6 +132,7 @@ _DETAIL_EXITS: Final[Mapping[ErrorDetail, ExitCode | Unknown[int]]] = MappingPro
         ErrorDetail.ANNOUNCE_FAILED: ExitCode.FAILURE,
         ErrorDetail.ANY_PIN_NOT_ADVERTISED_AS_ANY: ExitCode.DATA_ERROR,
         ErrorDetail.ANY_PIN_PROVENANCE_UNAVAILABLE: ExitCode.FAILURE,
+        ErrorDetail.ARCHIVE_ENTRY_CASE_COLLISION: ExitCode.DATA_ERROR,
         ErrorDetail.ARCHIVE_ENTRY_ESCAPE: ExitCode.DATA_ERROR,
         ErrorDetail.ARCHIVE_EXTRACTED_NO_ENTRIES: ExitCode.DATA_ERROR,
         ErrorDetail.ARCHIVE_EXTRACTION_CAP_EXCEEDED: ExitCode.DATA_ERROR,

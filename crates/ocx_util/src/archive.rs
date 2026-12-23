@@ -8,6 +8,7 @@ use log::*;
 use crate::{compression, fs::path::validate_symlinks_in_dir};
 
 mod backend;
+mod case_collision;
 mod error;
 mod extract_options;
 mod symlink_record;

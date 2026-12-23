@@ -6,12 +6,13 @@
 //! Windows turns a link into a junction that loses its relative text, so the extractor records the
 //! text and a later step resolves it when a package is assembled.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_repr::{Deserialize_repr, Serialize_repr};
 
+use super::case_collision::refine;
 use super::error::{Error, Result};
 
 /// File name of the sidecar, written beside the extraction root.
@@ -89,8 +90,8 @@ pub(super) struct Recorder {
     root: PathBuf,
     sidecar: PathBuf,
     links: BTreeMap<String, String>,
-    // Case-folded on Windows, where `A` and `a` are one directory.
-    folded: HashSet<String>,
+    // Recorded spelling by its fold: case-folded on Windows, where `A` and `a` are one directory.
+    folded: HashMap<String, String>,
 }
 
 impl Recorder {
@@ -110,7 +111,7 @@ impl Recorder {
             root: root.to_path_buf(),
             sidecar: sidecar.to_path_buf(),
             links: BTreeMap::new(),
-            folded: HashSet::new(),
+            folded: HashMap::new(),
         })
     }
 
@@ -127,8 +128,15 @@ impl Recorder {
                 prefix.push('/');
             }
             prefix.push_str(part);
-            if self.folded.contains(&fold(&prefix)) {
-                return Err(Error::EntryEscape(PathBuf::from(text)));
+            match self.folded.get(&fold(&prefix)) {
+                Some(recorded) if *recorded != prefix => {
+                    return Err(Error::CaseCollision {
+                        first: recorded.into(),
+                        second: prefix.into(),
+                    });
+                }
+                Some(_) => return Err(Error::EntryEscape(PathBuf::from(text))),
+                None => {}
             }
         }
         Ok(())
@@ -145,10 +153,11 @@ impl Recorder {
         };
         validate_recorded_path(&text)?;
         // A link over an existing entry would be shadowed by it at resolve time.
-        if std::fs::symlink_metadata(dst).is_ok() || self.folded.contains(&fold(&text)) {
-            return Err(Error::EntryEscape(PathBuf::from(text)));
+        if std::fs::symlink_metadata(dst).is_ok() {
+            return Err(refine(&self.root, relative, Error::EntryEscape(PathBuf::from(text))));
         }
-        self.folded.insert(fold(&text));
+        self.guard(dst)?;
+        self.folded.insert(fold(&text), text.clone());
         self.links.insert(text, target_text.to_owned());
         Ok(())
     }

@@ -5256,6 +5256,8 @@ class ErrorDetail(Enum):
     """A dependency pinned as `any` is not published for any platform"""
     ANY_PIN_PROVENANCE_UNAVAILABLE = "any_pin_provenance_unavailable"
     """Verifying an `any` pin's provenance failed with an unclassified cause"""
+    ARCHIVE_ENTRY_CASE_COLLISION = "archive_entry_case_collision"
+    """Two archive entry names differ only in case and the file system ignores case"""
     ARCHIVE_ENTRY_ESCAPE = "archive_entry_escape"
     """An archive entry path escapes the extraction root"""
     ARCHIVE_EXTRACTED_NO_ENTRIES = "archive_extracted_no_entries"

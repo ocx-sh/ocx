@@ -286,6 +286,11 @@
           "exit_code": 1
         },
         {
+          "value": "archive_entry_case_collision",
+          "description": "Two archive entry names differ only in case and the file system ignores case",
+          "exit_code": 65
+        },
+        {
           "value": "archive_entry_escape",
           "description": "An archive entry path escapes the extraction root",
           "exit_code": 65

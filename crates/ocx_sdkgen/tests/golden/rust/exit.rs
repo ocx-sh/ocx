@@ -103,6 +103,7 @@ impl ErrorDetail {
             Self::AgnosticPlatformLibcClaim
             | Self::AmbiguousHostPlatformManifest
             | Self::AnyPinNotAdvertisedAsAny
+            | Self::ArchiveEntryCaseCollision
             | Self::ArchiveEntryEscape
             | Self::ArchiveExtractedNoEntries
             | Self::ArchiveExtractionCapExceeded
