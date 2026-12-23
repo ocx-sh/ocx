@@ -261,6 +261,7 @@ jobs:
         run: >-
           task bazel:test:unit --
           --test_env=PATH --test_env=__OCX_TESTING_REQUIRE_LIVE_SHELLS
+          --test_output=errors
       - name: Remove the Bazel cache credential
         if: always()
         uses: ./.github/actions/bazel-cache-rc
