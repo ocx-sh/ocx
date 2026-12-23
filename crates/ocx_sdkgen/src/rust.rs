@@ -824,12 +824,16 @@ const DOC_LINES: usize = 4;
 
 /// The doc of an argument: its help, or for a switch pair the help plus what each of the three states passes. A pair
 /// doc is written whole, as in the other SDKs: a capped help would end mid-thought in front of the three sentences,
-/// and the same holds for the negative help.
-fn arg_doc(arg: &Arg, indent: usize) -> String {
+/// and the same holds for the negative help. A setter takes a `bool`, so its unset sentence names no `None`.
+fn arg_doc(arg: &Arg, indent: usize, setter: bool) -> String {
     if arg.negative.is_none() {
         return doc(&arg.help, indent);
     }
-    let text = pair_doc(arg, "true", "false", "None").join(" ");
+    let mut lines = pair_doc(arg, "true", "false", "None");
+    if setter && let Some(unset) = lines.last_mut() {
+        "Without this call, neither flag is passed and ocx decides.".clone_into(unset);
+    }
+    let text = lines.join(" ");
     doc_lines(&rustdoc_text(&text), indent, None)
 }
 
@@ -1462,7 +1466,7 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg], types: &[ChoiceType]
         }
         let field = ident(&arg.id);
         let typed = choice_type_of(types, arg).is_some();
-        out.push_str(&arg_doc(arg, 4));
+        out.push_str(&arg_doc(arg, 4, false));
         if ty.starts_with("Option<Option<") {
             out.push_str("    #[allow(clippy::option_option, reason = \"unset, flag alone and flag with a value\")]\n");
         }
@@ -1479,7 +1483,7 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg], types: &[ChoiceType]
         } else {
             inits.push(format!("{field}: {}", default_value(&ty)));
             let (param_ty, value) = convert(&ty, "value", 8, typed);
-            let help = arg_doc(arg, 4);
+            let help = arg_doc(arg, 4, true);
             setters.push('\n');
             setters.push_str(&if help.is_empty() {
                 format!("    /// Sets `{}`.\n", arg.id)
@@ -1959,10 +1963,8 @@ mod tests {
             emitted.contains("`false` passes `--no-pull`. Skips the pull."),
             "{emitted}"
         );
-        assert!(
-            flat.contains("`None` passes neither flag and leaves the choice to ocx."),
-            "{emitted}"
-        );
+        assert!(flat.contains(UNSET_SENTENCE), "{emitted}");
+        assert!(flat.contains(UNCALLED_SENTENCE), "{emitted}");
     }
 
     #[test]
@@ -1983,7 +1985,8 @@ mod tests {
         assert_eq!(flat.matches(&negative).count(), 2, "{flat}");
         assert_eq!(flat.matches("`true` passes `--pull`.").count(), 2, "{flat}");
         assert_eq!(flat.matches("`false` passes `--no-pull`.").count(), 2, "{flat}");
-        assert_eq!(flat.matches(UNSET_SENTENCE).count(), 2, "{flat}");
+        assert_eq!(flat.matches(UNSET_SENTENCE).count(), 1, "{flat}");
+        assert_eq!(flat.matches(UNCALLED_SENTENCE).count(), 1, "{flat}");
         assert!(!flat.contains("..."), "{flat}");
     }
 
@@ -1996,6 +1999,7 @@ mod tests {
     }
 
     const UNSET_SENTENCE: &str = "`None` passes neither flag and leaves the choice to ocx.";
+    const UNCALLED_SENTENCE: &str = "Without this call, neither flag is passed and ocx decides.";
 
     #[test]
     fn every_pair_doc_of_the_contract_holds_all_three_state_sentences() {
@@ -2003,7 +2007,8 @@ mod tests {
         for (sentence, expected) in [
             ("`true` passes `--", 90),
             ("`false` passes `--no-", 90),
-            (UNSET_SENTENCE, 90),
+            (UNSET_SENTENCE, 45),
+            (UNCALLED_SENTENCE, 45),
         ] {
             assert_eq!(commands.matches(sentence).count(), expected, "{sentence}");
         }
