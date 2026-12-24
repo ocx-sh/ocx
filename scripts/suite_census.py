@@ -153,7 +153,7 @@ SUITE = REPO_ROOT / "test"
 #: from a POSIX `PATH`.
 #: skipped 177 -> 191: the read-only package and runner cache cases need POSIX modes, links, signals or a shell, a
 #: user other than root, or (one case) macOS code signatures; every marker is on a new test, none hides an old one.
-PINNED = {"tests": 3806, "skipped": 191, "xfailed": 2, "parametrized": 268}
+PINNED = {"tests": 3806, "skipped": 192, "xfailed": 2, "parametrized": 268}
 
 #: Which way each number may move on its own. DEC-38 pinned all four to
 #: equality for the duration of the crate split, so that a refactor could not

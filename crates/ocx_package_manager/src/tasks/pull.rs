@@ -1438,6 +1438,9 @@ async fn extract_layer_from_lookup(
     };
     let fs = mgr.file_structure();
     let mut walk = mgr.blob_lookup().walk(pinned.registry(), layer_digest);
+    if let Ok(size) = u64::try_from(layer.size) {
+        walk = walk.at_most(size);
+    }
     let Some(mut stream) = walk.next_source().await.map_err(lookup_error)? else {
         return Ok(LookupOutcome::Miss(lookup_miss(&walk)));
     };

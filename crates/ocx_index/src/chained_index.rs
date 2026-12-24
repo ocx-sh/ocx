@@ -367,7 +367,7 @@ impl ChainedIndex {
     ) -> Result<Option<(Vec<u8>, ocx_oci::blob_lookup::LookupOrigin)>> {
         use tokio::io::AsyncReadExt;
         let cap = ocx_oci::client::MAX_INDEX_DOCUMENT_BYTES as u64;
-        let mut walk = self.blob_lookup.walk(registry, digest);
+        let mut walk = self.blob_lookup.walk(registry, digest).at_most(cap);
         while let Some(stream) = walk.next_source().await? {
             let origin = stream.origin;
             let mut bytes = Vec::new();

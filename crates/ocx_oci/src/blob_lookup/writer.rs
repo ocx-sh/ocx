@@ -457,13 +457,19 @@ pub struct BlobCacheDir {
     /// The home's central lock root; the marker lock lives there, never in the cache, which holds only blobs.
     locks: Option<PathBuf>,
     /// What this process knows of the marker, shared by every clone.
-    marker: Arc<Mutex<MarkerState>>,
-    /// Registries already warned about; each is refused alone, the marker stays usable.
-    refused: Arc<Mutex<std::collections::HashSet<String>>>,
+    marker: Arc<Mutex<MarkerCell>>,
     /// Set once the cache as a whole was warned about.
     unusable_warned: Arc<AtomicBool>,
     /// Entries already warned about, so one bad entry is one warning however often it is met.
     reported: Arc<Mutex<std::collections::HashSet<Digest>>>,
+}
+
+/// One lock for both, so a writer that waited for it always sees the refusal the writer before it recorded.
+#[derive(Debug, Default)]
+struct MarkerCell {
+    state: MarkerState,
+    /// Registries already warned about; each is refused alone, the marker stays usable.
+    refused: std::collections::HashSet<String>,
 }
 
 #[derive(Debug, Default)]
@@ -495,7 +501,6 @@ impl BlobCacheDir {
             mark_dir: None,
             locks: None,
             marker: Arc::default(),
-            refused: Arc::default(),
             unusable_warned: Arc::default(),
             reported: Arc::default(),
         }
@@ -661,37 +666,28 @@ impl BlobCacheDir {
 
     fn try_note_registry(&self, registry: &str) -> Result<(), ExportMarkerError> {
         let slug = ocx_util::prelude::StringExt::to_relaxed_slug(&registry);
-        // Before the check: writers queued here must see a refusal the first of them recorded.
-        let mut state = self.marker.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self
-            .refused
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains(registry)
-        {
+        let mut marker = self.marker.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if marker.refused.contains(registry) {
             return Ok(());
         }
-        match &*state {
+        match &marker.state {
             MarkerState::Refused => return Ok(()),
-            MarkerState::Known(marker) if marker.registries.get(&slug).is_some_and(|known| known == registry) => {
+            MarkerState::Known(known) if known.registries.get(&slug).is_some_and(|name| name == registry) => {
                 return Ok(());
             }
             _ => {}
         }
         match self.merge_under_lock(registry) {
-            Ok(marker) => {
-                *state = MarkerState::Known(marker);
+            Ok(merged) => {
+                marker.state = MarkerState::Known(merged);
                 Ok(())
             }
             Err(error @ ExportMarkerError::Invalid { .. }) => {
-                *state = MarkerState::Refused;
+                marker.state = MarkerState::Refused;
                 Err(error)
             }
             Err(error) => {
-                self.refused
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(registry.to_owned());
+                marker.refused.insert(registry.to_owned());
                 Err(error)
             }
         }

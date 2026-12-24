@@ -22,6 +22,8 @@ mod variant_parity;
 use std::path::Path;
 use std::time::Duration;
 
+use ocx_util::termination_signals::TerminationSignals;
+
 /// Resource-guard inputs for a single script run.
 ///
 /// Nothing preempts a pure-compute Starlark loop: such a script hangs until the process is killed.
@@ -115,6 +117,11 @@ pub enum ScriptOutcomeKind {
     },
     /// The wall-clock budget elapsed before the script finished.
     Timeout,
+    /// A signal asked the process to end while the script ran a command.
+    Stopped {
+        /// The signal's number.
+        signal: i32,
+    },
 }
 
 /// Where in the script a failure happened, as the engine reported it.
@@ -156,6 +163,10 @@ pub fn run_script(
     env: ocx_config::env::Env,
     limits: ScriptLimits,
 ) -> Result<ScriptOutcome, ScriptError> {
+    let signals = match tokio::runtime::Handle::try_current() {
+        Ok(_) => Some(TerminationSignals::new().map_err(|error| ScriptError::HostSetup(error.to_string()))?),
+        Err(_) => None,
+    };
     let state = host::HostState {
         package_root: package_root.to_path_buf(),
         content_root: package_root.join("content"),
@@ -163,6 +174,7 @@ pub fn run_script(
         platform: platform.clone(),
         env,
         wall_clock: limits.wall_clock,
+        signals,
         last_run: None,
     };
     engine::evaluate(source, source_label, &limits, state)

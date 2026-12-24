@@ -66,6 +66,8 @@ pub struct LookupWalk<'a> {
     registry: String,
     digest: Digest,
     next: usize,
+    /// A longer cache entry is not offered.
+    limit: u64,
     bad_dir_copies: usize,
     last_bad_dir_copy: Option<PathBuf>,
     /// The copy most recently offered; a rejection removes that copy and nothing newer.
@@ -80,11 +82,19 @@ impl<'a> LookupWalk<'a> {
             registry: registry.to_string(),
             digest: digest.clone(),
             next: 0,
+            limit: u64::MAX,
             bad_dir_copies: 0,
             last_bad_dir_copy: None,
             offered: None,
             discarded_cache_entries: 0,
         }
+    }
+
+    /// Skips a cache entry longer than `limit`, with a warning, and leaves it in place: the caller reads no further
+    /// than the size a manifest states, and a manifest that states too little must not cost a good entry.
+    pub fn at_most(mut self, limit: u64) -> Self {
+        self.limit = limit;
+        self
     }
 
     /// The next source holding a regular `data` file, unverified; `None` once every source was offered.
@@ -143,6 +153,18 @@ impl<'a> LookupWalk<'a> {
             };
             match opened {
                 Some((file, metadata)) => {
+                    if let Some(cache) = cache
+                        && metadata.len() > self.limit
+                    {
+                        cache.warn_entry(
+                            &self.digest,
+                            &format_args!(
+                                "skipping cached blob {}: longer than the expected {} bytes",
+                                self.digest, self.limit
+                            ),
+                        );
+                        continue;
+                    }
                     self.offered = Some(FileIdentity::of(&metadata));
                     return Ok(Some(LookupStream {
                         origin,

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use ocx_config::env::Env;
 use ocx_oci::Platform;
+use ocx_util::termination_signals::TerminationSignals;
 
 /// Host state available to the `ocx.*` host functions during one script run.
 pub(super) struct HostState {
@@ -24,6 +25,9 @@ pub(super) struct HostState {
     pub env: Env,
     /// Per-`ocx.run` child-process wall-clock kill deadline.
     pub wall_clock: Duration,
+    /// One watcher for the whole run, so an `ocx.run` also sees a signal that came before it.
+    /// `None` without a runtime, where nothing can be spawned either.
+    pub signals: Option<TerminationSignals>,
     /// The most recent `ocx.run` result, surfaced in the report envelope.
     pub last_run: Option<super::run_result::RunResult>,
 }
@@ -36,6 +40,8 @@ thread_local! {
     static LAST_ASSERTION: RefCell<Option<super::AssertionKind>> = const { RefCell::new(None) };
     /// Set when `ocx.run` kills a child on its deadline, so the outcome is `Timeout`, not `Failed`.
     static TIMED_OUT: RefCell<bool> = const { RefCell::new(false) };
+    /// The signal that ended an `ocx.run`, so the outcome is `Stopped`, not `Failed`.
+    static STOPPED_BY: RefCell<Option<i32>> = const { RefCell::new(None) };
 }
 
 pub(super) fn note_timeout() {
@@ -45,6 +51,15 @@ pub(super) fn note_timeout() {
 /// True iff the most recent run killed a child on the wall-clock deadline.
 pub(super) fn timed_out() -> bool {
     TIMED_OUT.with(|cell| *cell.borrow())
+}
+
+pub(super) fn note_stopped(signal: i32) {
+    STOPPED_BY.with(|cell| *cell.borrow_mut() = Some(signal));
+}
+
+/// The signal that ended the most recent run, if one did.
+pub(super) fn stopped_by() -> Option<i32> {
+    STOPPED_BY.with(|cell| *cell.borrow())
 }
 
 pub(super) fn note_assertion(kind: super::AssertionKind) {
@@ -78,9 +93,10 @@ pub(super) struct HostScope;
 /// Installs `state` for the current thread for the lifetime of the returned guard.
 pub(super) fn scoped(state: HostState) -> HostScope {
     HOST.with(|cell| *cell.borrow_mut() = Some(state));
-    // Reset per run, or a reused worker thread reports the previous run's kind and timeout.
+    // Reset per run, or a reused worker thread reports the previous run's kind, timeout and signal.
     LAST_ASSERTION.with(|cell| *cell.borrow_mut() = None);
     TIMED_OUT.with(|cell| *cell.borrow_mut() = false);
+    STOPPED_BY.with(|cell| *cell.borrow_mut() = None);
     HostScope
 }
 

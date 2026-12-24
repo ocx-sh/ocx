@@ -48,7 +48,7 @@ pub async fn run_script_in_env(
     // On its own task: the script blocks this one, and nothing can interrupt a script that only computes.
     let stopped_by = Arc::new(AtomicU8::new(0));
     let watch = tokio::spawn(exit_if_script_outlives_signal(
-        ocx_package_manager::launch::TerminationSignals::new()?,
+        ocx_util::termination_signals::TerminationSignals::new()?,
         Arc::clone(&stopped_by),
     ));
     let outcome_res = tokio::task::block_in_place(|| {
@@ -56,7 +56,11 @@ pub async fn run_script_in_env(
     });
     watch.abort();
     // Before the report: a run that was told to stop must not end as a passed test.
-    let number = stopped_by.load(Ordering::Relaxed);
+    let number = match &outcome_res {
+        // The script can see the signal before the watcher's task has run.
+        Ok(outcome) if let ScriptOutcomeKind::Stopped { signal } = outcome.kind => u8::try_from(signal).unwrap_or(0),
+        _ => stopped_by.load(Ordering::Relaxed),
+    };
     if number != 0 {
         return Ok(ExitCode::from(128 + number));
     }
@@ -98,7 +102,7 @@ const SCRIPT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5)
 /// Records the first signal in `stopped_by`, and ends ocx with `128 + signum` when the script still runs
 /// [`SCRIPT_STOP_GRACE`] later.
 async fn exit_if_script_outlives_signal(
-    mut signals: ocx_package_manager::launch::TerminationSignals,
+    mut signals: ocx_util::termination_signals::TerminationSignals,
     stopped_by: Arc<AtomicU8>,
 ) {
     let number = signals.recv().await;

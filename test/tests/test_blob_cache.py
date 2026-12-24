@@ -31,8 +31,9 @@ from src.registry import (
     fetch_platform_manifest_digest,
     list_referrers,
     push_referrer,
+    put_manifest,
 )
-from src.runner import OcxRunner, PackageInfo
+from src.runner import OcxRunner, PackageInfo, current_platform
 
 pytestmark = pytest.mark.command(
     "package_pull", "pull", "exec", "install", "package_export"
@@ -238,6 +239,42 @@ def test_cache_flipped_byte_is_refetched(
     ]
     assert len(warnings) == 1, result.stderr
     assert _package_root(result, ref).is_dir()
+    _assert_every_blob_verifies(cache)
+
+
+@pytest.mark.parametrize("command", ["pull", "export"])
+def test_a_manifest_that_understates_a_layer_leaves_the_cache_entry(
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """The manifest is wrong, not the cached layer: the run fails, and the next one still finds the layer."""
+    pkg = published_package
+    ref = _digest_ref(pkg, ocx.registry)
+    cache = tmp_path / "cache"
+    warm = _pull(ocx, "--cache-dir", str(cache), "package", "pull", ref)
+    assert warm.returncode == 0, warm.stderr
+    body, _ = fetch_manifest_raw(ocx.registry, pkg.repo, ref.split("@")[1])
+    manifest = json.loads(body)
+    layer = manifest["layers"][0]
+    (entry,) = [p for p in blob_data_files(cache) if _recorded_digest(p) == layer["digest"]]
+    layer["size"] -= 1
+    wrong = json.dumps(manifest).encode()
+    digest = f"sha256:{hashlib.sha256(wrong).hexdigest()}"
+    put_manifest(ocx.registry, pkg.repo, digest, wrong, manifest["mediaType"])
+    source = f"{ocx.registry}/{pkg.repo}@{digest}"
+    args = {
+        "pull": [source],
+        "export": ["-p", current_platform(), source, "-o", str(tmp_path / "export")],
+    }[command]
+
+    result = _pull(second_home, "--cache-dir", str(cache), "package", command, *args)
+
+    assert result.returncode != 0, result.stderr
+    assert entry.is_file(), result.stderr
+    assert f"skipping cached blob {layer['digest']}" in result.stderr, result.stderr
     _assert_every_blob_verifies(cache)
 
 

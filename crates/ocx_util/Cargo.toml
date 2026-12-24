@@ -61,6 +61,10 @@ zstd.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# `termination_signals`: who sent a SIGINT, which tokio does not tell.
+signal-hook-registry.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 junction.workspace = true
 windows-sys.workspace = true

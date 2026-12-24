@@ -7,7 +7,7 @@
 //! syscall, or a script escapes the sandbox.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use starlark::environment::GlobalsBuilder;
 use starlark::starlark_module;
@@ -23,6 +23,7 @@ use super::platform_value::PlatformValue;
 use super::run_result::{OUTPUT_CAP_BYTES, RunResult};
 use super::sl_error::{fail, script_type};
 use ocx_oci::platform::{Architecture, OperatingSystem};
+use ocx_util::termination_signals::TerminationSignals;
 
 const DEFAULT_READ_MAX_BYTES: i32 = 1_048_576;
 
@@ -73,11 +74,10 @@ fn slash_path(p: &Path) -> String {
 fn spawn_capture(
     program: &Path,
     args: &[String],
-    base_env: &ocx_config::env::Env,
+    host: &mut host::HostState,
     overlay: &[(String, String)],
     cwd: &Path,
     stdin: Option<&str>,
-    wall_clock: Duration,
 ) -> Result<RunResult, String> {
     use std::process::Stdio;
 
@@ -90,7 +90,7 @@ fn spawn_capture(
     let spawn_res = tokio::process::Command::new(program)
         .args(args)
         .env_clear()
-        .envs(base_env.iter())
+        .envs(host.env.iter())
         .envs(overlay.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .current_dir(cwd)
         .stdin(stdin_cfg)
@@ -119,34 +119,16 @@ fn spawn_capture(
     }
 
     let output = handle.block_on(async {
-        #[cfg(unix)]
-        {
-            use tokio::signal::unix::{SignalKind, signal};
-            let mut sigint = signal(SignalKind::interrupt()).ok();
-            let mut sigterm = signal(SignalKind::terminate()).ok();
-            let deadline = tokio::time::sleep(wall_clock);
-            tokio::pin!(deadline);
-            loop {
-                tokio::select! {
-                    out = child.wait_with_output_ref() => break out,
-                    _ = &mut deadline => {
-                        let _ = child.start_kill();
-                        break Err(WaitError::TimedOut);
-                    }
-                    _ = async { sigint.as_mut().unwrap().recv().await }, if sigint.is_some() => {
-                        let _ = child.start_kill();
-                    }
-                    _ = async { sigterm.as_mut().unwrap().recv().await }, if sigterm.is_some() => {
-                        let _ = child.start_kill();
-                    }
-                }
+        tokio::select! {
+            out = child.wait_with_output_ref() => out,
+            () = tokio::time::sleep(host.wall_clock) => {
+                let _ = child.start_kill();
+                Err(WaitError::TimedOut)
             }
-        }
-        #[cfg(not(unix))]
-        {
-            match tokio::time::timeout(wall_clock, child.wait_with_output_owned()).await {
-                Ok(r) => r,
-                Err(_) => Err(WaitError::TimedOut),
+            number = next_signal(&mut host.signals) => {
+                // Waits too: the script ends here, and its directories are removed next.
+                let _ = child.kill().await;
+                Err(WaitError::Stopped(number))
             }
         }
     });
@@ -165,8 +147,13 @@ fn spawn_capture(
             super::host::note_timeout();
             Err(format!(
                 "ocx.run child exceeded the {} ms wall-clock deadline and was killed",
-                wall_clock.as_millis()
+                host.wall_clock.as_millis()
             ))
+        }
+        Err(WaitError::Stopped(number)) => {
+            // Ends the script: a run that was told to stop starts no further command.
+            super::host::note_stopped(number);
+            Err(format!("ocx.run was stopped by signal {number}"))
         }
         Err(WaitError::Io(e)) => Err(format!("ocx.run failed waiting for child: {e}")),
     }
@@ -194,16 +181,23 @@ fn exit_code_of(status: &std::process::ExitStatus) -> i32 {
     status.code().unwrap_or(1)
 }
 
+/// The run's next signal; never returns without a watcher.
+async fn next_signal(signals: &mut Option<TerminationSignals>) -> i32 {
+    match signals {
+        Some(signals) => signals.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
 enum WaitError {
     TimedOut,
+    Stopped(i32),
     Io(std::io::Error),
 }
 
 /// A borrowing `wait_with_output`, which tokio's `Child` lacks.
 trait ChildWaitExt {
     async fn wait_with_output_ref(&mut self) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), WaitError>;
-    #[cfg(not(unix))]
-    async fn wait_with_output_owned(&mut self) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), WaitError>;
 }
 
 impl ChildWaitExt for tokio::process::Child {
@@ -241,11 +235,6 @@ impl ChildWaitExt for tokio::process::Child {
         out_res.map_err(WaitError::Io)?;
         err_res.map_err(WaitError::Io)?;
         Ok((status, out_buf, err_buf))
-    }
-
-    #[cfg(not(unix))]
-    async fn wait_with_output_owned(&mut self) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), WaitError> {
-        self.wait_with_output_ref().await
     }
 }
 
@@ -343,7 +332,7 @@ fn ocx_members(globals: &mut GlobalsBuilder) {
 
         let rest: Vec<String> = rest.iter().map(|s| s.to_string()).collect();
 
-        let (resolved, cwd_path, wall_clock) = host::with(|s| {
+        let (resolved, cwd_path) = host::with(|s| {
             let cwd_path = match cwd {
                 None => Ok(s.scratch_root.clone()),
                 Some(c) => guard::resolve_scratch(c, &s.scratch_root)
@@ -360,7 +349,7 @@ fn ocx_members(globals: &mut GlobalsBuilder) {
                 .map(PathBuf::as_path)
                 .unwrap_or(s.scratch_root.as_path());
             let resolved = resolve_program(&s.env, program, cwd_for_resolve);
-            (resolved, cwd_path, s.wall_clock)
+            (resolved, cwd_path)
         });
 
         let cwd_path = cwd_path.map_err(fail)?;
@@ -373,10 +362,12 @@ fn ocx_members(globals: &mut GlobalsBuilder) {
             ));
         }
 
-        let result = host::with(|s| spawn_capture(&resolved, &rest, &s.env, &overlay, &cwd_path, stdin, wall_clock))
-            .map_err(fail)?;
-
-        host::with_mut(|s| s.last_run = Some(result.clone()));
+        let result = host::with_mut(|s| {
+            let result = spawn_capture(&resolved, &rest, s, &overlay, &cwd_path, stdin)?;
+            s.last_run = Some(result.clone());
+            Ok::<_, String>(result)
+        })
+        .map_err(fail)?;
         Ok(result.alloc(eval.heap()))
     }
 

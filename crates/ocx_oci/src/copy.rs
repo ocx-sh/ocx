@@ -465,7 +465,7 @@ impl Transfer<'_> {
             path: path.to_path_buf(),
             source,
         };
-        let mut walk = lookup.walk(self.source.registry(), &blob.digest);
+        let mut walk = lookup.walk(self.source.registry(), &blob.digest).at_most(blob.size);
         while let Some(stream) = walk.next_source().await.map_err(client_error_from_lookup)? {
             let mut file = tokio::fs::File::create(path).await.map_err(io)?;
             let mut hashing =
@@ -485,6 +485,11 @@ impl Transfer<'_> {
             let (actual, read) = hashing.finalize();
             if read == blob.size && actual == blob.digest {
                 return Ok(true);
+            }
+            // The bytes are right and the stated size is not: no reason to remove a good entry.
+            if actual == blob.digest && stream.origin == LookupOrigin::Cache {
+                log::warn!("skipping cached blob {}: {read} bytes, not {}", blob.digest, blob.size);
+                continue;
             }
             walk.reject(stream.origin).await;
         }
@@ -2205,6 +2210,40 @@ mod tests {
 
         assert_eq!(copied.digest, leaf);
         assert!(planted.is_file(), "the big entry is left in place");
+    }
+
+    /// A manifest that states a wrong size is no reason to remove an entry whose bytes match its digest.
+    #[tokio::test]
+    async fn a_wrong_stated_size_keeps_the_cache_entry() {
+        let cache = tempfile::tempdir().expect("cache dir");
+        let digest = crate::blob_lookup::test_support::put_blob(cache.path(), LOOKUP_REGISTRY, b"payload");
+        let entry = crate::blob_lookup::blob_data_path(cache.path(), LOOKUP_REGISTRY, &digest);
+        let lookup = crate::blob_lookup::BlobLookup::new(
+            Vec::new(),
+            Some(crate::blob_lookup::BlobCacheDir::at(cache.path().to_path_buf())),
+        );
+        let client = client_for(&StubTransportData::new());
+        let source = identifier(LOOKUP_REGISTRY, "team/demo");
+        let target = identifier("prod.example.com", "team/demo");
+        let scratch = scratch_dir();
+        let transfer = Transfer {
+            client: &client,
+            source: &source,
+            target: &target,
+            scratch: scratch.path(),
+            lookup: Some(&lookup),
+            leaf_from_lookup: false,
+        };
+
+        for (size, served) in [(6, false), (8, false), (7, true)] {
+            let digest = digest.clone();
+            let found = transfer
+                .spool_from_lookup(&BlobRef { digest, size }, &scratch.path().join("spool"))
+                .await
+                .expect("a wrong size is a miss, not an error");
+            assert_eq!(found, served, "stated size {size}");
+            assert!(entry.is_file(), "stated size {size}");
+        }
     }
 
     /// With the source unreachable and the leaf read from the lookup, the sidecar HEAD failing is a warning, not a
