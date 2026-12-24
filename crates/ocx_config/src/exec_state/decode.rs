@@ -315,8 +315,8 @@ fn validate_policy(policy: &Policy) -> Result<(), UnreadableReason> {
     {
         return Err(invalid("policy.blob_dir"));
     }
-    if policy.blob_cache_dir.as_deref().is_some_and(|path| !path.is_absolute()) {
-        return Err(invalid("policy.blob_cache_dir"));
+    if policy.cache_dir.as_deref().is_some_and(|path| !path.is_absolute()) {
+        return Err(invalid("policy.cache_dir"));
     }
     if let Some(mirrors) = &policy.mirrors {
         mirrors_parse(mirrors).map_err(|()| invalid("policy.mirrors"))?;

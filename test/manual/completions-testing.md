@@ -19,7 +19,8 @@ edits your real login profile.
 cargo build -p ocx                      # debug binary at target/debug/ocx
 BIN="$PWD/target/debug/ocx"
 export OCX_HOME=/tmp/ocx-qa
-rm -rf "$OCX_HOME"
+# Installed packages are read-only, so a plain rm -rf fails on them.
+[ ! -d "$OCX_HOME" ] || find "$OCX_HOME" -type d -exec chmod u+w {} + && rm -rf "$OCX_HOME"
 
 # POSIX / Linux / macOS (writes env.sh, env.fish, env.ps1, env.nu, env.elv):
 OCX_HOME="$OCX_HOME" "$BIN" --offline self setup --no-modify-path
@@ -123,6 +124,7 @@ completes with no startup errors.
 ## 5. Cleanup
 
 ```sh
+find /tmp/ocx-qa /tmp/ocx-p7 -type d -exec chmod u+w {} +
 rm -rf /tmp/ocx-qa /tmp/ocx-p7
 # remove any `# BEGIN ocx` / `# END ocx` blocks added to your profiles if you
 # ran without --no-modify-path

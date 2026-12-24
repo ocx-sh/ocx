@@ -34,7 +34,7 @@ if [[ "${FORCE}" == false ]]; then
 fi
 
 if [[ -d "${home}" ]]; then
-    rm -rf -- "${home}"
+    find "${home}" -type d -exec chmod u+w {} + && rm -rf -- "${home}"
     echo "removed ${home}"
 else
     echo "no ${home} — nothing to remove there"

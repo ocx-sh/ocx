@@ -12,7 +12,7 @@ use std::path::Path;
 use futures::StreamExt as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-use super::blob_lookup::{BlobLookup, MAX_REFERRERS_PER_SUBJECT};
+use super::blob_lookup::{BlobLookup, LookupOrigin, MAX_REFERRERS_PER_SUBJECT};
 use super::client::error::{ClientError, TraversalLimit, client_error_from_lookup, descriptor_size};
 use super::client::hashing_reader::HashingAsyncReader;
 use super::client::{MAX_INDEX_DOCUMENT_BYTES, ReadAddressing, no_progress};
@@ -28,7 +28,7 @@ const MAX_REFERRER_DEPTH: usize = 8;
 const MAX_BLOBS_PER_MANIFEST: usize = 512;
 
 /// Largest declared blob size a copy accepts, refusing an upward lie before any byte is fetched.
-const MAX_COPIED_BLOB_BYTES: u64 = 8 << 30;
+pub(crate) const MAX_COPIED_BLOB_BYTES: u64 = 8 << 30;
 
 /// One blob to move, with its declared size already clamped by [`blob_set`].
 #[derive(Debug, Clone)]
@@ -470,7 +470,17 @@ impl Transfer<'_> {
             let mut file = tokio::fs::File::create(path).await.map_err(io)?;
             let mut hashing =
                 HashingAsyncReader::new(stream.reader.take(blob.size.saturating_add(1)), blob.digest.algorithm());
-            tokio::io::copy(&mut hashing, &mut file).await.map_err(io)?;
+            // A failed write to the scratch file also lands here for a cache source; the download then reports it.
+            if let Err(error) = tokio::io::copy(&mut hashing, &mut file).await {
+                match lookup.cache().filter(|_| stream.origin == LookupOrigin::Cache) {
+                    Some(cache) => cache.warn_entry(
+                        &blob.digest,
+                        &format_args!("skipping cached blob {}: {error}", blob.digest),
+                    ),
+                    None => return Err(io(error)),
+                }
+                continue;
+            }
             file.flush().await.map_err(io)?;
             let (actual, read) = hashing.finalize();
             if read == blob.size && actual == blob.digest {
@@ -2123,6 +2133,78 @@ mod tests {
         }
         let copied = copy_from_export(dir.path(), &leaf).await.expect("copy");
         assert_eq!(copied.referrers, 1, "only the anchored referrer counts against the cap");
+    }
+
+    /// Junk a cache writer can plant under a true subject digest: a servable self-anchored referrer, a name nothing
+    /// serves and a name of a cached blob that is no manifest. None is read.
+    #[tokio::test]
+    async fn referrers_planted_in_the_cache_are_never_copied() {
+        use crate::blob_lookup::markers::{write_complete, write_marker};
+        use crate::blob_lookup::test_support::put_blob;
+
+        let cache = tempfile::tempdir().expect("cache dir");
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let source = identifier(LOOKUP_REGISTRY, "team/demo");
+        let target = identifier("prod.example.com", "team/demo");
+        let leaf = seed_source(&data, &source, &leaf_manifest());
+        let leaf_bytes = serde_json::to_vec(&leaf_manifest()).expect("serialize");
+
+        let mut manifest = referrer_manifest("application/spdx+json", SBOM_PAYLOAD);
+        if let super::super::Manifest::Image(image) = &mut manifest {
+            image.subject = Some(descriptor(MEDIA_TYPE_OCI_IMAGE_MANIFEST, &leaf_bytes));
+        }
+        let referrer_bytes = serde_json::to_vec(&manifest).expect("serialize");
+        let anchored = put_blob(cache.path(), LOOKUP_REGISTRY, &referrer_bytes);
+        put_blob(cache.path(), LOOKUP_REGISTRY, EMPTY_CONFIG);
+        put_blob(cache.path(), LOOKUP_REGISTRY, SBOM_PAYLOAD);
+        let missing = crate::Algorithm::Sha256.hash(b"nothing serves this");
+        let not_a_manifest = put_blob(cache.path(), LOOKUP_REGISTRY, b"not a manifest");
+        for name in [&anchored, &missing, &not_a_manifest] {
+            write_marker(cache.path(), LOOKUP_REGISTRY, &leaf, name).expect("marker");
+        }
+        write_complete(cache.path(), LOOKUP_REGISTRY, &leaf).expect("complete");
+        let lookup = crate::blob_lookup::BlobLookup::new(
+            Vec::new(),
+            Some(crate::blob_lookup::BlobCacheDir::at(cache.path().to_path_buf())),
+        );
+        let client = client_for(&data).with_blob_lookup(std::sync::Arc::new(lookup));
+        let scratch = scratch_dir();
+
+        let copied = copy_leaf(&client, &source, &target, &leaf, true, scratch.path())
+            .await
+            .expect("planted names never fail a copy");
+
+        assert_eq!(copied.referrers, 0);
+        assert!(pushed_manifest(&data, &target, &anchored).is_none());
+    }
+
+    /// An over-cap entry planted under the leaf's digest is skipped and the leaf comes from the registry.
+    #[tokio::test]
+    async fn an_over_cap_cache_entry_falls_back_to_the_registry() {
+        let cache = tempfile::tempdir().expect("cache dir");
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let source = identifier(LOOKUP_REGISTRY, "team/demo");
+        let target = identifier("prod.example.com", "team/demo");
+        let leaf = seed_source(&data, &source, &leaf_manifest());
+        let planted = crate::blob_lookup::blob_data_path(cache.path(), LOOKUP_REGISTRY, &leaf);
+        std::fs::create_dir_all(planted.parent().expect("blob dir")).expect("mkdir");
+        let file = std::fs::File::create(&planted).expect("create");
+        file.set_len(MAX_INDEX_DOCUMENT_BYTES as u64 + 1).expect("sparse");
+        let lookup = crate::blob_lookup::BlobLookup::new(
+            Vec::new(),
+            Some(crate::blob_lookup::BlobCacheDir::at(cache.path().to_path_buf())),
+        );
+        let client = client_for(&data).with_blob_lookup(std::sync::Arc::new(lookup));
+        let scratch = scratch_dir();
+
+        let copied = copy_leaf(&client, &source, &target, &leaf, false, scratch.path())
+            .await
+            .expect("the registry serves the leaf");
+
+        assert_eq!(copied.digest, leaf);
+        assert!(planted.is_file(), "the big entry is left in place");
     }
 
     /// With the source unreachable and the leaf read from the lookup, the sidecar HEAD failing is a warning, not a

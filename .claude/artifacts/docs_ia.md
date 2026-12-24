@@ -893,6 +893,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | faq.mdx | troubleshooting/platforms.mdx | troubleshooting | — | misc | troubleshooting |
 | — | troubleshooting/telemetry.mdx | troubleshooting | — | misc | troubleshooting |
 | — | troubleshooting/platform-selection.mdx | troubleshooting | — | misc | troubleshooting |
+| — | troubleshooting/read-only-packages.mdx | troubleshooting | — | misc | troubleshooting |
 | authoring/index.mdx | publishing/index.mdx | landing | everyday | publishing | publishing |
 | authoring/bundle-anatomy.mdx | publishing/bundle-anatomy.mdx | how-to | everyday | publishing | publishing |
 | authoring/dependencies.md | publishing/declare-dependencies.mdx | how-to | everyday | publishing | publishing |
@@ -916,6 +917,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | in-depth/ci.md | integration/gitlab-ci.md | how-to | integration | integration | integrations |
 | — | guides/vendor.mdx | how-to | integration | integration | integrations |
 | — | integration/unattended-ci.mdx | how-to | integration | integration | integrations |
+| — | guides/cache-on-ci-runners.mdx | how-to | integration | integration | integrations |
 | — | integration/registry-auth-recipes.mdx | how-to | integration | integration | integrations |
 | — | integration/proxy-and-ca.mdx | how-to | integration | integration | integrations |
 | docker.md | integration/docker.mdx | how-to | integration | integration | integrations |

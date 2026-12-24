@@ -4,6 +4,8 @@
 //! Starlark-script runner shared by `ocx package test --script` and `ocx patch test --script`.
 
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use ocx_config::env;
 use ocx_script::{ScriptOutcome, ScriptOutcomeKind};
@@ -43,9 +45,21 @@ pub async fn run_script_in_env(
         wall_clock: std::time::Duration::from_secs(300),
     };
 
+    // On its own task: the script blocks this one, and nothing can interrupt a script that only computes.
+    let stopped_by = Arc::new(AtomicU8::new(0));
+    let watch = tokio::spawn(exit_if_script_outlives_signal(
+        ocx_package_manager::launch::TerminationSignals::new()?,
+        Arc::clone(&stopped_by),
+    ));
     let outcome_res = tokio::task::block_in_place(|| {
         ocx_script::run_script(source, label, package_root, scratch_root, platform, process_env, limits)
     });
+    watch.abort();
+    // Before the report: a run that was told to stop must not end as a passed test.
+    let number = stopped_by.load(Ordering::Relaxed);
+    if number != 0 {
+        return Ok(ExitCode::from(128 + number));
+    }
 
     let outcome = match outcome_res {
         Ok(outcome) => outcome,
@@ -76,6 +90,26 @@ pub async fn run_script_in_env(
     }
 
     Ok(map_script_outcome_to_exit_code(outcome).into())
+}
+
+/// How long a script may go on after a signal, so that a run that ends in time still cleans up.
+const SCRIPT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Records the first signal in `stopped_by`, and ends ocx with `128 + signum` when the script still runs
+/// [`SCRIPT_STOP_GRACE`] later.
+async fn exit_if_script_outlives_signal(
+    mut signals: ocx_package_manager::launch::TerminationSignals,
+    stopped_by: Arc<AtomicU8>,
+) {
+    let number = signals.recv().await;
+    stopped_by.store(u8::try_from(number).unwrap_or_default(), Ordering::Relaxed);
+    tokio::time::sleep(SCRIPT_STOP_GRACE).await;
+    tracing::warn!("the script did not stop after signal {number}; the directories of this run are left behind");
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the script blocks its thread for good, so no return can end the process"
+    )]
+    std::process::exit(128 + number)
 }
 
 /// Maps a [`ScriptOutcome`] to the process exit code, bypassing `classify_error`.

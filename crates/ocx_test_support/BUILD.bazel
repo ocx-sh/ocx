@@ -31,6 +31,7 @@ _SKIPPED = [
     "no_log_shim",
     "no_module_path_in_output",
     "oci_identifier_mint_ratchet",
+    "package_trees_are_removed_through_the_helper",
     "raw_env_reads_are_the_pinned_residue",
     "readme_may_depend_on_rows_match_the_crate_map",
     "release_feature_set_excludes_testing_seams",

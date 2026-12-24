@@ -27,7 +27,7 @@ Content-addressed storage, a local index, persistent state, stable symlinks, and
 <Tree>
   <Node name="~/.ocx/" icon="🏠" open>
     <Node name="packages/" icon="📦">
-      <Description slot="description">immutable, content-addressed assembled packages</Description>
+      <Description slot="description">read-only, content-addressed assembled packages</Description>
     </Node>
     <Node name="layers/" icon="🗂️">
       <Description slot="description">extracted OCI layers, shared across packages that reference the same layer</Description>
@@ -144,11 +144,19 @@ When OCX installs a package, the actual files land in `packages/`. The critical 
 This content-addressed layout has two consequences:
 
 - **Automatic deduplication.** If a rolling tag such as `nodejs/node:24` and the minor tag it currently points at, `nodejs/node:24.22`, resolve to the same binary build, they share one directory on disk. Storage scales with the number of *distinct builds*, not the number of tags that reference them.
-- **Immutability.** A path under `sha256/<shard>/` never changes its contents. It is safe to reference directly from scripts or cache layers that need a known, stable binary.
+- **Stable content.** A path under `sha256/<shard>/` always names the same build. Scripts and cache layers can reference it directly, unless the package is [listed as writable][ts-writable].
 
 :::note[Similar to the Nix store and Git objects]
 The [Nix package manager][nix] stores every package at `/nix/store/{hash}-name/` using the same principle: the path is a function of the content. This is what makes Nix derivations reproducible across machines. The same hash always means the same files. Git's internal object store (`.git/objects/`) works identically. OCX applies this model to OCI-distributed binaries.
 :::
+
+### Read-Only Content \{#packages-read-only\}
+
+A tool that updates itself or installs plugins can write into its own package. Packages share files, so one such write can change other packages too.
+
+OCX therefore removes every write permission below `content/` when it installs a package. On Windows it sets the read-only attribute on files only. The package directory, `refs/` and `launchers/` stay writable, because OCX writes there. Layer files are protected, because a package links them.
+
+This stops accidents, not attackers: the file owner can restore the permission, and root ignores it. A configuration file can [list a package as writable][ts-writable] or [turn protection off][ts-off].
 
 ### Generated Launchers \{#generated-launchers\}
 
@@ -194,7 +202,7 @@ A package on disk looks monolithic, with one `content/` directory under one dige
 
 Layers enable a different kind of dedup than whole packages. A package directory dedups whole builds: two tags pointing at the exact same binary share one directory. A layer dedups *parts* of builds. A 200 MB shared base layer used by ten packages is downloaded, extracted, and stored exactly once.
 
-Each package's `content/` is then assembled by hardlinking files from one or more layer directories. The package looks complete even though no bytes were copied.
+Each package's `content/` is then assembled by hardlinking files from one or more layer directories. The package looks complete even though no bytes were copied. A package listed as writable gets a private copy instead, and so does a file that cannot be hard-linked for lack of permission.
 
 A symlink inside a layer is recreated as a symlink on Linux and macOS. On Windows it installs as a hard link to the file it points at, and a directory symlink installs as a directory of hard links. A link may point into another layer of the same package. A link that points outside the package is refused on every platform.
 
@@ -398,6 +406,8 @@ When the selected package declares [`entrypoints`][metadata-entry-points], the c
 
 
 [env-ocx-home]: ../reference/environment.md#ocx-home
+[ts-writable]: ../troubleshooting/read-only-packages.mdx#make-a-package-writable
+[ts-off]: ../troubleshooting/read-only-packages.mdx#turn-it-off
 [env-ocx-index]: ../reference/environment.md#ocx-index
 
 

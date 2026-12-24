@@ -57,6 +57,16 @@ mod tests {
 
     // ── moved from ocx_package_manager::composer with the impl ──
 
+    /// A bad `[packages] writable` entry exits 78.
+    #[test]
+    fn a_bad_writable_entry_is_a_config_error() {
+        let error = PackageManagerError::from(ocx_package_manager::protection::WritablePackageInvalid {
+            entry: "acme/flutter:3".to_owned(),
+            reason: "has a tag, write the name only",
+        });
+        assert_eq!(classify(error), ExitCode::ConfigError);
+    }
+
     // ── moved from ocx_package_manager::error with the impl ──
 
     // ── moved from ocx_package_manager::launcher::body with the impl ──
@@ -526,7 +536,7 @@ mod tests {
         assert_eq!(classify(err), ExitCode::DataError);
     }
 
-    // ── ADR § 9.7 rungs (C-031) ──
+    // ── ADR § 9.7 rungs ──
 
     fn rung<K>(error: &K, slug: &str, code: ExitCode)
     where

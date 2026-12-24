@@ -2,7 +2,7 @@
 # Copyright 2026 The OCX Authors
 """Acceptance tests for the blob cache and the blob-directory settings.
 
-`--blob-cache-dir` keeps every verified blob a pull fetched from a registry;
+`--cache-dir` keeps every verified blob a pull fetched from a registry;
 `--blob-dir` is read-only and searched before the network. Each cache or blob
 directory here is produced by a pull (a cache has the same layout as a blob
 directory) unless the scenario needs an export, which only the export-backed
@@ -13,7 +13,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +26,12 @@ import pytest
 from src import registry_guard as registry_guard_mod
 from src.export_dir import blob_data_files, flip_byte, run_together
 from src.helpers import make_package
-from src.registry import fetch_platform_manifest_digest
+from src.registry import (
+    fetch_manifest_raw,
+    fetch_platform_manifest_digest,
+    list_referrers,
+    push_referrer,
+)
 from src.runner import OcxRunner, PackageInfo
 
 pytestmark = pytest.mark.command(
@@ -56,7 +65,8 @@ def _stray_files(cache: Path) -> list[Path]:
     return sorted(
         p
         for p in cache.rglob("*")
-        if p.is_file() and p.name not in {"data", "digest", "ocx-export.json"}
+        if p.is_file()
+        and p.name not in {"data", "digest", "ocx-export.json", "ocx-cache.json"}
     )
 
 
@@ -119,24 +129,26 @@ def test_concurrent_pulls_share_cache(
     unique_repo: str,
     tmp_path: Path,
 ) -> None:
-    """Eight processes fill one empty cache at once; none fails and none leaves a bad blob."""
+    """Ten processes fill one empty cache at once; none fails and none leaves a bad blob."""
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, layers=3, size_mb=3)
     cache = tmp_path / "cache"
     cache.mkdir()
-    runners = _homes(ocx_binary, registry, tmp_path, 8)
+    runners = _homes(ocx_binary, registry, tmp_path, 10)
 
     results = run_together(
         [
             lambda r=r: _pull(
-                r, "--blob-cache-dir", str(cache), "package", "pull", pkg.short
+                r, "--cache-dir", str(cache), "package", "pull", pkg.short
             )
             for r in runners
         ]
     )
 
     failures = [r.stderr for r in results if r.returncode != 0]
-    assert not failures, f"{len(failures)} of 8 concurrent pulls failed: {failures[0]}"
+    assert not failures, f"{len(failures)} of 10 concurrent pulls failed: {failures[0]}"
     _assert_every_blob_verifies(cache)
+    recorded = [_recorded_digest(data) for data in blob_data_files(cache)]
+    assert len(recorded) == len(set(recorded)), "a blob is in the cache twice"
     assert _stray_files(cache) == [], (
         "the cache holds files that are neither data nor digest"
     )
@@ -154,14 +166,14 @@ def test_warm_cache_zero_registry_requests(
     project = _project(ocx, tmp_path, pkg)
     cache = tmp_path / "cache"
 
-    warm = _run_in(ocx, project, "--blob-cache-dir", str(cache), "pull")
+    warm = _run_in(ocx, project, "--cache-dir", str(cache), "pull")
     assert warm.returncode == 0, warm.stderr
     # Manifest, config and layer: the cache holds metadata as well as layers.
     assert len(blob_data_files(cache)) >= 3
 
     registry_guard.deny(second_home)
     registry_guard.reset()
-    cold_home = _run_in(second_home, project, "--blob-cache-dir", str(cache), "pull")
+    cold_home = _run_in(second_home, project, "--cache-dir", str(cache), "pull")
 
     assert cold_home.returncode == 0, cold_home.stderr
     assert registry_guard.count == 0, registry_guard.requests
@@ -211,15 +223,12 @@ def test_cache_flipped_byte_is_refetched(
     pkg = published_package
     ref = _digest_ref(pkg, ocx.registry)
     cache = tmp_path / "cache"
-    assert (
-        _pull(ocx, "--blob-cache-dir", str(cache), "package", "pull", ref).returncode
-        == 0
-    )
+    assert _pull(ocx, "--cache-dir", str(cache), "package", "pull", ref).returncode == 0
     layer = max(blob_data_files(cache), key=lambda p: p.stat().st_size)
     damaged_digest = _recorded_digest(layer)
     flip_byte(layer)
 
-    result = _pull(second_home, "--blob-cache-dir", str(cache), "package", "pull", ref)
+    result = _pull(second_home, "--cache-dir", str(cache), "package", "pull", ref)
 
     assert result.returncode == 0, result.stderr
     warnings = [
@@ -245,8 +254,7 @@ def test_blob_dir_hit_is_not_copied_to_cache(
     blob_dir = tmp_path / "dir"
     cache = tmp_path / "cache"
     assert (
-        _pull(ocx, "--blob-cache-dir", str(blob_dir), "package", "pull", ref).returncode
-        == 0
+        _pull(ocx, "--cache-dir", str(blob_dir), "package", "pull", ref).returncode == 0
     )
 
     registry_guard.deny(second_home)
@@ -254,8 +262,8 @@ def test_blob_dir_hit_is_not_copied_to_cache(
     result = _pull(
         second_home,
         "--blob-dir",
-        str(blob_dir),
-        "--blob-cache-dir",
+        str(blob_dir / "blobs"),
+        "--cache-dir",
         str(cache),
         "package",
         "pull",
@@ -283,46 +291,44 @@ def test_a_warm_blob_cache_serves_a_pull_without_the_registry(
     cache = tmp_path / "cache"
 
     # The publishing home already holds the manifest, so a pull there is a home hit; a fresh home pulls from the registry.
-    cold = _pull(second_home, "--blob-cache-dir", str(cache), "package", "pull", ref)
+    cold = _pull(second_home, "--cache-dir", str(cache), "package", "pull", ref)
     assert cold.returncode == 0, cold.stderr
 
     (third_home,) = _homes(ocx_binary, ocx.registry, tmp_path, 1)
     registry_guard.deny(third_home)
     registry_guard.reset()
-    warm = _pull(third_home, "--blob-cache-dir", str(cache), "package", "pull", ref)
+    warm = _pull(third_home, "--cache-dir", str(cache), "package", "pull", ref)
 
     assert warm.returncode == 0, warm.stderr
     assert registry_guard.count == 0, registry_guard.requests
     assert _package_root(warm, ref).is_dir()
 
 
-def test_project_tier_blobs_section_is_stripped(
+def test_project_tier_cache_section_is_refused(
     ocx: OcxRunner,
     published_package: PackageInfo,
     tmp_path: Path,
 ) -> None:
-    """A repository cannot redirect where a machine keeps blobs: a project `[blobs]` never reaches the cache."""
+    """A repository cannot redirect where a machine keeps blobs: a project `[cache]` never reaches the cache."""
     pkg = published_package
     project = _project(ocx, tmp_path, pkg)
     redirected = tmp_path / "redirected"
 
     # Control: the same project pull does fill a cache named the legitimate way.
     legit = tmp_path / "legit"
-    assert _run_in(ocx, project, "--blob-cache-dir", str(legit), "pull").returncode == 0
+    assert _run_in(ocx, project, "--cache-dir", str(legit), "pull").returncode == 0
     assert blob_data_files(legit), (
-        "control: --blob-cache-dir wrote nothing, so a stripped [blobs] proves nothing"
+        "control: --cache-dir wrote nothing, so a refused [cache] proves nothing"
     )
 
     (project / "ocx.toml").write_text(
-        f'[tools]\ntool = "{ocx.registry}/{pkg.short}"\n\n[blobs]\ncache_dir = "{redirected}"\n',
+        f'[tools]\ntool = "{ocx.registry}/{pkg.short}"\n\n[cache]\ndir = "{redirected.as_posix()}"\n',
         encoding="utf-8",
     )
     result = _run_in(ocx, project, "pull")
 
-    assert not redirected.exists(), "the project file's [blobs] cache_dir was honoured"
-    assert "blobs" in result.stderr, (
-        "the project's [blobs] section was neither warned about nor refused"
-    )
+    assert result.returncode == 78, result.stderr
+    assert not redirected.exists(), "the project file's [cache] dir was honoured"
 
 
 def test_blob_dir_flag_reaches_child_ocx(
@@ -343,7 +349,7 @@ def test_blob_dir_flag_reaches_child_ocx(
     blob_dir = tmp_path / "dir"
     assert (
         _pull(
-            second_home, "--blob-cache-dir", str(blob_dir), "package", "pull", other_ref
+            second_home, "--cache-dir", str(blob_dir), "package", "pull", other_ref
         ).returncode
         == 0
     )
@@ -352,7 +358,7 @@ def test_blob_dir_flag_reaches_child_ocx(
     result = _pull(
         ocx,
         "--blob-dir",
-        str(blob_dir),
+        str(blob_dir / "blobs"),
         "package",
         "exec",
         pkg.short,
@@ -414,7 +420,9 @@ def test_guard_counts_a_cold_lock_pinned_pull(
     result = _run_in(second_home, project, "pull")
 
     assert result.returncode != 0, "a cold pull behind a denied registry succeeded"
-    assert registry_guard.count > 0, "the guard saw no request, so a zero elsewhere proves nothing"
+    assert registry_guard.count > 0, (
+        "the guard saw no request, so a zero elsewhere proves nothing"
+    )
 
 
 def test_guard_counts_an_install_an_import_cannot_serve(
@@ -441,15 +449,17 @@ def test_guard_counts_an_install_an_import_cannot_serve(
     result = second_home.run("package", "install", absent.short, check=False)
 
     assert result.returncode != 0
-    assert registry_guard.count > 0, "the guard saw no request, so a zero elsewhere proves nothing"
+    assert registry_guard.count > 0, (
+        "the guard saw no request, so a zero elsewhere proves nothing"
+    )
 
 
-def test_a_relative_ocx_blob_cache_dir_resolves_against_the_working_directory(
+def test_a_relative_ocx_cache_dir_resolves_against_the_working_directory(
     ocx: OcxRunner,
     unique_repo: str,
     tmp_path: Path,
 ) -> None:
-    """A relative `OCX_BLOB_CACHE_DIR` names a directory under the working directory of the pull."""
+    """A relative `OCX_CACHE_DIR` names a directory under the working directory of the pull."""
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
     project = _project(ocx, tmp_path, pkg)
 
@@ -458,7 +468,7 @@ def test_a_relative_ocx_blob_cache_dir_resolves_against_the_working_directory(
         cwd=project,
         capture_output=True,
         text=True,
-        env={**ocx.env, "OCX_BLOB_CACHE_DIR": "relcache"},
+        env={**ocx.env, "OCX_CACHE_DIR": "relcache"},
         check=False,
     )
 
@@ -466,3 +476,565 @@ def test_a_relative_ocx_blob_cache_dir_resolves_against_the_working_directory(
     cache = project / "relcache"
     assert len(blob_data_files(cache)) >= 3, f"{cache} holds no blob at all"
     _assert_every_blob_verifies(cache)
+
+
+def test_cache_layout_and_mark(
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    registry_guard: registry_guard_mod.RegistryGuard,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """A pull writes `ocx-cache.json` and `blobs/`; `blobs/` then serves as a blob directory."""
+    ref = _digest_ref(published_package, ocx.registry)
+    cache = tmp_path / "cache"
+
+    # `ocx` published the package and already holds it; a fresh home reaches the registry.
+    pulled = _pull(second_home, "--cache-dir", str(cache), "package", "pull", ref)
+
+    assert pulled.returncode == 0, pulled.stderr
+    assert sorted(p.name for p in cache.iterdir()) == ["blobs", "ocx-cache.json"]
+    mark = cache / "ocx-cache.json"
+    assert json.loads(mark.read_text(encoding="utf-8")) == {"schema_version": 1}
+    assert (cache / "blobs" / "ocx-export.json").is_file()
+    assert blob_data_files(cache), "no blob below blobs/"
+
+    # An existing mark is never rewritten: an empty one means "never pruned".
+    mark.write_text("", encoding="utf-8")
+    second = make_package(
+        ocx, f"{published_package.repo}_second", "1.0.0", tmp_path, bins=["second"]
+    )
+    again = _pull(
+        second_home,
+        "--cache-dir",
+        str(cache),
+        "package",
+        "pull",
+        _digest_ref(second, ocx.registry),
+    )
+    assert again.returncode == 0, again.stderr
+    assert mark.read_text(encoding="utf-8") == ""
+
+
+def test_blobs_of_a_cache_serve_an_unreachable_registry(
+    ocx: OcxRunner,
+    ocx_binary: Path,
+    second_home: OcxRunner,
+    registry_guard: registry_guard_mod.RegistryGuard,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """`--blob-dir <cache>/blobs` reads the cache while the registry refuses every request."""
+    ref = _digest_ref(published_package, ocx.registry)
+    cache = tmp_path / "cache"
+    warm = _pull(second_home, "--cache-dir", str(cache), "package", "pull", ref)
+    assert warm.returncode == 0, warm.stderr
+
+    (third_home,) = _homes(ocx_binary, ocx.registry, tmp_path, 1)
+    registry_guard.deny(third_home)
+    registry_guard.reset()
+    result = _pull(
+        third_home, "--blob-dir", str(cache / "blobs"), "package", "pull", ref
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert registry_guard.count == 0, registry_guard.requests
+
+
+@pytest.mark.parametrize("overlap", ["home", "inside_home", "around_home", "blob_dir"])
+def test_no_mark_where_the_cache_overlaps_the_home_or_a_blob_dir(
+    overlap: str,
+    ocx: OcxRunner,
+    ocx_binary: Path,
+    registry: str,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """A directory equal to, inside or around the home or a blob directory is never marked."""
+    ref = _digest_ref(published_package, registry)
+    outer = tmp_path / "outer"
+    home = outer / "home"
+    home.mkdir(parents=True)
+    runner = OcxRunner(ocx_binary, home, registry)
+    args: list[str] = []
+    if overlap == "home":
+        cache = home
+    elif overlap == "inside_home":
+        cache = home / "nested-cache"
+    elif overlap == "around_home":
+        cache = outer
+    else:
+        cache = tmp_path / "shared"
+        (cache / "sub").mkdir(parents=True)
+        args = ["--blob-dir", str(cache / "sub")]
+
+    result = _pull(runner, *args, "--cache-dir", str(cache), "package", "pull", ref)
+
+    assert result.returncode == 0, result.stderr
+    # Only the cache writes this file; the home has a `blobs/` of its own.
+    assert (cache / "blobs" / "ocx-export.json").is_file(), (
+        "no blob was written to the cache"
+    )
+    assert not (cache / "ocx-cache.json").exists()
+
+
+@pytest.mark.parametrize("kind", ["dir_is_a_file", "blobs_is_a_link"])
+def test_an_unusable_cache_directory_is_one_warning(
+    kind: str,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    ocx: OcxRunner,
+    tmp_path: Path,
+) -> None:
+    """`dir` as a file, or a link below it: one warning, and the pull succeeds."""
+    ref = _digest_ref(published_package, ocx.registry)
+    cache = tmp_path / "cache"
+    outside = tmp_path / "outside"
+    if kind == "dir_is_a_file":
+        cache.write_text("not a directory", encoding="utf-8")
+    else:
+        cache.mkdir()
+        outside.mkdir()
+        (cache / "blobs").symlink_to(outside, target_is_directory=True)
+
+    result = _pull(second_home, "--cache-dir", str(cache), "package", "pull", ref)
+
+    assert result.returncode == 0, result.stderr
+    warnings = [line for line in result.stderr.splitlines() if "blob cache" in line]
+    assert len(warnings) == 1, result.stderr
+    assert _package_root(result, ref).is_dir()
+    assert not outside.exists() or list(outside.iterdir()) == []
+
+
+def _warm(
+    runner: OcxRunner, second: OcxRunner, pkg: PackageInfo, cache: Path
+) -> tuple[str, Path]:
+    """Fill `cache` from the home `second`; returns the reference and its largest blob."""
+    ref = _digest_ref(pkg, runner.registry)
+    warm = _pull(second, "--cache-dir", str(cache), "package", "pull", ref)
+    assert warm.returncode == 0, warm.stderr
+    return ref, max(blob_data_files(cache), key=lambda p: p.stat().st_size)
+
+
+def _skip_as_root(locked: Path) -> None:
+    if os.access(locked, os.R_OK if locked.is_file() else os.W_OK):
+        pytest.skip("running as root: permission bits do not stop it")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and links")
+@pytest.mark.parametrize(
+    "problem", ["unreadable", "link", "directory", "file_in_place_of_directory"]
+)
+def test_a_broken_cache_entry_is_one_warning_and_a_miss(
+    problem: str,
+    ocx: OcxRunner,
+    ocx_binary: Path,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """Each kind of bad entry names its blob in one warning, and the pull gets it from the registry."""
+    cache = tmp_path / "cache"
+    ref, layer = _warm(ocx, second_home, published_package, cache)
+    digest = _recorded_digest(layer)
+    if problem == "unreadable":
+        layer.chmod(0)
+        _skip_as_root(layer)
+    elif problem == "link":
+        copy = tmp_path / "copy"
+        copy.write_bytes(layer.read_bytes())
+        layer.unlink()
+        layer.symlink_to(copy)
+    elif problem == "directory":
+        layer.unlink()
+        layer.mkdir()
+    else:
+        shutil.rmtree(layer.parent)
+        layer.parent.write_text("", encoding="utf-8")
+    (third_home,) = _homes(ocx_binary, ocx.registry, tmp_path, 1)
+
+    result = _pull(third_home, "--cache-dir", str(cache), "package", "pull", ref)
+
+    assert result.returncode == 0, result.stderr
+    warnings = [
+        line
+        for line in result.stderr.splitlines()
+        if line.startswith("warning:") and digest in line
+    ]
+    assert len(warnings) == 1, result.stderr
+    assert _package_root(result, ref).is_dir()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and links")
+@pytest.mark.parametrize("kind", ["read_only", "registry_is_a_link"])
+def test_a_cache_that_cannot_be_written_warns_once(
+    kind: str,
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """A read-only directory, or a link at `blobs/<registry>`: one warning for all blobs of the pull."""
+    ref = _digest_ref(published_package, ocx.registry)
+    cache = tmp_path / "cache"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    cache.mkdir()
+    if kind == "read_only":
+        cache.chmod(0o555)
+        _skip_as_root(cache)
+    else:
+        (cache / "blobs").mkdir()
+        slug = re.sub(r"[^a-zA-Z0-9._-]", "_", ocx.registry)
+        (cache / "blobs" / slug).symlink_to(outside, target_is_directory=True)
+
+    try:
+        result = _pull(second_home, "--cache-dir", str(cache), "package", "pull", ref)
+    finally:
+        cache.chmod(0o755)
+
+    assert result.returncode == 0, result.stderr
+    warnings = [
+        line
+        for line in result.stderr.splitlines()
+        if line.startswith("warning:") and "cache" in line
+    ]
+    assert len(warnings) == 1, result.stderr
+    assert _package_root(result, ref).is_dir()
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX links")
+def test_a_link_at_the_cache_directory_is_followed(
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """`dir` itself may be a link to a directory."""
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+
+    _warm(ocx, second_home, published_package, link)
+
+    assert blob_data_files(real / "blobs")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+def test_a_job_that_damaged_the_cache_does_not_fail_the_next(
+    ocx: OcxRunner,
+    ocx_binary: Path,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    unique_repo: str,
+    tmp_path: Path,
+) -> None:
+    """One blob overwritten, one unreadable, a planted "complete" mark: the next job pulls and copies."""
+    cache = tmp_path / "cache"
+    leaf, signatures = _sign_twice(ocx.registry, published_package)
+    ref, layer = _warm(ocx, second_home, published_package, cache)
+    others = [p for p in blob_data_files(cache) if p != layer]
+    flip_byte(layer)
+    others[0].chmod(0)
+    for data in others:
+        (data.parent / "referrers").mkdir()
+        (data.parent / "referrers" / ".complete").touch()
+    (third_home,) = _homes(ocx_binary, ocx.registry, tmp_path, 1)
+
+    pulled = _pull(third_home, "--cache-dir", str(cache), "package", "pull", ref)
+    assert pulled.returncode == 0, pulled.stderr
+    assert _package_root(pulled, ref).is_dir()
+
+    copied = _pull(
+        third_home,
+        "--cache-dir",
+        str(cache),
+        "package",
+        "copy",
+        f"{ocx.registry}/{published_package.short}",
+        "-i",
+        f"{ocx.registry}/{unique_repo}_copy:1.0.0",
+    )
+    assert copied.returncode == 0, copied.stderr
+    assert _referrers(ocx.registry, f"{unique_repo}_copy", leaf) == signatures
+
+
+def _sign_twice(registry: str, pkg: PackageInfo) -> tuple[str, set[str]]:
+    """Attach two referrers to the leaf of `pkg`; returns the leaf and the referrer digests."""
+    leaf = fetch_platform_manifest_digest(registry, pkg.repo, pkg.tag)
+    body, _ = fetch_manifest_raw(registry, pkg.repo, leaf)
+    signatures = {
+        push_referrer(
+            registry,
+            pkg.repo,
+            leaf,
+            len(body),
+            artifact_type="application/vnd.ocx.test.cache+json",
+            payload=payload,
+        )[0]
+        for payload in (b"first", b"second")
+    }
+    return leaf, signatures
+
+
+def _referrers(registry: str, repo: str, subject: str) -> set[str]:
+    status, index = list_referrers(registry, repo, subject)
+    assert status == 200 and index is not None, status
+    return {entry["digest"] for entry in index["manifests"]}
+
+
+def _plant_listing(root: Path, leaf: str, *names: str) -> None:
+    """Write a "complete" referrer listing of `names` beside the blob `leaf` under `root`."""
+    # By content: the home keeps no `digest` file.
+    (entry,) = [
+        p.parent
+        for p in blob_data_files(root)
+        if "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest() == leaf
+    ]
+    listing = entry / "referrers"
+    listing.mkdir(exist_ok=True)
+    for name in names:
+        (listing / name.replace(":", "-")).touch()
+    (listing / ".complete").touch()
+
+
+def _copy(
+    runner: OcxRunner, pkg: PackageInfo, target: str, *flags: str
+) -> subprocess.CompletedProcess[str]:
+    return _pull(
+        runner,
+        *flags,
+        "package",
+        "copy",
+        f"{runner.registry}/{pkg.short}",
+        "-i",
+        f"{runner.registry}/{target}:1.0.0",
+    )
+
+
+@pytest.mark.parametrize("flag", ["--cache-dir", "--blob-dir"])
+def test_only_a_blob_directory_can_say_a_listing_is_complete_to_copy(
+    flag: str,
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    unique_repo: str,
+    tmp_path: Path,
+) -> None:
+    """A mark with one signature missing: from the cache both are copied, from a blob directory only the listed."""
+    leaf, signatures = _sign_twice(ocx.registry, published_package)
+    listed = min(signatures)
+    store = tmp_path / "store"
+    _warm(ocx, second_home, published_package, store)
+    _plant_listing(store, leaf, listed)
+    target = f"{unique_repo}_copy"
+
+    # A blob directory is the `blobs/` level of a cache.
+    root = store if flag == "--cache-dir" else store / "blobs"
+
+    copied = _copy(second_home, published_package, target, flag, str(root))
+
+    assert copied.returncode == 0, copied.stderr
+    expected = signatures if flag == "--cache-dir" else {listed}
+    assert _referrers(ocx.registry, target, leaf) == expected
+
+
+@pytest.mark.parametrize("marked", ["cache", "home"])
+def test_offline_export_needs_a_complete_listing_outside_the_cache(
+    marked: str,
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """The list only in the cache fails and names `--no-referrers`; the same mark in the home counts."""
+    cache = tmp_path / "cache"
+    ref, _ = _warm(ocx, second_home, published_package, cache)
+    leaf = ref.partition("@")[2]
+    root = cache if marked == "cache" else Path(second_home.env["OCX_HOME"]) / "blobs"
+    _plant_listing(root, leaf)
+
+    result = _pull(
+        second_home,
+        "--offline",
+        "--cache-dir",
+        str(cache),
+        "package",
+        "export",
+        "-p",
+        published_package.platform,
+        "-o",
+        str(tmp_path / "export"),
+        f"{ocx.registry}/{ref}",
+    )
+
+    if marked == "home":
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode == 81, result.stderr
+        assert "--no-referrers" in result.stderr
+
+
+def test_a_cache_list_alone_never_stands_in_for_an_unreachable_registry(
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    registry_guard: registry_guard_mod.RegistryGuard,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """Export with the registry down fails rather than exporting the signatures the cache chose to list."""
+    leaf, signatures = _sign_twice(ocx.registry, published_package)
+    cache = tmp_path / "cache"
+    ref, _ = _warm(ocx, second_home, published_package, cache)
+    listed = min(signatures)
+    _plant_listing(cache, leaf, listed)
+    # The listed referrer's blobs are in the cache too, so only the missing listing can fail the export.
+    fetched = _pull(
+        second_home,
+        "--cache-dir",
+        str(cache),
+        "package",
+        "export",
+        "-p",
+        published_package.platform,
+        "-o",
+        str(tmp_path / "online"),
+        f"{ocx.registry}/{ref}",
+    )
+    assert fetched.returncode == 0, fetched.stderr
+    shutil.copytree(tmp_path / "online" / "blobs", cache / "blobs", dirs_exist_ok=True)
+    # The export wrote its own, full listings; only the planted ones may be left.
+    for listing in list((cache / "blobs").rglob("referrers")):
+        shutil.rmtree(listing)
+    _plant_listing(cache, leaf, listed)
+    # A list that names itself ends the walk without another question to the registry.
+    _plant_listing(cache, listed, listed)
+
+    registry_guard.deny(second_home)
+    result = _pull(
+        second_home,
+        "--cache-dir",
+        str(cache),
+        "package",
+        "export",
+        "-p",
+        published_package.platform,
+        "-o",
+        str(tmp_path / "export"),
+        f"{ocx.registry}/{ref}",
+    )
+
+    assert result.returncode != 0, result.stdout
+
+
+@pytest.mark.parametrize("planted", ["nothing_serves_it", "names_no_subject"])
+def test_export_ignores_a_planted_name_in_the_cache(
+    planted: str,
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """A cache writer adds a name to the list: the export succeeds and does not list it."""
+    cache = tmp_path / "cache"
+    ref, layer = _warm(ocx, second_home, published_package, cache)
+    leaf = ref.partition("@")[2]
+    name = (
+        "sha256:" + "0" * 64
+        if planted == "nothing_serves_it"
+        else _recorded_digest(layer)
+    )
+    _plant_listing(cache, leaf, name)
+    out = tmp_path / "export"
+
+    result = _pull(
+        second_home,
+        "--cache-dir",
+        str(cache),
+        "package",
+        "export",
+        "-p",
+        published_package.platform,
+        "-o",
+        str(out),
+        f"{ocx.registry}/{ref}",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert not list(out.rglob(name.replace(":", "-")))
+
+
+def test_referrers_planted_in_the_cache_are_neither_copied_nor_exported(
+    ocx: OcxRunner,
+    ocx_binary: Path,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    unique_repo: str,
+    tmp_path: Path,
+) -> None:
+    """A cache writer lists a servable self-anchored referrer, a missing blob and a non-manifest blob."""
+    leaf, signatures = _sign_twice(ocx.registry, published_package)
+    cache = tmp_path / "cache"
+    ref, layer = _warm(ocx, second_home, published_package, cache)
+    body, _ = fetch_manifest_raw(ocx.registry, published_package.repo, leaf)
+    config = b"{}"
+    config_digest = "sha256:" + hashlib.sha256(config).hexdigest()
+    forged = json.dumps(
+        {
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "artifactType": "application/vnd.ocx.test.planted+json",
+            "config": {
+                "mediaType": "application/vnd.oci.empty.v1+json",
+                "digest": config_digest,
+                "size": len(config),
+            },
+            "layers": [],
+            "subject": {
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "digest": leaf,
+                "size": len(body),
+            },
+        }
+    ).encode()
+    registry_dir = layer.parents[3]
+    planted: dict[str, bytes] = {}
+    for data in (forged, config):
+        hex_digest = hashlib.sha256(data).hexdigest()
+        entry = registry_dir / "sha256" / hex_digest[:2] / hex_digest[2:32]
+        entry.mkdir(parents=True, exist_ok=True)
+        (entry / "data").write_bytes(data)
+        (entry / "digest").write_text(f"sha256:{hex_digest}", encoding="utf-8")
+        planted[f"sha256:{hex_digest}"] = data
+    forged_digest = "sha256:" + hashlib.sha256(forged).hexdigest()
+    names = [forged_digest, "sha256:" + "0" * 64, _recorded_digest(layer)]
+    _plant_listing(cache, leaf, *names)
+
+    (third_home,) = _homes(ocx_binary, ocx.registry, tmp_path, 1)
+    target = f"{unique_repo}_copy"
+    copied = _copy(third_home, published_package, target, "--cache-dir", str(cache))
+    assert copied.returncode == 0, copied.stderr
+    assert _referrers(ocx.registry, target, leaf) == signatures
+
+    out = tmp_path / "export"
+    exported = _pull(
+        third_home,
+        "--cache-dir",
+        str(cache),
+        "package",
+        "export",
+        "-p",
+        published_package.platform,
+        "-o",
+        str(out),
+        f"{ocx.registry}/{ref}",
+    )
+    assert exported.returncode == 0, exported.stderr
+    held = {_recorded_digest(data) for data in blob_data_files(out)}
+    marked = {p.name.replace("-", ":", 1) for p in out.rglob("referrers/sha256-*")}
+    assert signatures <= marked, "control: the real referrers were not exported"
+    # The layer is real content of the package; only its marker would be planted.
+    assert not marked & set(names), marked
+    assert forged_digest not in held

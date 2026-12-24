@@ -1240,10 +1240,10 @@ pub struct PolicyReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(with = "Vec<AbsolutePath>")]
     pub blob_dirs: Vec<PathBuf>,
-    /// `OCX_BLOB_CACHE_DIR`.
+    /// `OCX_CACHE_DIR`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<AbsolutePath>")]
-    pub blob_cache_dir: Option<PathBuf>,
+    pub cache_dir: Option<PathBuf>,
 }
 
 impl PolicyReport {
@@ -1269,7 +1269,7 @@ impl PolicyReport {
             default_registry,
             insecure_registries,
             blob_dir,
-            blob_cache_dir,
+            cache_dir,
         } = policy.clone();
         // The wire carries one path list; the report names each entry (empty entries are dropped as the loader drops them).
         let config_paths = config_path
@@ -1299,7 +1299,7 @@ impl PolicyReport {
             default_registry,
             insecure_registries,
             blob_dirs: blob_dir.unwrap_or_default(),
-            blob_cache_dir,
+            cache_dir,
         }
     }
 
@@ -1344,7 +1344,7 @@ impl PolicyReport {
                     paths.join(", ")
                 }),
             ),
-            ("blob_cache_dir", path(&self.blob_cache_dir)),
+            ("cache_dir", path(&self.cache_dir)),
         ]
         .into_iter()
         .filter_map(|(name, value)| value.map(|value| (name, value)))
@@ -4246,7 +4246,7 @@ mod tests {
             default_registry: Some("d".to_owned()),
             insecure_registries: Some("x".to_owned()),
             blob_dirs: vec![PathBuf::from("/b")],
-            blob_cache_dir: Some(PathBuf::from("/bc")),
+            cache_dir: Some(PathBuf::from("/bc")),
         };
         let set: Vec<&str> = policy.set_values().into_iter().map(|(name, _)| name).collect();
         for (name, class) in field_classes() {

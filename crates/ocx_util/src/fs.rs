@@ -6,10 +6,12 @@ mod dir_walker;
 mod drop_file;
 mod empty_or_absent;
 mod file_lock;
+mod link_count;
 mod locked_file;
 mod long_path;
 mod open_regular;
 pub mod path;
+pub mod protected_tree;
 mod publish;
 mod same_dir;
 mod same_filesystem;
@@ -23,6 +25,7 @@ pub use dir_walker::{DirWalker, WalkDecision};
 pub use drop_file::DropFile;
 pub use empty_or_absent::{EmptyOrAbsentError, ensure_empty_or_absent};
 pub use file_lock::FileLock;
+pub use link_count::link_count;
 pub use locked_file::{LockedFile, LockedJsonFile, LockedTomlFile};
 pub use open_regular::open_regular;
 pub(crate) use open_regular::open_regular_no_follow;
@@ -55,9 +58,7 @@ pub async fn move_dir(src: &std::path::Path, dst: &std::path::Path) -> Result<()
             .map_err(|e| FileError::new(parent, e))?;
     }
     if dst.exists() {
-        tokio::fs::remove_dir_all(dst)
-            .await
-            .map_err(|e| FileError::new(dst, e))?;
+        protected_tree::remove_tree(dst).await?;
     }
     rename_with_windows_retry(src, dst)
         .await

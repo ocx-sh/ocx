@@ -49,6 +49,7 @@ Paths relative to `crates/<crate>/src/`.
 | `ocx_index/local_index.rs` | `LocalIndex`: owns the local index collection — wire-grammar, dispatch-object-only CAS (see "LocalIndex" below) |
 | `ocx_index/ocx_index.rs` | `OcxIndex`: remote client of a **published** ocx-index — root → dispatch object → `select_best` |
 | `ocx_index/oci_index.rs` | `OciIndex`: remote client that **derives** an index from a plain OCI registry's tags API |
+| `ocx_oci/blob_lookup.rs` | Blob sources: home, `--blob-dir` directories, then the writable cache (`--cache-dir`, `OCX_CACHE_DIR`, `[cache] dir`), laid out as `<dir>/ocx-cache.json` + `<dir>/blobs/` |
 | `ocx_oci/package_ref.rs` | `PackageRef`: parsed logical package identifier (never dialled) |
 | `ocx_oci/oci_identifier.rs` | `OciIdentifier`: parsed physical/dial-able reference — the only type `Client` accepts, minted only by `Index::route*` and the parse entry points (see "Identifier" below) |
 | `ocx_oci/digest.rs` | `Digest` enum: Sha256, Sha384, Sha512 |

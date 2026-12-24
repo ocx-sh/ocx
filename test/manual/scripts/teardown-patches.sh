@@ -36,7 +36,7 @@ if [[ "${FORCE}" == false ]]; then
     esac
 fi
 
-rm -rf -- "${home}"
+find "${home}" -type d -exec chmod u+w {} + && rm -rf -- "${home}"
 echo "removed ${home}"
 
 # Also wipe the generated build trees under packages/patches/ (gitignored).

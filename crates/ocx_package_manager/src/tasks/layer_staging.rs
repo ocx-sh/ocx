@@ -22,7 +22,7 @@ pub(super) async fn finalize_layer_dir(
     // Without this probe a lost race burns the Windows rename retry's whole backoff (same ERROR_ACCESS_DENIED).
     if ocx_util::fs::path_exists_lossy(&layer_content).await {
         log::debug!("Layer {} already exists (race), cleaning up temp.", digest);
-        let _ = tokio::fs::remove_dir_all(temp_path).await;
+        let _ = ocx_util::fs::protected_tree::remove_tree(temp_path).await;
         return Ok(());
     }
     if let Some(parent) = layer_path.parent() {
@@ -37,7 +37,7 @@ pub(super) async fn finalize_layer_dir(
         }
         Err(_) if ocx_util::fs::path_exists_lossy(&layer_content).await => {
             log::debug!("Layer {} already exists (race), cleaning up temp.", digest);
-            let _ = tokio::fs::remove_dir_all(temp_path).await;
+            let _ = ocx_util::fs::protected_tree::remove_tree(temp_path).await;
             Ok(())
         }
         Err(e) => Err(PackageErrorKind::Internal(crate::Error::InternalFile(

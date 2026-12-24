@@ -134,13 +134,13 @@ ocx index catalog                   # List known repositories
 ocx index sign --registry ocx.sh ./site  # Sign the catalog c/index.json (keyless, or --key)
 ```
 
-Global flags: `--offline`, `--remote`, `--format json`, `--blob-dir`, `--blob-cache-dir`.
+Global flags: `--offline`, `--remote`, `--format json`, `--blob-dir`, `--cache-dir`.
 
 ## Storage Layout
 
-`~/.ocx/` holds `blobs/`, `layers/`, `packages/`, `deferred/`, `toolchain/`, `index/`, `symlinks/`, `temp/`. Tree and tier semantics → [subsystem-file-structure.md](./subsystem-file-structure.md).
+`~/.ocx/` holds `blobs/`, `layers/`, `packages/`, `deferred/`, `toolchain/`, `index/`, `symlinks/`, `temp/`. Installed `content/` is read-only. Tree and tier semantics → [subsystem-file-structure.md](./subsystem-file-structure.md).
 
-An export directory (`ocx package export`) holds `index/` + `blobs/` in the same home layouts, plus an `ocx-export.json` marker; a root `ocx export` writes `blobs/` and the marker only. `--archive` packs the same layout into one file at the `-o` path. Blob lookup order: home → blob directories (`--blob-dir`, `OCX_BLOB_DIR`, `[blobs] dirs`, read-only) → optional blob cache (`--blob-cache-dir`, the one writable directory) → network.
+An export directory (`ocx package export`) holds `index/` + `blobs/` in the same home layouts, plus an `ocx-export.json` marker; a root `ocx export` writes `blobs/` and the marker only. `--archive` packs the same layout into one file at the `-o` path. Blob lookup order: home → blob directories (`--blob-dir`, `OCX_BLOB_DIR`, `[blobs] dirs`, read-only) → optional blob cache (`--cache-dir`, `OCX_CACHE_DIR`, `[cache] dir`, the one writable directory: `<dir>/ocx-cache.json` + `<dir>/blobs/`) → network.
 
 ## Technical Overview
 

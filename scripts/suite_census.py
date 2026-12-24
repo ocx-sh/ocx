@@ -151,7 +151,9 @@ SUITE = REPO_ROOT / "test"
 #: `test_exit_codes.py` (one); each plants a `#!/bin/sh` plugin.
 #: skipped 176 -> 177: one `win32` `skipif` marker in `test_toolchain_activate.py`, whose nested shell starts
 #: from a POSIX `PATH`.
-PINNED = {"tests": 3806, "skipped": 177, "xfailed": 2, "parametrized": 268}
+#: skipped 177 -> 191: the read-only package and runner cache cases need POSIX modes, links, signals or a shell, a
+#: user other than root, or (one case) macOS code signatures; every marker is on a new test, none hides an old one.
+PINNED = {"tests": 3806, "skipped": 191, "xfailed": 2, "parametrized": 268}
 
 #: Which way each number may move on its own. DEC-38 pinned all four to
 #: equality for the duration of the crate split, so that a refactor could not

@@ -147,14 +147,14 @@ def test_a_failure_after_arming_still_exports_the_failed_command(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the child is the POSIX `true` command")
 @pytest.mark.parametrize("keep", [True, False], ids=["keep", "bare"])
-def test_package_test_sends_unless_it_execs_the_child(
+def test_package_test_sends_after_its_child(
     ocx: OcxRunner,
     unique_repo: str,
     tmp_path: Path,
     otlp_collector: OtlpCollector,
     keep: bool,
 ) -> None:
-    """`--keep` execs the child, so no record can follow it; the bare run returns and sends one."""
+    """`package test` waits for its child, with `--keep` too, so the record follows."""
     plat = current_platform()
     content = tmp_path / "content"
     (content / "bin").mkdir(parents=True)
@@ -174,4 +174,4 @@ def test_package_test_sends_unless_it_execs_the_child(
     )
 
     assert result.returncode == 0, result.stderr
-    assert len(otlp_collector.log_posts) == (0 if keep else 1), otlp_collector.requests
+    assert len(otlp_collector.log_posts) == 1, otlp_collector.requests

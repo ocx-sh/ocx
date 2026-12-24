@@ -413,9 +413,8 @@ impl Context {
         let sigstore_view = extra_roots_sigstore.clone();
         ocx_util::tls::install_sigstore_roots(extra_roots_sigstore);
 
-        let blob_lookup = std::sync::Arc::new(
-            build_blob_lookup(options, &env_slot, &config, &cwd, file_structure.locks.clone()).await?,
-        );
+        let blob_lookup =
+            std::sync::Arc::new(build_blob_lookup(options, &env_slot, &config, &cwd, &file_structure).await?);
 
         // A plain-HTTP mirror needs its own host declared insecure; the scheme alone opts nothing
         // out (`adr_oci_registry_mirror.md`).
@@ -693,6 +692,7 @@ impl Context {
         )
         .with_progress(progress.clone())
         .with_patches(resolved_patches.clone())
+        .with_protection(package_protection(config.packages.as_ref()))
         .with_patch_snapshot(patch_snapshot)
         .with_patch_v2(Some(patch_v2))
         .with_chain_host(chain_host)
@@ -745,7 +745,8 @@ impl Context {
         };
         if !in_seam {
             // Process-global, set once: every helper this process spawns gets a fixed state, not the ambient one.
-            docker_credential::set_helper_env(helper_env_pairs(binary_pin.as_deref()));
+            let home = std::path::absolute(file_structure.root()).ok();
+            docker_credential::set_helper_env(helper_env_pairs(home, binary_pin.as_deref()));
         }
         let self_exe = binary_pin.clone().unwrap_or_else(|| std::path::PathBuf::from("ocx"));
         let mut recorded_config = RecordedConfig::new(self_exe);
@@ -1458,24 +1459,43 @@ fn build_managed_config_client(
     .build())
 }
 
+/// The `[packages]` section as the package manager takes it.
+fn package_protection(
+    packages: Option<&ocx_config::packages::PackagesConfig>,
+) -> ocx_package_manager::protection::PackageProtection {
+    ocx_package_manager::protection::PackageProtection::new(
+        packages.and_then(|packages| packages.read_only).unwrap_or(true),
+        packages
+            .and_then(|packages| packages.writable.clone())
+            .unwrap_or_default(),
+    )
+}
+
 /// Resolves the blob settings of this invocation into the one lookup every reader shares.
 ///
 /// # Errors
 ///
-/// A missing `--blob-dir` (exit 79), or a blob cache root that cannot be opened.
+/// A missing `--blob-dir` (exit 79). A blob cache root that cannot be opened is one warning.
 async fn build_blob_lookup(
     options: &ContextOptions,
     policy: &PolicyLayer,
     config: &ocx_config::Config,
     cwd: &Path,
-    locks: std::path::PathBuf,
+    file_structure: &file_structure::FileStructure,
 ) -> anyhow::Result<ocx_oci::blob_lookup::BlobLookup> {
     let settings = super::blob_settings::resolve(options, policy, config, cwd)?;
+    let dirs: Vec<_> = settings.dirs.into_iter().map(|dir| dir.path).collect();
     let cache = match settings.cache_dir {
-        Some(root) => Some(ocx_oci::blob_lookup::BlobCacheDir::open(root, locks).await?),
+        Some(dir) => {
+            let location = ocx_oci::blob_lookup::CacheLocation {
+                dir,
+                home: file_structure.root().to_path_buf(),
+                blob_dirs: dirs.clone(),
+            };
+            ocx_oci::blob_lookup::BlobCacheDir::open(location, file_structure.locks.clone()).await
+        }
         None => None,
     };
-    let dirs = settings.dirs.into_iter().map(|dir| dir.path).collect();
     Ok(ocx_oci::blob_lookup::BlobLookup::new(dirs, cache))
 }
 
@@ -1756,11 +1776,12 @@ fn slot_seams(slot: &PolicyLayer) -> Result<SlotSeams, ocx_config::mirror::Mirro
     })
 }
 
-/// The `set_helper_env` pairs of a credential helper: a fixed state (header `2;n=credential_helper`,
-/// default payload) and the memoised pin. They override the ambient
+/// The `set_helper_env` pairs of a credential helper: a fixed state (header `2;n=credential_helper`
+/// plus the resolved home, so a helper that calls ocx finds the same one; default payload) and the memoised pin. They override the ambient
 /// values the helper would otherwise inherit.
-fn helper_env_pairs(pin: Option<&Path>) -> Vec<(String, String)> {
+fn helper_env_pairs(home: Option<PathBuf>, pin: Option<&Path>) -> Vec<(String, String)> {
     let state = ExecState {
+        home,
         narrowing: Narrowing {
             credential_helper: true,
             ..Narrowing::default()
@@ -2088,7 +2109,8 @@ mod tests {
 
     #[test]
     fn the_credential_helper_state_is_fixed_and_carries_the_pin() {
-        let pairs = helper_env_pairs(Some(Path::new("/pinned/ocx")));
+        let home = std::env::temp_dir().join("ocx-home");
+        let pairs = helper_env_pairs(Some(home.clone()), Some(Path::new("/pinned/ocx")));
         let get = |var: &'static ocx_env::EnvVar| {
             pairs
                 .iter()
@@ -2097,15 +2119,15 @@ mod tests {
         };
         let state = get(&ocx_env::__OCX_ENV_STATE).expect("state pair");
         let (header, _payload) = state.split_once('.').expect("a header ends at the first dot");
-        assert_eq!(
-            header, "2;n=credential_helper",
-            "exactly the helper narrowing: no home, no other name"
+        assert!(
+            header.starts_with("2;n=credential_helper;h="),
+            "the helper narrowing and the home, no other name: {header}"
         );
         // The payload is the default state: nothing the ambient state carried survives into the helper.
         let Inherited::Readable(decoded) = ocx_config::exec_state::decode(Some(std::ffi::OsStr::new(state))) else {
             panic!("the helper state must decode as readable");
         };
-        assert_eq!(decoded.home, None);
+        assert_eq!(decoded.home.as_ref(), Some(&home));
         assert_eq!(decoded.policy, ocx_config::exec_state::Policy::default());
         assert!(decoded.applied.is_empty(), "no applied records");
         assert_eq!(
@@ -2115,6 +2137,7 @@ mod tests {
                     credential_helper: true,
                     ..Narrowing::default()
                 },
+                home: Some(home),
                 ..ExecState::default()
             }
         );
@@ -2127,7 +2150,7 @@ mod tests {
     /// never reaches the helper.
     #[test]
     fn without_a_pin_the_helper_environment_blanks_an_ambient_pin() {
-        let pairs = helper_env_pairs(None);
+        let pairs = helper_env_pairs(None, None);
         let pin: Vec<_> = pairs
             .iter()
             .filter(|(key, _)| key == ocx_env::OCX_BINARY_PIN.declaration().name)

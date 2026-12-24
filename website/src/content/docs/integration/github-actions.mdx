@@ -126,6 +126,41 @@ An identifier needs its namespace. A bare `node:24` fails with exit 79 because t
 Bare `--ci` without `=github` also works inside [GitHub Actions][github-actions-docs], because the runner sets `GITHUB_ACTIONS=true`. `--ci=github` is explicit and reads better in a workflow file.
 :::
 
+### Cache downloads between jobs \{#ci-github-actions-cache\}
+
+A cache of the whole OCX home carries installed, read-only packages from job to job. Cache the [cache directory][guide-cache] instead, and give each job a new home:
+
+```yaml title=".github/workflows/ci.yml"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set OCX directories
+        run: |
+          echo "OCX_HOME=$RUNNER_TEMP/ocx" >> "$GITHUB_ENV"
+          echo "OCX_CACHE_DIR=$RUNNER_TEMP/ocx-cache" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ocx-cache
+          key: ocx-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ocx.lock') }}
+
+      - name: Install OCX
+        run: |
+          curl -fsSL https://setup.ocx.sh/sh | sh
+          echo "$RUNNER_TEMP/ocx/symlinks/ocx.sh/ocx/cli/current/content/bin" >> "$GITHUB_PATH"
+
+      - name: Set up toolchain
+        run: ocx pull && ocx env --ci=github
+
+      - name: Build
+        run: node --version
+```
+
+A self-hosted runner can keep the cache on its disk and skip [`actions/cache`][actions-cache]. Its temporary directory needs care, because a read-only home survives its cleanup. See [persistent runners][guide-cache-persistent].
+
 ## Pull the toolchain in CI \{#ci\}
 
 CI needs package binaries available with their environment variables exported. It does not need [version switching][in-depth-storage-symlinks], candidate symlinks or the rest of the install-store machinery that supports interactive use.
@@ -151,7 +186,7 @@ For CI built on the **`ocx package` commands**, with no `ocx.toml` and direct id
 [`ocx pull`][cmd-pull] (project command) and [`ocx package pull`][cmd-package-pull] (`ocx package` command) download packages into the [content-addressed object store][in-depth-storage-packages] without creating any symlinks. To export the result into the runner's files, use [`ocx env --ci=github`](#ci-github-actions) as shown above.
 
 :::tip[Concurrent matrix builds]
-`package pull` only touches the object store. It makes no symlink-store mutations, so it is safe in matrix builds that share a cached [`OCX_HOME`][env-ocx-home]. [Content-addressed writes][in-depth-storage-packages] are idempotent.
+`package pull` only touches the object store. It makes no symlink-store mutations, so it is safe for jobs that share one [`OCX_HOME`][env-ocx-home]. [Content-addressed writes][in-depth-storage-packages] are idempotent. To carry downloads between runners, [share a cache directory][guide-cache] instead.
 :::
 
 :::note[Relationship to `ocx package install`]
@@ -196,6 +231,7 @@ The order is the whole recipe. [`ocx pull`][cmd-pull] writes the launchers and t
 - [Use OCX in GitLab CI][p-gitlab-ci] covers the other provider.
 
 {/* external */}
+[actions-cache]: https://github.com/actions/cache
 [setup-ocx]: https://github.com/ocx-sh/setup-ocx
 [setup-ocx-sh]: https://setup.ocx.sh/sh
 [github-actions-pin]: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions
@@ -224,6 +260,8 @@ The order is the whole recipe. [`ocx pull`][cmd-pull] writes the launchers and t
 [in-depth-storage-packages]: ../explanation/storage.mdx#packages
 
 {/* pages */}
+[guide-cache]: ../guides/cache-on-ci-runners.mdx
+[guide-cache-persistent]: ../guides/cache-on-ci-runners.mdx#persistent-runners
 [p-l-ocxx-install-bare-binary-pin]: ../guides/install-options.mdx#script-options
 [p-ted-install-ocxx-manual-pinned]: ../guides/install-options.mdx#manual-pinned
 [p-unattended-ci]: ./unattended-ci.mdx

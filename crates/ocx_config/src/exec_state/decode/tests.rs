@@ -700,10 +700,10 @@ fn a_changed_raw_value_never_returns_the_previous_result() {
 }
 
 #[test]
-fn blob_cache_dir_relative_refused() {
+fn cache_dir_relative_refused() {
     let mut state = ExecState::default();
-    state.policy.blob_cache_dir = Some(PathBuf::from("relative/cache"));
-    assert_eq!(invalid_field(&state), "policy.blob_cache_dir");
+    state.policy.cache_dir = Some(PathBuf::from("relative/cache"));
+    assert_eq!(invalid_field(&state), "policy.cache_dir");
 }
 
 #[test]
@@ -727,5 +727,5 @@ fn minor_zero_state_defaults_blob_fields() {
     let state = readable(decoded(&value_of_json(r#"{"minor":0}"#)));
     assert_eq!(state.minor, 0);
     assert_eq!(state.policy.blob_dir, None);
-    assert_eq!(state.policy.blob_cache_dir, None);
+    assert_eq!(state.policy.cache_dir, None);
 }

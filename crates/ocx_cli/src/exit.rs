@@ -117,6 +117,7 @@ ocx_exit::families!(
     ::ocx_announce::forge::ForgeError,
     // ocx_package_manager
     ::ocx_package_manager::launch::LaunchError,
+    ::ocx_package_manager::protection::WritablePackageInvalid,
     ::ocx_package_manager::patch::PatchError,
     ::ocx_package_manager::patch::rule_set::RuleSetError,
     ::ocx_package_manager::tasks::patch_publish::RuleSetPushError,

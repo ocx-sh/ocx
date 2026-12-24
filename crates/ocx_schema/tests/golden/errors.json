@@ -3161,6 +3161,11 @@
           "exit_code": 65
         },
         {
+          "value": "writable_package_invalid",
+          "description": "A [packages] writable entry is not a plain package name",
+          "exit_code": 78
+        },
+        {
           "value": "wrong_layer_count",
           "description": "An artifact carries other than exactly one layer",
           "exit_code": 65

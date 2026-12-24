@@ -22,6 +22,7 @@ Most CI systems already set `CI`, which turns off the background checks. The oth
 | [`OCX_NO_CONSENT`][env-no-consent] | `1` | Writes no shell-activation consent stamp. See [Consent](#unattended-consent). |
 | [`OCX_FROZEN`][env-frozen] | `1` | An unknown tag errors instead of resolving fresh. See [Freeze](#unattended-frozen). |
 | [`OCX_OFFLINE`][env-offline] | `1` | No network at all. Use it for the run after a pull. |
+| [`OCX_CACHE_DIR`][env-cache-dir] | a directory | Keeps downloads for later jobs. See [Cache packages on CI runners][guide-cache]. |
 | [`OCX_JOBS`][env-ocx-jobs] | a number | Caps parallel pulls on a small runner. |
 | [`OCX_NO_CONFIG`][env-no-config] | `1` | Skips the user, `$OCX_HOME` and managed config tiers. A system-tier policy in `/etc/ocx/config.toml` still loads, cut to its locked sections. |
 
@@ -63,7 +64,7 @@ ocx --offline exec -- node --version
 
 </ShellSession>
 
-To make the next run cheap, cache the three directories under `$OCX_HOME` that make a copy offline-capable: `blobs`, `layers` and `index`. Key the cache on the hash of `ocx.lock`, as the [`setup-ocx`][setup-ocx] action does. [Work offline][guide-work-offline] covers what has to travel for a copied home to work with no network.
+To make the next run cheap, keep the [cache directory][guide-cache] between jobs and give each job a new `$OCX_HOME`. Set [`OCX_CACHE_DIR`][env-cache-dir] and key a CI cache on the hash of `ocx.lock`. A home that must run with no network at all is covered in [Work offline][guide-work-offline].
 
 ## Authenticate without a terminal \{#unattended-auth\}
 
@@ -106,7 +107,6 @@ GitHub Actions exposes no equivalent, so `--ci-annotations=github` uses the wall
 `ACTIONS_ID_TOKEN_REQUEST_TOKEN` and the other tokens are secrets, and OCX never prints them. A tool run under `ocx exec` still inherits the OIDC pair, so the tool can sign keylessly itself.
 
 {/* external */}
-[setup-ocx]: https://github.com/ocx-sh/setup-ocx
 [github-actions-docs]: https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/using-pre-written-building-blocks-in-your-workflow
 [gitlab-ci-docs]: https://docs.gitlab.com/ee/ci/
 [reproducible-builds-sde]: https://reproducible-builds.org/docs/source-date-epoch/
@@ -127,6 +127,7 @@ GitHub Actions exposes no equivalent, so `--ci-annotations=github` uses the wall
 [env-frozen]: ../reference/environment.md#ocx-frozen
 [env-offline]: ../reference/environment.md#ocx-offline
 [env-ocx-jobs]: ../reference/environment.md#ocx-jobs
+[env-cache-dir]: ../reference/environment.md#ocx-cache-dir
 [env-no-config]: ../reference/environment.md#ocx-no-config
 
 {/* reference */}
@@ -134,6 +135,7 @@ GitHub Actions exposes no equivalent, so `--ci-annotations=github` uses the wall
 
 {/* guides */}
 [guide-work-offline]: ../guides/work-offline.mdx
+[guide-cache]: ../guides/cache-on-ci-runners.mdx
 [install-options]: ../guides/install-options.mdx#script-options
 [signing-ci]: ../publishing/sign-a-release.mdx#ci
 [publishing-ci-annotations]: ../publishing/build-and-push.mdx#source-annotation-ci

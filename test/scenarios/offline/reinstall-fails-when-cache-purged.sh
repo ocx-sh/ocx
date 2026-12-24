@@ -7,6 +7,8 @@ set -euo pipefail
 
 ocx package install --select "$PKG_HELLO"
 
+# Installed packages are read-only.
+find "$OCX_HOME/packages" "$OCX_HOME/blobs" "$OCX_HOME/layers" -type d -exec chmod u+w {} +
 rm -rf "$OCX_HOME/packages" "$OCX_HOME/blobs" "$OCX_HOME/layers"
 
 if ocx --offline package exec "$PKG_HELLO" -- hello; then

@@ -55,14 +55,14 @@ def _own_home(tmp_path: Path) -> Path:
 def test_a_tilde_cache_dir_in_a_config_file_expands_to_the_home_directory(
     ocx: OcxRunner, published_package: PackageInfo, tmp_path: Path
 ) -> None:
-    """``[blobs] cache_dir = "~/blobs"`` is the home directory's ``blobs``,
+    """``[cache] dir = "~/blobs"`` is the home directory's ``blobs``,
     not ``<config dir>/~/blobs``.
 
     RED: anchor the value to the config file's directory without expanding the
     ``~`` first — the blobs land in ``$OCX_HOME/~/blobs`` and the home stays empty.
     """
     home = _own_home(tmp_path)
-    config = write_home_config(ocx, '[blobs]\ncache_dir = "~/blobs"\n')
+    config = write_home_config(ocx, '[cache]\ndir = "~/blobs"\n')
 
     result = ocx.run(
         "package",

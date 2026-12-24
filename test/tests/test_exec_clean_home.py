@@ -11,6 +11,7 @@ stripped, and the OS-level fallback still resolves docker credentials. Sibling o
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from src import exec_state
+from src import shell_matrix as matrix
 from src.helpers import make_package_with_entrypoints, push_managed_config
 from src.runner import OcxRunner, PackageInfo
 
@@ -139,3 +141,75 @@ def test_clean_launcher_reentry_finds_the_managed_tier_in_the_same_home(
     assert pkg.marker in result.stdout, (
         f"the launcher must reach the wrapped target; stdout={result.stdout!r}"
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=_POSIX_ONLY)
+@pytest.mark.parametrize("mode", [[], ["--clean"]], ids=["inherit", "clean"])
+def test_nested_ocx_keeps_the_outer_home_when_a_project_moves_home(
+    ocx: OcxRunner, tmp_path: Path, mode: list[str]
+) -> None:
+    """``OCX_HOME`` unset, a project sets ``HOME``; a nested ocx still uses the outer home
+    and never reads the config under the new one."""
+    root = tmp_path.resolve()
+    outer, moved, project = root / "outer", root / "moved", root / "project"
+    outer.mkdir()
+    (moved / ".ocx").mkdir(parents=True)
+    # Unparsable on purpose: reading it fails the nested command.
+    (moved / ".ocx" / "config.toml").write_text("not toml [", encoding="utf-8")
+    matrix.write_project(project, f'HOME = "{moved}"')
+    env = {key: value for key, value in ocx.env.items() if key != "OCX_HOME"}
+    env["HOME"] = str(outer)
+    locked = matrix.run_lock(ocx.binary, project, env)
+    assert locked.returncode == 0, locked.stderr
+
+    result = subprocess.run(
+        [
+            str(ocx.binary),
+            "--offline",
+            "--project",
+            str(project),
+            "exec",
+            *mode,
+            "--",
+            "/bin/sh",
+            "-c",
+            'printf "%s\\n" "$HOME"; "$OCX_BINARY_PIN" --format json about',
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    tool_home, about = result.stdout.split("\n", 1)
+    assert tool_home == str(moved), "control: the project's HOME reaches the tool"
+    assert json.loads(about)["ocx_home"] == str(outer / ".ocx"), about
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=_POSIX_ONLY)
+@pytest.mark.parametrize("mode", [[], ["--clean"]], ids=["inherit", "clean"])
+def test_a_child_with_its_own_ocx_home_uses_it_without_a_notice(
+    ocx: OcxRunner, published_package: PackageInfo, tmp_path: Path, mode: list[str]
+) -> None:
+    ocx.plain("package", "install", published_package.short)
+    own = tmp_path.resolve() / "own-home"
+
+    result = ocx.plain(
+        "package",
+        "exec",
+        *mode,
+        published_package.short,
+        "--",
+        "/bin/sh",
+        "-c",
+        f'OCX_HOME="{own}" "$OCX_BINARY_PIN" --format json about',
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["ocx_home"] == str(own), result.stdout
+    assert "differs from the value" not in result.stderr, result.stderr

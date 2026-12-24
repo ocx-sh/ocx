@@ -623,6 +623,16 @@ def rglob_no_links(root: Path, pattern: str) -> Iterator[Path]:
             yield from rglob_no_links(path, pattern)
 
 
+def walk_dirs_no_links(root: Path) -> Iterator[str]:
+    """``root`` and every directory below it, entering no symlink or NTFS junction.
+
+    ``os.walk`` descends junctions, and the store's junctions form cycles on Windows.
+    """
+    for directory, directories, _ in os.walk(root):
+        directories[:] = [d for d in directories if not os.path.isjunction(os.path.join(directory, d))]
+        yield directory
+
+
 @functools.cache
 def _symlink_privilege_error() -> str | None:
     """The reason this host cannot create symlinks, or None when it can.

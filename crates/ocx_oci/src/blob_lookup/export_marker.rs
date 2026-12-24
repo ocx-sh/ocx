@@ -50,7 +50,7 @@ impl Default for ExportMarker {
 #[derive(Debug, thiserror::Error, ocx_exit::Classify)]
 pub enum ExportMarkerError {
     /// Two registries fold to one slug on a case-insensitive file system.
-    #[error("registry '{registry}' collides with '{existing}' in the export marker")]
+    #[error("registry {registry:?} collides with {existing:?} in the export marker")]
     #[exit(
         DataError,
         slug = "export_dir_invalid",
@@ -114,10 +114,10 @@ pub fn read_marker(dir: &Path) -> Result<Option<ExportMarker>, ExportMarkerError
         }
         // `..` is left to the index store's containment guard, which refuses it as `repository_escapes_index_home`.
         if slug != ".." && !super::registry_slug_is_safe(slug) {
-            return Err(invalid(format!("'{slug}' is not a usable directory name")));
+            return Err(invalid(format!("{slug:?} is not a usable directory name")));
         }
         if *slug != registry.to_relaxed_slug() {
-            return Err(invalid(format!("'{slug}' is not the slug of '{registry}'")));
+            return Err(invalid(format!("{slug:?} is not the slug of {registry:?}")));
         }
     }
     Ok(Some(marker))
@@ -198,6 +198,33 @@ mod tests {
             );
             assert!(marker.registries.is_empty(), "a refused registry is not recorded");
         }
+    }
+
+    #[test]
+    fn a_key_with_a_line_break_stays_on_one_line() {
+        for marker in [
+            r#"{"format_version":1,"registries":{"a\nerror: forged":"a"}}"#,
+            r#"{"format_version":1,"registries":{"a":"a\nerror: forged"}}"#,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join(MARKER_FILE), marker).unwrap();
+            let error = read_marker(dir.path()).expect_err("key is not the slug of its value");
+            let ExportMarkerError::Invalid { reason, .. } = error else {
+                panic!("{error:?}");
+            };
+            assert!(!reason.contains('\n'), "{reason:?}");
+        }
+    }
+
+    #[test]
+    fn a_colliding_value_with_a_line_break_stays_on_one_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = r#"{"format_version":1,"registries":{"localhost_5000":"localhost\n5000"}}"#;
+        std::fs::write(dir.path().join(MARKER_FILE), marker).unwrap();
+        let mut marker = read_marker(dir.path()).unwrap().unwrap();
+        let error = merge_registry(&mut marker, "localhost:5000").expect_err("one slug, two registries");
+        assert!(matches!(error, ExportMarkerError::SlugCollision { .. }), "{error:?}");
+        assert!(!error.to_string().contains('\n'), "{error}");
     }
 
     #[test]

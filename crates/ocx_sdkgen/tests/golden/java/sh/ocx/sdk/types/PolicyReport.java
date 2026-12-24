@@ -31,7 +31,7 @@ public final class PolicyReport extends Model {
     private final @Nullable String defaultRegistry;
     private final @Nullable String insecureRegistries;
     private final java.util.@Nullable List<String> blobDirs;
-    private final @Nullable String blobCacheDir;
+    private final @Nullable String cacheDir;
 
     private PolicyReport(
             Boolean remote,
@@ -53,7 +53,7 @@ public final class PolicyReport extends Model {
             @Nullable String defaultRegistry,
             @Nullable String insecureRegistries,
             java.util.@Nullable List<String> blobDirs,
-            @Nullable String blobCacheDir) {
+            @Nullable String cacheDir) {
         this.remote = remote;
         this.noProject = noProject;
         this.noConfigRefresh = noConfigRefresh;
@@ -73,7 +73,7 @@ public final class PolicyReport extends Model {
         this.defaultRegistry = defaultRegistry;
         this.insecureRegistries = insecureRegistries;
         this.blobDirs = blobDirs;
-        this.blobCacheDir = blobCacheDir;
+        this.cacheDir = cacheDir;
     }
 
     /**
@@ -212,10 +212,10 @@ public final class PolicyReport extends Model {
     }
 
     /**
-     * <code>OCX_BLOB_CACHE_DIR</code>. A <code>AbsolutePath</code>.
+     * <code>OCX_CACHE_DIR</code>. A <code>AbsolutePath</code>.
      */
-    public @Nullable String getBlobCacheDir() {
-        return blobCacheDir;
+    public @Nullable String getCacheDir() {
+        return cacheDir;
     }
 
     /**
@@ -243,7 +243,7 @@ public final class PolicyReport extends Model {
                 Wire.optional(o, "default_registry", Wire::string),
                 Wire.optional(o, "insecure_registries", Wire::string),
                 Wire.optional(o, "blob_dirs", Wire.list(Wire::string)),
-                Wire.optional(o, "blob_cache_dir", Wire::string));
+                Wire.optional(o, "cache_dir", Wire::string));
     }
 
     @Override
@@ -268,7 +268,7 @@ public final class PolicyReport extends Model {
                 .putOptional("default_registry", defaultRegistry)
                 .putOptional("insecure_registries", insecureRegistries)
                 .putOptional("blob_dirs", blobDirs)
-                .putOptional("blob_cache_dir", blobCacheDir)
+                .putOptional("cache_dir", cacheDir)
                 .done();
     }
 

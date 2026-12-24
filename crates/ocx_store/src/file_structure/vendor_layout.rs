@@ -272,7 +272,7 @@ impl StagedTree {
         let staging = self.staging.keep();
         replace_target(&staging, &self.target).map_err(|error| {
             // The tree is ours alone; leaving it would strand a full copy beside `DIR`.
-            let _ = std::fs::remove_dir_all(&staging);
+            let _ = ocx_util::fs::protected_tree::remove_tree_blocking(&staging);
             FileError::new(&self.target, error)
         })
     }
@@ -321,9 +321,11 @@ fn rename_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)
 }
 
-/// Sets every directory under `root`, `root` included, to 0755 and mtime 1980-01-01, children first.
+/// Sets every directory under `root`, `root` included, to 0755 and mtime 1980-01-01, children first, and every
+/// regular file to 0755 when its owner may execute it, else 0644 (Unix only): the output belongs to the user,
+/// whatever modes the installed package has. A file keeps its mtime.
 ///
-/// A symlink gets the same mtime on the link itself, never its target. Regular files keep what the copy gave them.
+/// A symlink gets the directory mtime on the link itself, never its target.
 ///
 /// # Errors
 ///
@@ -339,6 +341,8 @@ fn normalise_tree(root: &Path) -> Result<(), FileError> {
             let mtime = filetime::FileTime::from_unix_time(NORMALISED_MTIME_SECS as i64, 0);
             filetime::set_symlink_file_times(entry.path(), mtime, mtime)
                 .map_err(|error| FileError::new(entry.path(), error))?;
+        } else {
+            normalise_file_mode(&entry.path()).map_err(|error| FileError::new(entry.path(), error))?;
         }
     }
     normalise_dir(root).map_err(|error| FileError::new(root, error))
@@ -360,6 +364,20 @@ pub fn normalise_written_file(path: &Path, mode: u32) -> Result<(), FileError> {
     let _ = mode;
     let mtime = filetime::FileTime::from_unix_time(NORMALISED_MTIME_SECS as i64, 0);
     filetime::set_file_mtime(path, mtime).map_err(|error| FileError::new(path, error))
+}
+
+/// 0755 or 0644 by the owner's execute bit. Every staged file is a copy, so no inode of the store changes.
+fn normalise_file_mode(file: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let executable = std::fs::symlink_metadata(file)?.permissions().mode() & 0o100 != 0;
+        let mode = if executable { 0o755 } else { 0o644 };
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode))?;
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
 }
 
 fn normalise_dir(dir: &Path) -> std::io::Result<()> {
@@ -738,6 +756,39 @@ mod tests {
 
         assert!(result.is_err());
         assert_eq!(std::fs::read(&outside).unwrap(), b"original");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publish_gives_files_0755_or_0644_and_leaves_link_targets_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        let parent = tempfile::tempdir().unwrap();
+        let outside = parent.path().join("outside");
+        std::fs::write(&outside, b"x").unwrap();
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let target = parent.path().join("out");
+        let staged = StagedTree::create(&target).unwrap();
+        // Only the owner's execute bit makes a file executable.
+        let cases = [
+            ("ro", 0o444, 0o644),
+            ("ro_exec", 0o555, 0o755),
+            ("private", 0o600, 0o644),
+            ("group_exec_only", 0o454, 0o644),
+        ];
+        for (name, before, _) in cases {
+            let file = staged.path().join(name);
+            std::fs::write(&file, b"x").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(before)).unwrap();
+        }
+        std::os::unix::fs::symlink(&outside, staged.path().join("link")).unwrap();
+
+        staged.publish().unwrap();
+
+        for (name, _, after) in cases {
+            assert_eq!(mode(&target.join(name)), after, "{name}");
+        }
+        assert_eq!(mode(&outside), 0o400);
     }
 
     #[cfg(unix)]

@@ -1,0 +1,178 @@
+---
+title: "Read-only package problems"
+description: "Fix a permission denied error in a package, make a package writable, copy files out or remove an OCX home."
+---
+{/* doc_type: troubleshooting */}
+
+import Tabs from '@ocx-sh/theme/components/Tabs.astro'
+
+import TabItem from '@ocx-sh/theme/components/TabItem.astro'
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+{/* doc-example: no-run, the commands change an OCX home or need registry access, and a docs test has neither */}
+
+Use this page when a tool cannot write into its own installed package, or when you cannot remove or copy package files.
+
+OCX removes every write permission below the `content/` directory of an installed package. This stops accidental writes by honest tools. It is not a security boundary, because the owner of a file can give the permission back.
+
+On Windows only files are protected, by the read-only attribute. A tool can still add new files to a package there.
+
+## Error: permission denied inside a package {#permission-denied}
+
+This issue occurs when a tool writes into the directory it was installed in. Self-updaters, plugin managers and global installs such as `npm install -g` do this.
+
+The write fails with `permission denied`, or `EACCES` in [Node.js][nodejs] tools. Some tools do not fail. [pip][pip], for example, installs into `~/.local` instead, and that directory outlives a CI job on a persistent runner.
+
+A package shares files with other packages, and a shared file has one mode. A write is therefore refused in every package that links a protected file.
+
+Choose one of these:
+
+- **Keep the data elsewhere.** Point the tool's cache, plugin or install directory to a path outside the package.
+- **[Make this package writable](#make-a-package-writable).** Use this when the tool only works if it can change itself.
+- **[Turn protection off](#turn-it-off).** Use this when no package on the machine should be protected.
+
+:::caution[Root still writes]
+A process that runs as root ignores file permissions, so protection does not stop it. A runner that runs jobs as root needs a read-only mount.
+:::
+
+## Error: a tool has to write into its package {#make-a-package-writable}
+
+This issue occurs when a tool only works if it can change its own files. Make that one package writable.
+
+List the package name under `writable` in the [`[packages]` section][config-packages] of `config.toml`:
+
+```toml title="config.toml"
+[packages]
+writable = ["ghcr.io/acme/flutter"]
+```
+
+An entry is a name without tag, digest or pattern. A name without a registry takes the default registry. A bad entry makes commands that install exit 78 and name the entry.
+
+The lists of all `config.toml` files are added together. The section belongs in `config.toml`. A project `ocx.toml` refuses it with exit code 78.
+
+A listed package is installed as a private copy, with normal file modes. It costs its full unpacked size on disk. Its dependencies stay read-only unless you list them too.
+
+**Install it again.** The list applies at the next install, and installed packages do not change. A pull that names the package prints a warning with the commands to run.
+
+For a package you installed by name:
+
+<ShellSession>
+
+```sh
+ocx package uninstall --purge ghcr.io/acme/flutter:3 && ocx package install ghcr.io/acme/flutter:3
+```
+
+</ShellSession>
+
+For a selected package, the one `current` points to, remove the selection too and set it again:
+
+<ShellSession>
+
+```sh
+ocx package uninstall --deselect --purge ghcr.io/acme/flutter:3 && ocx package install --select ghcr.io/acme/flutter:3
+```
+
+</ShellSession>
+
+A package that another tag holds, or that another package depends on, stays in place until that tag or package is removed too.
+
+For a package that a project pins:
+
+<ShellSession>
+
+```sh
+ocx clean --force && ocx pull
+```
+
+</ShellSession>
+
+[`ocx clean --force`][cmd-clean] removes every package that no install link holds. Other projects download theirs again at their next use.
+
+:::note[One content, one mode]
+Two names that resolve to the same digest share one installed copy. The first install decides whether that copy is writable.
+:::
+
+<span id="turn-it-off"></span>
+
+**Turn protection off.** When protection gets in the way of the whole machine, set `read_only = false`. OCX then installs every package with unchanged file modes:
+
+```toml title="config.toml"
+[packages]
+read_only = false
+```
+
+Files are then hard links into the object store, and `writable` has no effect. One write can change every package that shares the file.
+
+Packages that are already read-only stay so. [Install them again](#make-a-package-writable) to change them.
+
+Use this setting for an OCX home that several users share. With protection, one user cannot remove a package that another user installed. The setting alone is not enough: the users also need a common group and a [umask][umask] of `002`, so the group can write.
+
+## Error: a copy of package files is read-only {#copy-files-out}
+
+This issue occurs when you copy files out of a package and cannot edit or delete the copy. `cp -r` keeps the read-only file modes.
+
+Give the write permission back on the copy, never on the files inside the OCX home:
+
+<ShellSession>
+
+```sh
+cp -r ~/.ocx/symlinks/ocx.sh/nodejs/node/candidates/24/content ./node
+chmod -R u+w ./node
+```
+
+</ShellSession>
+
+To get a directory of packages to ship or edit, [vendor them][guide-vendor] instead. The vendored files have normal modes.
+
+## Error: rm cannot remove an OCX home {#remove-a-home}
+
+This issue occurs when `rm -rf` on an OCX home fails, because a read-only directory does not let you delete its entries.
+
+To remove single packages, use [`ocx package uninstall --purge`][cmd-uninstall] or [`ocx clean`][cmd-clean], which work on read-only packages. To delete the whole home:
+
+<Tabs syncKey="shell">
+
+<TabItem label={"Shell"} icon="shell">
+
+<ShellSession>
+
+```sh
+home="${OCX_HOME:-$HOME/.ocx}"
+find "$home" -type d -exec chmod u+w {} + && rm -rf "$home"
+```
+
+</ShellSession>
+
+</TabItem>
+
+<TabItem label={"PowerShell"} icon="powershell">
+
+<ShellSession>
+
+```powershell
+Remove-Item -Recurse -Force $(if ($env:OCX_HOME) { $env:OCX_HOME } else { "$env:USERPROFILE\.ocx" })
+```
+
+</ShellSession>
+
+</TabItem>
+
+</Tabs>
+
+The shell command changes directory permissions inside the home only, and it follows no link. If the home is itself a link, only the link is removed.
+
+{/* doc-example: end no-run */}
+
+{/* external */}
+[nodejs]: https://nodejs.org/
+[pip]: https://pip.pypa.io/
+[umask]: https://man7.org/linux/man-pages/man2/umask.2.html
+
+{/* commands */}
+[cmd-clean]: ../reference/command-line/commands.md#clean
+[cmd-uninstall]: ../reference/command-line/package-consuming.md#package-uninstall
+
+{/* internal */}
+[config-packages]: ../reference/configuration.md#keys-packages
+[guide-vendor]: ../guides/vendor.mdx

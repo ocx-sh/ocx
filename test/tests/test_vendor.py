@@ -1056,6 +1056,32 @@ def test_setuid_bit_is_cleared_and_modes_and_mtimes_are_normalised(
     assert {int(d.stat().st_mtime) for d in dirs if d != out} == {FIXED_MTIME}
 
 
+@posix_only
+def test_read_only_layer_files_are_vendored_writable(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    pkg = both_links_package(ocx, unique_repo, tmp_path / "pkg")
+    ocx.plain("package", "pull", *HOST, pkg.fq)
+    modes = {"tool": 0o555, "data.txt": 0o444}
+    stored = {
+        p: mode for name, mode in modes.items() for p in ocx.ocx_home.rglob(name)
+    }
+    assert {p.name for p in stored} == set(modes), "the fixture was not installed"
+    for path, mode in stored.items():
+        path.chmod(mode)
+    out = tmp_path / "out"
+
+    _vendor(ocx, _project(ocx, tmp_path / "proj", {"tool": pkg}), out, *HOST)
+
+    content = out / _vendor_package(_manifest(out), unique_repo)["content_dir"]
+    for name in ("bin/tool", "bin/tool-hard"):
+        assert stat.S_IMODE((content / name).stat().st_mode) == 0o755, name
+    assert stat.S_IMODE((content / "lib/real/data.txt").stat().st_mode) == 0o644
+    # The store keeps its own modes: nothing in the output is a link into it.
+    for path, mode in stored.items():
+        assert stat.S_IMODE(path.stat().st_mode) == mode, path
+
+
 # ---------------------------------------------------------------------------
 # Link modes
 # ---------------------------------------------------------------------------

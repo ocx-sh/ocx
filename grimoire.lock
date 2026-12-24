@@ -3,7 +3,7 @@ lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2026-12-23T17:30:22Z"
+generated_at = "2026-12-23T22:13:54Z"
 
 [[skill]]
 name = "assess"
@@ -459,7 +459,7 @@ id = "./ux-quality-reference:0"
 [[rule]]
 name = "arch-principles"
 path = "./agentic/rules/arch-principles.md"
-hash = "sha256:393faaa95db53fc43e4f5c6180eeae9f99f8a5df5b86e45386740d34d7b160d3"
+hash = "sha256:4c42b7b3616a3f93d84a0106d8d7afa817571f72f9424f1f458cc8f34ab4db61"
 
 [[rule]]
 name = "bazel-quality"
@@ -542,7 +542,7 @@ id = "./powershell-quality-reference:0"
 [[rule]]
 name = "product-context"
 path = "./agentic/rules/product-context.md"
-hash = "sha256:e2cbd33eca98667ca793f7089b859ba5386b71c0dbbe41fe16ab21c2275d4b44"
+hash = "sha256:c2692fe5a4f19ee82b7235ff5194ed08b7b531c86aeb909449fb4b46e880a293"
 
 [[rule]]
 name = "product-tech-strategy"
@@ -662,7 +662,7 @@ hash = "sha256:d533f9b531df0914545dc4d0a6b151838e70e7ec96af185e10a1d18d966f9ac6"
 [[rule]]
 name = "subsystem-cli"
 path = "./agentic/rules/subsystem-cli.md"
-hash = "sha256:75ab273107cf210eb93ce0d8acd0c7e1f9a6b6a81f523a034c50c625edcb335a"
+hash = "sha256:012e9aa80afe1ef700fd68ca9c8632864427583c6779226259194bf532c121c2"
 
 [[rule]]
 name = "subsystem-cli-api"
@@ -672,7 +672,7 @@ hash = "sha256:748be686a4d7ca4396d11231980694233e9617a692febb44557eabc8e7e9c72a"
 [[rule]]
 name = "subsystem-cli-commands"
 path = "./agentic/rules/subsystem-cli-commands.md"
-hash = "sha256:d6f2778160c0572485a7382b00caff30f1fac22ed9ea8a55f471b8e2716b52d2"
+hash = "sha256:2df1d29cf9c789e6debc6f459946fea25e1a6eaad70b430ee376a9141f225ab5"
 
 [[rule]]
 name = "subsystem-deps"
@@ -682,7 +682,7 @@ hash = "sha256:299262c07cde6e4df30e0b056c137607bc2dfa55dc28d156ab628b4d4bbe8ab9"
 [[rule]]
 name = "subsystem-file-structure"
 path = "./agentic/rules/subsystem-file-structure.md"
-hash = "sha256:d68d664c08b2cad65fb35f42471723e39f32111ce4352f0e97d7897ccca75582"
+hash = "sha256:8a4e641009f9beee890fcc0f8dcec163e51fbbb758789b814850b95161165348"
 
 [[rule]]
 name = "subsystem-interface-contract"
@@ -702,7 +702,7 @@ hash = "sha256:838c0fa39cbba70d0655d848655dc3fcee735215e442e7aa1ee6141cac2a8149"
 [[rule]]
 name = "subsystem-oci"
 path = "./agentic/rules/subsystem-oci.md"
-hash = "sha256:9f8ed018ccd0fbe3711df5bf368305e3111ea6dff58b33f82a1fc61888ef5b1d"
+hash = "sha256:5dc7c292fe7fa0fb3335900662df2edb0ec6ded0f290b4ee793450df1cc6e284"
 
 [[rule]]
 name = "subsystem-package"
@@ -727,7 +727,7 @@ hash = "sha256:104094f774683837a9c4f8414ed9b4423b420c58bfa71ce7a4d1f6a086e77c69"
 [[rule]]
 name = "subsystem-tests"
 path = "./agentic/rules/subsystem-tests.md"
-hash = "sha256:4424b4b6178840a293883dee1f4502e9403b1423f88e08099a8bd6b543456e86"
+hash = "sha256:487de2d5596e4bbde1062d6ec85d785a1a50f13141bc28a72a89ed136627801a"
 
 [[rule]]
 name = "subsystem-website"

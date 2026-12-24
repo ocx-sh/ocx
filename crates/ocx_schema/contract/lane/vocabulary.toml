@@ -601,13 +601,7 @@ command = "package import"
 operands = ["PATH", "PACKAGES"]
 category = "subject_placement"
 
-# The two flags whose variable is not the flag name uppercased (pin P4, SEAM-01).
-[[env_exception]]
-tool = "ocx"
-env = "OCX_BLOB_CACHE_DIR"
-flag = "--blob-cache-dir"
-reason = "released variable name; the config key is blobs.cache_dir, so the derived name would differ (pin P4)"
-
+# The flag whose variable is not the flag name uppercased (pin P4, SEAM-01).
 [[env_exception]]
 tool = "ocx"
 env = "OCX_BLOB_DIR"

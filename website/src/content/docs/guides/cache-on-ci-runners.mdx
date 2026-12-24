@@ -1,0 +1,157 @@
+---
+title: "Cache packages on CI runners"
+description: "Keep downloads between CI jobs in one cache directory, for persistent, ephemeral, shared and offline runners."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: integration */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+{/* doc-example: no-run, the commands need a CI runner and registry access, and a docs test has neither */}
+
+Stop a CI job from downloading the same packages again, without carrying a whole OCX home from job to job.
+
+A job needs two directories. The [OCX home][env-ocx-home] holds installed packages, links and state. The cache directory holds only what was downloaded from a registry: manifests, configs and layer archives.
+
+Keep the cache between jobs and give each job a new home. Every byte read from the cache is checked against its digest. A home carries installed files, and their permissions, into the next job.
+
+## Choose the cache directory \{#cache-directory\}
+
+Set the directory in one of three ways. The first one set wins:
+
+1. The [`--cache-dir`][arg-cache-dir] flag.
+2. The [`OCX_CACHE_DIR`][env-cache-dir] variable.
+3. The [`[cache] dir`][cfg-cache-dir] key in a `config.toml` of the machine:
+
+```toml title="config.toml"
+[cache]
+dir = "/var/cache/ocx"
+```
+
+Without one of these there is no cache. The section belongs in `config.toml`. A project `ocx.toml` refuses it with exit code 78. Put the cache outside the OCX home.
+
+:::note[Old entries stay]
+Nothing removes old cache entries yet, so the directory grows. You can delete it at any time. The next job downloads what it needs again.
+:::
+
+## Persistent runners \{#persistent-runners\}
+
+A runner that keeps its disk can hold the cache on it. Give each job a new home in the job's temporary directory, and point every job at one cache:
+
+<ShellSession>
+
+```sh
+export OCX_HOME="$RUNNER_TEMP/ocx" OCX_CACHE_DIR=/var/cache/ocx
+ocx pull
+```
+
+</ShellSession>
+
+`RUNNER_TEMP` is the job's temporary directory on [GitHub Actions][github-actions]. Use the one your CI system provides.
+
+The first job downloads. A later job that pulls the same locked digests reads them from the cache and asks the registry for none of them.
+
+The home needs cleanup. OCX makes package directories read-only, so a plain `rm -rf` of the home fails, including the runner's own cleanup. Choose one:
+
+- Set [`read_only = false`][ts-turn-off] in the `config.toml` of the machine. No later job uses this home, so protection buys little.
+- Keep the default and [remove the home][ts-remove-a-home] in the last step of the job.
+
+:::caution[A home inside a checkout]
+Never put `OCX_HOME` below the checkout of a runner that keeps it. `git clean` cannot delete read-only package directories, so the next job fails.
+:::
+
+Do not unpack an archive over an existing home, for example with a CI cache step. The unpacking cannot replace files in read-only directories. Cache the cache directory instead.
+
+## Ephemeral runners \{#ephemeral-runners\}
+
+A runner that starts empty has no disk to keep the cache on. Restore the cache directory with your CI system's cache, pull, then save it:
+
+<ShellSession>
+
+```sh
+export OCX_CACHE_DIR="$PWD/.ocx-cache"
+ocx pull
+```
+
+</ShellSession>
+
+Restore `.ocx-cache` before these lines and save it after them. Key the entry on `ocx.lock`, so it changes when the toolchain does.
+
+The cache receives only what a command downloads. A package already in the home adds nothing, so start from an empty home.
+
+A restore that falls back to a previous key brings old entries along. Delete the directory, or change the key, to start small again.
+
+[Use OCX in GitHub Actions][p-github-cache] and [Use OCX in GitLab CI][p-gitlab-cache] show the full job files.
+
+## Share one directory \{#shared-directory\}
+
+Several jobs may use one cache at the same time. No setup is needed, because every writer of a digest writes the same bytes.
+
+A problem with the cache never fails a pull. A damaged, oversized or unreadable entry is one warning, and OCX downloads it again. A cache directory that cannot be used is one warning too.
+
+Cache files get their permissions from the [umask][umask] of the process that wrote them. Jobs that run as different users need a umask and a group that let them read and write. This setup is not tested.
+
+Network file systems are not tested either.
+
+## Jobs of different trust \{#jobs-of-different-trust\}
+
+A job that can write the cache cannot change what another job installs. OCX checks every blob against its digest on every read. It does not read the list of a package's signatures and SBOMs from the cache.
+
+A shared cache still crosses a trust boundary in other ways:
+
+- Every job that can read the cache can read the blobs of private packages.
+- A job that can write it can remove entries or fill the disk.
+
+Do not share a cache between jobs that may not see the same private content.
+
+Share the cache, never the home. The home holds the installed files that run, and OCX does not check them again after the install. A job that can write a home can replace a tool, and the next job runs the replaced file. A restored archive of a home, or of its `layers/` or `packages/` directory, carries the same risk.
+
+Jobs that do not trust each other should not share a writable cache. A job can block entries or, with the right to rename in it, redirect a write.
+
+A job that runs as root ignores file permissions, so read-only packages do not stop it from writing into them. Such a runner needs a read-only mount.
+
+## Offline jobs \{#offline-jobs\}
+
+A warm cache can serve a job with no registry access. The project lock pins digests, so no tag has to be resolved:
+
+<ShellSession>
+
+```sh
+export OCX_CACHE_DIR=/var/cache/ocx
+ocx --offline pull
+```
+
+</ShellSession>
+
+The cache holds no tags. A command that names a tag also needs a local index, so see [Work offline][guide-offline].
+
+The cache does not list the signatures and SBOMs of a package. `ocx --offline package export` therefore fails with exit code 81 when no other source holds the complete list. Run it online, or pass `--no-referrers`.
+
+## Remove a home \{#remove-a-home\}
+
+A job that leaves its home behind has to delete read-only directories. [Remove an OCX home][ts-remove-a-home] gives the command for each shell.
+
+The cache directory needs no special step. Delete it like any other directory.
+
+{/* doc-example: end no-run */}
+
+{/* external */}
+[github-actions]: https://docs.github.com/en/actions
+[umask]: https://man7.org/linux/man-pages/man2/umask.2.html
+
+{/* arguments */}
+[arg-cache-dir]: ../reference/command-line/index.md#arg-cache-dir
+
+{/* environment */}
+[env-ocx-home]: ../reference/environment.md#ocx-home
+[env-cache-dir]: ../reference/environment.md#ocx-cache-dir
+
+{/* reference */}
+[cfg-cache-dir]: ../reference/configuration.md#keys-cache-dir
+
+{/* pages */}
+[p-github-cache]: ../integration/github-actions.mdx#ci-github-actions-cache
+[p-gitlab-cache]: ../integration/gitlab-ci.md#ci-gitlab-cache
+[guide-offline]: ./work-offline.mdx
+[ts-turn-off]: ../troubleshooting/read-only-packages.mdx#turn-it-off
+[ts-remove-a-home]: ../troubleshooting/read-only-packages.mdx#remove-a-home

@@ -9,7 +9,7 @@
 /// reference headings write `<name>`.
 pub static CONFIG_KEYS: &[(&str, &str, &[&str])] = &[
     ("--blob-dir", "blobs.dirs", &[]),
-    ("--blob-cache-dir", "blobs.cache_dir", &[]),
+    ("--cache-dir", "cache.dir", &[]),
     ("--records-dir", "records.dir", &[]),
     ("--records-name", "records.name", &[]),
     ("--hook", "shell.hook", &[]),

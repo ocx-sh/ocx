@@ -2210,6 +2210,7 @@ impl PackageManager {
             std::fs::create_dir_all(dir)?;
             // A directory squatting on the form's name would fail the rename for ever.
             if path.is_dir() {
+                // not a package tree: the parsed rule-set directory holds only encoded forms
                 std::fs::remove_dir_all(&path)?;
             }
             ocx_util::fs::write_private_file_atomic(&path, &form)?;
@@ -2229,6 +2230,7 @@ impl PackageManager {
                 if !live.contains(&name) {
                     // Another process may have removed it already.
                     let _ = if entry.path().is_dir() {
+                        // not a package tree: the parsed rule-set directory holds only encoded forms
                         std::fs::remove_dir_all(entry.path())
                     } else {
                         std::fs::remove_file(entry.path())

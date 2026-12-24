@@ -134,7 +134,7 @@ pub struct ContextOptions {
     /// Writable, unlike `--blob-dir`. Without a value from the flag, the variable or the config,
     /// fetched blobs are not kept.
     #[arg(long, value_name = "PATH")]
-    pub blob_cache_dir: Option<std::path::PathBuf>,
+    pub cache_dir: Option<std::path::PathBuf>,
 
     /// The log level to use.
     ///
@@ -228,7 +228,7 @@ impl ContextOptions {
             frozen: typed.frozen,
             index: self.index.clone(),
             blob_dir: (!self.blob_dir.is_empty()).then(|| self.blob_dir.clone()),
-            blob_cache_dir: self.blob_cache_dir.clone(),
+            cache_dir: self.cache_dir.clone(),
         }
     }
 

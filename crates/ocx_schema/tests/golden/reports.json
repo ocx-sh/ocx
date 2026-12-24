@@ -7267,8 +7267,8 @@
           },
           "description": "The blob directories the parent named, in order: `OCX_BLOB_DIR` and/or `--blob-dir`. Omitted when none."
         },
-        "blob_cache_dir": {
-          "description": "`OCX_BLOB_CACHE_DIR`.",
+        "cache_dir": {
+          "description": "`OCX_CACHE_DIR`.",
           "$ref": "#/$defs/AbsolutePath"
         }
       },

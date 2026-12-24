@@ -19,7 +19,7 @@ pub const COMPLETE_FILE: &str = ".complete";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReferrerMarkers {
     pub digests: Vec<Digest>,
-    /// True when any root holds `referrers/.complete`.
+    /// True when the root holds `referrers/.complete`.
     pub complete: bool,
 }
 

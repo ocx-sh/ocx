@@ -37,25 +37,37 @@ build:
 
 The environment stops at the end of the job. A later job repeats the install and the `eval`, and the cache below keeps that cheap.
 
-### Cache the object store {#ci-gitlab-cache}
+### Cache downloads {#ci-gitlab-cache}
 
-A job that downloads every package on each run is slow and depends on the registry. Point `OCX_HOME` inside the project directory, because GitLab caches only paths under it. Key the cache on `ocx.lock`, so the cache changes exactly when the toolchain does.
+A job that downloads every package on each run is slow and depends on the registry. GitLab caches only paths inside the project directory. Put the [cache directory][guide-cache] there, and keep `OCX_HOME` outside it. Key the cache on `ocx.lock`, so it changes when the toolchain does.
 
 ```yaml title=".gitlab-ci.yml"
 variables:
-  OCX_HOME: $CI_PROJECT_DIR/.ocx-home
+  OCX_HOME: /tmp/ocx-$CI_JOB_ID
+  OCX_CACHE_DIR: $CI_PROJECT_DIR/.ocx-cache
 
 cache:
   key:
     files:
       - ocx.lock
   paths:
-    - .ocx-home/blobs
-    - .ocx-home/layers
-    - .ocx-home/index
+    - .ocx-cache
+
+build:
+  image: ubuntu:24.04
+  script:
+    - curl -fsSL https://setup.ocx.sh/sh | sh
+    - export PATH="$OCX_HOME/symlinks/ocx.sh/ocx/cli/current/content/bin:$PATH"
+    - ocx pull
+    - eval "$(ocx env --shell=sh)"
+    - node --version
 ```
 
-[`OCX_HOME`][env-ocx-home] is the data root, so the installer and every later `ocx` command use the same directory. Add `$OCX_HOME/symlinks/ocx.sh/ocx/cli/current/content/bin` to `PATH` instead of the `$HOME` path shown above.
+[`OCX_HOME`][env-ocx-home] is the data root, so the installer and every later `ocx` command use the same directory. [`OCX_CACHE_DIR`][env-cache-dir] keeps the downloaded manifests and layer archives.
+
+Do not put the home inside the project directory. OCX makes package directories read-only. On a runner that keeps its checkout, `git clean` then fails and the next job stops.
+
+A runner that keeps `/tmp` collects one home per job. [Remove the home][ts-remove-a-home] in `after_script`. A container job loses it with the container.
 
 ## Step runner jobs {#ci-gitlab}
 
@@ -155,12 +167,15 @@ Bare `--ci` without `=gitlab` also works inside [GitLab CI/CD][gitlab-ci-docs], 
 [cmd-pull]: ../reference/command-line/commands.md#pull
 
 <!-- environment -->
+[env-cache-dir]: ../reference/environment.md#ocx-cache-dir
 [env-ocx-home]: ../reference/environment.md#ocx-home
 
 <!-- reference -->
 [reference-env-list]: ../reference/metadata/env.md#env-list
 
 <!-- pages -->
+[guide-cache]: ../guides/cache-on-ci-runners.mdx
+[ts-remove-a-home]: ../troubleshooting/read-only-packages.mdx#remove-a-home
 [p-unattended-ci]: ./unattended-ci.mdx
 [p-registry-auth-recipes]: ./registry-auth-recipes.mdx
 [p-github-actions]: ./github-actions.mdx

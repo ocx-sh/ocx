@@ -10,7 +10,7 @@ use ocx_package::{install_info::InstallInfo, metadata};
 use ocx_store::file_structure;
 
 use super::super::PackageManager;
-use super::pull::{SetupGroups, setup_owned};
+use super::pull::{SetupGroups, placement_of, setup_owned};
 use super::resolve::{ChainBlob, ChainRole, NoTransport, ResolvedChain};
 
 /// Coalesces concurrent same-digest blob writes within one [`PackageManager::pull_local`] call.
@@ -79,6 +79,8 @@ impl PackageManager {
         layers: &[ocx_oci::layer_ref::LayerRef],
         dest_override: Option<&std::path::Path>,
     ) -> Result<InstallInfo, PackageErrorKind> {
+        // Before a digest layer is downloaded.
+        placement_of(self, identifier)?;
         let fs = self.file_structure();
         let registry = identifier.registry().to_string();
 
@@ -894,6 +896,7 @@ mod tests {
             "all digest layers in synthesized manifest must have size = {expected_size} (from head_blob); \
              got sizes: {manifest_has_nonzero_size:?}"
         );
+        ocx_util::fs::protected_tree::grant_dirs(dir.path()).unwrap();
     }
 
     /// Recursively walk `dir` and collect all layer sizes from every OCI
@@ -1273,6 +1276,7 @@ mod tests {
                 .unwrap(),
             "the layer is stored under the logical registry"
         );
+        ocx_util::fs::protected_tree::grant_dirs(dir.path()).unwrap();
     }
 
     /// Layer content cached, blob data absent, online: the size comes from a

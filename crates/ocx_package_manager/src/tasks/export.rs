@@ -14,7 +14,9 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use ocx_index::export::TagRow;
 use ocx_oci::blob_lookup::export_marker::{self, ExportMarker, ExportMarkerError};
-use ocx_oci::blob_lookup::{BlobLookup, BlobWriter, LookupError, MAX_REFERRERS_PER_SUBJECT, WriteOutcome, markers};
+use ocx_oci::blob_lookup::{
+    BlobLookup, BlobWriter, LookupError, LookupOrigin, MAX_REFERRERS_PER_SUBJECT, WriteOutcome, markers,
+};
 use ocx_oci::client::error::{ClientError, TraversalLimit};
 use ocx_oci::copy::MAX_CONCURRENT_BLOB_TRANSFERS;
 use ocx_oci::{Digest, OciIdentifier, PackageRef, PinnedOciIdentifier, PinnedPackageRef, Platform};
@@ -272,9 +274,9 @@ impl Run {
 
     /// A writer for `digest` under `DIR/blobs`. `root_for` hashes a destination that already holds the digest, so it
     /// runs on the blocking pool: an async worker must not stall on a large layer.
-    async fn writer_for(&self, registry: &str, digest: &Digest) -> Result<BlobWriter> {
+    async fn writer_for(&self, registry: &str, digest: &Digest, size: Option<u64>) -> Result<BlobWriter> {
         let (root, registry, digest) = (self.out_blobs.clone(), registry.to_owned(), digest.clone());
-        tokio::task::spawn_blocking(move || BlobWriter::root_for(&root, &registry, &digest))
+        tokio::task::spawn_blocking(move || BlobWriter::root_for(&root, &registry, &digest, size))
             .await
             .map_err(|join| crate::error::join_error(self.root(), join))?
             .map_err(|error| self.lookup_error(error))
@@ -413,6 +415,7 @@ impl Run {
             manager,
             registry,
             digest,
+            None,
             Ok(Fetch::Manifest {
                 identifier: location.clone_with_digest(digest.clone()),
             }),
@@ -435,6 +438,7 @@ impl Run {
                 manager,
                 registry,
                 &blob_digest,
+                u64::try_from(blob.size).ok(),
                 Ok(Fetch::Blob {
                     identifier: location.pinned_at(blob_digest.clone()),
                     descriptor: blob.clone(),
@@ -506,6 +510,7 @@ impl Run {
                 manager,
                 registry,
                 &blob.identifier.digest(),
+                None,
                 Err(missing_blob(manager, blob.identifier.as_identifier())),
                 missing_blob(manager, blob.identifier.as_identifier()),
             )
@@ -523,8 +528,16 @@ impl Run {
                 }),
                 Err(no_transport) => Err(no_transport.missing_layer(&resolved.pinned, &digest)),
             };
-            self.copy_blob(manager, registry, &digest, fetch, missing_blob(manager, package_ref))
-                .await
+            let size = u64::try_from(layer.size).ok();
+            self.copy_blob(
+                manager,
+                registry,
+                &digest,
+                size,
+                fetch,
+                missing_blob(manager, package_ref),
+            )
+            .await
         });
         let results: Vec<Result<WriteOutcome>> = futures::stream::iter(transfers)
             .buffer_unordered(MAX_CONCURRENT_BLOB_TRANSFERS)
@@ -621,7 +634,7 @@ impl Run {
                         }
                     }
                 }
-                Err(error) if !digests.is_empty() || complete => {
+                Err(error) if complete || !digests.is_empty() => {
                     log::warn!("referrers of {subject} not listed ({error}); using the ones found locally");
                     complete = false;
                 }
@@ -653,13 +666,14 @@ impl Run {
                 }),
                 None => Err(missing_blob(manager, &named)),
             };
-            self.copy_blob(manager, registry, &referrer, fetch, missing_blob(manager, &named))
+            self.copy_blob(manager, registry, &referrer, None, fetch, missing_blob(manager, &named))
                 .await?;
             let bytes = self
                 .read_local(registry, &referrer)
                 .await?
                 .ok_or_else(|| missing_blob(manager, &named))?;
-            match serde_json::from_slice::<ocx_oci::Manifest>(&bytes).map_err(Error::SerializationFailure)? {
+            let manifest = serde_json::from_slice::<ocx_oci::Manifest>(&bytes).map_err(Error::SerializationFailure)?;
+            match manifest {
                 ocx_oci::Manifest::Image(image) => {
                     for descriptor in std::iter::once(&image.config).chain(image.layers.iter()) {
                         let digest = Digest::try_from(descriptor.digest.as_str())?;
@@ -670,7 +684,8 @@ impl Run {
                             }),
                             None => Err(missing_blob(manager, &named)),
                         };
-                        self.copy_blob(manager, registry, &digest, fetch, missing_blob(manager, &named))
+                        let size = u64::try_from(descriptor.size).ok();
+                        self.copy_blob(manager, registry, &digest, size, fetch, missing_blob(manager, &named))
                             .await?;
                     }
                 }
@@ -715,12 +730,14 @@ impl Run {
     }
 
     /// Puts one blob into `DIR/blobs`: the export itself, the home and the configured directories in order,
-    /// then `fetch`. `missing` is the verdict when nothing local holds it and there is nothing to fetch from.
+    /// then `fetch`. `size` is the descriptor's, `None` for a manifest. `missing` is the verdict when nothing local
+    /// holds it and there is nothing to fetch from.
     async fn copy_blob(
         &self,
         manager: &PackageManager,
         registry: &str,
         digest: &Digest,
+        size: Option<u64>,
         fetch: std::result::Result<Fetch, Error>,
         missing: Error,
     ) -> Result<WriteOutcome> {
@@ -728,12 +745,21 @@ impl Run {
         let mut walk = self.lookup.walk(registry, digest);
         while let Some(stream) = walk.next_source().await.map_err(|error| self.lookup_error(error))? {
             let origin = stream.origin;
-            let size = stream.size;
-            let writer = self.writer_for(registry, digest).await?;
-            match copy_stream(stream.reader, writer).await {
-                Ok(outcome) => return Ok(self.count(outcome, size)),
-                Err(LookupError::DigestMismatch { .. }) => walk.reject(origin).await,
-                Err(error) => return Err(self.lookup_error(error)),
+            let length = stream.size;
+            let writer = self.writer_for(registry, digest, size).await?;
+            match copy_stream(stream.reader, writer, size.unwrap_or(MAX_MANIFEST_BYTES)).await {
+                Ok(outcome) => return Ok(self.count(outcome, length)),
+                Err(CopyError::Store(LookupError::DigestMismatch { .. })) => walk.reject(origin).await,
+                Err(CopyError::Store(error)) => return Err(self.lookup_error(error)),
+                Err(CopyError::Source(source)) => match self.lookup.cache().filter(|_| origin == LookupOrigin::Cache) {
+                    Some(cache) => cache.warn_entry(digest, &format_args!("skipping cached blob {digest}: {source}")),
+                    None => {
+                        return Err(self.lookup_error(LookupError::Io {
+                            path: self.out_blobs.clone(),
+                            source,
+                        }));
+                    }
+                },
             }
         }
         // A bad directory copy outranks "absent": the verdict is the corruption, not the missing source.
@@ -749,7 +775,7 @@ impl Run {
                 return Err(missing);
             }
         };
-        let writer = self.writer_for(registry, digest).await?;
+        let writer = self.writer_for(registry, digest, size).await?;
         let fetched = match fetch {
             Fetch::Blob { identifier, descriptor } => {
                 let size = u64::try_from(descriptor.size).unwrap_or(0);
@@ -837,33 +863,58 @@ impl Run {
     }
 }
 
-/// Streams a local `data` file into `writer`, which verifies the digest before publishing.
-async fn copy_stream(file: tokio::fs::File, writer: BlobWriter) -> std::result::Result<WriteOutcome, LookupError> {
+/// Why a local `data` file did not reach the export: only a source failure lets the next source answer.
+#[derive(Debug)]
+enum CopyError {
+    Source(std::io::Error),
+    Store(LookupError),
+}
+
+/// Streams a local `data` file of at most `limit` bytes into `writer`, which verifies the digest before publishing.
+async fn copy_stream(
+    file: tokio::fs::File,
+    writer: BlobWriter,
+    limit: u64,
+) -> std::result::Result<WriteOutcome, CopyError> {
     if writer.is_present() {
-        return writer.finish();
+        return writer.finish().map_err(CopyError::Store);
     }
     let file = file.into_std().await;
     let root = writer.root().to_path_buf();
     tokio::task::spawn_blocking(move || {
-        let (mut file, mut writer) = (file, writer);
-        let io = |source| LookupError::Io {
-            path: root.clone(),
-            source,
-        };
+        let (mut writer, root) = (writer, root);
+        // One byte past the limit, so an over-long source is seen and never fills the disk.
+        let mut file = file.take(limit.saturating_add(1));
         let mut buffer = vec![0u8; 64 * 1024];
+        let mut copied = 0u64;
         loop {
-            let read = file.read(&mut buffer).map_err(io)?;
+            let read = file.read(&mut buffer).map_err(CopyError::Source)?;
             if read == 0 {
                 break;
             }
-            writer.write(&buffer[..read]).map_err(io)?;
+            copied += read as u64;
+            if copied > limit {
+                return Err(CopyError::Store(LookupError::DigestMismatch {
+                    path: root,
+                    expected: writer.digest().to_string(),
+                    actual: format!("more than {limit} bytes"),
+                }));
+            }
+            writer.write(&buffer[..read]).map_err(|source| {
+                CopyError::Store(LookupError::Io {
+                    path: root.clone(),
+                    source,
+                })
+            })?;
         }
-        writer.finish()
+        writer.finish().map_err(CopyError::Store)
     })
     .await
-    .map_err(|join| LookupError::Io {
-        path: PathBuf::new(),
-        source: std::io::Error::other(join),
+    .map_err(|join| {
+        CopyError::Store(LookupError::Io {
+            path: PathBuf::new(),
+            source: std::io::Error::other(join),
+        })
     })?
 }
 
@@ -1492,16 +1543,122 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let bytes = b"layer bytes";
         let digest = Digest::Sha256(hex::encode(sha2::Sha256::digest(bytes)));
-        let mut writer = BlobWriter::root_for(dir.path(), REGISTRY, &digest).unwrap();
+        let mut writer = BlobWriter::root_for(dir.path(), REGISTRY, &digest, None).unwrap();
         writer.write(bytes).unwrap();
         writer.finish().unwrap();
         // A write-only handle fails on any read, so reaching the source at all turns this red.
         let source = tokio::fs::File::create(dir.path().join("probe")).await.unwrap();
 
-        let writer = BlobWriter::root_for(dir.path(), REGISTRY, &digest).unwrap();
-        let outcome = copy_stream(source, writer).await.unwrap();
+        let writer = BlobWriter::root_for(dir.path(), REGISTRY, &digest, None).unwrap();
+        let outcome = copy_stream(source, writer, 64).await.unwrap();
 
         assert_eq!(outcome, WriteOutcome::AlreadyPresent);
+    }
+
+    // NTFS allocates what `set_len` asks for, so the file is not sparse there and fills the disk.
+    #[cfg(not(target_os = "windows"))]
+    #[tokio::test]
+    async fn an_over_long_source_is_a_mismatch_and_is_not_copied_whole() {
+        let dir = TempDir::new().unwrap();
+        let digest = ocx_oci::Algorithm::Sha256.hash(b"layer bytes");
+        let source = dir.path().join("sparse");
+        std::fs::File::create(&source).unwrap().set_len(1 << 40).unwrap();
+        let source = tokio::fs::File::open(&source).await.unwrap();
+        let writer = BlobWriter::root_for(dir.path(), REGISTRY, &digest, Some(11)).unwrap();
+
+        let error = tokio::time::timeout(std::time::Duration::from_secs(20), copy_stream(source, writer, 11))
+            .await
+            .expect("the source is bounded")
+            .expect_err("over the limit");
+
+        let CopyError::Store(LookupError::DigestMismatch { actual, .. }) = error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(actual, "more than 11 bytes", "stopped at the limit, not hashed whole");
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_source_is_told_apart_from_a_failed_store() {
+        let dir = TempDir::new().unwrap();
+        let digest = ocx_oci::Algorithm::Sha256.hash(b"layer bytes");
+        // A write-only handle fails on the first read.
+        let source = tokio::fs::File::create(dir.path().join("probe")).await.unwrap();
+        let writer = BlobWriter::root_for(dir.path(), REGISTRY, &digest, None).unwrap();
+
+        let error = copy_stream(source, writer, 64).await.expect_err("unreadable");
+
+        assert!(matches!(error, CopyError::Source(_)), "{error:?}");
+    }
+
+    /// A cache writer lists a servable self-anchored referrer, a missing blob and a non-manifest blob under a
+    /// true subject: the export carries none of them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn referrers_planted_in_the_cache_are_not_exported() {
+        use ocx_oci::blob_lookup::{BlobCacheDir, BlobLookup, blob_dir_path};
+
+        let home = TempDir::new().unwrap();
+        let out = TempDir::new().unwrap();
+        let cache = TempDir::new().unwrap();
+        let manager = offline_manager(home.path());
+        let home_blobs = &manager.file_structure().blobs;
+        let (manifest, _) = rule_set_in(home_blobs, "example.com").await;
+        let (real, _) = signature_referrer_in(home_blobs, "example.com", &manifest).await;
+
+        let planted_store = ocx_store::file_structure::BlobStore::new(cache.path());
+        // Same shape as the real one, one byte longer, so its digest differs.
+        let bytes = format!(
+            r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"{}","config":{{"mediaType":"application/vnd.oci.empty.v1+json","digest":"{}","size":3}},"layers":[],"subject":{{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"{manifest}","size":1}}}}"#,
+            ocx_oci::referrer::media_types::COSIGN_SIG_ARTIFACT_TYPE,
+            ocx_oci::Algorithm::Sha256.hash(b"{ }"),
+        )
+        .into_bytes();
+        let anchored = ocx_oci::Algorithm::Sha256.hash(&bytes);
+        planted_store
+            .write_blob("example.com", &ocx_oci::Algorithm::Sha256.hash(b"{ }"), b"{ }")
+            .await
+            .unwrap();
+        planted_store
+            .write_blob("example.com", &anchored, &bytes)
+            .await
+            .unwrap();
+        let missing = ocx_oci::Algorithm::Sha256.hash(b"nothing serves this");
+        let junk = ocx_oci::Algorithm::Sha256.hash(b"not a manifest");
+        planted_store
+            .write_blob("example.com", &junk, b"not a manifest")
+            .await
+            .unwrap();
+        for name in [&anchored, &missing, &junk] {
+            ocx_oci::blob_lookup::markers::write_marker(cache.path(), "example.com", &manifest, name).unwrap();
+        }
+
+        let lookup = BlobLookup::new(Vec::new(), Some(BlobCacheDir::at(cache.path().to_path_buf())));
+        let manager = manager.with_blob_lookup(std::sync::Arc::new(lookup));
+        let mut export = request(out.path(), Vec::new());
+        export.referrers = true;
+        let run = Run::new(&manager, &export, ExportMarker::default()).unwrap();
+        run.export_rule_set(
+            &manager,
+            &SnapshotRuleSet {
+                source: RULE_SET_SOURCE.to_string(),
+                digest: manifest.clone(),
+            },
+        )
+        .await
+        .expect("planted names never fail an export");
+
+        let blobs = out.path().join("blobs");
+        assert!(
+            blob_dir_path(&blobs, "example.com", &real).exists(),
+            "the real one travels"
+        );
+        let listed = ocx_oci::blob_lookup::markers::read_markers(&blobs, "example.com", &manifest, 4096).unwrap();
+        assert_eq!(listed.digests, vec![real], "no planted marker");
+        for planted in [&anchored, &missing, &junk] {
+            assert!(
+                !blob_dir_path(&blobs, "example.com", planted).exists(),
+                "{planted} must not travel"
+            );
+        }
     }
 
     // ── Version 3 rule sets (§ 7.12.6) ────────────────────────────────────────

@@ -12,6 +12,8 @@
 )]
 mod child_process;
 
+pub use child_process::TerminationSignals;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 

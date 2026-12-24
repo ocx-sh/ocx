@@ -23,6 +23,7 @@ from src.helpers import (
     compose_up_service,
     registry_is_reachable,
     skip_without_docker,
+    walk_dirs_no_links,
 )
 from src.runner import OcxRunner, ocx_command
 
@@ -292,10 +293,22 @@ def ocx_binary() -> Path:
 
 
 @pytest.fixture()
-def ocx_home(tmp_path: Path) -> Path:
+def ocx_home(tmp_path: Path) -> Iterator[Path]:
     home = tmp_path / "ocx-home"
     home.mkdir()
-    return home
+    yield home
+    _grant_dir_writes(tmp_path)
+
+
+def _grant_dir_writes(root: Path) -> None:
+    """Gives directories below ``root`` their owner write bit back, entering no link.
+
+    A read-only package survives pytest's own cleanup, which ignores a failed removal.
+    """
+    for directory in walk_dirs_no_links(root):
+        mode = os.lstat(directory).st_mode
+        if not mode & stat.S_IWUSR:
+            os.chmod(directory, stat.S_IMODE(mode) | stat.S_IWUSR)
 
 
 @pytest.fixture()

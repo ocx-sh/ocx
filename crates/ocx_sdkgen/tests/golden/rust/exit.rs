@@ -408,7 +408,8 @@ impl ErrorDetail {
             | Self::UnknownGroupSection
             | Self::UnsupportedDeclarationHashVersion
             | Self::UnsupportedLockVersion
-            | Self::UpdateSectionInProject => Some(ExitCode::ConfigError),
+            | Self::UpdateSectionInProject
+            | Self::WritablePackageInvalid => Some(ExitCode::ConfigError),
             Self::ArchiveIo
             | Self::BlobDirIo
             | Self::CiExportWrite

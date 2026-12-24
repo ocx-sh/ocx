@@ -52,7 +52,7 @@ CLI thin on purpose: business logic lives in the library crates (`ocx_package_ma
 | `app.rs` | CLI parser root + `Cli` struct |
 | `command.rs` | `Command` enum dispatching to subcommands; `External(Vec<OsString>)` variant routes unknown names to plugin dispatch |
 | `app/context.rs` | `Context`: per-invocation state (`FileStructure`, indexes, `PackageManager`, `Api`, …) |
-| `app/context_options.rs` | `ContextOptions`: seven global flags (`--remote`, `--offline`, `--frozen`, `-q/--quiet`, `--color`, `--format`, `--json`: parse before or after the subcommand) and the root-only ones (`--config`, `--project`, `--global`, `--jobs`, `--index`, `--blob-dir`, `--blob-cache-dir`, `--log-level`) |
+| `app/context_options.rs` | `ContextOptions`: seven global flags (`--remote`, `--offline`, `--frozen`, `-q/--quiet`, `--color`, `--format`, `--json`: parse before or after the subcommand) and the root-only ones (`--config`, `--project`, `--global`, `--jobs`, `--index`, `--blob-dir`, `--cache-dir`, `--log-level`) |
 | `app/update_check.rs` | Self update check: notice, and the `apply` hook that installs after the command |
 | `app/background_check.rs` | The one gate in front of every background check that reaches the network |
 | `app/managed_config_check.rs` | `[managed]` refresh tick, behind the shared gate |

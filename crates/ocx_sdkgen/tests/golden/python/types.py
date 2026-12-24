@@ -6415,6 +6415,8 @@ class ErrorDetail(Enum):
     """A package version does not parse; fix the version string"""
     WALKED_DIGEST_MISMATCH = "walked_digest_mismatch"
     """A source answered a digest request with different content"""
+    WRITABLE_PACKAGE_INVALID = "writable_package_invalid"
+    """A [packages] writable entry is not a plain package name"""
     WRONG_LAYER_COUNT = "wrong_layer_count"
     """An artifact carries other than exactly one layer"""
     YANK_TAG_NOT_CURATED = "yank_tag_not_curated"
@@ -11009,8 +11011,8 @@ class PolicyReport:
     """`OCX_INSECURE_REGISTRIES`."""
     blob_dirs: Sequence[AbsolutePath] | None = None
     """The blob directories the parent named, in order: `OCX_BLOB_DIR` and/or `--blob-dir`. Omitted when none."""
-    blob_cache_dir: AbsolutePath | None = None
-    """`OCX_BLOB_CACHE_DIR`."""
+    cache_dir: AbsolutePath | None = None
+    """`OCX_CACHE_DIR`."""
 
     @classmethod
     def from_json(cls, value: JsonValue) -> "PolicyReport":
@@ -11059,8 +11061,8 @@ class PolicyReport:
             out["insecure_registries"] = _dump(self.insecure_registries)
         if self.blob_dirs is not None:
             out["blob_dirs"] = _dump(self.blob_dirs)
-        if self.blob_cache_dir is not None:
-            out["blob_cache_dir"] = _dump(self.blob_cache_dir)
+        if self.cache_dir is not None:
+            out["cache_dir"] = _dump(self.cache_dir)
         return out
 
 
@@ -11086,7 +11088,7 @@ def _decode_PolicyReport(value: JsonValue) -> PolicyReport:
         default_registry=get_optional(obj, "default_registry", expect_str),
         insecure_registries=get_optional(obj, "insecure_registries", expect_str),
         blob_dirs=get_optional(obj, "blob_dirs", lambda value: items(value, expect_str)),
-        blob_cache_dir=get_optional(obj, "blob_cache_dir", expect_str),
+        cache_dir=get_optional(obj, "cache_dir", expect_str),
     )
 
 

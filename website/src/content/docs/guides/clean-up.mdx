@@ -13,6 +13,8 @@ Use this page to remove a package you no longer need and to reclaim the disk spa
 
 Toolchain commands only drop references too. [`ocx remove`][cmd-remove], [`ocx update`][cmd-update] and the other commands that rewrite `ocx.lock` take the same `--purge` for the packages they unpin.
 
+Installed packages are read-only, and both commands remove them anyway. To delete a whole OCX home by hand, see [Remove an OCX home][ts-remove-home].
+
 ## Sweep the store \{#cleanup-sweep\}
 
 [`ocx clean`][cmd-clean] sweeps the whole store in one pass. It removes every package that has no live install symlink and no [forward-ref][in-depth-storage-gc] from a dependent package. Layers and blobs that become unreachable go with them.
@@ -77,3 +79,4 @@ Each swept stamp is reported as a `consent` entry, and `--dry-run` names the sta
 [in-depth-shell-integration-consent]: ../explanation/shell-integration.mdx#consent
 [in-depth-project-multi-project-retention]: ../explanation/project-toolchain.md#multi-project-retention
 [patches-user-guide]: ./patch-packages.mdx
+[ts-remove-home]: ../troubleshooting/read-only-packages.mdx#remove-a-home

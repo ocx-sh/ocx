@@ -592,7 +592,7 @@ Either a trailing `-- CMD [ARGS...]` or `--script PATH` runs in it, and exactly 
 
 The package itself needs no registry round-trip. With a `[patches]` tier configured, though, the command contacts the patch registry and composes the companions matching the identifier, as an install would.
 
-The temp directory is deleted on any exit unless `--keep` or `--output` is given.
+The temp directory is deleted on any exit unless `--keep` or `--output` is given. The one exception is a script that still runs 5 seconds after a stop signal: OCX then exits and leaves the directory behind, with the folders of the packages in it still read-only.
 
 A bare command name is looked up in the package's own directories before the host `PATH`, and the package's copy of a name is never skipped. If the package ships an executable of that name, it runs.
 

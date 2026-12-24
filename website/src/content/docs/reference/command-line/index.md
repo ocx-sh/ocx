@@ -5,15 +5,6 @@ title: "Command line"
 
 Options before the command name apply to every command, and those marked below also work after it. Each command group has its own page.
 
-## `--blob-cache-dir` {#arg-blob-cache-dir}
-
-Directory where blobs fetched from a registry are kept for later runs [env: OCX_BLOB_CACHE_DIR] [config: blobs.cache_dir].
-
-Writable, unlike `--blob-dir`. Without a value from the flag, the variable or the config, fetched blobs are not kept.
-
-- Value: `PATH`
-- Environment: [`OCX_BLOB_CACHE_DIR`](../environment.md#ocx-blob-cache-dir)
-
 ## `--blob-dir` {#arg-blob-dir}
 
 Directory searched, read-only, for blobs before a registry is contacted [env: OCX_BLOB_DIR] [config: blobs.dirs].
@@ -26,6 +17,15 @@ More than 32 directories are refused (exit 78). A flag path that contains the se
 
 - Value: `PATH`
 - Environment: [`OCX_BLOB_DIR`](../environment.md#ocx-blob-dir)
+
+## `--cache-dir` {#arg-cache-dir}
+
+Directory where blobs fetched from a registry are kept for later runs [env: OCX_CACHE_DIR] [config: cache.dir].
+
+Writable, unlike `--blob-dir`. Without a value from the flag, the variable or the config, fetched blobs are not kept.
+
+- Value: `PATH`
+- Environment: [`OCX_CACHE_DIR`](../environment.md#ocx-cache-dir)
 
 ## `--color` {#arg-color}
 

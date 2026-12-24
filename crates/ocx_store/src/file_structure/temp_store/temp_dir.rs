@@ -27,7 +27,7 @@ impl TempDir {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                std::fs::remove_dir_all(&path).map_err(|e| ocx_util::error::FileError::new(path, e))?;
+                ocx_util::fs::protected_tree::remove_tree_blocking(&path)?;
             } else {
                 std::fs::remove_file(&path).map_err(|e| ocx_util::error::FileError::new(path, e))?;
             }

@@ -118,15 +118,15 @@ pub const PUBLIC: &[EnvVar] = &[
         secret: false,
     },
     EnvVar {
-        name: "OCX_BLOB_CACHE_DIR",
-        value: "path",
-        summary: "Directory where blobs fetched from a registry are kept for later runs. Mirrors",
-        secret: false,
-    },
-    EnvVar {
         name: "OCX_BLOB_DIR",
         value: "path_list",
         summary: "Directories searched, read-only, for the blobs a command needs before it contacts a registry.",
+        secret: false,
+    },
+    EnvVar {
+        name: "OCX_CACHE_DIR",
+        value: "path",
+        summary: "Directory where blobs fetched from a registry are kept for later runs. Mirrors",
         secret: false,
     },
     EnvVar {
@@ -435,10 +435,10 @@ pub const OCX_AUTH_REGISTRY_TYPE: EnvPattern = EnvPattern::from_static("OCX_AUTH
 pub const OCX_AUTH_REGISTRY_USER: EnvPattern = EnvPattern::from_static("OCX_AUTH_{REGISTRY}_USER");
 /// The variable `OCX_BINARY_PIN`.
 pub const OCX_BINARY_PIN: EnvName = EnvName::from_static("OCX_BINARY_PIN");
-/// The variable `OCX_BLOB_CACHE_DIR`.
-pub const OCX_BLOB_CACHE_DIR: EnvName = EnvName::from_static("OCX_BLOB_CACHE_DIR");
 /// The variable `OCX_BLOB_DIR`.
 pub const OCX_BLOB_DIR: EnvName = EnvName::from_static("OCX_BLOB_DIR");
+/// The variable `OCX_CACHE_DIR`.
+pub const OCX_CACHE_DIR: EnvName = EnvName::from_static("OCX_CACHE_DIR");
 /// The variable `OCX_CEILING_PATH`.
 pub const OCX_CEILING_PATH: EnvName = EnvName::from_static("OCX_CEILING_PATH");
 /// The variable `OCX_CONFIG`.

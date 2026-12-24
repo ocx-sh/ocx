@@ -20,11 +20,18 @@ Child exit codes propagate verbatim (Unix passthrough).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import signal
+import socket
 import stat
+import subprocess
 import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -1379,3 +1386,300 @@ def test_host_tool_not_shipped_by_package_resolves_with_warning(
     assert "not shipped by the composed packages" in result.stderr, (
         f"resolving off the host PATH must warn, got:\n{result.stderr}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Read-only directories: nothing is left behind, and what stays is writable
+# ---------------------------------------------------------------------------
+
+needs_modes = pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="needs directory write bits that are enforced",
+)
+
+
+def _assert_dirs_writable(root: Path) -> None:
+    for directory, names, _ in os.walk(root):
+        # A junction or link leads out of the tree; `os.walk` descends a junction on Windows.
+        names[:] = [
+            name for name in names
+            if not os.path.isjunction(os.path.join(directory, name))
+            and not os.path.islink(os.path.join(directory, name))
+        ]
+        assert os.stat(directory).st_mode & stat.S_IWUSR, f"not writable: {directory}"
+
+
+def _test_args(ocx: OcxRunner, unique_repo: str, tmp_path: Path, *flags: str) -> tuple[list[str], str]:
+    bundle, metadata_path, pkg_info = _make_test_package(ocx, unique_repo, tmp_path)
+    args = [
+        "package", "test", "-p", current_platform(), "-m", str(metadata_path),
+        *flags, "-i", pkg_info.short, str(bundle),
+    ]
+    return args, unique_repo.upper().replace("-", "_") + "_HOME"
+
+
+@needs_modes
+@pytest.mark.parametrize("code", [0, 3])
+def test_read_only_directory_is_removed_after_the_command(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, code: int
+) -> None:
+    args, home = _test_args(ocx, unique_repo, tmp_path)
+
+    result = ocx.plain(*args, "--", "sh", "-c", f'chmod 555 "${home}/bin" && exit {code}', check=False)
+
+    assert result.returncode == code, result.stderr
+    assert list(_temp_test_dir(ocx).iterdir()) == []
+
+
+@needs_modes
+@pytest.mark.parametrize("flag", ["--keep", "--output"])
+def test_kept_directories_are_writable_again(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, flag: str
+) -> None:
+    output = _ocx_home(ocx) / "test-output" / unique_repo
+    flags = [flag, str(output)] if flag == "--output" else [flag]
+    args, home = _test_args(ocx, unique_repo, tmp_path, *flags)
+
+    result = ocx.plain(*args, "--", "sh", "-c", f'chmod 555 "${home}/bin" && exit 3', check=False)
+
+    assert result.returncode == 3, result.stderr
+    root = output if flag == "--output" else Path(re.search(r"kept at (\S+)", result.stderr).group(1))  # type: ignore[union-attr]
+    assert (root / "content" / "bin").is_dir()
+    _assert_dirs_writable(root)
+
+
+@needs_modes
+@pytest.mark.parametrize("flags", [[], ["--keep"]], ids=["bare", "keep"])
+@pytest.mark.parametrize("assertion", ["True", "False"], ids=["passed", "failed"])
+def test_read_only_directory_after_a_script(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, flags: list[str], assertion: str
+) -> None:
+    args, _ = _test_args(ocx, unique_repo, tmp_path, *flags)
+    script = tmp_path / "ro.star"
+    # The script's own scratch directory holds a read-only directory too.
+    script.write_text(
+        """ocx.run("sh", "-c", "chmod 555 '" + ocx.content_root + "/bin' && mkdir -p d/e && chmod 555 d")\n"""
+        f"expect.true({assertion})\n"
+    )
+
+    result = ocx.plain(*args, "--script", str(script), check=False)
+
+    assert (result.returncode == 0) == (assertion == "True"), result.stderr
+    left = list(_temp_test_dir(ocx).iterdir())
+    if flags:
+        assert len(left) == 2, f"package root and scratch are kept: {left}"
+        for root in left:
+            _assert_dirs_writable(root)
+    else:
+        assert left == []
+
+
+@needs_modes
+@pytest.mark.parametrize("flags", [[], ["--keep"]], ids=["bare", "keep"])
+def test_read_only_directory_when_no_script_arrives(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, flags: list[str]
+) -> None:
+    """``--script -`` waits on stdin after the install, so the test can set the mode itself."""
+    args, _ = _test_args(ocx, unique_repo, tmp_path, *flags)
+    proc = subprocess.Popen(
+        [str(ocx.binary), *args, "--script", "-"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ocx.env, text=True,
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while not (found := list(_temp_test_dir(ocx).glob("test-*/content/bin/hello"))):
+            assert proc.poll() is None and time.monotonic() < deadline, "the package never appeared"
+            time.sleep(0.05)
+        found[0].parent.chmod(0o555)
+        _, stderr = proc.communicate(input="", timeout=60)
+    finally:
+        proc.kill()
+
+    assert proc.returncode == 74, stderr
+    left = list(_temp_test_dir(ocx).iterdir())
+    if flags:
+        _assert_dirs_writable(left[0])
+    else:
+        assert left == []
+
+
+@pytest.mark.parametrize("way_out", ["refused", "command-not-found"])
+def test_nothing_left_when_the_command_never_starts(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, way_out: str
+) -> None:
+    args, _ = _test_args(ocx, unique_repo, tmp_path)
+    if way_out == "refused":
+        config = _ocx_home(ocx) / "config.toml"
+        config.write_text(f"[records]\ndir = '{tmp_path / 'records'}'\nrequired = true\n")
+
+    result = ocx.plain(*args, "--", "sh" if way_out == "refused" else "no-such-tool", check=False)
+
+    reason = "does not record" if way_out == "refused" else "no-such-tool"
+    assert result.returncode != 0 and reason in result.stderr, result.stderr
+    assert list(_temp_test_dir(ocx).iterdir()) == []
+
+
+@needs_modes
+def test_script_refuses_a_scratch_directory_that_holds_something(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """``<output>-scratch`` is opened up recursively at the end, so a user's own directory there is
+    refused like a non-empty ``--output``."""
+    output = _ocx_home(ocx) / "scratch-taken" / unique_repo
+    theirs = output.with_name(f"{output.name}-scratch") / "theirs"
+    theirs.mkdir(parents=True)
+    theirs.chmod(0o555)
+    script = tmp_path / "ok.star"
+    script.write_text("expect.true(True)\n")
+    args, _ = _test_args(ocx, unique_repo, tmp_path, "--output", str(output))
+
+    try:
+        result = ocx.plain(*args, "--script", str(script), check=False)
+
+        assert result.returncode == 64, result.stderr
+        assert not theirs.stat().st_mode & stat.S_IWUSR, "the user's directory keeps its mode"
+        assert not (output / "content").exists(), "refused before the install"
+    finally:
+        theirs.chmod(0o755)
+
+
+@contextmanager
+def _default_action(name: str) -> Iterator[None]:
+    """Undoes a signal that `nohup` or a background shell ignores: ocx leaves an ignored one alone."""
+    number = getattr(signal, name)
+    previous = signal.signal(number, signal.SIG_DFL)
+    try:
+        yield
+    finally:
+        signal.signal(number, previous)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT", "SIGHUP"])
+def test_a_signal_is_passed_on_to_the_command(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, name: str
+) -> None:
+    args, _ = _test_args(ocx, unique_repo, tmp_path)
+    started, caught = tmp_path / "started", tmp_path / "caught"
+    short = name.removeprefix("SIG")
+    tool = f"trap 'echo x > {caught}; exit 7' {short}; : > {started}; while :; do sleep 0.05; done"
+
+    # Its own session: no terminal, so nothing but ocx can bring the signal to the child.
+    with _default_action(name):
+        proc = subprocess.Popen(
+            [str(ocx.binary), *args, "--", "sh", "-c", tool],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ocx.env, text=True, start_new_session=True,
+        )
+    try:
+        deadline = time.monotonic() + 60
+        while not started.exists():
+            assert proc.poll() is None and time.monotonic() < deadline, "the command never started"
+            time.sleep(0.05)
+        proc.send_signal(getattr(signal, name))
+        _, stderr = proc.communicate(timeout=30)
+    finally:
+        # Whether or not ocx itself still runs: a lost signal leaves the shell loop alive without it.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+
+    assert proc.returncode == 7, (proc.returncode, stderr)
+    assert caught.exists(), "the command ran its own handler"
+    assert list(_temp_test_dir(ocx).iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("ends", [False, True], ids=["computes-forever", "ends-in-time"])
+def test_a_signal_stops_a_script_run(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, ends: bool
+) -> None:
+    """Nothing can interrupt a script, so ocx waits 5 seconds for it. A script that passes in that time
+    was still told to stop, so the run must not report success."""
+    args, _ = _test_args(ocx, unique_repo, tmp_path)
+    started, signalled = tmp_path / "started", tmp_path / "signalled"
+    script = tmp_path / "script.star"
+    script.write_text(
+        f"ocx.run('sh', '-c', ': > {started}')\n"
+        "def spin():\n"
+        "    for _ in range(1000000000):\n"
+        + (f"        if ocx.run('test', '-e', '{signalled}').exit_code == 0:\n            return\n" if ends
+           else "        for _ in range(1000000000):\n            pass\n")
+        + "spin()\n"
+    )
+    proc = subprocess.Popen(
+        [str(ocx.binary), *args, "--script", str(script)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ocx.env, text=True,
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while not started.exists():
+            assert proc.poll() is None and time.monotonic() < deadline, proc.communicate()
+            time.sleep(0.05)
+        time.sleep(0.5)
+        proc.send_signal(signal.SIGTERM)
+        time.sleep(0.5)
+        signalled.touch()
+        _, stderr = proc.communicate(timeout=30)
+    finally:
+        proc.kill()
+
+    assert proc.returncode == 128 + signal.SIGTERM, (proc.returncode, stderr)
+    assert ("did not stop after signal" in stderr) is not ends, stderr
+    if ends:
+        assert list(_temp_test_dir(ocx).iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT", "SIGHUP"])
+@pytest.mark.parametrize("flags", [[], ["--output"]], ids=["bare", "output"])
+def test_a_signal_during_the_install_still_cleans_up(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, name: str, flags: list[str]
+) -> None:
+    """The layer is named by digest at a registry that accepts and never answers, so the signal
+    lands inside the install, after the destination directory exists."""
+    output = _ocx_home(ocx) / "interrupted" / unique_repo
+    _, metadata_path, _ = _make_test_package(ocx, unique_repo, tmp_path)
+    flags = [*flags, str(output)] if flags else []
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(60)
+        stalled = f"127.0.0.1:{server.getsockname()[1]}"
+        env = {**ocx.env, "OCX_INSECURE_REGISTRIES": f"{ocx.registry},{stalled}"}
+        with _default_action(name):
+            proc = subprocess.Popen(
+                [
+                    str(ocx.binary), "package", "test", "-p", current_platform(), "-m", str(metadata_path),
+                    *flags, "-i", f"{stalled}/{unique_repo}:1", f"sha256:{'0' * 64}.tar.xz", "--", "true",
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=True,
+            )
+        try:
+            connection, _ = server.accept()
+            with connection:
+                if flags:
+                    # Read-only like an installed directory: only the cleanup makes it writable again.
+                    (output / "read-only").mkdir(mode=0o555)
+                proc.send_signal(getattr(signal, name))
+                _, stderr = proc.communicate(timeout=30)
+        finally:
+            proc.kill()
+
+    assert proc.returncode == 128 + getattr(signal, name), (proc.returncode, stderr)
+    if flags:
+        assert output.is_dir()
+        _assert_dirs_writable(output)
+    else:
+        assert list(_temp_test_dir(ocx).iterdir()) == []
+
+
+@needs_modes
+@pytest.mark.parametrize("read_only", [False, True], ids=["switched-off", "default"])
+def test_the_read_only_switch_reaches_the_package_under_test(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, read_only: bool
+) -> None:
+    if not read_only:
+        (_ocx_home(ocx) / "config.toml").write_text("[packages]\nread_only = false\n")
+    args, home = _test_args(ocx, unique_repo, tmp_path)
+
+    result = ocx.plain(*args, "--", "sh", "-c", f'echo x >> "${home}/bin/hello"', check=False)
+
+    assert (result.returncode == 0) != read_only, result.stderr

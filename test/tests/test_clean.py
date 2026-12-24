@@ -20,6 +20,7 @@ from src.toolchain_fixtures import (
     run_in,
     snapshot_tree,
 )
+from tests.test_read_only_packages import _assert_protected
 
 pytestmark = pytest.mark.command("clean")
 
@@ -34,6 +35,7 @@ def test_clean_removes_unreferenced_objects(
     candidate = Path(result[0]["path"])
     content = candidate.resolve()
     assert_dir_exists(content)
+    _assert_protected(content / "content")
 
     ocx.plain("package", "uninstall", pkg.short)
     assert_dir_exists(content)
@@ -54,6 +56,23 @@ def test_clean_removes_stale_temp_directories(ocx: OcxRunner):
     ocx.plain("clean")
     assert_not_exists(stale)
     assert_not_exists(lock_file)
+
+
+@pytest.mark.parametrize(
+    "left", ["abcdef1234567890abcdef1234567890", "test/test-abc123"], ids=["install", "package-test"]
+)
+def test_clean_removes_a_protected_tree_of_a_killed_run(ocx: OcxRunner, left: str):
+    """A killed install or `ocx package test` leaves its directory already read-only."""
+    staging = Path(ocx.env["OCX_HOME"]) / "temp" / left
+    directory = staging / "content" / "bin"
+    directory.mkdir(parents=True)
+    (directory / "tool").write_text("half a package")
+    for path in (directory / "tool", directory, directory.parent):
+        path.chmod(path.stat().st_mode & ~0o222)
+
+    ocx.plain("clean")
+
+    assert_not_exists(staging)
 
 
 def test_clean_removes_orphan_lock_file(ocx: OcxRunner):

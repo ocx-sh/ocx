@@ -13,9 +13,9 @@ fn root_flags_has_exactly_the_seven_root_flag_fields() {
         frozen,
         index,
         blob_dir,
-        blob_cache_dir,
+        cache_dir,
     } = RootFlags::default();
-    assert!(config.is_none() && index.is_none() && blob_dir.is_none() && blob_cache_dir.is_none());
+    assert!(config.is_none() && index.is_none() && blob_dir.is_none() && cache_dir.is_none());
     assert!(!remote && !offline && !frozen);
 }
 
@@ -58,7 +58,7 @@ fn every_policy_field_has_a_class() {
     };
     assert_eq!(classes.len(), 21);
     assert_eq!(class_of("blob_dir"), Some(FieldClass::Relaxing));
-    assert_eq!(class_of("blob_cache_dir"), Some(FieldClass::Relaxing));
+    assert_eq!(class_of("cache_dir"), Some(FieldClass::Relaxing));
     assert_eq!(class_of("remote"), Some(FieldClass::Neutral));
     assert_eq!(class_of("no_project"), Some(FieldClass::Neutral));
     assert_eq!(class_of("no_config_refresh"), Some(FieldClass::Relaxing));
@@ -202,7 +202,7 @@ fn equal_relaxing_values_do_not_disagree() {
 }
 
 #[test]
-fn home_is_relaxing() {
+fn an_ambient_home_wins_without_a_disagreement() {
     let received = PolicyLayer {
         home: Some(PathBuf::from("/received")),
         ..PolicyLayer::default()
@@ -213,8 +213,7 @@ fn home_is_relaxing() {
     };
     let (slot, disagreements) = inputs(&RootFlags::default(), Some(&received), &ambient).env_slot();
     assert_eq!(slot.home, Some(PathBuf::from("/ambient")));
-    assert_eq!(disagreements.len(), 1);
-    assert_eq!(disagreements[0].field, "home");
+    assert!(disagreements.is_empty());
     let (slot, _) = inputs(&RootFlags::default(), Some(&received), &PolicyLayer::default()).env_slot();
     assert_eq!(slot.home, Some(PathBuf::from("/received")));
 }
@@ -239,7 +238,7 @@ fn without_received_the_slot_is_flags_over_ambient() {
 fn inherit_writes_flags_and_received_and_never_ambient() {
     let received = PolicyLayer {
         narrowing: narrowing(true),
-        home: Some(PathBuf::from("/received-home")),
+        home: Some(ocx_test_support::paths::abs("/received-home")),
         policy: Policy {
             no_verify: Some(true),
             index_dir: Some(PathBuf::from("/received")),
@@ -251,7 +250,7 @@ fn inherit_writes_flags_and_received_and_never_ambient() {
             frozen: true,
             ..Narrowing::default()
         },
-        home: Some(PathBuf::from("/ambient-home")),
+        home: Some(ocx_test_support::paths::abs("/ambient-home")),
         policy: Policy {
             no_verify: Some(false),
             records_dir: Some(PathBuf::from("/ambient-records")),
@@ -269,7 +268,7 @@ fn inherit_writes_flags_and_received_and_never_ambient() {
         .to_write(WriteMode::Inherit)
         .unwrap();
     assert!(written.narrowing.offline && written.narrowing.frozen);
-    assert_eq!(written.home, Some(PathBuf::from("/received-home")));
+    assert_eq!(written.home, Some(ocx_test_support::paths::abs("/received-home")));
     assert_eq!(written.policy.no_verify, Some(true), "a received no_verify passes on");
     assert_eq!(
         written.policy.records_dir, None,
@@ -282,6 +281,11 @@ fn inherit_writes_flags_and_received_and_never_ambient() {
 
 #[test]
 fn only_the_five_root_flags_and_no_consent_reach_the_child() {
+    let env = ocx_env::overrides::lock();
+    env.hermetic(std::env::temp_dir());
+    env.remove(&ocx_env::HOME);
+    env.remove(&ocx_env::OCX_HOME);
+    env.remove(&ocx_env::__OCX_ENV_STATE);
     let flags = RootFlags::default();
     let written = inputs(&flags, None, &PolicyLayer::default())
         .to_write(WriteMode::Inherit)
@@ -311,7 +315,50 @@ fn clean_equals_the_env_slot() {
         ..RootFlags::default()
     };
     let input = inputs(&flags, Some(&received), &ambient);
-    assert_eq!(input.to_write(WriteMode::Clean).unwrap(), input.env_slot().0);
+    let env = ocx_env::overrides::lock();
+    env.hermetic(std::env::temp_dir());
+    env.remove(&ocx_env::__OCX_ENV_STATE);
+    let written = input.to_write(WriteMode::Clean).unwrap();
+    let mut slot = input.env_slot().0;
+    assert_eq!(slot.home, None);
+    slot.home = crate::home::default_ocx_root();
+    assert_eq!(written, slot, "only the resolved home is added");
+}
+
+#[test]
+fn a_missing_or_relative_home_is_written_resolved_in_both_modes() {
+    let env = ocx_env::overrides::lock();
+    env.hermetic(std::env::temp_dir());
+    env.remove(&ocx_env::__OCX_ENV_STATE);
+    env.remove(&ocx_env::OCX_HOME);
+    let user_home = ocx_test_support::paths::abs("/user-home");
+    let home_key = if cfg!(windows) {
+        &ocx_env::USERPROFILE
+    } else {
+        &ocx_env::HOME
+    };
+    env.set(home_key, user_home.to_str().expect("utf-8"));
+    let flags = RootFlags::default();
+    let fallback = crate::home::default_ocx_root().expect("the fixture has a user home");
+    for mode in [WriteMode::Inherit, WriteMode::Clean] {
+        let written = inputs(&flags, None, &PolicyLayer::default()).to_write(mode).unwrap();
+        assert_eq!(written.home.as_ref(), Some(&fallback), "{mode:?}");
+    }
+
+    env.set(&ocx_env::OCX_HOME, "rel-home");
+    let anchored = ocx_env::current_dir().expect("cwd").join("rel-home");
+    let ambient = PolicyLayer::from_ambient();
+    assert_eq!(ambient.home.as_ref(), Some(&anchored));
+    let received = PolicyLayer {
+        home: Some(ocx_test_support::paths::abs("/received-home")),
+        ..PolicyLayer::default()
+    };
+    let written = inputs(&flags, Some(&received), &ambient)
+        .to_write(WriteMode::Clean)
+        .unwrap();
+    assert_eq!(written.home, Some(anchored.clone()), "an explicit OCX_HOME wins");
+    let written = inputs(&flags, None, &ambient).to_write(WriteMode::Inherit).unwrap();
+    assert_eq!(written.home, Some(anchored));
 }
 
 #[test]
@@ -406,14 +453,14 @@ fn blob_dir_flag_reaches_child_policy() {
     let cache = std::env::temp_dir().join("blob-cache");
     let flags = RootFlags {
         blob_dir: Some(dirs.clone()),
-        blob_cache_dir: Some(cache.clone()),
+        cache_dir: Some(cache.clone()),
         ..RootFlags::default()
     };
     let ambient = PolicyLayer::default();
     for mode in [WriteMode::Inherit, WriteMode::Clean] {
         let written = inputs(&flags, None, &ambient).to_write(mode).unwrap();
         assert_eq!(written.policy.blob_dir, Some(dirs.clone()), "{mode:?}");
-        assert_eq!(written.policy.blob_cache_dir, Some(cache.clone()), "{mode:?}");
+        assert_eq!(written.policy.cache_dir, Some(cache.clone()), "{mode:?}");
     }
 }
 

@@ -60,7 +60,7 @@ A synced layer accepts any digest change the registry reports, including a rollb
 :::
 
 :::caution[CI caches must not skip the sync]
-If your CI caches `$OCX_HOME` across jobs, the cached copy is whatever some earlier job synced. Keep an explicit sync step in the job. It reconciles a poisoned or stale cache entry against the registry before any package resolution happens. `ocx config update` reconciles it, and so does a re-run of `ocx config setup`.
+If your CI keeps `$OCX_HOME` across jobs, the cached copy is whatever some earlier job synced. Keep an explicit sync step in the job. It reconciles a poisoned or stale cache entry against the registry before any package resolution happens. `ocx config update` reconciles it, and so does a re-run of `ocx config setup`. To carry only downloads between jobs, keep the [cache directory][guide-cache] instead.
 
 The identity gate refuses a copy recorded for a different source outright. Only a sync brings a stale same-source copy forward. That sync is best-effort, so a registry blip keeps the stale entry instead of failing the job. Use `ocx config update` directly where a stale sync must fail the job.
 :::
@@ -135,6 +135,7 @@ A fleet that still publishes one flat `config.toml` as a package keeps working. 
 
 To move such a fleet, name a `config.v2` document in a `[[successor]]` entry of the old line. Hosts then offer the move at `ocx config update`, and `ocx config upgrade` makes it. [Move to config.v2](./move-to-config-v2.mdx) walks through it.
 
+[guide-cache]: ./cache-on-ci-runners.mdx
 [cmd-self-setup]: ../reference/command-line/self.md#self-setup
 [cmd-config-test]: ../reference/command-line/config.md#config-test
 [cmd-config-update]: ../reference/command-line/config.md#config-update

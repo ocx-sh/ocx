@@ -38,16 +38,17 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
 from src import previous_release
-from src.helpers import make_package, rglob_no_links, write_ocx_toml
+from src.helpers import make_package, rglob_no_links, walk_dirs_no_links, write_ocx_toml
 from src.runner import OcxRunner, PackageInfo, registry_dir
 
 __all__ = [
@@ -121,6 +122,25 @@ RENDER_MARKER = "render_marker.json"
 
 #: A directory the new ``ocx`` publishes under ``shells/`` (``adr_unified_launcher.md`` § 6.4).
 GENERATED_SHELL = re.compile(r"^default-[0-9a-f]{16}$")
+
+
+def remove_package_tree(root: Path) -> None:
+    """``rm -rf`` for a tree holding installed packages, whose directories are read-only.
+
+    Only directories get owner write back, never a file (hard links share the
+    inode), and no link is followed. Windows refuses to delete a read-only file,
+    so a refused one gets write back there. A failed removal raises.
+    """
+    for directory in walk_dirs_no_links(root):
+        os.chmod(directory, os.stat(directory).st_mode | stat.S_IWUSR)
+
+    def retry_writable(remove: Callable[[str], object], path: str, error: BaseException) -> None:
+        if sys.platform != "win32":
+            raise error
+        os.chmod(path, stat.S_IWRITE)
+        remove(path)
+
+    shutil.rmtree(root, onexc=retry_writable)
 
 
 def is_link(path: Path) -> bool:

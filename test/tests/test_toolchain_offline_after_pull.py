@@ -71,6 +71,7 @@ from src.helpers import make_package, write_ocx_toml
 from src.registry import fetch_manifest_raw
 from src.runner import OcxRunner, current_platform
 from src.toolchain_fixtures import (
+    remove_package_tree,
     resolved_toolchain_home,
     run_in,
     shell_bin,
@@ -405,7 +406,8 @@ def test_a_store_with_nothing_local_still_pulls_on_first_use(
     """
     home = Path(pulled_toolchain.ocx.env["OCX_HOME"])
     for directory in ("packages", "blobs", "layers"):
-        shutil.rmtree(home / directory, ignore_errors=True)
+        remove_package_tree(home / directory)
+        assert not (home / directory).exists(), f"setup: {directory}/ must be gone"
 
     checkpoint = pulled_toolchain.checkpoint()
 

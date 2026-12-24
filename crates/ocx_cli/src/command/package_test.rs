@@ -5,6 +5,7 @@ use ocx_oci::layer_ref::LayerRef;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context as _;
 use clap::Parser;
@@ -13,6 +14,7 @@ use ocx_package_manager::exec_env::{self, ChildEnvInputs};
 use ocx_package_manager::launch::{self, ExemptionReason, Launch};
 use ocx_util::child_process;
 use ocx_util::fs as ocx_fs;
+use ocx_util::fs::protected_tree;
 
 use crate::api::data::script_run::{AssertionRecord, ScriptRunReport, ScriptStatus};
 use crate::error::UsageError;
@@ -145,13 +147,6 @@ pub struct PackageTest {
 }
 
 impl PackageTest {
-    /// Whether the run execs the child and never returns, so no usage record can follow it.
-    ///
-    /// The `--script` branch returns before the exec.
-    pub(crate) fn replaces_process(&self) -> bool {
-        (self.keep || self.output.is_some()) && self.script.is_none()
-    }
-
     /// Rejects `--junit` given without `--script`.
     ///
     /// `--junit` reports a *scripted* run; without `--script` there is no
@@ -183,6 +178,11 @@ impl PackageTest {
     }
 
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
+        let child_runs = AtomicBool::new(false);
+        clean_up_on_signal(&child_runs, self.run(context, &child_runs)).await
+    }
+
+    async fn run(&self, context: crate::app::Context, child_runs: &AtomicBool) -> anyhow::Result<ExitCode> {
         self.validate_junit()?;
         self.validate_stdin()?;
         let layers = self.layers_from.extend(&self.layers).await?;
@@ -219,82 +219,58 @@ impl PackageTest {
         let fs = context.file_structure();
         let temp_test_root = fs.temp.package_test_root();
 
-        // Step 3: Decide destination + tempdir lifecycle.
-        //
-        // Three cases:
-        // a) --output DIR: validate same-filesystem + empty; keep it (no delete).
-        // b) --keep: auto temp dir, do not delete, print path to stderr.
-        // c) default: auto temp dir; delete explicitly before exec (RAII cannot be
-        //    used because `launch::exec` diverges on Unix — the process is
-        //    replaced and Drop never runs). Errors before exec rely on the RAII
-        //    guard to clean up; the guard is manually consumed (closed) just before
-        //    the exec call in step 7.
-        //
-        // `td_guard` holds the TempDir when auto-cleanup is wanted (case c).
-        // `keep_msg` is printed to stderr just before exec — the last line ocx writes.
-        let (dest_path, td_guard, keep_msg): (PathBuf, Option<tempfile::TempDir>, Option<String>) =
-            match (&self.output, self.keep) {
-                (Some(out), _) => {
-                    // Refuse if --output resolves through any symlink in its ancestor chain.
-                    // Symlink traversal in a destination path can redirect writes to
-                    // attacker-controlled locations. `--output` is a fully user-supplied
-                    // path, so walk the whole chain (no trusted boundary).
-                    ocx_fs::refuse_if_symlink_in_path(out, None).await?;
-                    // Validate same filesystem as $OCX_HOME/layers/.
-                    let layers_root = fs.layers.root();
-                    if !ocx_fs::same_filesystem(out, layers_root).await? {
-                        return Err(anyhow::Error::from(ocx_util::error::FileError::new(
-                            out.clone(),
-                            std::io::Error::new(
-                                std::io::ErrorKind::CrossesDevices,
-                                format!(
-                                    "destination '{}' must be on the same filesystem as $OCX_HOME/layers ('{}'); \
+        // Step 3: Decide the destination. Its guard covers every way out from here on: it removes a
+        // temporary directory, and only opens one that `--keep` or `--output` leaves behind.
+        let keep = self.keep || self.output.is_some();
+        let (test_dir, keep_msg): (TestDir, Option<String>) = match (&self.output, self.keep) {
+            (Some(out), _) => {
+                // Refuse if --output resolves through any symlink in its ancestor chain.
+                // Symlink traversal in a destination path can redirect writes to
+                // attacker-controlled locations. `--output` is a fully user-supplied
+                // path, so walk the whole chain (no trusted boundary).
+                ocx_fs::refuse_if_symlink_in_path(out, None).await?;
+                // Validate same filesystem as $OCX_HOME/layers/.
+                let layers_root = fs.layers.root();
+                if !ocx_fs::same_filesystem(out, layers_root).await? {
+                    return Err(anyhow::Error::from(ocx_util::error::FileError::new(
+                        out.clone(),
+                        std::io::Error::new(
+                            std::io::ErrorKind::CrossesDevices,
+                            format!(
+                                "destination '{}' must be on the same filesystem as $OCX_HOME/layers ('{}'); \
                                      hardlink assembly does not fall back to copy",
-                                    out.display(),
-                                    layers_root.display(),
-                                ),
+                                out.display(),
+                                layers_root.display(),
                             ),
-                        )));
-                    }
-                    // Ensure the directory is absent or empty.
-                    ocx_fs::ensure_empty_or_absent(out).await?;
-                    tokio::fs::create_dir_all(out)
-                        .await
-                        .map_err(|e| ocx_util::error::FileError::new(out, e))?;
-                    (out.clone(), None, None)
+                        ),
+                    )));
                 }
+                // Ensure the directory is absent or empty.
+                ocx_fs::ensure_empty_or_absent(out).await?;
+                // The script's scratch sibling gets the same guard, which opens up every directory
+                // in it: refused before the install unless there is nothing of the user's in it.
+                if self.script.is_some() {
+                    let scratch = scratch_path(out)?;
+                    ocx_fs::refuse_if_symlink_in_path(&scratch, None).await?;
+                    ocx_fs::ensure_empty_or_absent(&scratch).await?;
+                }
+                tokio::fs::create_dir_all(out)
+                    .await
+                    .map_err(|e| ocx_util::error::FileError::new(out, e))?;
+                (TestDir::new(out.clone(), keep), None)
+            }
 
-                (None, true) => {
-                    tokio::fs::create_dir_all(&temp_test_root)
-                        .await
-                        .map_err(|e| ocx_util::error::FileError::new(&temp_test_root, e))?;
-                    let td = tempfile::Builder::new()
-                        .prefix("test-")
-                        .tempdir_in(&temp_test_root)
-                        .map_err(|e| ocx_util::error::FileError::new(&temp_test_root, e))?;
-                    let path = td.path().to_path_buf();
-                    // Suppress RAII delete — caller wants to inspect on failure too.
-                    // `TempDir::keep()` returns a `PathBuf` (infallible); `path` was
-                    // captured above, so we discard the returned value.
-                    let _kept_path = td.keep();
-                    (path.clone(), None, Some(format!("kept at {}", path.display())))
-                }
-
-                (None, false) => {
-                    tokio::fs::create_dir_all(&temp_test_root)
-                        .await
-                        .map_err(|e| ocx_util::error::FileError::new(&temp_test_root, e))?;
-                    let td = tempfile::Builder::new()
-                        .prefix("test-")
-                        .tempdir_in(&temp_test_root)
-                        .map_err(|e| ocx_util::error::FileError::new(&temp_test_root, e))?;
-                    let path = td.path().to_path_buf();
-                    // RAII guard: drops on any `?` error before exec, cleaning up.
-                    // Before the exec call we explicitly close/drop to delete the
-                    // dir (exec diverges, so implicit Drop never fires).
-                    (path, Some(td), None)
-                }
-            };
+            (None, _) => {
+                tokio::fs::create_dir_all(&temp_test_root)
+                    .await
+                    .map_err(|e| ocx_util::error::FileError::new(&temp_test_root, e))?;
+                let dir = TestDir::temporary(&temp_test_root, "test-", keep)
+                    .map_err(|e| ocx_util::error::FileError::new(&temp_test_root, e))?;
+                let message = keep.then(|| format!("kept at {}", dir.path().display()));
+                (dir, message)
+            }
+        };
+        let dest_path = test_dir.path().to_path_buf();
 
         // Step 4: Materialize package via the local install pipeline.
         let _install_info = manager.pull_local(&identifier, info, &layers, Some(&dest_path)).await?;
@@ -413,7 +389,6 @@ impl PackageTest {
                     // returns Ok(0) on EOF, so the broken-stream case is
                     // detected here, not via `Err`.
                     Ok(0) => {
-                        drop(td_guard);
                         let message = "no script source provided on stdin (--script -)";
                         let fault = anyhow::Error::from(ocx_util::error::FileError::new(
                             std::path::PathBuf::from("<stdin>"),
@@ -425,7 +400,6 @@ impl PackageTest {
                     }
                     Ok(_) => (buf, "<stdin>".to_string()),
                     Err(e) => {
-                        drop(td_guard);
                         let message = format!("failed reading script source from stdin: {e}");
                         let fault = anyhow::Error::from(ocx_util::error::FileError::new(
                             std::path::PathBuf::from("<stdin>"),
@@ -440,7 +414,6 @@ impl PackageTest {
                 match tokio::fs::read_to_string(script_path).await {
                     Ok(s) => (s, script_path.display().to_string()),
                     Err(e) => {
-                        drop(td_guard);
                         let message = format!("cannot read script '{}': {e}", script_path.display());
                         let fault = anyhow::Error::from(UsageError::new(message.clone()));
                         return Err(argv_fault_with_report(
@@ -455,11 +428,8 @@ impl PackageTest {
                 }
             };
 
-            // Scratch dir: sibling of the package root, same lifecycle (kept
-            // with the package root under --keep/--output; removed with the
-            // bare temp dir otherwise — see the explicit removal below).
-            let scratch_root = provision_scratch_dir(&dest_path).await?;
-            let cleanup_scratch = td_guard.is_some();
+            // Scratch dir: sibling of the package root, same lifecycle.
+            let scratch = TestDir::new(provision_scratch_dir(&dest_path).await?, keep);
 
             if let Some(msg) = &keep_msg {
                 eprintln!("{msg}");
@@ -469,32 +439,20 @@ impl PackageTest {
             // the shared runner (also used by `ocx patch test`). run_script is
             // SYNC (Evaluator is !Send); the helper invokes it via
             // block_in_place on the multi-thread runtime.
-            let exit = crate::command::script_runner::run_script_in_env(
+            return crate::command::script_runner::run_script_in_env(
                 &context,
                 &source,
                 &label,
                 &dest_path,
-                &scratch_root,
+                scratch.path(),
                 &platform,
                 process_env,
                 junit.as_ref(),
             )
             .await;
-
-            // Drop the tempdir guard now the engine finished (success or
-            // failure) — same lifecycle as the non-script branch. The scratch
-            // sibling is not inside the guarded tempdir, so remove it
-            // explicitly in the bare (cleanup) case; --keep/--output leave it
-            // for post-failure debugging.
-            drop(td_guard);
-            if cleanup_scratch {
-                let _ = tokio::fs::remove_dir_all(&scratch_root).await;
-            }
-
-            return exit;
         }
 
-        // Step 7: Resolve command and exec.
+        // Step 7: Resolve the command and run it.
         //
         // The non-script branch needs a command. `required_unless_present_any =
         // ["script", "junit"]` plus the `validate_junit` guard at the top of
@@ -515,18 +473,6 @@ impl PackageTest {
             eprintln!("{msg}");
         }
 
-        // Two distinct execution paths based on tempdir lifecycle:
-        //
-        // a) Bare invocation (no --keep, no --output): `td_guard` holds the
-        //    tempdir. We MUST keep it alive while the child runs — the binary
-        //    lives inside the materialized package, so deleting before exec
-        //    causes ENOENT. Use spawn+wait so we can drop the guard AFTER the
-        //    child exits, then propagate the exit code.
-        //
-        // b) --keep or --output: the directory is already persisted (either
-        //    intentionally kept or written to a caller-owned path). Use execvp
-        //    for the cleaner "no extra process" semantic. `td_guard` is None
-        //    in this branch.
         // A maintainer preview over a locally materialized, unpublished package:
         // the digest is computed locally, so a record would describe something
         // that was never published. The exclusion is declared rather than
@@ -536,30 +482,92 @@ impl PackageTest {
         // under `required = true`, so the policy is resolved here and handed to
         // it rather than the exemption being taken for granted.
         let policy = context.records(ocx_package_manager::record::RecordsOptions::default())?;
-        if td_guard.is_some() {
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "`ocx package test` is a maintainer preview over local artifacts; the resolved recording policy bounds the exemption"
-            )]
-            // Bare invocation: spawn child, await exit, drop tempdir, propagate.
-            let launch = Launch::exempt(process_env, &resolved, args, ExemptionReason::PackageTest, &policy)?;
-            let status = launch::spawn_and_wait(launch).await.map_err(anyhow::Error::from)?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "`ocx package test` is a maintainer preview over local artifacts; the resolved recording policy bounds the exemption"
+        )]
+        let launch = Launch::exempt(process_env, &resolved, args, ExemptionReason::PackageTest, &policy)?;
+        // Spawn and wait, never exec: `test_dir` has to outlive the child and then be dropped.
+        child_runs.store(true, Ordering::Relaxed);
+        let status = launch::spawn_and_wait(launch).await.map_err(anyhow::Error::from)?;
+        Ok(child_process::propagate_exit_code(status))
+    }
+}
 
-            // Drop the tempdir guard now that the child has exited — this
-            // deletes the materialized package directory (success or failure).
-            drop(td_guard);
+/// Runs `work` until it ends or SIGINT, SIGTERM or SIGHUP arrives. On a signal `work` is dropped,
+/// so its [`TestDir`]s clean up, and ocx exits with `128 + signum`. Once `child_runs` is set the
+/// signals belong to the launch, which passes them to the child.
+///
+/// A script runs without yielding, so the script runner watches the signals while one runs.
+///
+/// # Errors
+///
+/// `work`'s own, or the signal handler cannot be installed.
+pub(crate) async fn clean_up_on_signal<T>(
+    child_runs: &AtomicBool,
+    work: impl Future<Output = anyhow::Result<T>>,
+) -> anyhow::Result<T> {
+    let mut signals = launch::TerminationSignals::new()?;
+    let mut work = Box::pin(work);
+    let number = loop {
+        tokio::select! {
+            // A finished run reports its own result, whatever arrived meanwhile.
+            biased;
+            result = &mut work => return result,
+            number = signals.recv() => {
+                if !child_runs.load(Ordering::Relaxed) {
+                    break number;
+                }
+            }
+        }
+    };
+    drop(work);
+    // Not a return: the runtime would first wait for a blocked stdin read (`--script -`).
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "ends on a signal, after the guards have cleaned up"
+    )]
+    std::process::exit(128 + number)
+}
 
-            Ok(child_process::propagate_exit_code(status))
+/// A directory of one test run. Dropping it removes it, or, with `keep`, gives its directories
+/// their write permission back: packages install read-only.
+pub(crate) struct TestDir {
+    path: PathBuf,
+    keep: bool,
+}
+
+impl TestDir {
+    /// Guards `path`; with `keep` it is never removed.
+    pub(crate) fn new(path: PathBuf, keep: bool) -> Self {
+        Self { path, keep }
+    }
+
+    /// Creates and guards a fresh directory under `root`.
+    pub(crate) fn temporary(root: &std::path::Path, prefix: &str, keep: bool) -> std::io::Result<Self> {
+        let dir = tempfile::Builder::new()
+            .prefix(prefix)
+            // a guarded test directory: `keep` hands the removal to this guard's `Drop`
+            .tempdir_in(root)?;
+        Ok(Self::new(dir.keep(), keep))
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let result = if self.keep {
+            protected_tree::grant_dirs(&self.path)
         } else {
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "`ocx package test` is a maintainer preview over local artifacts; the resolved recording policy bounds the exemption"
-            )]
-            // --keep or --output path: directory persists; use execvp which
-            // diverges on Unix (Drop never runs, but that's fine here because
-            // td_guard is None).
-            let launch = Launch::exempt(process_env, &resolved, args, ExemptionReason::PackageTest, &policy)?;
-            Err(anyhow::Error::from(launch::exec(launch).await))
+            protected_tree::remove_tree_blocking(&self.path)
+        };
+        if let Err(error) = result
+            && error.cause.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!("{error}");
         }
     }
 }
@@ -607,6 +615,15 @@ async fn argv_fault_with_report(
     fault
 }
 
+/// `<package root>-scratch`, beside the package root.
+fn scratch_path(package_root: &std::path::Path) -> anyhow::Result<PathBuf> {
+    let parent = package_root
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("package root has no parent directory"))?;
+    let name = package_root.file_name().and_then(|n| n.to_str()).unwrap_or("test");
+    Ok(parent.join(format!("{name}-scratch")))
+}
+
 /// Creates the script scratch directory as a sibling of the package root
 /// inside the same temp/output root, following the same lifecycle as the
 /// package root (kept when the package root is kept; deleted with the bare
@@ -614,11 +631,7 @@ async fn argv_fault_with_report(
 ///
 /// Returns the scratch root path (read-write sandbox for the engine).
 async fn provision_scratch_dir(package_root: &std::path::Path) -> anyhow::Result<PathBuf> {
-    let parent = package_root
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("package root has no parent directory"))?;
-    let name = package_root.file_name().and_then(|n| n.to_str()).unwrap_or("test");
-    let scratch = parent.join(format!("{name}-scratch"));
+    let scratch = scratch_path(package_root)?;
     // Async dir creation: this runs on the Tokio runtime BEFORE the
     // `block_in_place` engine call — blocking `std::fs` here would stall the
     // worker thread.

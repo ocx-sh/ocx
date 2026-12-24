@@ -629,6 +629,7 @@ vendor_output_not_empty	UsageError	The vendor output directory exists and is not
 vendor_path_unrepresentable	DataError	A symbolic link dangles, escapes its package, loops, forms a cycle or exceeds the copy limit, or a name or path breaks the manifest's path rules
 version_invalid	DataError	A package version does not parse; fix the version string
 walked_digest_mismatch	DataError	A source answered a digest request with different content
+writable_package_invalid	ConfigError	A [packages] writable entry is not a plain package name
 wrong_layer_count	DataError	An artifact carries other than exactly one layer
 yank_tag_not_curated	Failure	A tag to yank is not a curated tag
 yank_unyank_overlap	Failure	The same tag is both yanked and unyanked

@@ -1685,7 +1685,7 @@ fn ensure_link_group(group_directory: &Path) -> crate::Result<()> {
 
 /// Point `<root>/active` at `shells/<shell_dir>`, the commit point of a render: correct link, nothing; a
 /// link or nothing, one [`retarget_link`] on every OS, so `active` is never absent mid-switch; a real
-/// directory (a dereferencing copy) `remove_dir_all`, anything else `remove_file`, then the retarget. The
+/// directory (a dereferencing copy) `remove_tree_blocking`, anything else `remove_file`, then the retarget. The
 /// recursion is safe only because no untrusted string contributes to the path
 /// (`adr_toolchain_activation.md` § "Defensive layout").
 ///
@@ -1707,7 +1707,8 @@ fn heal_active(home: &ToolchainHome, shell_dir: &str) -> crate::Result<()> {
             Err(error) => return Err(crate::error::file_error(&active, error)),
             Ok(metadata) => {
                 if metadata.is_dir() {
-                    std::fs::remove_dir_all(&active).map_err(|error| crate::error::file_error(&active, error))?;
+                    ocx_util::fs::protected_tree::remove_tree_blocking(&active)
+                        .map_err(|error| crate::error::file_error(&active, error.cause))?;
                 } else {
                     // `remove_file`, never a rename over it, which would drop the bytes unobserved.
                     std::fs::remove_file(&active).map_err(|error| crate::error::file_error(&active, error))?;
