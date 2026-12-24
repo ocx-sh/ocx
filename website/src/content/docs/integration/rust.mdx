@@ -21,7 +21,23 @@ cargo add ocx-sdk
 
 </ShellSession>
 
-A call needs two steps. `Ocx::discover()` finds an installed `ocx`: the path in `OCX_BINARY_PIN` first, then the first `ocx` on `PATH`. A command method, such as `package_pull`, runs the command and returns its decoded report or an `Error`.
+A call needs two steps. `Ocx::discover()` finds an installed `ocx`: the path in `OCX_BINARY_PIN` first, then the first `ocx` on `PATH`. A command method, such as `package_exec`, runs the command and returns its result or an `Error`. This program runs a pinned [ShellCheck][shellcheck] and prints its version:
+
+```rust title="src/main.rs"
+use ocx_sdk::{Error, Ocx, PackageExecArgs};
+
+fn main() -> Result<(), Error> {
+    let ocx = Ocx::discover()?;
+    let run = ocx.package_exec(&PackageExecArgs::new(
+        ["ocx.sh/shellcheck/shellcheck:0.11.0"],
+        ["shellcheck", "--version"],
+    ))?;
+    print!("{}", String::from_utf8_lossy(&run.stdout));
+    Ok(())
+}
+```
+
+It is the [quickstart example of `ocx-sdk` 0.2.0][sdk-example], which the SDK runs as a test.
 
 The `bootstrap` feature adds a download of `ocx` itself. `bootstrap::ensure` downloads a release, checks its digest and caches it, so a machine without `ocx` still works. The feature builds a TLS stack and needs a C compiler.
 
@@ -38,6 +54,8 @@ The SDK shells out to the CLI, so the variables in [Run OCX unattended in a pipe
 {/* external */}
 [ocx-sdk-crate]: https://crates.io/crates/ocx-sdk
 [ocx-sdk-docs]: https://docs.rs/ocx-sdk
+[sdk-example]: https://github.com/ocx-sh/ocx-sdk-rust/blob/v0.2.0/examples/quickstart.rs
+[shellcheck]: https://www.shellcheck.net
 [sdk-quickstart]: /integrations/rust/guide/quickstart/
 [sdk-ci]: /integrations/rust/guide/reproducible-ci/
 [sdk-errors]: /integrations/rust/guide/errors-and-retry/
