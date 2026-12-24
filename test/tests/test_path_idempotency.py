@@ -111,7 +111,7 @@ RECIPES: dict[str, ShellRecipe] = {
         ocx_shell="nu",
         interpreter="nu",
         argv=("nu", "-c"),
-        seed=lambda p: f'$env.PATH = "{p}"',
+        seed=lambda p: f"$env.PATH = '{p}'",  # single quotes: nu reads `\U` in a Windows path as an escape
         readback="$env.PATH | str join (char esep)",
         sep=os.pathsep,
     ),
