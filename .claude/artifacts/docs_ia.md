@@ -907,6 +907,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | authoring/announcing.md | publishing/announce.mdx | how-to | everyday | publishing | publishing |
 | authoring/announcing.md | publishing/announce-from-ci.md | how-to | everyday | publishing | publishing |
 | — | publishing/sign-a-release.md | how-to | everyday | publishing | publishing |
+| — | publishing/gitlab-registry.mdx | how-to | everyday | publishing | publishing |
 | user-guide/attestations.mdx | publishing/attest-and-sbom.mdx | how-to | everyday | everyday | publishing |
 | user-guide/promoting-packages.mdx | publishing/promote-packages.mdx | how-to | everyday | everyday | publishing |
 | user-guide/snapshot-tracks.md | publishing/snapshot-tracks.mdx | how-to | everyday | everyday | publishing |
@@ -971,6 +972,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | — | reference/telemetry.md | reference | — | misc | reference |
 | — | reference/telemetry-settings.md | reference | — | misc | reference |
 | — | reference/vendor-manifest.md | reference | — | misc | reference |
+| — | reference/media-types.md | reference | — | misc | reference |
 | reference/script-host-api.md | reference/script-host-api.md | reference | — | misc | reference |
 | reference/platforms.md | reference/platforms.md | reference | — | misc | reference |
 | reference/machine-interface.md | reference/machine-interface.md | reference | — | misc | reference |

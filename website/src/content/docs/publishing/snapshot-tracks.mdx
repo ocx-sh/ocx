@@ -189,7 +189,7 @@ Retry exit 75. Never retry exit 69 or 82.
 
 ### GitLab CI \{#snapshot-tracks-ci-gitlab\}
 
-The container registry on gitlab.com did not accept an OCX package in a measured copy, so this recipe runs the pipeline on GitLab CI, keeps the index on GitLab, and pushes the packages to [GHCR][ghcr]. Any registry that takes OCX packages works the same way. See [issue 480][issue-480] for the GitLab registry.
+The container registry on gitlab.com did not accept an OCX package in a measured copy, so this recipe runs the pipeline on GitLab CI, keeps the index on GitLab, and pushes the packages to [GHCR][ghcr]. Any registry that takes OCX packages works the same way. A self-managed GitLab can host the packages too, as [Host packages on GitLab][gitlab-hosting] explains.
 
 ```yaml title=".gitlab-ci.yml"
 variables:
@@ -329,7 +329,7 @@ Prune needs a way to delete tags. Tag deletion is optional in the [OCI distribut
 | [GHCR][ghcr] | The registry API deletes no tag. Prune deletes through the GitHub packages API with `--forge github`, which it infers for `ghcr.io` | Works with `--forge github`, using the credential OCX resolves for `ghcr.io`. Measured in two live runs. [In the first][ghcr-prune-run], a version shared with a stable tag made prune exit 81 with nothing deleted. [In the second][ghcr-prune-clean-run], prune deleted the four candidate tags with no hand step, the reported digests equalled the registry's, and the stable and unrelated tags stayed. A workflow token needs the Admin role on the package, and prune exits 80 without it |
 | [gitlab.com][gitlab-registry] | Not measured. The registry rejects OCX packages, so there is nothing to delete | Not reachable on gitlab.com |
 
-On gitlab.com a copy of an OCX package fails with `400 MANIFEST_INVALID` (`unknown media type: application/vnd.sh.ocx.package.v1`), exit 69, and no tag appears. A self-managed GitLab registry is not measured.
+On gitlab.com a copy of an OCX package fails with `400 MANIFEST_INVALID` (`unknown media type: application/vnd.sh.ocx.package.v1`), exit 69, and no tag appears. A self-managed GitLab [can host OCX packages][gitlab-hosting], but prune is not measured there.
 
 [Docker Hub's registry API][docker-hub] documents deleting a manifest by digest only, and only when no tag references it, so it names no tag delete. [Amazon ECR][ecr] documents removing tags through its own `batch-delete-image` API and does not document the registry API's tag delete. Neither was measured. Expect prune to exit 82 against both, and confirm with a throwaway tag before relying on it (checked against the vendor pages on 2026-12-04).
 
@@ -359,6 +359,7 @@ Exit 82 is never transient, so do not retry it. Use a registry or a forge that d
 {/* in-depth */}
 [authoring-announcing-snapshots]: announce.mdx#announcing-snapshots
 [ug-versioning]: ../explanation/versioning.mdx#cascades
+[gitlab-hosting]: ./gitlab-registry.mdx
 
 {/* external */}
 [oci-delete-tags]: https://github.com/opencontainers/distribution-spec/blob/main/spec.md#deleting-tags
@@ -371,7 +372,6 @@ Exit 82 is never transient, so do not retry it. Use a registry or a forge that d
 [ecr]: https://docs.aws.amazon.com/AmazonECR/latest/userguide/delete_image.html
 [gitlab-ci]: https://docs.gitlab.com/ci/
 [gitlab-registry]: https://docs.gitlab.com/user/packages/container_registry/
-[issue-480]: https://github.com/ocx-sh/ocx/issues/480
 [gitlab-resource-group]: https://docs.gitlab.com/ci/resource_groups/
 [gitlab-environments]: https://docs.gitlab.com/ci/environments/
 [github-actions]: https://github.com/features/actions

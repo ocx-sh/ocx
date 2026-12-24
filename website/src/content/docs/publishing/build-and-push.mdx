@@ -228,6 +228,8 @@ ocx package push --cascade --ci-annotations=gitlab -i $CI_REGISTRY_IMAGE/widget:
 
 {/* doc-example: end no-run */}
 
+GitLab's own registry may refuse the push. [Host packages on GitLab][gitlab-hosting] says when, and what to change.
+
 | Annotation | [GitHub Actions][github-actions-docs] | [GitLab CI/CD][gitlab-ci-variables] |
 | --- | --- | --- |
 | `org.opencontainers.image.source` | `$GITHUB_SERVER_URL/$GITHUB_REPOSITORY` | `$CI_PROJECT_URL` |
@@ -327,6 +329,7 @@ Malformed syntax at publish is a usage error (exit 64). That covers a `strip` th
 
 
 [oci-image-index]: https://github.com/opencontainers/image-spec/blob/main/image-index.md
+[gitlab-hosting]: ./gitlab-registry.mdx
 [gitlab-ci-variables]: https://docs.gitlab.com/ci/variables/predefined_variables/
 [reproducible-builds-sde]: https://reproducible-builds.org/docs/source-date-epoch/
 [oci-annotations]: https://github.com/opencontainers/image-spec/blob/main/annotations.md

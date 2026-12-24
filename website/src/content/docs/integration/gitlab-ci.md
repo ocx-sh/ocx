@@ -153,6 +153,7 @@ Bare `--ci` without `=gitlab` also works inside [GitLab CI/CD][gitlab-ci-docs], 
 ## Go further {#ci-next}
 
 - [Run OCX unattended in a pipeline][p-unattended-ci] lists the variables to set and the runner variables OCX reads, including the GitLab ones.
+- [Host packages on GitLab][p-gitlab-registry] covers pushing OCX packages to GitLab's own container registry.
 - [Authenticate to GHCR and ECR][p-registry-auth-recipes] cover private registries.
 - [Use OCX in GitHub Actions][p-github-actions] covers the other provider and the shared pull flow.
 
@@ -179,4 +180,5 @@ Bare `--ci` without `=gitlab` also works inside [GitLab CI/CD][gitlab-ci-docs], 
 [p-unattended-ci]: ./unattended-ci.mdx
 [p-registry-auth-recipes]: ./registry-auth-recipes.mdx
 [p-github-actions]: ./github-actions.mdx
+[p-gitlab-registry]: ../publishing/gitlab-registry.mdx
 [guide-first-project]: ../getting-started/first-project.mdx
