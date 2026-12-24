@@ -251,13 +251,14 @@ The launcher target resolves to leaf-a's binary even though
 
 ```sh
 ocx package install --select dojo/multi-layer-app:1.0.0
-rm -rf $OCX_HOME/packages
+find $OCX_HOME/packages -type d -exec chmod u+w {} + && rm -rf $OCX_HOME/packages
 ocx --offline package exec dojo/multi-layer-app:1.0.0 -- myapp
 ```
 Re-assembles from `$OCX_HOME/blobs/` + `$OCX_HOME/layers/` without any
 network round-trip. Fails clearly when the cache is also gone:
 
 ```sh
+find $OCX_HOME/packages -type d -exec chmod u+w {} +
 rm -rf $OCX_HOME/packages $OCX_HOME/blobs $OCX_HOME/layers
 ocx --offline package exec dojo/multi-layer-app:1.0.0 -- myapp   # exits non-zero
 ```

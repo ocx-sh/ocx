@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
-/// Where ocx looks for blobs before it contacts a registry, and where it keeps the ones it fetches.
+/// Where ocx looks for blobs before it contacts a registry.
 // No `deny_unknown_fields`: a section written for a newer ocx must not brick an older binary.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 pub struct BlobsConfig {
@@ -22,15 +22,6 @@ pub struct BlobsConfig {
     /// Overridden by the `OCX_BLOB_DIR` environment variable and the `--blob-dir` flag.
     #[schemars(with = "Option<Vec<ocx_util::config_path::ConfigPath>>")]
     pub dirs: Option<Vec<PathBuf>>,
-
-    /// Directory where blobs fetched from a registry are kept for later runs. Absent → no blob cache.
-    ///
-    /// A leading `~` expands to the home directory, and a relative path resolves against the directory of the
-    /// `config.toml` that declares it.
-    /// A `[managed]` payload expands `~` too but refuses a relative value, which has no declaring file.
-    /// Overridden by the `OCX_BLOB_CACHE_DIR` environment variable and the `--blob-cache-dir` flag.
-    #[schemars(with = "Option<ocx_util::config_path::ConfigPath>")]
-    pub cache_dir: Option<PathBuf>,
 }
 
 impl BlobsConfig {
@@ -38,9 +29,6 @@ impl BlobsConfig {
     pub fn merge(&mut self, other: BlobsConfig) {
         if other.dirs.is_some() {
             self.dirs = other.dirs;
-        }
-        if other.cache_dir.is_some() {
-            self.cache_dir = other.cache_dir;
         }
     }
 }

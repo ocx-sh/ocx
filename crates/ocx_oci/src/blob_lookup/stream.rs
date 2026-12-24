@@ -109,12 +109,13 @@ impl<'a> LookupWalk<'a> {
             };
             let path = blob_data_path(&root, &self.registry, &self.digest);
             // Home and `--blob-dir` follow links (operator-provided, digest-verified); ocx writes the cache, which may be shared.
-            if origin == LookupOrigin::Cache {
+            let cache = self.lookup.cache().filter(|_| origin == LookupOrigin::Cache);
+            if let Some(cache) = cache {
                 if !BlobCacheDir::holds_registry(&self.registry) {
                     continue;
                 }
                 if let Err(error) = refuse_symlinks(&root, &path) {
-                    log::warn!("skipping cached blob {}: {error}", self.digest);
+                    cache.warn_unreadable(&self.registry, &self.digest, &error);
                     continue;
                 }
             }
@@ -122,15 +123,24 @@ impl<'a> LookupWalk<'a> {
                 let path = path.clone();
                 tokio::task::spawn_blocking(move || ocx_util::fs::open_regular(&path)).await
             };
-            let opened = opened
-                .map_err(|join| LookupError::Io {
-                    path: path.clone(),
-                    source: std::io::Error::other(join),
-                })?
-                .map_err(|source| LookupError::Io {
-                    path: path.clone(),
-                    source,
-                })?;
+            let opened = opened.map_err(|join| LookupError::Io {
+                path: path.clone(),
+                source: std::io::Error::other(join),
+            })?;
+            let opened = match opened.map_err(|source| LookupError::Io {
+                path: path.clone(),
+                source,
+            }) {
+                Ok(opened) => opened,
+                // Only the cache is tolerant: the home and a blob directory keep their errors.
+                Err(error) => match cache {
+                    Some(cache) => {
+                        cache.warn_unreadable(&self.registry, &self.digest, &error);
+                        continue;
+                    }
+                    None => return Err(error),
+                },
+            };
             match opened {
                 Some((file, metadata)) => {
                     self.offered = Some(FileIdentity::of(&metadata));
@@ -140,11 +150,17 @@ impl<'a> LookupWalk<'a> {
                         size: metadata.len(),
                     }));
                 }
-                None => {
-                    if matches!(origin, LookupOrigin::Dir(_)) {
-                        self.lookup.warn_if_missing_dir(&root).await;
+                None => match cache {
+                    Some(cache) => {
+                        if tokio::fs::symlink_metadata(&path).await.is_ok() {
+                            cache.warn_entry(
+                                &self.digest,
+                                &format_args!("skipping cached blob {}: not a regular file", self.digest),
+                            );
+                        }
                     }
-                }
+                    None => self.lookup.warn_if_missing_dir(&root).await,
+                },
             }
         }
         Ok(None)
@@ -166,16 +182,19 @@ impl<'a> LookupWalk<'a> {
             LookupOrigin::Cache => {
                 self.discarded_cache_entries += 1;
                 if let Some(cache) = self.lookup.cache() {
-                    log::warn!(
-                        "discarding cached blob {} from '{}'",
-                        self.digest,
-                        cache.root().display()
+                    cache.warn_entry(
+                        &self.digest,
+                        &format_args!(
+                            "discarding cached blob {} from '{}'",
+                            self.digest,
+                            cache.root().display()
+                        ),
                     );
                     if let Err(error) = cache
                         .remove_if(&self.registry, &self.digest, self.offered.as_ref())
                         .await
                     {
-                        log::warn!("could not remove the bad cache entry: {error}");
+                        log::debug!("could not remove the bad cache entry: {error}");
                     }
                 }
             }

@@ -7,6 +7,8 @@ set -euo pipefail
 
 ocx package install --select "$PKG_APP"
 
+# Installed packages are read-only.
+find "$OCX_HOME/packages" -type d -exec chmod u+w {} +
 rm -rf "$OCX_HOME/packages"
 
 env_out="$(ocx --offline package exec "$PKG_APP" -- env)"

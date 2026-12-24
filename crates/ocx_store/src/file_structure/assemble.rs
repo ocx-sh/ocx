@@ -25,7 +25,7 @@ use super::vendor_hardlinks::HardlinkIndex;
 use super::vendor_symlinks::{
     Budget, COPY_LIMIT_FACTOR, Copy, Probe, Unresolved, VendorLinkError, disk_probe, resolve_inside,
 };
-use crate::hardlink::{LinkMode, Placed};
+use crate::hardlink::{LinkMode, Placed, copy_if_refused};
 
 type Result<T> = std::result::Result<T, AssembleError>;
 
@@ -992,6 +992,17 @@ async fn process_directory(req: SpawnRequest, ctx: WalkContext) -> Result<Assemb
                     // Safe only because every `dest_dir` is created before its request is posted.
                     match link_mode {
                         LinkMode::Hardlink => link_mode.place_in_existing_parent(&contributor.src_path, &dest_path)?,
+                        // The link is one syscall; only the copy after a refusal leaves the async worker.
+                        LinkMode::HardlinkOrCopy => {
+                            if let Err(refusal) =
+                                crate::hardlink::create_in_existing_parent(&contributor.src_path, &dest_path)
+                            {
+                                let (source, dest) = (contributor.src_path.clone(), dest_path.clone());
+                                tokio::task::spawn_blocking(move || copy_if_refused(refusal, &source, &dest))
+                                    .await
+                                    .map_err(|e| file_error(&dest_path, std::io::Error::other(e)))??;
+                            }
+                        }
                         // A copy moves the file's bytes, so it must not hold an async worker.
                         LinkMode::Copy => {
                             let (source, dest) = (contributor.src_path.clone(), dest_path.clone());

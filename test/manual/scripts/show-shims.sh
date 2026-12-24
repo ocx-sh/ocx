@@ -80,7 +80,7 @@ cleanup() {
     if [[ "${KEEP}" == true ]]; then
         printf 'kept: %s\n' "${OCX_HOME}" >&2
     else
-        rm -rf -- "${OCX_HOME}"
+        find "${OCX_HOME}" -type d -exec chmod u+w {} + && rm -rf -- "${OCX_HOME}"
     fi
 }
 trap cleanup EXIT

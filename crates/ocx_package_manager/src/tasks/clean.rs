@@ -580,9 +580,9 @@ async fn remove_stale_dir(dir_path: &std::path::Path, dry_run: bool, label: &str
         dir_path.display(),
     );
     if !dry_run && dir_path.exists() {
-        tokio::fs::remove_dir_all(dir_path)
+        ocx_util::fs::protected_tree::remove_tree(dir_path)
             .await
-            .map_err(|e| crate::Error::InternalFile(dir_path.to_path_buf(), e))?;
+            .map_err(|e| crate::Error::InternalFile(dir_path.to_path_buf(), e.cause))?;
     }
     Ok(())
 }
@@ -756,6 +756,7 @@ async fn remove_departed_stamps(
             state_dir.display(),
         );
         if !dry_run {
+            // not a package tree: a `state/projects/<key>/` directory holds ocx's own stamp files
             tokio::fs::remove_dir_all(&state_dir)
                 .await
                 .map_err(|e| crate::Error::InternalFile(state_dir.clone(), e))?;

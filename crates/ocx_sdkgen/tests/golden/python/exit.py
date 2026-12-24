@@ -707,6 +707,7 @@ _DETAIL_EXITS: Final[Mapping[ErrorDetail, ExitCode | Unknown[int]]] = MappingPro
         ErrorDetail.VENDOR_PATH_UNREPRESENTABLE: ExitCode.DATA_ERROR,
         ErrorDetail.VERSION_INVALID: ExitCode.DATA_ERROR,
         ErrorDetail.WALKED_DIGEST_MISMATCH: ExitCode.DATA_ERROR,
+        ErrorDetail.WRITABLE_PACKAGE_INVALID: ExitCode.CONFIG_ERROR,
         ErrorDetail.WRONG_LAYER_COUNT: ExitCode.DATA_ERROR,
         ErrorDetail.YANK_TAG_NOT_CURATED: ExitCode.FAILURE,
         ErrorDetail.YANK_UNYANK_OVERLAP: ExitCode.FAILURE,

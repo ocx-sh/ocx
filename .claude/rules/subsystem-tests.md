@@ -32,7 +32,7 @@ Pytest (not Rust integration tests): acceptance tests exercise the real compiled
 | `mirror_registry` | session | localhost:5001 registry:2 (mirror-test target; port override `OCX_TEST_MIRROR_PORT`; skips with a `no docker:` reason only on a job that declares `OCX_TEST_NO_DOCKER=1`, else a missing `docker` CLI or a dead service fails) |
 | `legacy_registry` | session | localhost:5001 registry:2 — referrers-**negative** fixture (no Referrers API) for `test_referrers_capability.py` (#106); same service, same skip rule as `mirror_registry` |
 | `ocx_binary` | session | Path to compiled `ocx` binary |
-| `ocx_home` | function | Isolated temp dir for `OCX_HOME` |
+| `ocx_home` | function | Isolated temp dir for `OCX_HOME`; teardown gives directories under `tmp_path` their write permission back (read-only packages) |
 | `ocx` | function | `OcxRunner` instance with test isolation |
 | `unique_repo` | function | UUID-prefixed repo name (e.g., `t_a1b2c3d4_test`) |
 | `published_package` | function | Pre-built + pre-pushed test package (v1.0.0) → `PackageInfo` |

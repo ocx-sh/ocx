@@ -20,6 +20,10 @@ impl PackageManager {
         platform: ocx_oci::Platform,
         concurrency: Concurrency,
     ) -> Result<Vec<LazyAdvisory>, crate::error::Error> {
+        // Nothing to install, so `pull_all`'s config check must not run.
+        if set.is_empty() {
+            return Ok(Vec::new());
+        }
         let (eager, deferred): (Vec<_>, Vec<_>) = set.iter().partition(|(mode, _)| *mode == LazyMode::Never);
         let eager: Vec<ocx_oci::PackageRef> = eager.into_iter().map(|(_, id)| id.clone().into()).collect();
         self.pull_all(&eager, platform.clone(), concurrency, false).await?;

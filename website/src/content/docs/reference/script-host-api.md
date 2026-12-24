@@ -274,6 +274,7 @@ These are the exit codes of `ocx package test --script`. A patch matcher script 
 | `64` | Usage error — bad invocation. |
 | `65` | Script syntax / arity / type error, or invalid regex in `expect.matches`. |
 | `74` | I/O error — stdin read failure on `--script -`, scratch I/O failure. |
+| `128` + signal | The run was stopped by `SIGINT`, `SIGTERM` or `SIGHUP` (not on Windows). |
 
 ## See also {#see-also}
 

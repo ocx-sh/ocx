@@ -26,6 +26,7 @@ covers. ADR reference: adr_infrastructure_patches.md
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import shutil
@@ -56,7 +57,7 @@ from src.registry import (
     fetch_platform_manifest_digest,
 )
 from src.runner import OcxRunner, PackageInfo, current_platform, registry_dir
-from src.toolchain_fixtures import run_in
+from src.toolchain_fixtures import remove_package_tree, run_in
 
 # The global descriptor lives at a FIXED repository under each patch registry
 # (`<patch-registry>/global:__ocx.patch`), so tests sharing one patch registry
@@ -3680,7 +3681,7 @@ def test_relocated_ocx_home_offline_companion_env_identical(
 
     relocated_home = tmp_path / "relocated_ocx_home"
     copy_tree_keeping_links(original_home, relocated_home)
-    shutil.rmtree(original_home)
+    remove_package_tree(original_home)
 
     # ── Resolve the same base env OFFLINE against the RELOCATED home. ──
     relocated_env = {**ocx.env, "OCX_HOME": str(relocated_home)}
@@ -6699,3 +6700,45 @@ def test_patch_test_and_why_preview_the_private_surface_under_self(
     shown = consumer_trace.stdout + consumer_trace.stderr
     assert "no patches apply" not in shown, f"a matched companion is not 'no patches'; got: {shown}"
     assert companion_repo in shown, f"the consumer view names the matched companion; got: {shown}"
+
+
+def _patch_test_base_and_descriptor(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> list[str]:
+    """``patch test`` arguments for a base and a descriptor that adds nothing to it."""
+    base = make_package(ocx, unique_repo, "1.0.0", tmp_path, cascade=True)
+    descriptor = tmp_path / "descriptor.json"
+    descriptor.write_text(json.dumps({"version": 1, "rules": []}))
+    return [
+        "patch", "test",
+        "--descriptor", str(descriptor),
+        "--registry", f"{ocx.registry}/{unique_repo}_patches",
+        base.short,
+    ]
+
+
+@pytest.mark.parametrize("code", [0, 3], ids=["passed", "failed"])
+def test_patch_test_leaves_no_scratch_directory(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, code: int
+) -> None:
+    args = _patch_test_base_and_descriptor(ocx, unique_repo, tmp_path)
+
+    result = ocx.plain(*args, "--", "sh", "-c", f"exit {code}", check=False)
+
+    assert result.returncode == code, result.stderr
+    assert list((Path(ocx.env["OCX_HOME"]) / "temp" / "patch-test").iterdir()) == []
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs write bits that are enforced"
+)
+@pytest.mark.parametrize("read_only", [False, True], ids=["switched-off", "default"])
+def test_the_read_only_switch_reaches_the_base_under_patch_test(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, read_only: bool
+) -> None:
+    if not read_only:
+        (Path(ocx.env["OCX_HOME"]) / "config.toml").write_text("[packages]\nread_only = false\n")
+    args = _patch_test_base_and_descriptor(ocx, unique_repo, tmp_path)
+    home = unique_repo.upper().replace("-", "_") + "_HOME"
+
+    result = ocx.plain(*args, "--", "sh", "-c", f'echo x >> "${home}/bin/hello"', check=False)
+
+    assert (result.returncode == 0) != read_only, result.stderr

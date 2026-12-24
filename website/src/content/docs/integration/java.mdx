@@ -58,7 +58,7 @@ import sh.ocx.sdk.types.ExitCode;
 
 public final class Main {
     public static void main(String[] args) {
-        String home = Path.of("build", "ocx-home").toAbsolutePath().toString();
+        String home = Path.of(System.getProperty("user.home"), ".ocx-my-build").toString();
         Ocx ocx =
                 Session.empty()
                         .withVar(PublicEnv.OCX_HOME, home)
@@ -79,6 +79,8 @@ public final class Main {
 }
 ```
 
+The example keeps its OCX home outside the project. Installed packages are [read-only][ts-read-only], so Gradle `clean` and `git clean` cannot delete a home inside it.
+
 Provisioning adopts an `ocx` you already have: the binary you name, then `OCX_BINARY_PIN`, then the first `ocx` on `PATH`, then the SDK cache. It downloads only when you call `Provision.ensure` or `Provision.download`. A download checks the sha256 digest and uses https only. `Provision.discover` never opens a connection.
 
 Branch on a failure by its exit code and detail, never by its message. `OcxFailedException` gives them as `getExitCode()` and `getDetail()`, and keeps values it does not know. `RetryPolicy` retries only an error that `ocx` marks as retryable. It does not retry a command that changes state unless you allow it, and it never retries a child process that `exec` runs.
@@ -91,5 +93,6 @@ The SDK shells out to the CLI, so the variables in [Run OCX unattended in a pipe
 [ocx-sdk-java]: https://github.com/ocx-sh/ocx-sdk-java
 
 {/* pages */}
+[ts-read-only]: ../troubleshooting/read-only-packages.mdx
 [p-unattended-ci]: ./unattended-ci.mdx
 [p-scripts-and-json]: ./scripts-and-json.mdx

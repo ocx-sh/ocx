@@ -151,9 +151,8 @@ These commands never read the telemetry variables, never touch `state/telemetry/
 | `self activate`, `shell completion`, `version` | Shell startup and static paths |
 | `env --shell`, `package env --shell` | A login shell runs them at every start |
 | `status`, `config test` | Their contracts promise no network |
-| `package test --keep`, `package test --output` | They replace the process with the tested command, so no record can follow, even when they fail before that step. With `--script` they send |
 
-Help, usage errors and `ocx-<name>` plugins send nothing either. Every other command sends, `direnv init` and a bare `package test` included.
+Help, usage errors and `ocx-<name>` plugins send nothing either. Every other command sends, `direnv init` and `package test` included.
 
 ## When no record is sent {#no-record}
 

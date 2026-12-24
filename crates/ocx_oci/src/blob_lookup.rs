@@ -22,7 +22,7 @@ use tokio::io::AsyncReadExt as _;
 use crate::Digest;
 
 pub use stream::{LookupOrigin, LookupStream, LookupWalk, WalkEnd};
-pub use writer::{BlobCacheDir, BlobWriter, WriteOutcome};
+pub use writer::{BlobCacheDir, BlobWriter, CacheLocation, WriteOutcome};
 
 /// Ceiling on referrer manifests followed per subject, across the whole chain.
 pub const MAX_REFERRERS_PER_SUBJECT: usize = 256;
@@ -190,7 +190,7 @@ impl BlobLookup {
             .map_or_else(PathBuf::new, |root| blob_data_path(root, registry, digest));
             let mut bytes = Vec::new();
             // `take(cap + 1)`, not the size alone: a file can grow between stat and read.
-            stream
+            let read = stream
                 .reader
                 .take(cap.saturating_add(1))
                 .read_to_end(&mut bytes)
@@ -198,10 +198,26 @@ impl BlobLookup {
                 .map_err(|source| LookupError::Io {
                     path: path.clone(),
                     source,
-                })?;
+                });
+            if let Err(error) = read {
+                match self.cache.as_ref().filter(|_| origin == LookupOrigin::Cache) {
+                    Some(cache) => cache.warn_entry(digest, &format_args!("skipping cached blob {digest}: {error}")),
+                    None => return Err(error),
+                }
+                continue;
+            }
             if bytes.len() as u64 > cap {
                 // Skipped, not rejected: an honest big blob must survive in the cache. A later source may fit.
-                over_cap.get_or_insert(LookupError::OverCap { path, cap });
+                match self.cache.as_ref().filter(|_| origin == LookupOrigin::Cache) {
+                    // Never the verdict: whoever writes the cache would otherwise fail a read the registry serves.
+                    Some(cache) => cache.warn_entry(
+                        digest,
+                        &format_args!("skipping cached blob {digest}: over the {cap}-byte cap"),
+                    ),
+                    None => {
+                        over_cap.get_or_insert(LookupError::OverCap { path, cap });
+                    }
+                }
                 continue;
             }
             // Up to the cap of bytes: hashed off the async workers.
@@ -223,8 +239,10 @@ impl BlobLookup {
         over_cap.map_or(Ok(None), Err)
     }
 
-    /// The referrer markers of `subject`: sorted within each source, sources in lookup order, a digest kept at its
-    /// first source. Reads at most [`MAX_MARKER_NAMES_PER_ROOT`] names per source.
+    /// The referrer markers of `subject`: sorted within each directory, directories in lookup order, a digest kept
+    /// at its first one. Reads at most [`MAX_MARKER_NAMES_PER_ROOT`] names per directory.
+    ///
+    /// Never the cache: nothing covers its listing, so whoever writes it could name any manifest a referrer.
     ///
     /// # Errors
     ///
@@ -232,17 +250,8 @@ impl BlobLookup {
     pub async fn referrers(&self, registry: &str, subject: &Digest) -> Result<markers::ReferrerMarkers, LookupError> {
         let mut found = markers::ReferrerMarkers::default();
         let mut seen = HashSet::new();
-        let roots = self
-            .dirs
-            .iter()
-            .map(PathBuf::as_path)
-            .chain(self.cache.as_ref().map(BlobCacheDir::root));
-        for root in roots {
-            if self.cache.as_ref().is_some_and(|cache| cache.root() == root) && !BlobCacheDir::holds_registry(registry)
-            {
-                continue;
-            }
-            let (root, registry, subject) = (root.to_path_buf(), registry.to_string(), subject.clone());
+        for root in &self.dirs {
+            let (root, registry, subject) = (root.clone(), registry.to_string(), subject.clone());
             let read = tokio::task::spawn_blocking(move || {
                 markers::read_markers(&root, &registry, &subject, MAX_MARKER_NAMES_PER_ROOT)
             })
@@ -252,9 +261,11 @@ impl BlobLookup {
                 source: std::io::Error::other(join),
             })??;
             found.complete |= read.complete;
-            found
-                .digests
-                .extend(read.digests.into_iter().filter(|digest| seen.insert(digest.clone())));
+            for digest in read.digests {
+                if seen.insert(digest.clone()) {
+                    found.digests.push(digest);
+                }
+            }
         }
         Ok(found)
     }
@@ -412,6 +423,59 @@ mod tests {
         walk.reject(LookupOrigin::Cache).await;
         let end = walk.exhausted().expect("a cache failure is never the 65 verdict");
         assert_eq!(end.discarded_cache_entries, 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn odd_cache_entry_is_a_miss() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = lookup(&[], Some(cache.path()));
+        // A directory where `data` should be.
+        let directory = sha256(b"directory");
+        std::fs::create_dir_all(blob_data_path(cache.path(), REG, &directory)).unwrap();
+        // A file where the blob's directory should be.
+        let file = sha256(b"file");
+        let blob_dir = blob_dir_path(cache.path(), REG, &file);
+        std::fs::create_dir_all(blob_dir.parent().unwrap()).unwrap();
+        std::fs::write(&blob_dir, b"").unwrap();
+        // No permission to read; root reads it anyway, so then it proves nothing and is left out.
+        let locked = put_blob(cache.path(), REG, b"locked");
+        let data = blob_data_path(cache.path(), REG, &locked);
+        std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Over the cap: a miss too, and left in place for a caller with a larger one.
+        let big = put_blob(cache.path(), REG, &[7u8; 2048]);
+        let mut broken = vec![directory, file, big.clone()];
+        if std::fs::File::open(&data).is_err() {
+            broken.push(locked);
+        }
+
+        for digest in broken {
+            let found = lookup.read_metadata(REG, &digest, 1024).await;
+            assert!(matches!(found, Ok(None)), "{digest}: {found:?}");
+        }
+        assert!(
+            blob_data_path(cache.path(), REG, &big).is_file(),
+            "the big entry survives"
+        );
+    }
+
+    #[tokio::test]
+    async fn referrers_never_come_from_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let (subject, planted) = (sha256(b"subject"), sha256(b"planted"));
+        markers::write_marker(cache.path(), REG, &subject, &planted).unwrap();
+        markers::write_complete(cache.path(), REG, &subject).unwrap();
+        let lookup = lookup(&[dir.path()], Some(cache.path()));
+
+        let found = lookup.referrers(REG, &subject).await.unwrap();
+        assert!(!found.complete, "a mark in the cache is ignored");
+        assert!(found.digests.is_empty(), "a name in the cache is ignored");
+
+        markers::write_complete(dir.path(), REG, &subject).unwrap();
+        assert!(lookup.referrers(REG, &subject).await.unwrap().complete);
     }
 
     #[tokio::test]

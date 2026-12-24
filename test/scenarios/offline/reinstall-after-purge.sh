@@ -19,6 +19,8 @@ ocx package install --select "$PKG_HELLO"
     exit 1
 }
 
+# Installed packages are read-only.
+find "$OCX_HOME/packages" -type d -exec chmod u+w {} +
 rm -rf "$OCX_HOME/packages"
 
 out="$(ocx --offline package exec "$PKG_HELLO" -- hello)"

@@ -170,8 +170,9 @@ impl LookupTransport {
 
     /// True when a root holds `referrers/.complete` for `subject`: its marker listing is the whole listing.
     pub async fn listing_complete(&self, subject: &Digest) -> bool {
-        for root in self.marker_roots() {
-            let complete = super::blob_dir_path(&root, &self.registry, subject)
+        // Never the cache: nothing covers its `.complete`.
+        for root in std::iter::once(&self.home_blobs).chain(self.lookup.dirs()) {
+            let complete = super::blob_dir_path(root, &self.registry, subject)
                 .join("referrers")
                 .join(super::markers::COMPLETE_FILE);
             if super::registry_slug_is_safe(&self.registry)
@@ -183,14 +184,6 @@ impl LookupTransport {
             }
         }
         false
-    }
-
-    /// Home, then the blob directories, then the cache: the order candidates are listed in.
-    fn marker_roots(&self) -> Vec<PathBuf> {
-        std::iter::once(self.home_blobs.clone())
-            .chain(self.lookup.dirs().iter().cloned())
-            .chain(self.lookup.cache().map(|cache| cache.root().to_path_buf()))
-            .collect()
     }
 
     /// The inner transport, only where this transport may use one.
@@ -478,8 +471,8 @@ impl OciTransport for LookupTransport {
         Err(read_only())
     }
 
-    /// In `Live` the inner listing comes first; marker candidates from the home, the blob directories, then the
-    /// cache follow, each kept only when its verified manifest names `subject` and carries an accepted
+    /// In `Live` the inner listing comes first; marker candidates from the home, then the blob directories (never
+    /// the cache) follow, each kept only when its verified manifest names `subject` and carries an accepted
     /// `artifactType`, and counted against `MAX_REFERRERS_PER_SUBJECT` per root only then.
     async fn list_referrers(
         &self,
@@ -501,8 +494,8 @@ impl OciTransport for LookupTransport {
             };
         }
         let mut seen: HashSet<String> = listed.iter().map(|descriptor| descriptor.digest.clone()).collect();
-        for root in self.marker_roots() {
-            let (registry, subject) = (self.registry.clone(), subject_digest.clone());
+        for root in std::iter::once(&self.home_blobs).chain(self.lookup.dirs()) {
+            let (root, registry, subject) = (root.clone(), self.registry.clone(), subject_digest.clone());
             let markers = tokio::task::spawn_blocking(move || {
                 read_markers(&root, &registry, &subject, MAX_MARKER_NAMES_PER_ROOT)
             })
@@ -766,13 +759,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cache_markers_after_dir_markers() {
+    async fn cache_markers_are_never_read() {
         let rig = Rig::new();
         let expected = vec![
             rig.referrer(rig.home.path(), &rig.subject, SIGNATURE, 1).to_string(),
             rig.referrer(rig.dir.path(), &rig.subject, SIGNATURE, 2).to_string(),
-            rig.referrer(rig.cache.path(), &rig.subject, SIGNATURE, 3).to_string(),
         ];
+        // Servable and self-anchored, plus more junk than the cap holds.
+        for nonce in 0..(MAX_REFERRERS_PER_SUBJECT as u32 + 40) {
+            rig.referrer(rig.cache.path(), &rig.subject, SIGNATURE, 100 + nonce);
+        }
 
         let listed = rig
             .only(REG)
@@ -780,11 +776,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            digests(&listed),
-            expected,
-            "home, then directories, then cache, whatever the digest order"
-        );
+        assert_eq!(digests(&listed), expected, "home, then directories, never the cache");
     }
 
     #[tokio::test]
@@ -822,6 +814,11 @@ mod tests {
         let transport = rig.only(REG);
         assert!(!transport.listing_complete(&rig.subject).await);
 
+        write_complete(rig.cache.path(), REG, &rig.subject).unwrap();
+        assert!(
+            !transport.listing_complete(&rig.subject).await,
+            "a mark in the cache is ignored"
+        );
         write_complete(rig.dir.path(), REG, &rig.subject).unwrap();
 
         assert!(transport.listing_complete(&rig.subject).await);

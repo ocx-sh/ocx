@@ -107,6 +107,7 @@ export default defineConfig({
             page('Platform problems', '/troubleshooting/platforms/'),
             page('Platform selection problems', '/troubleshooting/platform-selection/'),
             page('Telemetry problems', '/troubleshooting/telemetry/'),
+            page('Read-only package problems', '/troubleshooting/read-only-packages/'),
           ]),
         ]),
         group('Publish and integrate', false, [
@@ -136,6 +137,7 @@ export default defineConfig({
             page('Use OCX in GitHub Actions', '/integration/github-actions/'),
             page('Use OCX in GitLab CI', '/integration/gitlab-ci/'),
             page('Run OCX unattended in a pipeline', '/integration/unattended-ci/'),
+            page('Cache packages on CI runners', '/guides/cache-on-ci-runners/'),
             page('Authenticate to GHCR and ECR', '/integration/registry-auth-recipes/'),
             page('Proxy and corporate CA', '/integration/proxy-and-ca/'),
             page('Send usage telemetry', '/guides/telemetry/'),

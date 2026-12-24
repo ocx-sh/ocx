@@ -18,7 +18,7 @@ pub enum PackageDirError {
 
 const LAUNCHERS_DIRNAME: &str = "launchers";
 
-/// One package directory: `content/`, `launchers/<G>/` (and the `entrypoints/` an older release wrote), the JSON sidecars, `digest` and `refs/`.
+/// One package directory: `content/`, `launchers/<G>/` (and the `entrypoints/` an older release wrote), the JSON sidecars, `digest`, the `writable` marker and `refs/`.
 #[derive(Debug, Clone)]
 pub struct PackageDir {
     pub dir: PathBuf,
@@ -56,6 +56,11 @@ impl PackageDir {
 
     pub fn digest_file(&self) -> PathBuf {
         self.dir.join(super::cas_path::DIGEST_FILENAME)
+    }
+
+    /// Empty file marking a package whose content was laid down as a private writable copy.
+    pub fn writable_marker(&self) -> PathBuf {
+        self.dir.join("writable")
     }
 
     pub fn refs_symlinks_dir(&self) -> PathBuf {
@@ -108,6 +113,7 @@ impl PackageDir {
 ///           resolve.json
 ///           install.json
 ///           digest
+///           writable            (only in a package installed as writable)
 ///           refs/
 ///             symlinks/
 ///             deps/

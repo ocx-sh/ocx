@@ -4898,6 +4898,8 @@ pub enum ErrorDetail {
     VersionInvalid,
     /// A source answered a digest request with different content
     WalkedDigestMismatch,
+    /// A \[packages\] writable entry is not a plain package name
+    WritablePackageInvalid,
     /// An artifact carries other than exactly one layer
     WrongLayerCount,
     /// A tag to yank is not a curated tag
@@ -5499,6 +5501,7 @@ impl ErrorDetail {
             Self::VendorPathUnrepresentable => "vendor_path_unrepresentable",
             Self::VersionInvalid => "version_invalid",
             Self::WalkedDigestMismatch => "walked_digest_mismatch",
+            Self::WritablePackageInvalid => "writable_package_invalid",
             Self::WrongLayerCount => "wrong_layer_count",
             Self::YankTagNotCurated => "yank_tag_not_curated",
             Self::YankUnyankOverlap => "yank_unyank_overlap",
@@ -6095,6 +6098,7 @@ impl ErrorDetail {
             "vendor_path_unrepresentable" => Self::VendorPathUnrepresentable,
             "version_invalid" => Self::VersionInvalid,
             "walked_digest_mismatch" => Self::WalkedDigestMismatch,
+            "writable_package_invalid" => Self::WritablePackageInvalid,
             "wrong_layer_count" => Self::WrongLayerCount,
             "yank_tag_not_curated" => Self::YankTagNotCurated,
             "yank_unyank_overlap" => Self::YankUnyankOverlap,
@@ -10053,9 +10057,9 @@ pub struct PolicyReport {
     /// when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blob_dirs: Option<Vec<AbsolutePath>>,
-    /// `OCX_BLOB_CACHE_DIR`.
+    /// `OCX_CACHE_DIR`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blob_cache_dir: Option<AbsolutePath>,
+    pub cache_dir: Option<AbsolutePath>,
 }
 
 impl Sealed for PolicyReport {}
@@ -10081,7 +10085,7 @@ impl Unknowns for PolicyReport {
         field(pointer, out, "default_registry", &self.default_registry);
         field(pointer, out, "insecure_registries", &self.insecure_registries);
         field(pointer, out, "blob_dirs", &self.blob_dirs);
-        field(pointer, out, "blob_cache_dir", &self.blob_cache_dir);
+        field(pointer, out, "cache_dir", &self.cache_dir);
     }
 }
 

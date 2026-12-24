@@ -40,8 +40,8 @@ mod config_path_rule {
 
     fn keys() -> Vec<(&'static str, &'static str, Reader)> {
         vec![
-            ("blobs.cache_dir", "[blobs]\ncache_dir = {value}\n", |config| {
-                config.blobs.as_ref().unwrap().cache_dir.clone().unwrap()
+            ("cache.dir", "[cache]\ndir = {value}\n", |config| {
+                config.cache.as_ref().unwrap().dir.clone().unwrap()
             }),
             ("blobs.dirs", "[blobs]\ndirs = [{value}]\n", |config| {
                 config.blobs.as_ref().unwrap().dirs.as_ref().unwrap()[0].clone()
@@ -102,9 +102,9 @@ mod config_path_rule {
 
     #[tokio::test]
     async fn a_leading_tilde_in_blobs_cache_dir_expands_to_the_home_directory() {
-        let (_dir, _path, result) = load(&body("[blobs]\ncache_dir = {value}\n", "~/blobs")).await;
+        let (_dir, _path, result) = load(&body("[cache]\ndir = {value}\n", "~/blobs")).await;
         let config = result.expect("loads");
-        assert_eq!(config.blobs.unwrap().cache_dir, Some(home().join("blobs")));
+        assert_eq!(config.cache.unwrap().dir, Some(home().join("blobs")));
     }
 
     #[tokio::test]
@@ -118,8 +118,8 @@ mod config_path_rule {
 
     #[tokio::test]
     async fn a_bare_tilde_names_the_home_directory_itself() {
-        let (_dir, _path, result) = load(&body("[blobs]\ncache_dir = {value}\n", "~")).await;
-        assert_eq!(result.expect("loads").blobs.unwrap().cache_dir, Some(home()));
+        let (_dir, _path, result) = load(&body("[cache]\ndir = {value}\n", "~")).await;
+        assert_eq!(result.expect("loads").cache.unwrap().dir, Some(home()));
     }
 
     #[tokio::test]
@@ -217,7 +217,7 @@ mod config_path_rule {
     #[tokio::test]
     async fn a_relative_config_path_declares_its_paths_against_the_absolute_directory() {
         let cwd = std::env::current_dir().unwrap();
-        let (dir, path) = write("toolchain_dir = \"tc\"\n[blobs]\ncache_dir = \"blobs\"\n");
+        let (dir, path) = write("toolchain_dir = \"tc\"\n[cache]\ndir = \"blobs\"\n");
         let climb: PathBuf = cwd.components().skip(1).map(|_| "..").collect();
         let relative = climb.join(path.strip_prefix("/").unwrap());
         assert!(relative.is_relative());
@@ -225,7 +225,7 @@ mod config_path_rule {
         let config = ConfigLoader::load_and_merge(&[relative]).await.expect("loads");
         for declared in [
             config.toolchain_dir().unwrap(),
-            config.blobs.as_ref().unwrap().cache_dir.as_ref().unwrap(),
+            config.cache.as_ref().unwrap().dir.as_ref().unwrap(),
         ] {
             assert!(declared.is_absolute(), "{}", declared.display());
             assert!(declared.starts_with(&cwd), "{}", declared.display());
@@ -245,8 +245,8 @@ mod config_path_rule {
 
     #[tokio::test]
     async fn a_name_that_merely_starts_with_a_tilde_after_an_anchor_is_not_a_tilde_user() {
-        let (dir, _path, result) = load(&body("[blobs]\ncache_dir = {value}\n", "./~alice")).await;
-        let cache_dir = result.expect("loads").blobs.unwrap().cache_dir.unwrap();
+        let (dir, _path, result) = load(&body("[cache]\ndir = {value}\n", "./~alice")).await;
+        let cache_dir = result.expect("loads").cache.unwrap().dir.unwrap();
         assert!(cache_dir.starts_with(dir.path()), "{}", cache_dir.display());
         assert!(Path::new(&cache_dir).ends_with("~alice"));
     }

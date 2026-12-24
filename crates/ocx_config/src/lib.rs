@@ -5,6 +5,7 @@
 //! managed tier, env-var vocabulary and validation.
 
 pub mod blobs;
+pub mod cache;
 pub mod chain;
 pub mod chain_state;
 pub mod document;
@@ -20,6 +21,7 @@ pub mod loader;
 pub mod managed;
 pub mod managed_config;
 pub mod mirror;
+pub mod packages;
 pub mod patch;
 pub mod records;
 pub mod refresh;
@@ -188,14 +190,32 @@ pub struct Config {
     /// Absent → no telemetry is exported (opt-in).
     pub telemetry: Option<telemetry::TelemetryConfig>,
 
-    /// Blob directories and the blob cache (`[blobs]`).
+    /// Blob directories (`[blobs]`).
     ///
     /// Read from `config.toml` tiers only: a project's `ocx.toml` refuses it and the loader strips
     /// it from a project tier. Not lockable, so `OCX_NO_CONFIG` drops it.
     ///
-    /// Absent → no blob directories and no blob cache.
+    /// Absent → no blob directories.
     // `ConfigLoader::fold_project_tier` must strip `blobs`, or a repository redirects where a machine reads and writes blobs.
     pub blobs: Option<blobs::BlobsConfig>,
+
+    /// The blob cache (`[cache]`).
+    ///
+    /// Read from `config.toml` tiers only: a project's `ocx.toml` refuses it and the loader strips
+    /// it from a project tier. Not lockable, so `OCX_NO_CONFIG` drops it.
+    ///
+    /// Absent → no blob cache.
+    // `ConfigLoader::fold_project_tier` must strip `cache`, or a repository redirects where a machine writes blobs.
+    pub cache: Option<cache::CacheConfig>,
+
+    /// How packages are installed (`[packages]`).
+    ///
+    /// Read from `config.toml` tiers only: a project's `ocx.toml` refuses it and the loader strips
+    /// it from a project tier. Not lockable, so `OCX_NO_CONFIG` drops it.
+    ///
+    /// Absent → every installed package is read-only.
+    // `ConfigLoader::fold_project_tier` must strip `packages`, or a repository lifts the write protection.
+    pub packages: Option<packages::PackagesConfig>,
 
     // Reach a home root only through `ToolchainRoot::resolve`; using the field directly skips every refusal.
     /// Root directory holding every project's toolchain tree, each at `<root>/<project-key>/toolchain/`.
@@ -405,6 +425,18 @@ impl Config {
             match self.blobs.as_mut() {
                 Some(self_blobs) => self_blobs.merge(other_blobs),
                 None => self.blobs = Some(other_blobs),
+            }
+        }
+        if let Some(other_cache) = other.cache {
+            match self.cache.as_mut() {
+                Some(self_cache) => self_cache.merge(other_cache),
+                None => self.cache = Some(other_cache),
+            }
+        }
+        if let Some(other_packages) = other.packages {
+            match self.packages.as_mut() {
+                Some(self_packages) => self_packages.merge(other_packages),
+                None => self.packages = Some(other_packages),
             }
         }
         if let Some(other_facts) = other.facts {

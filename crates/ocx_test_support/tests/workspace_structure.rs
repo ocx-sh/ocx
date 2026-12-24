@@ -79,6 +79,8 @@ mod floor {
     pub(crate) const CONFIG_SOURCES: usize = 45;
     /// `crates/ocx_trust/src` — 7 files at 2026-12-14.
     pub(crate) const TRUST_SOURCES: usize = 6;
+    /// `ocx_store`, `ocx_package_manager` and two command files — 125 files at 2026-12-23.
+    pub(crate) const TREE_REMOVAL_SOURCES: usize = 112;
 }
 
 /// Refuse a walk that came back under `floor`, and return what it found.
@@ -7187,4 +7189,140 @@ mod config_path_guard {
         let intact = "pub struct KeyMatcher {\n    pub key: Option<String>,\n}\n";
         assert!(declares_named_string(intact, "KeyMatcher", "key"));
     }
+}
+
+// ---------------------------------------------------------------------------
+// Removing package trees
+// ---------------------------------------------------------------------------
+
+/// What excuses a direct `remove_dir_all`, on the line above it.
+const NOT_A_PACKAGE_TREE: &str = "// not a package tree: ";
+
+/// What excuses a `tempfile` directory in a command that installs packages, on the line above it.
+const GUARDED_TEST_DIR: &str = "// a guarded test directory: ";
+
+/// The lines of `source` that name `remove_dir_all` outside `#[cfg(test)]` with no written reason above.
+fn unexplained_tree_removals(source: &str) -> Vec<usize> {
+    unexplained_names(source, &["remove_dir_all"], NOT_A_PACKAGE_TREE)
+}
+
+/// The lines of `source` that make a `tempfile` directory, whose implicit removal no call shows.
+fn unexplained_temp_dirs(source: &str) -> Vec<usize> {
+    unexplained_names(source, &["tempdir", "tempdir_in", "TempDir"], GUARDED_TEST_DIR)
+}
+
+/// The lines of `source` that hold one of `names` outside `#[cfg(test)]`, without `excuse` and a reason above.
+fn unexplained_names(source: &str, names: &[&str], excuse: &str) -> Vec<usize> {
+    let stream: proc_macro2::TokenStream = source.parse().expect("the source lexes");
+    let tokens = ocx_test_support::boundary::flatten(stream);
+    let lines: Vec<&str> = source.lines().collect();
+    let cfg_test = ["#", "[", "cfg", "(", "test", ")", "]"];
+    let mut found = Vec::new();
+    let mut index = 0;
+    while index < tokens.len() {
+        let rest = &tokens[index..];
+        if rest.len() >= cfg_test.len() && rest.iter().zip(cfg_test).all(|(token, text)| token.text == text) {
+            // Skips the gated item: to its `;`, the end of its body, or the end of what encloses it.
+            index += cfg_test.len();
+            let mut depth = 0_i32;
+            while let Some(token) = tokens.get(index) {
+                index += 1;
+                match token.text.as_str() {
+                    "{" | "(" | "[" => depth += 1,
+                    "}" | ")" | "]" => {
+                        depth -= 1;
+                        if depth < 0 || (depth == 0 && token.text == "}") {
+                            break;
+                        }
+                    }
+                    ";" if depth == 0 => break,
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        if names.contains(&rest[0].text.as_str()) {
+            let line = rest[0].at.line;
+            let above = line.checked_sub(2).and_then(|at| lines.get(at));
+            let reason = above.and_then(|above| above.trim().strip_prefix(excuse));
+            if reason.is_none_or(|reason| reason.trim().is_empty()) {
+                found.push(line);
+            }
+        }
+        index += 1;
+    }
+    found
+}
+
+/// A package's directories may be read-only, so a plain `remove_dir_all` leaves them behind;
+/// `ocx_util::fs::protected_tree::remove_tree` does not.
+#[test]
+fn package_trees_are_removed_through_the_helper() {
+    let subtrees = [
+        "ocx_store/src",
+        "ocx_package_manager/src",
+        "ocx_cli/src/command/package_test.rs",
+        "ocx_cli/src/command/patch_test.rs",
+    ]
+    .map(|subtree| crates_dir().join(subtree));
+    assert_walk_floor("the tree-removal scan", &subtrees, floor::TREE_REMOVAL_SOURCES);
+
+    let mut found = Vec::new();
+    for file in subtrees.iter().flat_map(|subtree| rust_sources(subtree)) {
+        if is_test_only_file(&file) {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("read {}: {error}", file.display()));
+        found.extend(
+            unexplained_tree_removals(&source)
+                .into_iter()
+                .map(|line| format!("{}:{line}", file.display())),
+        );
+    }
+    assert!(
+        found.is_empty(),
+        "use `ocx_util::fs::protected_tree::remove_tree`, or write `{NOT_A_PACKAGE_TREE}<reason>` \
+         on the line above: {found:#?}"
+    );
+
+    // These two install packages: a `tempfile::TempDir` would leave a read-only one behind.
+    for name in ["package_test.rs", "patch_test.rs"] {
+        let file = crates_dir().join("ocx_cli/src/command").join(name);
+        let source = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("read {}: {error}", file.display()));
+        let lines = unexplained_temp_dirs(&source);
+        assert!(
+            lines.is_empty(),
+            "{name}: use `TestDir`, not a `tempfile` directory, or write `{GUARDED_TEST_DIR}<reason>` \
+             on the line above: {lines:?}"
+        );
+    }
+}
+
+/// The red case of the `tempfile` rule, on source text.
+#[test]
+fn a_planted_temp_dir_is_refused_and_an_explained_or_test_one_is_not() {
+    let planted = "fn f(p: &Path) {\n    let a = tempfile::tempdir();\n    let b = Builder::new().tempdir_in(p);\n    \
+                   let c: Option<tempfile::TempDir> = None;\n}\n";
+    assert_eq!(unexplained_temp_dirs(planted), vec![2, 3, 4]);
+
+    let excused = "fn f(p: &Path) {\n    // a guarded test directory: kept at once\n    b.tempdir_in(p);\n}\n\
+                   #[cfg(test)]\nmod tests {\n    fn g() { tempfile::tempdir(); }\n}\n";
+    assert_eq!(unexplained_temp_dirs(excused), Vec::<usize>::new());
+}
+
+/// The red case of the scan above, on source text.
+#[test]
+fn a_planted_tree_removal_is_refused_and_an_explained_or_test_one_is_not() {
+    let planted = "fn f(p: &Path) {\n    std::fs::remove_dir_all(p);\n    log!(tokio::fs::remove_dir_all(p));\n}\n";
+    assert_eq!(unexplained_tree_removals(planted), vec![2, 3]);
+
+    let empty_reason = "fn f(p: &Path) {\n    // not a package tree: \n    remove_dir_all(p);\n}\n";
+    assert_eq!(unexplained_tree_removals(empty_reason), vec![3]);
+
+    let excused = "fn f(p: &Path) {\n    // not a package tree: a cache\n    std::fs::remove_dir_all(p);\n}\n\
+                   // remove_dir_all\n#[cfg(test)]\nmod tests {\n    fn g() { remove_dir_all(\"x\"); }\n}\n";
+    assert_eq!(unexplained_tree_removals(excused), Vec::<usize>::new());
+
+    let after_test_item = "#[cfg(test)]\nuse a::{b};\n#[cfg(test)]\nfn t() {}\nfn f() { remove_dir_all(p) }\n";
+    assert_eq!(unexplained_tree_removals(after_test_item), vec![5]);
 }

@@ -643,3 +643,22 @@ def test_digest_addressed_vendor_with_index_leaves_the_index_directory_byte_iden
     )
 
     assert tree() == before
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+def test_package_vendor_gives_read_only_layer_files_normal_modes(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    pkg = _publish(ocx, unique_repo, tmp_path, "pkg", bins=["hello"])
+    ocx.plain("package", "pull", *HOST, pkg.fq)
+    stored = [p for p in ocx.ocx_home.rglob("hello") if p.parent.name == "bin"]
+    assert stored, "the fixture was not installed"
+    for path in stored:
+        path.chmod(0o555)
+    out = tmp_path / "out"
+
+    _pvendor(ocx, out, *HOST, pkg.fq)
+
+    content = out / _vendor_package(_manifest(out), unique_repo)["content_dir"]
+    assert stat.S_IMODE((content / "bin" / "hello").stat().st_mode) == 0o755
+    assert {stat.S_IMODE(p.stat().st_mode) for p in stored} == {0o555}

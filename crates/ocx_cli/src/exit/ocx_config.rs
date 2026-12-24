@@ -251,7 +251,7 @@ mod tests {
         assert_detail(
             &ConfigError::PathUnexpandable {
                 origin: path().display().to_string(),
-                key: "blobs.cache_dir".to_owned(),
+                key: "cache.dir".to_owned(),
                 declared: PathBuf::from("~alice/blobs"),
                 defect: ocx_config::shell::EntryDefect::UnsupportedTildeUser,
             },

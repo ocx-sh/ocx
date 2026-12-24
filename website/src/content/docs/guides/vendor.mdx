@@ -60,6 +60,8 @@ Both exit 65 (`command_not_found`) when the command cannot be found on that `PAT
 
 `vendor.launchers` in the manifest is empty for a target platform that has no launcher blob, and no launcher is written. The names stay readable in the report's `closure.surface.interface`.
 
+Vendored files have normal modes, although [installed packages are read-only][ts-read-only]. Directories are `0755` and files are `0644` or `0755`, so `rm -rf` removes the tree.
+
 Two packages whose digests share the first 16 hex characters cannot share a directory. `ocx vendor` refuses the run with exit 65 and names both digests.
 
 ## Link modes \{#vendor-link-modes\}
@@ -249,3 +251,4 @@ All other exit codes follow the [exit code reference][ref-exit-codes].
 [explain-patches]: ../explanation/patches.mdx
 [explain-patches-modes]: ../explanation/patches.mdx#patches-modes
 [integration-bazel]: ../integration/bazel.mdx
+[ts-read-only]: ../troubleshooting/read-only-packages.mdx

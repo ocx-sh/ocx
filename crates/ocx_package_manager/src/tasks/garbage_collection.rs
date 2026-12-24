@@ -179,12 +179,12 @@ impl GarbageCollector {
 
             log::info!("Removing unreferenced entry: {}", target.display());
 
-            match tokio::fs::remove_dir_all(target).await {
+            match ocx_util::fs::protected_tree::remove_tree(target).await {
                 Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err(e) if e.cause.kind() == std::io::ErrorKind::NotFound => {
                     log::debug!("Entry '{}' already removed (concurrent deletion).", target.display());
                 }
-                Err(e) => return Err(crate::Error::InternalFile(target.clone(), e)),
+                Err(e) => return Err(crate::Error::InternalFile(target.clone(), e.cause)),
             }
             removed.push(target.clone());
         }

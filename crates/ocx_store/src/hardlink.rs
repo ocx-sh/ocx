@@ -14,8 +14,10 @@ type Result<T> = std::result::Result<T, FileError>;
 pub enum LinkMode {
     /// Hardlink to the layer file; `$OCX_HOME` must sit on one volume.
     Hardlink,
-    /// Private copy of data and masked mode, for trees that leave the store.
+    /// Private copy of data and masked mode, for trees that leave the store and for writable packages.
     Copy,
+    /// `Hardlink`, except that a link refused with "permission denied" becomes a private copy.
+    HardlinkOrCopy,
 }
 
 impl LinkMode {
@@ -28,6 +30,10 @@ impl LinkMode {
         match self {
             Self::Hardlink => create_in_existing_parent(source, dest),
             Self::Copy => copy_private(source.as_ref(), dest.as_ref()),
+            Self::HardlinkOrCopy => {
+                let (source, dest) = (source.as_ref(), dest.as_ref());
+                create_in_existing_parent(source, dest).or_else(|error| copy_if_refused(error, source, dest))
+            }
         }
     }
 
@@ -44,7 +50,7 @@ impl LinkMode {
         admit_copy: impl FnOnce(u64) -> bool,
     ) -> Result<Placed> {
         let (source, dest) = (source.as_ref(), dest.as_ref());
-        if self == Self::Hardlink {
+        if self != Self::Copy {
             match create_in_existing_parent(source, dest) {
                 Ok(()) => return Ok(Placed::Linked),
                 Err(error) => log::debug!("hard link failed, copying instead: {error}"),
@@ -61,6 +67,18 @@ impl LinkMode {
     }
 }
 
+/// Writes a private copy where `refusal` says the kernel forbids the link, and hands back every other failure.
+///
+/// Linux refuses a link to another user's read-only file (`fs.protected_hardlinks`). Any other kind, a link
+/// across volumes above all, must keep failing the install.
+pub(crate) fn copy_if_refused(refusal: FileError, source: &std::path::Path, dest: &std::path::Path) -> Result<()> {
+    if refusal.cause.kind() != std::io::ErrorKind::PermissionDenied {
+        return Err(refusal);
+    }
+    log::debug!("hard link refused, copying instead: {refusal}");
+    copy_private(source, dest)
+}
+
 /// How [`LinkMode::place_or_copy`] placed a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Placed {
@@ -72,6 +90,7 @@ pub(crate) enum Placed {
 
 /// Writes `dest` as new bytes with the source mtime and a masked mode.
 ///
+/// The owner can always write the copy, also where the source is a protected file of a package.
 /// Setuid, setgid, sticky and group/other-write are cleared; xattr, ACL and clone metadata
 /// never travel, so this reads and writes bytes instead of calling `std::fs::copy` (macOS
 /// `fcopyfile` would carry them). `create_new` refuses an existing node, a planted symlink included.
@@ -94,7 +113,7 @@ pub(crate) fn copy_private(source: &std::path::Path, dest: &std::path::Path) -> 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let masked = metadata.permissions().mode() & !0o7022;
+            let masked = metadata.permissions().mode() & !0o7022 | 0o200;
             output.set_permissions(std::fs::Permissions::from_mode(masked))?;
         }
         output.set_modified(metadata.modified()?)
@@ -153,7 +172,76 @@ mod tests {
         p
     }
 
+    // ── LinkMode::HardlinkOrCopy ─────────────────────────────────────────────
+
+    fn refusal(dest: &Path, kind: std::io::ErrorKind) -> FileError {
+        FileError::new(dest, std::io::Error::from(kind))
+    }
+
+    /// The copy has its own inode and can be protected in full, so there is nothing to warn about.
+    #[test]
+    fn a_refused_link_becomes_a_private_copy_that_protects_in_full() {
+        use ocx_util::fs::protected_tree::{Protection, grant_dirs, protect_tree};
+        let (_dir, root) = setup();
+        let source = make_file(&root, "source", b"payload");
+        let tree = root.join("tree");
+        std::fs::create_dir(&tree).unwrap();
+        let dest = tree.join("dest");
+
+        copy_if_refused(refusal(&dest, std::io::ErrorKind::PermissionDenied), &source, &dest).unwrap();
+
+        assert_eq!(std::fs::read(&dest).unwrap(), b"payload");
+        assert!(matches!(protect_tree(&tree).unwrap(), Protection::Full));
+        assert!(std::fs::metadata(&dest).unwrap().permissions().readonly());
+        assert!(
+            !std::fs::metadata(&source).unwrap().permissions().readonly(),
+            "a shared inode"
+        );
+        grant_dirs(&tree).unwrap();
+    }
+
+    #[test]
+    fn any_other_link_failure_still_fails() {
+        let (_dir, root) = setup();
+        let source = make_file(&root, "source", b"payload");
+        let dest = root.join("dest");
+
+        let error = copy_if_refused(refusal(&dest, std::io::ErrorKind::CrossesDevices), &source, &dest).unwrap_err();
+
+        assert_eq!(error.cause.kind(), std::io::ErrorKind::CrossesDevices);
+        assert!(!dest.exists());
+    }
+
+    #[test]
+    fn an_allowed_link_stays_a_link() {
+        let (_dir, root) = setup();
+        let source = make_file(&root, "source", b"payload");
+        let dest = root.join("dest");
+
+        LinkMode::HardlinkOrCopy
+            .place_in_existing_parent(&source, &dest)
+            .unwrap();
+
+        std::fs::write(&source, b"changed").unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"changed");
+    }
+
     // ── LinkMode::Copy ───────────────────────────────────────────────────────
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_of_a_protected_file_is_writable_and_leaves_the_source_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (_dir, root) = setup();
+        let source = make_file(&root, "source", b"payload");
+        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let dest = root.join("dest");
+
+        LinkMode::Copy.place_in_existing_parent(&source, &dest).unwrap();
+
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        assert_eq!((mode(&source), mode(&dest)), (0o555, 0o755));
+    }
 
     #[cfg(unix)]
     fn copy_fixture(mode: u32) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {

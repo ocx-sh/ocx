@@ -16,19 +16,23 @@ struct FileId {
     file_index: u64,
 }
 
+/// `GetFileInformationByHandle` of `path`; `flags` adds to the open flags.
 #[cfg(windows)]
-fn file_id(path: &Path) -> std::io::Result<FileId> {
+pub(super) fn handle_information(
+    path: &Path,
+    flags: u32,
+) -> std::io::Result<windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
 
-    // Opens a directory handle; adding `FILE_FLAG_OPEN_REPARSE_POINT` would stop a junction resolving to its target.
+    // Needed to open a directory handle.
     const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x02000000;
 
     let file = std::fs::OpenOptions::new()
-        .access_mode(0) // no read/write, identity probe only
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .access_mode(0) // no read/write, metadata probe only
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | flags)
         .open(path)?;
 
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
@@ -37,7 +41,13 @@ fn file_id(path: &Path) -> std::io::Result<FileId> {
     if ok == 0 {
         return Err(std::io::Error::last_os_error());
     }
+    Ok(info)
+}
 
+#[cfg(windows)]
+fn file_id(path: &Path) -> std::io::Result<FileId> {
+    // No `FILE_FLAG_OPEN_REPARSE_POINT`: a junction must resolve to its target.
+    let info = handle_information(path, 0)?;
     Ok(FileId {
         volume_serial: info.dwVolumeSerialNumber,
         file_index: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),

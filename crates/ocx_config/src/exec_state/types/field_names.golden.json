@@ -1,8 +1,8 @@
 [
   "allow_yanked",
   "applied",
-  "blob_cache_dir",
   "blob_dir",
+  "cache_dir",
   "config_path",
   "default_registry",
   "digest",

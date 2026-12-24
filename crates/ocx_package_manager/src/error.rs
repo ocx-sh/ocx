@@ -146,6 +146,11 @@ pub enum Error {
         summary = "A package document could not be serialized"
     )]
     SerializationFailure(#[from] serde_json::Error),
+    /// A `[packages] writable` entry is not a plain package name.
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    WritablePackageInvalid(#[from] crate::protection::WritablePackageInvalid),
+
     /// An OCI index operation failed.
     // No `#[from]`: the hand-written `From` flattens three variants onto this enum's, or their exit code moves.
     #[error(transparent)]

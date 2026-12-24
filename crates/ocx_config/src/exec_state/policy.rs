@@ -79,8 +79,8 @@ pub struct RootFlags {
     pub index: Option<PathBuf>,
     /// `--blob-dir`, repeatable -> `policy.blob_dir`; each entry is one path the child must read back whole.
     pub blob_dir: Option<Vec<PathBuf>>,
-    /// `--blob-cache-dir` -> `policy.blob_cache_dir`.
-    pub blob_cache_dir: Option<PathBuf>,
+    /// `--cache-dir` -> `policy.cache_dir`.
+    pub cache_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -105,8 +105,7 @@ impl PolicyLayer {
                 no_consent: flag(&ocx_env::OCX_NO_CONSENT),
                 ..Narrowing::default()
             },
-            // A header home is absolute; a relative `OCX_HOME` is the seam's to absolutize.
-            home: path(&ocx_env::OCX_HOME).filter(|home| home.is_absolute()),
+            home: path(&ocx_env::OCX_HOME).map(|home| anchored(&home)),
             policy: Policy {
                 remote: bool_set(&ocx_env::OCX_REMOTE),
                 no_project: bool_set(&ocx_env::OCX_NO_PROJECT),
@@ -135,7 +134,7 @@ impl PolicyLayer {
                             .collect::<Vec<_>>()
                     })
                     .filter(|dirs| !dirs.is_empty()),
-                blob_cache_dir: path(&ocx_env::OCX_BLOB_CACHE_DIR).map(|dir| anchored(&dir)),
+                cache_dir: path(&ocx_env::OCX_CACHE_DIR).map(|dir| anchored(&dir)),
             },
         }
     }
@@ -208,7 +207,7 @@ pub fn field_classes() -> Vec<(&'static str, FieldClass)> {
         default_registry: _,
         insecure_registries: _,
         blob_dir: _,
-        blob_cache_dir: _,
+        cache_dir: _,
     } = Policy::default();
     use FieldClass::{Neutral, Relaxing};
     vec![
@@ -231,7 +230,7 @@ pub fn field_classes() -> Vec<(&'static str, FieldClass)> {
         ("default_registry", Relaxing),
         ("insecure_registries", Relaxing),
         ("blob_dir", Relaxing),
-        ("blob_cache_dir", Relaxing),
+        ("cache_dir", Relaxing),
         ("home", Relaxing),
     ]
 }
@@ -295,7 +294,9 @@ impl PolicyInputs<'_> {
             credential_helper: credential_helper || ambient.narrowing.credential_helper,
         };
 
-        let home = relaxing("home", None, received.home.as_ref(), ambient.home.as_ref(), &mut out);
+        // No disagreement for the home: every state carries one, so a child that sets its own
+        // `OCX_HOME` is using the contract, not contradicting the parent.
+        let home = ambient.home.as_ref().or(received.home.as_ref()).cloned();
 
         let Policy {
             remote,
@@ -317,7 +318,7 @@ impl PolicyInputs<'_> {
             default_registry,
             insecure_registries,
             blob_dir,
-            blob_cache_dir,
+            cache_dir,
         } = &received.policy;
         let a = &ambient.policy;
         let policy = Policy {
@@ -421,11 +422,11 @@ impl PolicyInputs<'_> {
                 a.blob_dir.as_ref(),
                 &mut out,
             ),
-            blob_cache_dir: relaxing(
-                "blob_cache_dir",
-                self.flags.blob_cache_dir.as_deref().map(anchored),
-                blob_cache_dir.as_ref(),
-                a.blob_cache_dir.as_ref(),
+            cache_dir: relaxing(
+                "cache_dir",
+                self.flags.cache_dir.as_deref().map(anchored),
+                cache_dir.as_ref(),
+                a.cache_dir.as_ref(),
                 &mut out,
             ),
         };
@@ -444,13 +445,14 @@ impl PolicyInputs<'_> {
     ///
     /// `Inherit` writes the root flags, `--no-consent` and the received state; ambient values reach
     /// that child through its inherited environment. `Clean` drops the environment, so the state
-    /// carries what this process resolved: the [`PolicyInputs::env_slot`] result.
+    /// carries what this process resolved: the [`PolicyInputs::env_slot`] result. Both modes always
+    /// carry a home, so a child whose `HOME` moved still resolves the parent's.
     ///
     /// # Errors
     /// [`Error::ConfigPathContainsSeparator`] when `--config` is a path the child's list split would
     /// not return whole, in either mode; [`Error::ConfigListTooLong`] when the blob directory list is
-    /// over [`MAX_BLOB_DIRS`]; [`Error::Io`] when a blob path stays relative because the working
-    /// directory is unreadable.
+    /// over [`MAX_BLOB_DIRS`]; [`Error::Io`] when a blob, cache or home path stays relative because the
+    /// working directory is unreadable.
     pub fn to_write(&self, mode: WriteMode) -> Result<PolicyLayer> {
         let list_shaped = self
             .flags
@@ -464,7 +466,7 @@ impl PolicyInputs<'_> {
         if let Some(dirs) = &self.flags.blob_dir {
             check_blob_dir_count("--blob-dir", dirs.len())?;
         }
-        let layer = match mode {
+        let mut layer = match mode {
             WriteMode::Clean => {
                 // Flags were counted above; this catches the ambient `OCX_BLOB_DIR`/config list.
                 let layer = self.env_slot().0;
@@ -487,8 +489,8 @@ impl PolicyInputs<'_> {
                 if let Some(dirs) = &self.flags.blob_dir {
                     layer.policy.blob_dir = Some(dirs.iter().map(|dir| absolutize(dir)).collect::<Result<_>>()?);
                 }
-                if let Some(cache) = &self.flags.blob_cache_dir {
-                    layer.policy.blob_cache_dir = Some(absolutize(cache)?);
+                if let Some(cache) = &self.flags.cache_dir {
+                    layer.policy.cache_dir = Some(absolutize(cache)?);
                 }
                 if self.flags.remote {
                     layer.policy.remote = Some(true);
@@ -496,15 +498,14 @@ impl PolicyInputs<'_> {
                 layer
             }
         };
+        if layer.home.as_ref().is_none_or(|home| home.is_relative()) {
+            layer.home = crate::home::default_ocx_root()
+                .map(|home| absolutize(&home))
+                .transpose()?;
+        }
         // The read-side slots keep a relative path when the working directory is unreadable; a child
         // must never receive one.
-        for path in layer
-            .policy
-            .blob_dir
-            .iter()
-            .flatten()
-            .chain(&layer.policy.blob_cache_dir)
-        {
+        for path in layer.policy.blob_dir.iter().flatten().chain(&layer.policy.cache_dir) {
             // Called for its error only: a path that cannot be made absolute must not reach a child.
             absolutize(path)?;
         }

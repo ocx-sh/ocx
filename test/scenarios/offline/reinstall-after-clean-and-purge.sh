@@ -23,6 +23,8 @@ ocx clean
 }
 
 # Purge assembled packages + install symlinks; keep blobs/ and layers/.
+# Installed packages are read-only.
+find "$OCX_HOME/packages" -type d -exec chmod u+w {} +
 rm -rf "$OCX_HOME/packages" "$OCX_HOME/installs"
 
 # Re-assemble offline. Must succeed from cached blobs (incl. metadata config) + layers.

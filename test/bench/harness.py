@@ -52,6 +52,7 @@ from bench.scenarios import (
 from src import zot
 from src.helpers import make_package
 from src.runner import OcxRunner
+from src.toolchain_fixtures import remove_package_tree
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -373,8 +374,10 @@ class BenchRunner:
                     )
                     if scenario.cold:
                         # Cold scenario: wipe OCX_HOME before each run.
+                        # Installed directories are read-only: give write back first.
                         prepare_cmd = (
-                            f"rm -rf {tmp_ocx_home} && mkdir -p {tmp_ocx_home}"
+                            f"find {tmp_ocx_home} -type d -exec chmod u+w {{}} + "
+                            f"&& rm -rf {tmp_ocx_home} && mkdir -p {tmp_ocx_home}"
                         )
                     else:
                         # Warm scenario: index pre-populated by _warm_ocx_home() before
@@ -383,6 +386,7 @@ class BenchRunner:
                         # index but no cached layers, matching spec §D4 "warm (index
                         # populated)" definition.
                         prepare_cmd = (
+                            f"find {tmp_ocx_home} -type d -exec chmod u+w {{}} + && "
                             f"rm -rf {tmp_ocx_home}/packages "
                             f"{tmp_ocx_home}/layers "
                             f"{tmp_ocx_home}/symlinks "
@@ -658,7 +662,7 @@ class BenchRunner:
                 for subdir in _WARM_WIPE_DIRS:
                     p = warm_ocx_home / subdir
                     if p.exists():
-                        shutil.rmtree(p)
+                        remove_package_tree(p)
                 t_start = time.perf_counter()
                 async with asyncio.TaskGroup() as tg:
                     for pkg in packages:
@@ -1164,7 +1168,7 @@ def main(argv: list[str] | None = None) -> int:
         #    Best-effort: do not mask exceptions from the bench run itself.
         try:
             if BENCH_SCRATCH_DIR.exists():
-                shutil.rmtree(BENCH_SCRATCH_DIR)
+                remove_package_tree(BENCH_SCRATCH_DIR)
         except OSError:
             pass  # Non-fatal — files on disk are gitignored under target/.
 

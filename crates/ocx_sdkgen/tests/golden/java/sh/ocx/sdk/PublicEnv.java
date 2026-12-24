@@ -52,14 +52,14 @@ public final class PublicEnv {
     public static final EnvName OCX_BINARY_PIN = new EnvName("OCX_BINARY_PIN", false);
 
     /**
-     * Directory where blobs fetched from a registry are kept for later runs. Mirrors
-     */
-    public static final EnvName OCX_BLOB_CACHE_DIR = new EnvName("OCX_BLOB_CACHE_DIR", false);
-
-    /**
      * Directories searched, read-only, for the blobs a command needs before it contacts a registry.
      */
     public static final EnvName OCX_BLOB_DIR = new EnvName("OCX_BLOB_DIR", false);
+
+    /**
+     * Directory where blobs fetched from a registry are kept for later runs. Mirrors
+     */
+    public static final EnvName OCX_CACHE_DIR = new EnvName("OCX_CACHE_DIR", false);
 
     /**
      * Path at which the CWD walk for a project <code>ocx.toml</code> stops; relative values join
@@ -340,8 +340,8 @@ public final class PublicEnv {
             new EnvVar("OCX_AUTH_{REGISTRY}_TYPE", "choice", "Authentication type for one registry.", false),
             new EnvVar("OCX_AUTH_{REGISTRY}_USER", "string", "User name for one registry; `<REGISTRY>` is the registry slug.", false),
             new EnvVar("OCX_BINARY_PIN", "path", "Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same binary, not whatever `$PATH` resolves.", false),
-            new EnvVar("OCX_BLOB_CACHE_DIR", "path", "Directory where blobs fetched from a registry are kept for later runs. Mirrors", false),
             new EnvVar("OCX_BLOB_DIR", "path_list", "Directories searched, read-only, for the blobs a command needs before it contacts a registry.", false),
+            new EnvVar("OCX_CACHE_DIR", "path", "Directory where blobs fetched from a registry are kept for later runs. Mirrors", false),
             new EnvVar("OCX_CEILING_PATH", "path", "Path at which the CWD walk for a project `ocx.toml` stops; relative values join onto the", false),
             new EnvVar("OCX_CONFIG", "path_list", "Paths to explicit configuration files, separated like `PATH` (`:` on Unix, `;` on Windows).", false),
             new EnvVar("OCX_CONSENT_NAMESPACES", "string", "Comma-separated OCI namespaces; a project whose whole lock names sources inside them", false),

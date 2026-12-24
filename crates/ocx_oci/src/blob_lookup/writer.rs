@@ -9,11 +9,13 @@
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ocx_util::fs::PersistOutcome;
 
 use crate::Digest;
+use crate::copy::MAX_COPIED_BLOB_BYTES;
 use crate::digest::DigestHasher;
 
 use super::export_marker::{self, ExportMarker, ExportMarkerError};
@@ -31,6 +33,8 @@ pub enum WriteOutcome {
     Replaced,
     /// A verified copy was already there; nothing was written.
     AlreadyPresent,
+    /// The cache could not take the blob; the cache was warned about, the caller goes on without a copy.
+    Skipped,
 }
 
 /// What a blob directory's `data` file holds right now.
@@ -44,6 +48,8 @@ enum Occupant {
 enum State {
     /// A verified copy exists; the bytes written are discarded.
     Present,
+    /// A cache that cannot be written: the bytes are dropped.
+    Discard,
     Staging {
         temp: tempfile::NamedTempFile,
         hasher: Box<DigestHasher>,
@@ -57,6 +63,8 @@ pub struct BlobWriter {
     registry: String,
     digest: Digest,
     state: State,
+    /// Set for a cache write, where a failed publish is a warning and never an error.
+    cache: Option<BlobCacheDir>,
 }
 
 impl std::fmt::Debug for BlobWriter {
@@ -106,16 +114,23 @@ pub(super) fn umask_temp_in(dir: &Path) -> std::io::Result<tempfile::NamedTempFi
     builder.tempfile_in(dir)
 }
 
-/// Hashes the `data` file of `dir` against `digest`.
-fn inspect_occupant(dir: &Path, digest: &Digest) -> Result<Occupant, LookupError> {
+/// Hashes the `data` file of `dir` against `digest`. `size` is the blob's length where the caller knows it.
+fn inspect_occupant(dir: &Path, digest: &Digest, size: Option<u64>) -> Result<Occupant, LookupError> {
     let data = dir.join("data");
-    let Some((mut file, _)) = ocx_util::fs::open_regular(&data).map_err(io_error(&data))? else {
+    let Some((file, metadata)) = ocx_util::fs::open_regular(&data).map_err(io_error(&data))? else {
         return Ok(if std::fs::symlink_metadata(&data).is_ok() {
             Occupant::Corrupt
         } else {
             Occupant::Absent
         });
     };
+    // Never hashed to the end: a planted sparse file of any length would stall every write of this blob.
+    let limit = size.unwrap_or(MAX_COPIED_BLOB_BYTES);
+    if metadata.len() > limit || size.is_some_and(|size| metadata.len() != size) {
+        return Ok(Occupant::Corrupt);
+    }
+    // The file can grow after the stat.
+    let mut file = file.take(limit.saturating_add(1));
     let mut hasher = DigestHasher::new(digest.algorithm());
     let mut buffer = vec![0u8; 64 * 1024];
     loop {
@@ -159,19 +174,19 @@ fn new_temp(root: &Path) -> Result<tempfile::NamedTempFile, LookupError> {
 }
 
 impl BlobWriter {
-    /// Starts a write of `digest` under `root` for `registry`.
+    /// Starts a write of `digest` under `root` for `registry`; `size` is the blob's length where the caller knows it.
     ///
     /// # Errors
     ///
     /// Disk failure creating the temp directory, or a symlinked ancestor; [`LookupError::ShardCollision`] when the
     /// shard path belongs to another digest.
-    pub fn root_for(root: &Path, registry: &str, digest: &Digest) -> Result<Self, LookupError> {
+    pub fn root_for(root: &Path, registry: &str, digest: &Digest, size: Option<u64>) -> Result<Self, LookupError> {
         if !registry_slug_is_safe(registry) {
             return Err(unusable_registry(root, registry));
         }
         let dir = blob_dir_path(root, registry, digest);
         refuse_symlinks(root, &dir)?;
-        let replace = match inspect_occupant(&dir, digest)? {
+        let replace = match inspect_occupant(&dir, digest, size)? {
             Occupant::Verified => {
                 return Ok(Self::new(root, registry, digest, State::Present));
             }
@@ -195,6 +210,7 @@ impl BlobWriter {
             registry: registry.to_string(),
             digest: digest.clone(),
             state,
+            cache: None,
         }
     }
 
@@ -219,14 +235,27 @@ impl BlobWriter {
     ///
     /// # Errors
     ///
-    /// Disk failure.
+    /// Disk failure. A cache write never fails: it warns, drops its temp file and discards the rest.
     pub fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
-        match &mut self.state {
-            State::Present => Ok(()),
+        let written = match &mut self.state {
+            State::Present | State::Discard => Ok(()),
             State::Staging { temp, hasher, .. } => {
                 hasher.update(bytes);
                 temp.as_file_mut().write_all(bytes)
             }
+        };
+        match (written, &self.cache) {
+            (Err(source), Some(cache)) => {
+                let error = LookupError::Io {
+                    path: self.root.clone(),
+                    source,
+                };
+                cache.warn_not_written(&self.registry, &self.digest, &error);
+                // Never published: a partial temp file goes with the staging state.
+                self.state = State::Discard;
+                Ok(())
+            }
+            (written, _) => written,
         }
     }
 
@@ -235,9 +264,22 @@ impl BlobWriter {
     /// # Errors
     ///
     /// [`LookupError::DigestMismatch`], [`LookupError::ShardCollision`], else I/O.
-    pub fn finish(self) -> Result<WriteOutcome, LookupError> {
-        let State::Staging { temp, hasher, replace } = self.state else {
-            return Ok(WriteOutcome::AlreadyPresent);
+    pub fn finish(mut self) -> Result<WriteOutcome, LookupError> {
+        let (cache, registry, digest) = (self.cache.take(), self.registry.clone(), self.digest.clone());
+        match (self.publish(), cache) {
+            (Err(error @ LookupError::Io { .. }), Some(cache)) => {
+                cache.warn_not_written(&registry, &digest, &error);
+                Ok(WriteOutcome::Skipped)
+            }
+            (result, _) => result,
+        }
+    }
+
+    fn publish(self) -> Result<WriteOutcome, LookupError> {
+        let (temp, hasher, replace) = match self.state {
+            State::Staging { temp, hasher, replace } => (temp, hasher, replace),
+            State::Present => return Ok(WriteOutcome::AlreadyPresent),
+            State::Discard => return Ok(WriteOutcome::Skipped),
         };
         let dir = blob_dir_path(&self.root, &self.registry, &self.digest);
         let data = dir.join("data");
@@ -250,6 +292,8 @@ impl BlobWriter {
             });
         }
         temp.as_file().sync_data().map_err(io_error(&data))?;
+        // What was just hashed: the only length a good occupant can have.
+        let size = temp.as_file().metadata().map_err(io_error(&data))?.len();
         refuse_symlinks(&self.root, &dir)?;
         std::fs::create_dir_all(&dir).map_err(io_error(&dir))?;
         // The recovery file lands before `data`, so a reader that sees `data` always sees its `digest`, and a
@@ -258,28 +302,32 @@ impl BlobWriter {
         write_digest_file(&self.root, &dir, &self.digest)?;
 
         if replace {
-            return publish_replacing(temp, &dir, &self.digest);
+            return publish_replacing(temp, &dir, &self.digest, size);
         }
-        publish_noclobber(temp, &dir, &self.digest, &mut inspect_occupant)
+        publish_noclobber(temp, &dir, &self.digest, size, &mut inspect_occupant)
     }
 }
+
+/// [`inspect_occupant`], injectable so a test can make the occupant vanish.
+type Inspect<'a> = dyn FnMut(&Path, &Digest, Option<u64>) -> Result<Occupant, LookupError> + 'a;
 
 /// Publishes without clobbering, retrying while the occupant a refused publish collided with keeps vanishing.
 fn publish_noclobber(
     mut temp: tempfile::NamedTempFile,
     dir: &Path,
     digest: &Digest,
-    inspect: &mut dyn FnMut(&Path, &Digest) -> Result<Occupant, LookupError>,
+    size: u64,
+    inspect: &mut Inspect<'_>,
 ) -> Result<WriteOutcome, LookupError> {
     let data = dir.join("data");
     for _ in 0..PUBLISH_ATTEMPTS {
         match ocx_util::fs::persist_temp_file_noclobber(temp, &data).map_err(io_error(&data))? {
             PersistOutcome::Published => return Ok(WriteOutcome::Written),
-            PersistOutcome::Occupied(back) => match inspect(dir, digest)? {
+            PersistOutcome::Occupied(back) => match inspect(dir, digest, Some(size))? {
                 Occupant::Verified => return Ok(WriteOutcome::AlreadyPresent),
                 Occupant::Corrupt => {
                     refuse_foreign_shard(dir, digest)?;
-                    return publish_replacing(back, dir, digest);
+                    return publish_replacing(back, dir, digest, size);
                 }
                 // The occupant was removed between the refused publish and the look: publish again.
                 Occupant::Absent => temp = back,
@@ -296,11 +344,16 @@ fn publish_noclobber(
 const PUBLISH_ATTEMPTS: usize = 4;
 
 /// Replaces a corrupt occupant; a failed replace is still success when the target now verifies.
-fn publish_replacing(temp: tempfile::NamedTempFile, dir: &Path, digest: &Digest) -> Result<WriteOutcome, LookupError> {
+fn publish_replacing(
+    temp: tempfile::NamedTempFile,
+    dir: &Path,
+    digest: &Digest,
+    size: u64,
+) -> Result<WriteOutcome, LookupError> {
     let data = dir.join("data");
     match ocx_util::fs::persist_temp_file(temp, &data) {
         Ok(()) => Ok(WriteOutcome::Replaced),
-        Err(error) => match inspect_occupant(dir, digest) {
+        Err(error) => match inspect_occupant(dir, digest, Some(size)) {
             Ok(Occupant::Verified) => Ok(WriteOutcome::AlreadyPresent),
             _ => Err(LookupError::Io {
                 path: data,
@@ -321,16 +374,96 @@ fn write_digest_file(root: &Path, dir: &Path, digest: &Digest) -> Result<(), Loo
     ocx_util::fs::persist_temp_file(temp, &target).map_err(io_error(&target))
 }
 
+/// The level below a cache directory that holds its blobs, and so is what a blob directory reads.
+const BLOBS_DIR: &str = "blobs";
+
+/// The file that marks a directory as a cache of OCX.
+const CACHE_MARK_FILE: &str = "ocx-cache.json";
+
+#[derive(serde::Serialize)]
+struct CacheMark {
+    schema_version: u32,
+}
+
+/// `path` as it would resolve once created: links followed where it exists, `..` applied to what came before.
+fn real_path(path: &Path) -> PathBuf {
+    use std::path::Component;
+
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut real = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            // `real` holds no link, so its parent is the physical one.
+            Component::ParentDir => {
+                real.pop();
+            }
+            Component::Normal(name) => {
+                real.push(name);
+                if let Ok(resolved) = std::fs::canonicalize(&real) {
+                    real = resolved;
+                }
+            }
+            root => real.push(root),
+        }
+    }
+    real
+}
+
+/// True when `dir` is equal to, inside or around the home or a blob directory. Blocking.
+fn overlaps(location: &CacheLocation) -> bool {
+    let dir = real_path(&location.dir);
+    std::iter::once(&location.home)
+        .chain(&location.blob_dirs)
+        .map(|other| real_path(other))
+        .any(|other| dir.starts_with(&other) || other.starts_with(&dir))
+}
+
+/// Publishes the mark in `dir` before `blobs/` first appears; an existing mark is never rewritten. Blocking.
+fn write_cache_mark(dir: &Path, blobs: &Path) -> Result<(), LookupError> {
+    if std::fs::symlink_metadata(blobs).is_ok() {
+        return Ok(());
+    }
+    let path = dir.join(CACHE_MARK_FILE);
+    std::fs::create_dir_all(dir).map_err(io_error(dir))?;
+    let bytes = serde_json::to_vec(&CacheMark { schema_version: 1 })
+        .map_err(std::io::Error::other)
+        .map_err(io_error(&path))?;
+    let mut temp = umask_temp_in(dir).map_err(io_error(&path))?;
+    temp.write_all(&bytes).map_err(io_error(&path))?;
+    temp.as_file().sync_data().map_err(io_error(&path))?;
+    // `Occupied` is a mark another process or a prune wrote: it stays.
+    let _: PersistOutcome = ocx_util::fs::persist_temp_file_noclobber(temp, &path).map_err(io_error(&path))?;
+    Ok(())
+}
+
+/// Where a blob cache sits, and the directories it must be kept apart from.
+#[derive(Debug, Clone)]
+pub struct CacheLocation {
+    /// The cache directory.
+    pub dir: PathBuf,
+    /// The OCX home of this invocation.
+    pub home: PathBuf,
+    /// The read-only blob directories of this invocation.
+    pub blob_dirs: Vec<PathBuf>,
+}
+
 /// A shared blob cache root: a blob directory this process also writes.
 #[derive(Debug, Clone)]
 pub struct BlobCacheDir {
     root: PathBuf,
+    /// The cache directory to mark before `root` first appears; `None` where no mark belongs.
+    mark_dir: Option<PathBuf>,
     /// The home's central lock root; the marker lock lives there, never in the cache, which holds only blobs.
     locks: Option<PathBuf>,
     /// What this process knows of the marker, shared by every clone.
     marker: Arc<Mutex<MarkerState>>,
-    /// Registries already warned about for a reserved slug; each is refused alone, the marker stays usable.
-    reserved: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Registries already warned about; each is refused alone, the marker stays usable.
+    refused: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Set once the cache as a whole was warned about.
+    unusable_warned: Arc<AtomicBool>,
+    /// Entries already warned about, so one bad entry is one warning however often it is met.
+    reported: Arc<Mutex<std::collections::HashSet<Digest>>>,
 }
 
 #[derive(Debug, Default)]
@@ -355,13 +488,16 @@ impl PartialEq for BlobCacheDir {
 impl Eq for BlobCacheDir {}
 
 impl BlobCacheDir {
-    /// A cache at `root`, without touching the disk; nothing is created until the first write.
+    /// A cache whose blobs sit directly in `root`, never marked, without touching the disk; nothing is created until the first write.
     pub fn at(root: PathBuf) -> Self {
         Self {
             root,
+            mark_dir: None,
             locks: None,
             marker: Arc::default(),
-            reserved: Arc::default(),
+            refused: Arc::default(),
+            unusable_warned: Arc::default(),
+            reported: Arc::default(),
         }
     }
 
@@ -377,41 +513,134 @@ impl BlobCacheDir {
         &self.root
     }
 
-    /// Opens a cache, refusing a root with a symlinked ancestor it did not create.
-    ///
-    /// # Errors
-    ///
-    /// [`LookupError::Io`] (exit 74) for a symlinked ancestor or an unusable root.
-    pub async fn open(root: PathBuf, locks: PathBuf) -> Result<Self, LookupError> {
-        ocx_util::fs::refuse_if_symlink_in_path(&root, root.parent())
-            .await
-            .map_err(|error| LookupError::Io {
-                path: root.clone(),
-                source: std::io::Error::other(error),
-            })?;
-        match tokio::fs::metadata(&root).await {
-            Ok(metadata) if !metadata.is_dir() => Err(LookupError::Io {
-                path: root,
-                source: std::io::Error::new(std::io::ErrorKind::NotADirectory, "not a directory"),
-            }),
-            Ok(_) => Ok(Self::at(root).with_locks(locks)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::at(root).with_locks(locks)),
-            Err(source) => Err(LookupError::Io { path: root, source }),
+    /// Opens the cache directory `location.dir`, whose blobs sit in `blobs/`; a directory that cannot be used is
+    /// one warning and `None`.
+    pub async fn open(location: CacheLocation, locks: PathBuf) -> Option<Self> {
+        let dir = location.dir.clone();
+        let blobs = dir.join(BLOBS_DIR);
+        let checked = async {
+            // A link at `dir` itself is the operator's choice and is followed; below it every link is refused.
+            Self::check_is_dir(&dir).await?;
+            ocx_util::fs::refuse_if_symlink_in_path(&blobs, Some(&dir))
+                .await
+                .map_err(std::io::Error::other)?;
+            Self::check_is_dir(&blobs).await?;
+            tokio::task::spawn_blocking(move || overlaps(&location))
+                .await
+                .map_err(std::io::Error::other)
+        };
+        match checked.await {
+            Ok(overlapping) => {
+                let mut cache = Self::at(blobs).with_locks(locks);
+                cache.mark_dir = (!overlapping).then_some(dir);
+                Some(cache)
+            }
+            Err(error) => {
+                log::warn!("blob cache '{}' is not used: {error}", dir.display());
+                None
+            }
+        }
+    }
+
+    /// Refuses a path that exists and is not a directory; a missing one passes.
+    async fn check_is_dir(path: &Path) -> std::io::Result<()> {
+        match tokio::fs::metadata(path).await {
+            Ok(metadata) if !metadata.is_dir() => Err(std::io::Error::new(
+                std::io::ErrorKind::NotADirectory,
+                "not a directory",
+            )),
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// One warning for the cache as a whole, shared by every clone; later ones are debug lines.
+    fn warn_unusable(&self, problem: &dyn std::fmt::Display) {
+        if self.unusable_warned.swap(true, Ordering::Relaxed) {
+            log::debug!("blob cache '{}': {problem}", self.root.display());
+        } else {
+            log::warn!(
+                "blob cache '{}' cannot be used: {problem}; further such problems are logged at debug level",
+                self.root.display()
+            );
+        }
+    }
+
+    /// One warning per bad entry.
+    pub fn warn_entry(&self, digest: &Digest, message: &dyn std::fmt::Display) {
+        let first = self
+            .reported
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(digest.clone());
+        if first {
+            log::warn!("{message}");
+        } else {
+            log::debug!("{message}");
+        }
+    }
+
+    /// An entry that could not be looked at; a link at `<registry slug>` hides every entry, so it warns once.
+    pub(super) fn warn_unreadable(&self, registry: &str, digest: &Digest, error: &LookupError) {
+        if self.slug_is_link(registry) {
+            self.warn_unusable(error);
+        } else {
+            self.warn_entry(digest, &format_args!("skipping cached blob {digest}: {error}"));
+        }
+    }
+
+    fn slug_is_link(&self, registry: &str) -> bool {
+        let slug = self.root.join(ocx_util::prelude::StringExt::to_relaxed_slug(&registry));
+        std::fs::symlink_metadata(slug).is_ok_and(|metadata| metadata.is_symlink())
+    }
+
+    /// A blob the cache did not take; silent when its entry was already warned about.
+    fn warn_not_written(&self, registry: &str, digest: &Digest, error: &LookupError) {
+        // A failure at an entry that exists is that blob's alone, and must not spend the cache-wide warning.
+        let entry = blob_dir_path(&self.root, registry, digest);
+        let own = matches!(error, LookupError::Io { path, .. } if path.starts_with(&entry))
+            && std::fs::symlink_metadata(&entry).is_ok()
+            && !self.slug_is_link(registry);
+        let reported = self
+            .reported
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(digest);
+        if own || reported {
+            self.warn_entry(digest, &format_args!("blob {digest} not written to the cache: {error}"));
+        } else {
+            self.warn_unusable(error);
         }
     }
 
     /// A writer for `digest` under the logical `registry`.
     ///
+    /// A cache that cannot be written is one warning and a writer that drops the bytes.
+    ///
     /// # Errors
     ///
-    /// As [`BlobWriter::root_for`].
-    pub fn writer(&self, registry: &str, digest: &Digest) -> Result<BlobWriter, LookupError> {
+    /// A registry without a usable directory name, or [`LookupError::ShardCollision`].
+    pub fn writer(&self, registry: &str, digest: &Digest, size: Option<u64>) -> Result<BlobWriter, LookupError> {
         if !Self::holds_registry(registry) {
             return Err(unusable_registry(&self.root, registry));
         }
-        let writer = BlobWriter::root_for(&self.root, registry, digest)?;
-        self.note_registry(registry);
-        Ok(writer)
+        let staged = self
+            .mark_dir
+            .as_ref()
+            .map_or(Ok(()), |dir| write_cache_mark(dir, &self.root))
+            .and_then(|()| BlobWriter::root_for(&self.root, registry, digest, size));
+        match staged {
+            Ok(mut writer) => {
+                self.note_registry(registry);
+                writer.cache = Some(self.clone());
+                Ok(writer)
+            }
+            Err(error @ LookupError::Io { .. }) => {
+                self.warn_not_written(registry, digest, &error);
+                Ok(BlobWriter::new(&self.root, registry, digest, State::Discard))
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// False for a registry whose slug directory could not sit beside the marker file at the cache root.
@@ -432,15 +661,16 @@ impl BlobCacheDir {
 
     fn try_note_registry(&self, registry: &str) -> Result<(), ExportMarkerError> {
         let slug = ocx_util::prelude::StringExt::to_relaxed_slug(&registry);
+        // Before the check: writers queued here must see a refusal the first of them recorded.
+        let mut state = self.marker.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if self
-            .reserved
+            .refused
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains(registry)
         {
             return Ok(());
         }
-        let mut state = self.marker.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match &*state {
             MarkerState::Refused => return Ok(()),
             MarkerState::Known(marker) if marker.registries.get(&slug).is_some_and(|known| known == registry) => {
@@ -457,14 +687,13 @@ impl BlobCacheDir {
                 *state = MarkerState::Refused;
                 Err(error)
             }
-            Err(error @ ExportMarkerError::ReservedSlug { .. }) => {
-                self.reserved
+            Err(error) => {
+                self.refused
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(registry.to_owned());
                 Err(error)
             }
-            Err(error) => Err(error),
         }
     }
 
@@ -501,7 +730,7 @@ impl BlobCacheDir {
         let cache = self.clone();
         let (registry, digest, bytes) = (registry.to_string(), digest.clone(), bytes.to_vec());
         tokio::task::spawn_blocking(move || {
-            let mut writer = cache.writer(&registry, &digest)?;
+            let mut writer = cache.writer(&registry, &digest, Some(bytes.len() as u64))?;
             writer.write(&bytes).map_err(io_error(&cache.root))?;
             writer.finish().map(|_| ())
         })
@@ -566,7 +795,7 @@ mod tests {
     const REG: &str = "registry.test";
 
     fn write_all(root: &Path, digest: &Digest, bytes: &[u8]) -> Result<WriteOutcome, LookupError> {
-        let mut writer = BlobWriter::root_for(root, REG, digest)?;
+        let mut writer = BlobWriter::root_for(root, REG, digest, None)?;
         writer.write(bytes).map_err(|source| LookupError::Io {
             path: root.to_path_buf(),
             source,
@@ -650,7 +879,7 @@ mod tests {
         )
         .unwrap();
 
-        let error = BlobWriter::root_for(root.path(), REG, &sibling)
+        let error = BlobWriter::root_for(root.path(), REG, &sibling, None)
             .and_then(|writer| writer.finish())
             .expect_err("another digest owns the shard");
         assert!(matches!(error, LookupError::ShardCollision { .. }), "{error:?}");
@@ -740,7 +969,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let locks = tempfile::tempdir().unwrap();
         let cache = BlobCacheDir::at(root.path().to_path_buf()).with_locks(locks.path().to_path_buf());
-        cache.writer(REG, &sha256(b"payload")).unwrap();
+        cache.writer(REG, &sha256(b"payload"), None).unwrap();
         let mut stack = vec![root.path().to_path_buf()];
         let mut files = Vec::new();
         while let Some(dir) = stack.pop() {
@@ -791,6 +1020,65 @@ mod tests {
     }
 
     #[test]
+    fn a_colliding_registry_is_refused_once_per_handle() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join(export_marker::MARKER_FILE),
+            br#"{"format_version":1,"registries":{"GHCR.IO":"GHCR.IO"}}"#,
+        )
+        .unwrap();
+        let cache = BlobCacheDir::at(root.path().to_path_buf());
+        cache
+            .try_note_registry("ghcr.io")
+            .expect_err("one slug, two registries");
+        cache
+            .try_note_registry("ghcr.io")
+            .expect("the refusal is reported once, not on every blob");
+    }
+
+    /// Without a mark a prune leaves the directory alone, so an older directory must not gain one.
+    #[test]
+    fn only_a_directory_without_blobs_gets_the_mark() {
+        let root = tempfile::tempdir().unwrap();
+        let (older, new) = (root.path().join("older"), root.path().join("new"));
+        std::fs::create_dir_all(older.join("blobs")).unwrap();
+        write_cache_mark(&older, &older.join("blobs")).unwrap();
+        assert!(!older.join(CACHE_MARK_FILE).exists());
+
+        write_cache_mark(&new, &new.join("blobs")).unwrap();
+        assert!(new.join(CACHE_MARK_FILE).is_file());
+        assert!(!new.join("blobs").exists(), "the mark comes first");
+    }
+
+    #[test]
+    fn parallel_writers_report_one_refusal() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join(export_marker::MARKER_FILE),
+            br#"{"format_version":1,"registries":{"GHCR.IO":"GHCR.IO"}}"#,
+        )
+        .unwrap();
+        let cache = BlobCacheDir::at(root.path().to_path_buf());
+        let start = std::sync::Barrier::new(16);
+        let refusals = std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..16)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        cache.try_note_registry("ghcr.io").is_err()
+                    })
+                })
+                .collect();
+            writers
+                .into_iter()
+                .map(|w| w.join().unwrap())
+                .filter(|refused| *refused)
+                .count()
+        });
+        assert_eq!(refusals, 1);
+    }
+
+    #[test]
     fn publish_retries_when_the_occupant_vanishes() {
         let root = tempfile::tempdir().unwrap();
         let digest = sha256(b"payload");
@@ -802,15 +1090,15 @@ mod tests {
         temp.write_all(b"payload").unwrap();
 
         let mut looks = 0;
-        let mut inspect = |dir: &Path, digest: &Digest| {
+        let mut inspect = |dir: &Path, digest: &Digest, size: Option<u64>| {
             looks += 1;
             if looks == 1 {
                 std::fs::remove_file(dir.join("data")).unwrap();
                 return Ok(Occupant::Absent);
             }
-            inspect_occupant(dir, digest)
+            inspect_occupant(dir, digest, size)
         };
-        let outcome = publish_noclobber(temp, &dir, &digest, &mut inspect).expect("retry publishes");
+        let outcome = publish_noclobber(temp, &dir, &digest, 7, &mut inspect).expect("retry publishes");
         assert_eq!(outcome, WriteOutcome::Written);
         assert_eq!(std::fs::read(&data).unwrap(), b"payload");
     }
@@ -843,21 +1131,156 @@ mod tests {
         assert!(tmp_is_empty(root.path()));
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_at_the_cache_directory_is_followed_and_a_file_is_refused() {
+        let outer = tempfile::tempdir().unwrap();
+        let root = outer.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("real")).unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+        std::fs::write(root.join("file"), b"").unwrap();
+        let location = |dir: &str| CacheLocation {
+            dir: root.join(dir),
+            home: root.join("home"),
+            blob_dirs: Vec::new(),
+        };
+
+        assert!(BlobCacheDir::open(location("file"), root.join("locks")).await.is_none());
+        let cache = BlobCacheDir::open(location("link"), root.join("locks"))
+            .await
+            .expect("a link at the directory itself is followed");
+        let digest = sha256(b"payload");
+        cache.write_verified(REG, &digest, b"payload").await.unwrap();
+        assert!(blob_data_path(&root.join("real").join(BLOBS_DIR), REG, &digest).is_file());
+    }
+
+    #[test]
+    fn an_unwritable_cache_takes_the_bytes_and_keeps_none() {
+        let blocker = tempfile::NamedTempFile::new().unwrap();
+        let cache = BlobCacheDir::at(blocker.path().to_path_buf());
+        let other = cache.clone();
+        for (handle, bytes) in [(&cache, b"one"), (&other, b"two")] {
+            let mut writer = handle.writer(REG, &sha256(bytes), None).expect("never an error");
+            assert!(!writer.is_present());
+            writer.write(bytes).unwrap();
+            writer.finish().expect("never an error");
+        }
+        assert!(other.unusable_warned.load(Ordering::Relaxed));
+    }
+
     #[test]
     fn registry_named_like_the_marker_is_refused_and_the_marker_survives() {
         let root = tempfile::tempdir().unwrap();
         let cache = BlobCacheDir::at(root.path().to_path_buf());
-        cache.writer(REG, &sha256(b"payload")).unwrap();
+        cache.writer(REG, &sha256(b"payload"), None).unwrap();
         let marker = root.path().join(export_marker::MARKER_FILE);
         let before = std::fs::read(&marker).unwrap();
 
         let error = cache
-            .writer(export_marker::MARKER_FILE, &sha256(b"other"))
+            .writer(export_marker::MARKER_FILE, &sha256(b"other"), None)
             .expect_err("no usable directory name");
         assert!(
             matches!(&error, LookupError::Io { source, .. } if source.kind() == std::io::ErrorKind::InvalidInput),
             "{error:?}"
         );
         assert_eq!(std::fs::read(&marker).unwrap(), before);
+    }
+
+    /// A sparse file planted as `data` is judged by its length, not hashed to the end.
+    // NTFS allocates what `set_len` asks for, so the file is not sparse there and fills the disk.
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn oversized_occupant_is_replaced_without_hashing() {
+        for size in [Some(7), None] {
+            let root = tempfile::tempdir().unwrap();
+            let digest = sha256(b"payload");
+            put_blob_as(root.path(), REG, &digest, b"");
+            std::fs::File::options()
+                .write(true)
+                .open(blob_data_path(root.path(), REG, &digest))
+                .unwrap()
+                .set_len(1 << 40)
+                .unwrap();
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let path = root.path().to_path_buf();
+            std::thread::spawn(move || {
+                let mut writer = BlobWriter::root_for(&path, REG, &sha256(b"payload"), size).unwrap();
+                writer.write(b"payload").unwrap();
+                let _ = sender.send(writer.finish());
+            });
+            let outcome = receiver
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .expect("the sparse file must not be hashed");
+            assert_eq!(outcome.unwrap(), WriteOutcome::Replaced, "{size:?}");
+        }
+    }
+
+    #[test]
+    fn a_failed_cache_write_is_skipped_and_publishes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = BlobCacheDir::at(root.path().to_path_buf());
+        let digest = sha256(b"payload");
+        let mut writer = cache.writer(REG, &digest, None).unwrap();
+        writer.write(b"pay").unwrap();
+        // A read-only handle fails every write, as a full disk does.
+        let State::Staging { temp, .. } = &mut writer.state else {
+            panic!("staging");
+        };
+        *temp.as_file_mut() = std::fs::File::open(temp.path()).unwrap();
+
+        writer.write(b"load").expect("a cache write never fails the caller");
+        writer.write(b"more").expect("discarded");
+        assert_eq!(writer.finish().unwrap(), WriteOutcome::Skipped);
+        assert!(!blob_data_path(root.path(), REG, &digest).exists());
+        assert!(tmp_is_empty(root.path()));
+        assert!(cache.unusable_warned.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_failed_store_write_stays_an_error() {
+        let root = tempfile::tempdir().unwrap();
+        let mut writer = BlobWriter::root_for(root.path(), REG, &sha256(b"payload"), None).unwrap();
+        let State::Staging { temp, .. } = &mut writer.state else {
+            panic!("staging");
+        };
+        *temp.as_file_mut() = std::fs::File::open(temp.path()).unwrap();
+        writer.write(b"payload").expect_err("a store write failure is reported");
+    }
+
+    #[test]
+    fn one_bad_entry_does_not_spend_the_cache_wide_warning() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = BlobCacheDir::at(root.path().to_path_buf());
+        let digest = sha256(b"payload");
+        std::fs::create_dir_all(blob_data_path(root.path(), REG, &digest)).unwrap();
+
+        let mut writer = cache.writer(REG, &digest, Some(7)).unwrap();
+        writer.write(b"payload").unwrap();
+
+        assert_eq!(writer.finish().unwrap(), WriteOutcome::Skipped);
+        assert!(!cache.unusable_warned.load(Ordering::Relaxed));
+        assert!(cache.reported.lock().unwrap().contains(&digest));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn real_path_applies_parent_steps_after_a_missing_component() {
+        let outer = tempfile::tempdir().unwrap();
+        let root = outer.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("home")).unwrap();
+        std::os::unix::fs::symlink(root.join("home"), root.join("link")).unwrap();
+        for spelled in [
+            "missing/../home/cache",
+            "missing/../link/cache",
+            "home/missing/../cache",
+        ] {
+            assert_eq!(real_path(&root.join(spelled)), root.join("home/cache"), "{spelled}");
+            let location = CacheLocation {
+                dir: root.join(spelled),
+                home: root.join("home"),
+                blob_dirs: Vec::new(),
+            };
+            assert!(overlaps(&location), "{spelled}");
+        }
     }
 }

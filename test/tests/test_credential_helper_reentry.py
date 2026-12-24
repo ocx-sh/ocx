@@ -391,7 +391,7 @@ esac
 def test_a_credential_helper_gets_the_fixed_state_not_the_ambient_one(
     ocx: OcxRunner, target_registry: str, tmp_path: Path
 ) -> None:
-    """The helper sees header ``2;n=credential_helper`` and the memoised pin.
+    """The helper sees the ``credential_helper`` narrowing, the home of the outer ocx and the memoised pin.
 
     The outer ocx runs under an ambient major-3 state and a bogus ``OCX_BINARY_PIN``; neither may
     reach the helper, which the credential-helper library spawns with the ambient environment plus
@@ -426,9 +426,10 @@ def test_a_credential_helper_gets_the_fixed_state_not_the_ambient_one(
     assert pulled.returncode == EXIT_SUCCESS, f"pull failed: {describe(pulled)}"
     seen = state_log.read_text().splitlines() if state_log.exists() else []
     assert seen, f"the helper was never asked; nothing to check: {describe(pulled)}"
+    fixed_header = exec_state.header(narrowing=("credential_helper",), home=str(home))
     for line in seen:
         header, _, pin = line.partition("|")
-        assert header == "2;n=credential_helper", f"the helper must get the fixed header; got {header!r}"
+        assert header == fixed_header, f"the helper must get the fixed header; got {header!r}"
         assert os.path.realpath(pin) == os.path.realpath(ocx.binary), (
             f"the helper must get the memoised pin, not the ambient one; got {pin!r}"
         )

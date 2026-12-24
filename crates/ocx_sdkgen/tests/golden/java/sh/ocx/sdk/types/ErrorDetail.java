@@ -2358,6 +2358,10 @@ public final class ErrorDetail extends Model {
      */
     public static final ErrorDetail WALKED_DIGEST_MISMATCH = new ErrorDetail("walked_digest_mismatch", ExitCode.DATA_ERROR, true);
     /**
+     * A [packages] writable entry is not a plain package name
+     */
+    public static final ErrorDetail WRITABLE_PACKAGE_INVALID = new ErrorDetail("writable_package_invalid", ExitCode.CONFIG_ERROR, true);
+    /**
      * An artifact carries other than exactly one layer
      */
     public static final ErrorDetail WRONG_LAYER_COUNT = new ErrorDetail("wrong_layer_count", ExitCode.DATA_ERROR, true);
@@ -2582,8 +2586,8 @@ public final class ErrorDetail extends Model {
                     UNSUPPORTED_MEDIA_TYPE, UNSUPPORTED_TRANSPARENCY_LOG_ENTRY_KIND,
                     UNYANK_TAG_NOT_CURATED, UPDATE_SECTION_IN_PROJECT, USAGE, USERS_API_UNAVAILABLE,
                     VENDOR_OUTPUT_NOT_EMPTY, VENDOR_PATH_UNREPRESENTABLE, VERSION_INVALID,
-                    WALKED_DIGEST_MISMATCH, WRONG_LAYER_COUNT, YANK_TAG_NOT_CURATED,
-                    YANK_UNYANK_OVERLAP, YANKED_REFUSED);
+                    WALKED_DIGEST_MISMATCH, WRITABLE_PACKAGE_INVALID, WRONG_LAYER_COUNT,
+                    YANK_TAG_NOT_CURATED, YANK_UNYANK_OVERLAP, YANKED_REFUSED);
 
     private final String value;
     private final @Nullable ExitCode exitCode;

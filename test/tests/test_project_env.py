@@ -82,7 +82,7 @@ import pytest
 from src import exec_state
 from src.helpers import make_package, make_package_with_entrypoints, write_ocx_toml
 from src.runner import OcxRunner
-from src.toolchain_fixtures import published_tool, run_in
+from src.toolchain_fixtures import published_tool, remove_package_tree, run_in
 
 pytestmark = pytest.mark.command("toolchain_env")
 
@@ -1056,7 +1056,7 @@ def test_global_env_applies_when_locked_tool_not_materialised(
     )
     # "added, then the object store was cleaned" — the lock keeps its pins,
     # the packages they name are gone.
-    shutil.rmtree(ocx_home / "packages")
+    remove_package_tree(ocx_home / "packages")
     assert (ocx_home / "ocx.lock").exists(), (
         "test setup: the lock must survive so the resolver still walks its tools"
     )

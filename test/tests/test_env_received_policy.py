@@ -17,6 +17,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from src import OcxRunner, exec_state
 from src.exec_state import (
     craft_garbled_payload,
@@ -24,6 +26,8 @@ from src.exec_state import (
     default_state,
     encode,
 )
+from src.export_dir import blob_data_files
+from src.helpers import make_package
 
 EXIT_POLICY_BLOCKED = 81
 UNINDEXED = "nonexistent_received_policy_pkg:0"
@@ -600,3 +604,114 @@ def test_received_config_list_with_a_relative_entry_names_the_field_as_unreadabl
     notes = _state_report(ocx, state)["notes"]
     unreadable = [n for n in notes if n.get("type") == "env_state_unreadable"]
     assert unreadable and unreadable[0].get("field") == "policy.config_path", notes
+
+
+def _cache_home(ocx: OcxRunner, tmp_path: Path, name: str, config: str) -> OcxRunner:
+    """A fresh home, so a pull has to fetch from the registry and therefore writes the cache."""
+    home = tmp_path / name
+    home.mkdir()
+    (home / "config.toml").write_text(config)
+    return OcxRunner(ocx.binary, home, ocx.registry)
+
+
+def test_cache_dir_is_the_flag_then_the_variable_then_the_config_key(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """Only the winning directory is written; an empty ``OCX_CACHE_DIR`` counts as unset."""
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
+
+    for case, flag, variable, winner in (
+        ("flag", True, "env", "flag"),
+        ("env", False, "env", "env"),
+        ("empty", False, "", "config"),
+    ):
+        root = tmp_path / case
+        dirs = {name: root / name for name in ("flag", "env", "config")}
+        root.mkdir()
+        runner = _cache_home(
+            ocx, root, "home", f'[cache]\ndir = "{dirs["config"].as_posix()}"\n'
+        )
+        flags = ("--cache-dir", str(dirs["flag"])) if flag else ()
+        result = _run(
+            runner,
+            *flags,
+            "package",
+            "pull",
+            pkg.short,
+            env={"OCX_CACHE_DIR": str(dirs[variable]) if variable else ""},
+        )
+
+        assert result.returncode == 0, f"{case}: stderr={result.stderr!r}"
+        written = [name for name, path in dirs.items() if path.exists()]
+        assert written == [winner], f"{case}: {written}"
+        assert blob_data_files(dirs[winner]), case
+
+
+def test_old_cache_names_have_no_effect(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """``--blob-cache-dir`` is unknown (64); ``OCX_BLOB_CACHE_DIR`` and ``[blobs] cache_dir`` do nothing."""
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
+    old_flag, old_variable, old_key = (tmp_path / n for n in ("f", "v", "k"))
+
+    refused = _run(ocx, "--blob-cache-dir", str(old_flag), "package", "pull", pkg.short)
+    assert refused.returncode == 64, f"stderr={refused.stderr!r}"
+
+    runner = _cache_home(
+        ocx, tmp_path, "home", f'[blobs]\ncache_dir = "{old_key.as_posix()}"\n'
+    )
+    pulled = _run(
+        runner,
+        "package",
+        "pull",
+        pkg.short,
+        env={"OCX_BLOB_CACHE_DIR": str(old_variable)},
+    )
+
+    assert pulled.returncode == 0, f"stderr={pulled.stderr!r}"
+    assert not [p for p in (old_flag, old_variable, old_key) if p.exists()]
+
+
+@pytest.mark.parametrize("section", ["cache", "packages"])
+def test_project_file_with_a_machine_section_is_refused(
+    ocx: OcxRunner, tmp_path: Path, section: str
+) -> None:
+    """``[cache]`` and ``[packages]`` are unknown sections in a project ``ocx.toml`` (78)."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "ocx.toml").write_text(f"[tools]\n\n[{section}]\n")
+
+    refused = _run(ocx, "--project", str(project), "lock", "--no-pull")
+
+    assert refused.returncode == 78, f"stderr={refused.stderr!r}"
+    assert section in refused.stderr, f"stderr={refused.stderr!r}"
+
+
+def test_nested_ocx_under_clean_uses_the_outer_cache_dir(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """``ocx --cache-dir /c exec --clean -- ocx package pull`` fills ``/c``."""
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "ocx.toml").write_text("[tools]\n")
+    ocx.run("--project", str(project), "lock", "--no-pull")
+    cache = tmp_path / "cache"
+
+    result = _run(
+        ocx,
+        "--cache-dir",
+        str(cache),
+        "--project",
+        str(project),
+        "exec",
+        "--clean",
+        "--",
+        str(ocx.binary),
+        "package",
+        "pull",
+        pkg.short,
+    )
+
+    assert result.returncode == 0, f"stderr={result.stderr!r}"
+    assert blob_data_files(cache)

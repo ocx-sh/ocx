@@ -440,8 +440,8 @@ pub struct GlobalOptions {
     /// `OCX_BLOB_DIR`\] \[config: blobs.dirs\]
     blob_dir: Vec<PathBuf>,
     /// Directory where blobs fetched from a registry are kept for later runs \[env:
-    /// `OCX_BLOB_CACHE_DIR`\] \[config: `blobs.cache_dir`\]
-    blob_cache_dir: Option<PathBuf>,
+    /// `OCX_CACHE_DIR`\] \[config: cache.dir\]
+    cache_dir: Option<PathBuf>,
     /// The log level to use \[env: `OCX_LOG_LEVEL`\]
     log_level: Option<LogLevelChoice>,
     /// When to use ANSI colors in output
@@ -523,10 +523,10 @@ impl GlobalOptions {
     }
 
     /// Directory where blobs fetched from a registry are kept for later runs \[env:
-    /// `OCX_BLOB_CACHE_DIR`\] \[config: `blobs.cache_dir`\]
+    /// `OCX_CACHE_DIR`\] \[config: cache.dir\]
     #[must_use]
-    pub fn with_blob_cache_dir(mut self, value: impl Into<PathBuf>) -> Self {
-        self.blob_cache_dir = Some(value.into());
+    pub fn with_cache_dir(mut self, value: impl Into<PathBuf>) -> Self {
+        self.cache_dir = Some(value.into());
         self
     }
 
@@ -560,7 +560,7 @@ impl GlobalOptions {
         );
         argv.flag("index", &self.index, Presence::Optional, &[]);
         argv.flag("blob-dir", &self.blob_dir, Presence::Optional, &[]);
-        argv.flag("blob-cache-dir", &self.blob_cache_dir, Presence::Optional, &[]);
+        argv.flag("cache-dir", &self.cache_dir, Presence::Optional, &[]);
         argv.flag(
             "log-level",
             self.log_level.map(LogLevelChoice::as_str),

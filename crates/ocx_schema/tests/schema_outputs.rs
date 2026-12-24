@@ -645,7 +645,7 @@ fn config_path_keys_reference_one_shared_definition() {
         for (holder, key) in [
             ("", "toolchain_dir"),
             ("", "extra_ca_certs"),
-            ("BlobsConfig", "cache_dir"),
+            ("CacheConfig", "dir"),
             ("RecordsOptions", "dir"),
             ("SigstoreInstance", "trusted_root"),
         ] {

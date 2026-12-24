@@ -1173,16 +1173,21 @@ impl Client {
 
         let raw_stream = self.transport().pull_blob_streaming(&image, &job.layer_digest).await?;
 
-        job.tee = self.open_tee(cache_key, &job.layer_digest).await;
+        job.tee = self.open_tee(cache_key, &job.layer_digest, blob_total_size).await;
         extract_layer_from_reader(raw_stream, job, output_dir, on_progress).await
     }
 
     /// The cache writer for one network layer pull, or `None` when there is no cache, no key, or the cache refuses.
-    async fn open_tee(&self, cache_key: Option<&str>, digest: &Digest) -> Option<crate::blob_lookup::BlobWriter> {
+    async fn open_tee(
+        &self,
+        cache_key: Option<&str>,
+        digest: &Digest,
+        size: u64,
+    ) -> Option<crate::blob_lookup::BlobWriter> {
         let cache = self.blob_cache.clone()?;
         let registry = cache_key?.to_string();
         let digest = digest.clone();
-        let opened = tokio::task::spawn_blocking(move || cache.writer(&registry, &digest)).await;
+        let opened = tokio::task::spawn_blocking(move || cache.writer(&registry, &digest, Some(size))).await;
         match opened {
             Ok(Ok(writer)) => Some(writer),
             Ok(Err(error)) => {
@@ -3660,7 +3665,7 @@ mod tests {
             .blobs
             .insert(descriptor.digest.clone(), vec![1u8; payload.len()]);
         let client = stub(&data);
-        let writer = cache.writer(CACHE_REGISTRY, &digest).unwrap();
+        let writer = cache.writer(CACHE_REGISTRY, &digest, None).unwrap();
         let result = client.pull_blob_into(&id, &descriptor, writer).await;
         assert!(
             matches!(result, Err(ClientError::DigestMismatch { .. })),
@@ -3672,7 +3677,7 @@ mod tests {
         data.write()
             .blobs
             .insert(descriptor.digest.clone(), payload[..4].to_vec());
-        let writer = cache.writer(CACHE_REGISTRY, &digest).unwrap();
+        let writer = cache.writer(CACHE_REGISTRY, &digest, None).unwrap();
         let result = client.pull_blob_into(&id, &descriptor, writer).await;
         assert!(
             matches!(result, Err(ClientError::ShortBlobRead { .. })),
@@ -3684,7 +3689,7 @@ mod tests {
         let mut long = payload.clone();
         long.extend_from_slice(b"trailing");
         data.write().blobs.insert(descriptor.digest.clone(), long);
-        let writer = cache.writer(CACHE_REGISTRY, &digest).unwrap();
+        let writer = cache.writer(CACHE_REGISTRY, &digest, None).unwrap();
         client.pull_blob_into(&id, &descriptor, writer).await.unwrap();
         assert_eq!(std::fs::read(&published).unwrap(), payload);
     }

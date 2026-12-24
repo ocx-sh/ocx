@@ -4,7 +4,7 @@
 //! Where this invocation looks for blobs and where it keeps the ones it fetches.
 //!
 //! The winning source replaces the others whole: `--blob-dir` flags, else `OCX_BLOB_DIR`, else the
-//! merged `[blobs] dirs`. The cache is flag, then `OCX_BLOB_CACHE_DIR`, then `[blobs] cache_dir`.
+//! merged `[blobs] dirs`. The cache is flag, then `OCX_CACHE_DIR`, then `[cache] dir`.
 
 use std::path::{Path, PathBuf};
 
@@ -58,7 +58,7 @@ pub enum BlobSettingsError {
     )]
     BlobDirNotFound { path: PathBuf },
 
-    /// A `[blobs]` path is relative where only an absolute one is accepted.
+    /// A `[blobs]` or `[cache]` path is relative where only an absolute one is accepted.
     #[error(transparent)]
     #[exit(delegate)]
     Config(#[from] ocx_config::error::Error),
@@ -118,12 +118,12 @@ pub fn resolve(
         Vec::new()
     };
 
-    let cache_dir = if let Some(path) = &flags.blob_cache_dir {
+    let cache_dir = if let Some(path) = &flags.cache_dir {
         Some(cwd.join(path))
-    } else if let Some(path) = &env.policy.blob_cache_dir {
+    } else if let Some(path) = &env.policy.cache_dir {
         Some(cwd.join(path))
-    } else if let Some(path) = blobs.and_then(|blobs| blobs.cache_dir.as_ref()) {
-        Some(absolute_config_path("blobs.cache_dir", path)?)
+    } else if let Some(path) = config.cache.as_ref().and_then(|cache| cache.dir.as_ref()) {
+        Some(absolute_config_path("cache.dir", path)?)
     } else {
         None
     };
@@ -146,6 +146,7 @@ fn absolute_config_path(key: &str, path: &Path) -> Result<PathBuf, BlobSettingsE
 mod tests {
     use clap::Parser;
     use ocx_config::blobs::BlobsConfig;
+    use ocx_config::cache::CacheConfig;
     use ocx_config::exec_state::Policy;
 
     use super::*;
@@ -166,10 +167,7 @@ mod tests {
 
     fn config_with(dirs: Vec<PathBuf>) -> Config {
         Config {
-            blobs: Some(BlobsConfig {
-                dirs: Some(dirs),
-                cache_dir: None,
-            }),
+            blobs: Some(BlobsConfig { dirs: Some(dirs) }),
             ..Config::default()
         }
     }
@@ -333,14 +331,13 @@ mod tests {
     #[test]
     fn managed_relative_cache_dir_refused() {
         let config = Config {
-            blobs: Some(BlobsConfig {
-                dirs: None,
-                cache_dir: Some(PathBuf::from("relative/cache")),
+            cache: Some(CacheConfig {
+                dir: Some(PathBuf::from("relative/cache")),
             }),
             ..Config::default()
         };
         let key = refused_key(resolve(&options(&[]), &PolicyLayer::default(), &config, Path::new("/")));
-        assert_eq!(key, "blobs.cache_dir");
+        assert_eq!(key, "cache.dir");
     }
 
     #[test]

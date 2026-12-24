@@ -369,7 +369,29 @@ acceptance_suite(
         ],
         "tests/test_lazy_loading.py": ["tests/test_patches.py"] + _PROJECT_TOOLCHAIN,
         "tests/test_project_env.py": ["//crates/ocx_schema:ocx_schema_bin"] + _PROJECT_TOOLCHAIN,
-        "tests/test_purge.py": ["tests/test_assembly.py"],
+        "tests/test_purge.py": [
+            "tests/test_assembly.py",
+            "tests/test_read_only_packages.py",
+        ] + _PROJECT_TOOLCHAIN,
+        # `src/toolchain_fixtures.py` runs the previous-release `ocx`, as below.
+        "tests/test_read_only_packages.py": _PROJECT_TOOLCHAIN,
+        "tests/test_read_only_removal.py": [
+            "tests/test_assembly.py",
+            "tests/test_package_test.py",
+            "tests/test_read_only_packages.py",
+            "//website:src/content/docs/guides/update-ocx.mdx",
+            "//website:src/content/docs/troubleshooting/read-only-packages.mdx",
+        ] + _PROJECT_TOOLCHAIN,
+        "tests/test_runner_cache.py": [
+            "tests/test_assembly.py",
+            "tests/test_blob_cache.py",
+            "tests/test_package_test.py",
+            "tests/test_read_only_packages.py",
+            "tests/test_read_only_removal.py",
+            # `tests/test_read_only_removal.py`, imported here, reads both pages.
+            "//website:src/content/docs/guides/update-ocx.mdx",
+            "//website:src/content/docs/troubleshooting/read-only-packages.mdx",
+        ] + _PROJECT_TOOLCHAIN,
         "tests/test_push_sign_order.py": ["tests/test_push.py"] + _PROJECT_TOOLCHAIN,
         "tests/test_scenarios_smoke.py": [":scenario_scripts"],
         "tests/test_schema.py": ["//website:src/public/schemas/metadata/v1.json"],
@@ -390,7 +412,7 @@ acceptance_suite(
         ] + _PROJECT_TOOLCHAIN,
         # `src/toolchain_fixtures.py` runs the previous-release `ocx` from `ocx.toml`, so every
         # module importing it reads the project toolchain.
-        "tests/test_clean.py": _PROJECT_TOOLCHAIN,
+        "tests/test_clean.py": ["tests/test_read_only_packages.py"] + _PROJECT_TOOLCHAIN,
         "tests/test_clean_project_backlinks.py": _PROJECT_TOOLCHAIN,
         "tests/test_frozen.py": _PROJECT_TOOLCHAIN,
         "tests/test_lock.py": _PROJECT_TOOLCHAIN,
@@ -412,7 +434,7 @@ acceptance_suite(
         "tests/test_credential_helper_reentry.py": _PROJECT_TOOLCHAIN,
         "tests/test_entrypoints.py": _PROJECT_TOOLCHAIN,
         "tests/test_exec_env_compat.py": _PROJECT_TOOLCHAIN,
-        "tests/test_exec_rm.py": _PROJECT_TOOLCHAIN,
+        "tests/test_exec_rm.py": ["tests/test_read_only_packages.py"] + _PROJECT_TOOLCHAIN,
         "tests/test_project_add_render.py": _PROJECT_TOOLCHAIN,
         "tests/test_project_config_home_walk.py": _PROJECT_TOOLCHAIN,
         "tests/test_self_update.py": _PROJECT_TOOLCHAIN,

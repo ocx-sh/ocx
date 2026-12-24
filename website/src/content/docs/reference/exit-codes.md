@@ -597,6 +597,7 @@ Configuration is invalid or incomplete.
 | `unsupported_declaration_hash_version` | ocx.lock records a declaration hash version this build does not understand |
 | `unsupported_lock_version` | ocx.lock has a version this build does not understand |
 | `update_section_in_project` | ocx.toml declares an [update] section, which only config.toml may hold |
+| `writable_package_invalid` | A [packages] writable entry is not a plain package name |
 
 ## `79` NotFound {#exit-79}
 

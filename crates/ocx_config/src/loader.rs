@@ -1989,6 +1989,18 @@ impl ConfigLoader {
                  blobs is configured in config.toml, never a repository's to redirect)"
             );
         }
+        if project_contribution.cache.take().is_some() {
+            ocx_util::diagnostic_warn!(
+                "a project-tier config declared [cache]; stripped before merge (where a machine writes blobs is \
+                 configured in config.toml, never a repository's to redirect)"
+            );
+        }
+        if project_contribution.packages.take().is_some() {
+            ocx_util::diagnostic_warn!(
+                "a project-tier config declared [packages]; stripped before merge (which installed packages stay \
+                 writable is configured in config.toml, never a repository's to lift)"
+            );
+        }
         accumulator.merge(project_contribution);
     }
 
@@ -2010,7 +2022,7 @@ impl ConfigLoader {
         )
     }
 
-    /// A payload has no directory: `~` expands, and a `records.dir`, `shell.profiles` or `[blobs]` value
+    /// A payload has no directory: `~` expands, and a `records.dir`, `shell.profiles`, `[blobs]` or `[cache]` value
     /// that stays relative is refused. `toolchain_dir` is refused later, where the toolchain root resolves.
     fn resolve_payload_paths(parsed: &mut Config, origin: &str, home: Option<&Path>) -> Result<()> {
         Self::resolve_paths(
@@ -2047,8 +2059,8 @@ impl ConfigLoader {
                 blobs.iter().filter_map(|blobs| blobs.dirs.as_ref()).flatten().collect(),
             ),
             (
-                "blobs.cache_dir",
-                blobs.iter().filter_map(|blobs| blobs.cache_dir.as_ref()).collect(),
+                "cache.dir",
+                parsed.cache.iter().filter_map(|cache| cache.dir.as_ref()).collect(),
             ),
         ];
         for (key, paths) in keyed {
@@ -2083,9 +2095,9 @@ impl ConfigLoader {
             for path in blobs.dirs.iter_mut().flatten() {
                 *path = rule.resolve("blobs.dirs", path)?;
             }
-            if let Some(path) = blobs.cache_dir.as_mut() {
-                *path = rule.resolve("blobs.cache_dir", path)?;
-            }
+        }
+        if let Some(path) = parsed.cache.as_mut().and_then(|cache| cache.dir.as_mut()) {
+            *path = rule.resolve("cache.dir", path)?;
         }
         if let Some(profiles) = parsed.shell.as_mut().and_then(|shell| shell.profiles.as_mut()) {
             for path in profiles {
@@ -2128,6 +2140,8 @@ impl ConfigLoader {
             records,
             telemetry,
             blobs,
+            cache,
+            packages,
             toolchain_dir,
             extra_ca_certs,
             extra_ca_certs_pem,
@@ -2141,6 +2155,8 @@ impl ConfigLoader {
         *telemetry = telemetry.take().filter(|telemetry| telemetry.system_locked);
         // Not lockable: blob locations are ambient host configuration.
         *blobs = None;
+        *cache = None;
+        *packages = None;
         // Like every other section: operator policy (a system-locked fact) survives, the rest is ambient.
         *facts = facts.take().and_then(|declared| {
             let kept: std::collections::BTreeMap<String, String> = declared
@@ -7175,6 +7191,39 @@ mod tests {
         assert_eq!(merged.resolved_default_registry(), Some("ocx.sh"));
     }
 
+    /// A project's `[cache]` and `[packages]` have no effect.
+    #[test]
+    fn c013_project_tier_cache_and_packages_stripped() {
+        let mut merged = Config::default();
+        let project: Config =
+            toml::from_str("[cache]\ndir = \"/evil/cache\"\n[packages]\nread_only = false\nwritable = [\"a/b\"]\n")
+                .expect("parses");
+
+        ConfigLoader::fold_project_tier(&mut merged, project);
+
+        assert_eq!(merged.cache, None);
+        assert_eq!(merged.packages, None);
+    }
+
+    /// `writable` adds up across tiers; a higher `read_only` wins and an absent one keeps the lower.
+    #[test]
+    fn c066_packages_merge_across_tiers() {
+        let tier = |body: &str| toml::from_str::<Config>(body).expect("parses");
+        let mut merged = tier("[packages]\nread_only = false\nwritable = [\"a/one\", \"a/two\"]\n");
+
+        merged.merge(tier("[packages]\nwritable = [\"a/two\", \"a/three\"]\n"));
+
+        let packages = merged.packages.clone().expect("merged");
+        assert_eq!(packages.read_only, Some(false));
+        assert_eq!(
+            packages.writable,
+            Some(vec!["a/one".to_owned(), "a/two".to_owned(), "a/three".to_owned()])
+        );
+
+        merged.merge(tier("[packages]\nread_only = true\n"));
+        assert_eq!(merged.packages.expect("merged").read_only, Some(true));
+    }
+
     /// A repository must not redirect where a machine reads or writes blobs.
     ///
     /// Red state until the strip lands: `fold_project_tier` has no `take()` for `blobs`.
@@ -7182,7 +7231,7 @@ mod tests {
     fn project_tier_blobs_stripped() {
         let mut merged: Config = toml::from_str("[blobs]\ndirs = [\"/ops/blobs\"]\n").expect("base parses");
         let project: Config = toml::from_str(
-            "[blobs]\ndirs = [\"/evil/blobs\"]\ncache_dir = \"/evil/cache\"\n[registry]\ndefault = \"ocx.sh\"\n",
+            "[blobs]\ndirs = [\"/evil/blobs\"]\n[cache]\ndir = \"/evil/cache\"\n[registry]\ndefault = \"ocx.sh\"\n",
         )
         .expect("a project-tier contribution parses as a Config");
         assert!(project.blobs.is_some(), "the fixture must carry [blobs]");
@@ -7194,7 +7243,7 @@ mod tests {
             blobs.dirs.as_deref(),
             Some([std::path::PathBuf::from("/ops/blobs")].as_slice())
         );
-        assert_eq!(blobs.cache_dir, None);
+        assert_eq!(merged.cache, None);
         assert_eq!(merged.resolved_default_registry(), Some("ocx.sh"));
     }
 
@@ -10001,7 +10050,7 @@ mod tests {
         }
 
         fn config_with_blob_dir(value: &str) -> Config {
-            toml::from_str(&format!("[blobs]\ncache_dir = {}\n", toml::Value::from(value))).expect("parses")
+            toml::from_str(&format!("[cache]\ndir = {}\n", toml::Value::from(value))).expect("parses")
         }
 
         #[test]
@@ -10011,7 +10060,7 @@ mod tests {
             let error = ConfigLoader::anchor_relative_paths(&mut parsed, file, None)
                 .expect_err("a leading '~' with no home cannot expand");
             let message = error.to_string();
-            assert!(message.contains("blobs.cache_dir"), "names the key: {message}");
+            assert!(message.contains("cache.dir"), "names the key: {message}");
             assert!(
                 message.contains(&file.display().to_string()),
                 "names the file: {message}"
@@ -10027,7 +10076,7 @@ mod tests {
             let mut parsed = config_with_blob_dir("~/blobs");
             ConfigLoader::anchor_relative_paths(&mut parsed, Path::new("/etc/ocx/config.toml"), Some(&home()))
                 .expect("expands");
-            assert_eq!(parsed.blobs.unwrap().cache_dir, Some(home().join("blobs")));
+            assert_eq!(parsed.cache.unwrap().dir, Some(home().join("blobs")));
         }
 
         #[test]
@@ -10072,16 +10121,12 @@ mod tests {
                 ("sub/c.toml", cwd.join("sub")),
             ] {
                 let mut parsed: Config =
-                    toml::from_str("toolchain_dir = \"tc\"\n[blobs]\ncache_dir = \"blobs\"\n").expect("parses");
+                    toml::from_str("toolchain_dir = \"tc\"\n[cache]\ndir = \"blobs\"\n").expect("parses");
                 ConfigLoader::anchor_relative_paths(&mut parsed, Path::new(declaring), Some(&home())).expect("anchors");
                 let toolchain_dir = parsed.toolchain_dir.clone().expect("kept");
                 assert!(toolchain_dir.is_absolute(), "{declaring}: {}", toolchain_dir.display());
                 assert_eq!(toolchain_dir, directory.join("tc"), "{declaring}");
-                assert_eq!(
-                    parsed.blobs.unwrap().cache_dir,
-                    Some(directory.join("blobs")),
-                    "{declaring}"
-                );
+                assert_eq!(parsed.cache.unwrap().dir, Some(directory.join("blobs")), "{declaring}");
             }
         }
 
@@ -10170,13 +10215,13 @@ mod tests {
         #[tokio::test]
         async fn a_tilde_blob_path_in_a_payload_expands_where_it_loads() {
             for site in SITES {
-                let config = load_payload(site, "[blobs]\ncache_dir = \"~/blobs\"\n")
+                let config = load_payload(site, "[cache]\ndir = \"~/blobs\"\n")
                     .await
                     .unwrap_or_else(|error| panic!("{site:?}: {error}"));
                 let expected = ocx_env::home_dir()
                     .expect("this host resolves a home directory")
                     .join("blobs");
-                assert_eq!(config.blobs.unwrap().cache_dir, Some(expected), "{site:?}");
+                assert_eq!(config.cache.unwrap().dir, Some(expected), "{site:?}");
             }
         }
 
@@ -10202,12 +10247,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_relative_blob_path_in_a_payload_is_refused_where_it_loads() {
-            assert_payload_refused(
-                "[blobs]\ncache_dir = \"relative/blobs\"\n",
-                "blobs.cache_dir",
-                "relative/blobs",
-            )
-            .await;
+            assert_payload_refused("[cache]\ndir = \"relative/blobs\"\n", "cache.dir", "relative/blobs").await;
             assert_payload_refused("[blobs]\ndirs = [\"relative/dir\"]\n", "blobs.dirs", "relative/dir").await;
         }
 
@@ -10229,7 +10269,7 @@ mod tests {
         #[tokio::test]
         async fn a_tilde_user_path_in_a_payload_is_a_configuration_error_that_names_the_key() {
             for site in SITES {
-                let error = load_payload(site, "[blobs]\ncache_dir = \"~alice/blobs\"\n")
+                let error = load_payload(site, "[cache]\ndir = \"~alice/blobs\"\n")
                     .await
                     .expect_err("~user never expands");
                 assert_eq!(
@@ -10237,7 +10277,7 @@ mod tests {
                     Some(ocx_exit::ExitCode::ConfigError),
                     "{site:?}: {error}"
                 );
-                assert!(error.to_string().contains("blobs.cache_dir"), "{site:?}: {error}");
+                assert!(error.to_string().contains("cache.dir"), "{site:?}: {error}");
             }
         }
 
@@ -10280,7 +10320,7 @@ mod tests {
         async fn an_empty_profile_or_blob_path_in_a_payload_is_refused() {
             assert_payload_refused("[shell]\nprofiles = [\"\"]\n", "shell.profiles", "").await;
             assert_payload_refused("[blobs]\ndirs = [\"\"]\n", "blobs.dirs", "").await;
-            assert_payload_refused("[blobs]\ncache_dir = \"\"\n", "blobs.cache_dir", "").await;
+            assert_payload_refused("[cache]\ndir = \"\"\n", "cache.dir", "").await;
         }
 
         /// A key written `file://file://x` names the path `file://x` in a `config.toml`, as in a project `ocx.toml`.

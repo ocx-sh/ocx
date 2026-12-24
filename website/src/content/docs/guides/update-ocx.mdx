@@ -133,7 +133,8 @@ To remove OCX and all installed packages, delete the data directory. The default
 <ShellSession>
 
 ```sh
-rm -rf "${OCX_HOME:-$HOME/.ocx}"
+home="${OCX_HOME:-$HOME/.ocx}"
+find "$home" -type d -exec chmod u+w {} + && rm -rf "$home"
 ```
 
 </ShellSession>
@@ -163,6 +164,8 @@ Then remove the managed activation that [`ocx self setup`][cmd-self-setup] added
 - **PowerShell**: delete the `# >>> ocx v1 … >>>` … `# <<< ocx <<<` block from your `$PROFILE`
 - **every platform**: also remove the session-level `PATH` registration, with one location each and the exact commands, in [Removing the session PATH by hand][cmd-self-setup-session-path-removal]
 
+Installed packages are read-only, so a plain `rm -rf` fails on them. [Remove an OCX home][ts-remove-home] explains the command.
+
 :::caution[This deletes everything]
 This removes all installed packages, the local index and OCX itself. To remove only specific packages, use [`ocx package uninstall --purge`][cmd-uninstall] and [`ocx clean`][cmd-clean] instead.
 :::
@@ -190,4 +193,5 @@ This removes all installed packages, the local index and OCX itself. To remove o
 [env-home]: ../reference/environment.md#ocx-home
 [cmd-uninstall]: ../reference/command-line/package-consuming.md#package-uninstall
 [cmd-clean]: ../reference/command-line/commands.md#clean
+[ts-remove-home]: ../troubleshooting/read-only-packages.mdx#remove-a-home
 [cmd-self-setup-session-path-removal]: ../guides/install-options.mdx#session-path-removal

@@ -10,10 +10,12 @@
 //! it. Required companion packages must be resolvable (installed locally or
 //! pulled from the registry); an unresolvable required companion fails.
 
+use crate::command::package_test::{TestDir, clean_up_on_signal};
 use ocx_oci::layer_ref::LayerRef;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context as _;
 use clap::Args;
@@ -115,7 +117,8 @@ pub struct PatchTestArgs {
 
 impl PatchTestArgs {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
-        run_patch_test(self, context).await
+        let child_runs = AtomicBool::new(false);
+        clean_up_on_signal(&child_runs, run_patch_test(self, context, &child_runs)).await
     }
 }
 
@@ -163,6 +166,7 @@ fn build_scratch_manager(
 
     ocx_package_manager::PackageManager::new(file_structure, index, client, context.default_registry())
         .with_patches(patches.cloned())
+        .with_protection(context.manager().protection().clone())
         // Route the guaranteed-local companion / site-patch lookups
         // (`effective_index_store`) through the SAME index home the reused
         // `local_index` (and thus `pull`) writes to. Without this the manager
@@ -182,7 +186,11 @@ fn build_scratch_manager(
 /// seed the local descriptor and compose the companion overlay onto the base.
 /// Finally either runs a Starlark script, runs a trailing command, or prints the
 /// composed environment.
-async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> anyhow::Result<ExitCode> {
+async fn run_patch_test(
+    args: &PatchTestArgs,
+    context: crate::app::Context,
+    child_runs: &AtomicBool,
+) -> anyhow::Result<ExitCode> {
     // ── Step 0: Resolve the effective patch tier (honours --registry); `--rules` reads no registry tier. ──
     let patches = match args.rules {
         Some(_) => None,
@@ -225,9 +233,8 @@ async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> a
     tokio::fs::create_dir_all(&temp_root)
         .await
         .map_err(|e| ocx_util::error::FileError::new(&temp_root, e))?;
-    let scratch = tempfile::Builder::new()
-        .prefix("patch-test-")
-        .tempdir_in(&temp_root)
+    // Declared before every user of the directory, so it is removed last, on every way out.
+    let scratch = TestDir::temporary(&temp_root, "patch-test-", false)
         .map_err(|e| ocx_util::error::FileError::new(&temp_root, e))?;
     let scratch_root = scratch.path().to_path_buf();
 
@@ -394,6 +401,7 @@ async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> a
             ExemptionReason::PatchTest,
             &policy,
         )?;
+        child_runs.store(true, Ordering::Relaxed);
         let status = launch::spawn_and_wait(launch).await.map_err(anyhow::Error::from)?;
         Ok(child_process::propagate_exit_code(status))
     } else {

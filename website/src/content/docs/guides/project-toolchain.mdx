@@ -165,7 +165,9 @@ Mutating commands write through a symlinked `ocx.toml` or `ocx.lock`: the link s
 
 ## Keep rendered toolchains out of the checkout \{#project-toolchain_dir\}
 
-By default, `ocx pull` renders directly into the project. `<project>/.ocx/toolchain/` fills up with trampolines and directory links to package roots, right beside your source. `ocx` [gitignores][in-depth-storage-toolchain] that tree, which keeps `git status` clean. The directory still exists inside the checkout, and some sites forbid any tool from writing there. A build may run against a read-only mount, an immutable CI workspace or a bind-mount shared across containers.
+By default, `ocx pull` renders directly into the project. `<project>/.ocx/toolchain/` fills up with trampolines and directory links to package roots, right beside your source. `ocx` [gitignores][in-depth-storage-toolchain] that tree, which keeps `git status` clean. Installed packages stay in [`$OCX_HOME`][env-ocx-home]. Keep that directory outside the checkout, or `git clean` fails on its [read-only packages][ts-remove-a-home].
+
+The `.ocx/` directory still exists inside the checkout, and some sites forbid any tool from writing there. A build may run against a read-only mount, an immutable CI workspace or a bind-mount shared across containers.
 
 [`toolchain_dir`][config-toolchain_dir] relocates every project's rendered tree under one root you choose, so nothing lands under the checkout at all:
 
@@ -182,7 +184,7 @@ Because it lives in `config.toml`, it also travels through the [`[managed]`][con
 
 [`OCX_TOOLCHAIN_DIR`][env-ocx-toolchain_dir] is the **weaker** source, consulted only when no config file sets the key. An empty value reads as absent at both sources, so `OCX_TOOLCHAIN_DIR=""` does not erase a configured root. The setting moves where the `links/<group>/<entry>` links and the `shells/default-<16 hex>/bin` trampolines live, so it is forwarded to child `ocx` processes. When the parent resolved no root, the forward removes any inherited value. A stale export in your shell then cannot outrank the outer OCX's parsed state.
 
-**One rule for a path in a config file.** A leading `~` expands against the home directory (`%USERPROFILE%` on Windows), and a value that is still relative then resolves against the directory of the config file that declares it. `~user` is not supported, and a `~` in any later component is a literal directory name. Nothing else expands, so `%VAR%` and `$VAR` are taken literally on every platform. Every file-path key of `config.toml` follows this one rule, `toolchain_dir` included; the `[shell.consent] paths` patterns are not file paths of a key, and they expand `~` but refuse a relative entry. The environment and flags keep their own rules: a relative `OCX_TOOLCHAIN_DIR` is refused, because a variable has no declaring file. The same refusal applies to a relative value in a received policy. A [`[managed]`][config-managed] payload, legacy or chain layer, expands `~` and has no declaring file to anchor a relative path to. It refuses a relative `[records] dir`, `[shell] profiles` entry or `[blobs]` path when it loads (exit 78, the message names the key), and a relative `toolchain_dir` where the toolchain root resolves (exit 78). A CA file, a Sigstore `trusted_root` and a signer key given as a path are ignored with a warning, because a remote payload cannot name a file on the machine.
+**One rule for a path in a config file.** A leading `~` expands against the home directory (`%USERPROFILE%` on Windows), and a value that is still relative then resolves against the directory of the config file that declares it. `~user` is not supported, and a `~` in any later component is a literal directory name. Nothing else expands, so `%VAR%` and `$VAR` are taken literally on every platform. Every file-path key of `config.toml` follows this one rule, `toolchain_dir` included; the `[shell.consent] paths` patterns are not file paths of a key, and they expand `~` but refuse a relative entry. The environment and flags keep their own rules: a relative `OCX_TOOLCHAIN_DIR` is refused, because a variable has no declaring file. The same refusal applies to a relative value in a received policy. A [`[managed]`][config-managed] payload, legacy or chain layer, expands `~` and has no declaring file to anchor a relative path to. It refuses a relative `[records] dir`, `[shell] profiles` entry, `[blobs]` path or `[cache] dir` when it loads (exit 78, the message names the key), and a relative `toolchain_dir` where the toolchain root resolves (exit 78). A CA file, a Sigstore `trusted_root` and a signer key given as a path are ignored with a warning, because a remote payload cannot name a file on the machine.
 
 On Windows, `'%LOCALAPPDATA%\ocx\toolchain'` therefore names a relative path whose first component is the literal text `%LOCALAPPDATA%`, and it resolves beside the config file that declares it. Spell the path out in a [TOML][toml] literal string, where single quotes keep the backslashes:
 
@@ -447,6 +449,7 @@ The strict-POSIX shells (`ash`, `dash`, `ksh`) and Windows Batch have no append-
 [env-ocx-no-project]: ../reference/environment.md#ocx-no-project
 [env-ocx-no-hook]: ../reference/environment.md#ocx-no-hook
 [env-ocx-home]: ../reference/environment.md#ocx-home
+[ts-remove-a-home]: ../troubleshooting/read-only-packages.mdx#remove-a-home
 [config-managed]: ../reference/configuration.md#keys-managed
 [env-composition-project-env]: ../reference/env-composition.md#project-env
 [config-toolchain_dir]: ../reference/configuration.md#keys-toolchain_dir

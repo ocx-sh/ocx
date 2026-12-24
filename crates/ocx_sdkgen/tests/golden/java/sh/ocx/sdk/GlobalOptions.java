@@ -21,7 +21,7 @@ public final class GlobalOptions {
     private final @Nullable Long jobs;
     private final java.nio.file.@Nullable Path index;
     private final java.util.List<java.nio.file.Path> blobDir;
-    private final java.nio.file.@Nullable Path blobCacheDir;
+    private final java.nio.file.@Nullable Path cacheDir;
     private final @Nullable LogLevelChoice logLevel;
     private final @Nullable ColorChoice color;
 
@@ -55,7 +55,7 @@ public final class GlobalOptions {
             @Nullable Long jobs,
             java.nio.file.@Nullable Path index,
             java.util.List<java.nio.file.Path> blobDir,
-            java.nio.file.@Nullable Path blobCacheDir,
+            java.nio.file.@Nullable Path cacheDir,
             @Nullable LogLevelChoice logLevel,
             @Nullable ColorChoice color
     ) {
@@ -68,7 +68,7 @@ public final class GlobalOptions {
         this.jobs = jobs;
         this.index = index;
         this.blobDir = blobDir;
-        this.blobCacheDir = blobCacheDir;
+        this.cacheDir = cacheDir;
         this.logLevel = logLevel;
         this.color = color;
     }
@@ -87,7 +87,7 @@ public final class GlobalOptions {
                 this.jobs,
                 this.index,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 this.color
         );
@@ -108,7 +108,7 @@ public final class GlobalOptions {
                 this.jobs,
                 this.index,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 this.color
         );
@@ -129,7 +129,7 @@ public final class GlobalOptions {
                 this.jobs,
                 this.index,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 this.color
         );
@@ -150,7 +150,7 @@ public final class GlobalOptions {
                 this.jobs,
                 this.index,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 this.color
         );
@@ -170,7 +170,7 @@ public final class GlobalOptions {
                 this.jobs,
                 this.index,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 this.color
         );
@@ -190,7 +190,7 @@ public final class GlobalOptions {
                 this.jobs,
                 this.index,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 this.color
         );
@@ -210,7 +210,7 @@ public final class GlobalOptions {
                 value,
                 this.index,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 this.color
         );
@@ -230,7 +230,7 @@ public final class GlobalOptions {
                 this.jobs,
                 value,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 this.color
         );
@@ -251,17 +251,17 @@ public final class GlobalOptions {
                 this.jobs,
                 this.index,
                 java.util.List.copyOf(value),
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 this.color
         );
     }
 
     /**
-     * Directory where blobs fetched from a registry are kept for later runs [env:
-     * OCX_BLOB_CACHE_DIR] [config: blobs.cache_dir]
+     * Directory where blobs fetched from a registry are kept for later runs [env: OCX_CACHE_DIR]
+     * [config: cache.dir]
      */
-    public GlobalOptions withBlobCacheDir(java.nio.file.Path value) {
+    public GlobalOptions withCacheDir(java.nio.file.Path value) {
         return new GlobalOptions(
                 this.config,
                 this.project,
@@ -292,7 +292,7 @@ public final class GlobalOptions {
                 this.jobs,
                 this.index,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 value,
                 this.color
         );
@@ -312,7 +312,7 @@ public final class GlobalOptions {
                 this.jobs,
                 this.index,
                 this.blobDir,
-                this.blobCacheDir,
+                this.cacheDir,
                 this.logLevel,
                 value
         );
@@ -354,8 +354,8 @@ public final class GlobalOptions {
                 java.util.List.of()
         );
         argv.flag(
-                "blob-cache-dir",
-                this.blobCacheDir == null ? java.util.List.of() : java.util.List.of(this.blobCacheDir.toString()),
+                "cache-dir",
+                this.cacheDir == null ? java.util.List.of() : java.util.List.of(this.cacheDir.toString()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );

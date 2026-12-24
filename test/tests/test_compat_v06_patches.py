@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import subprocess
 import sys
 from collections.abc import Callable
@@ -23,7 +24,7 @@ import pytest
 
 from src import chains, documents, previous_release
 from src.documents import condition, rule, rule_set
-from src.helpers import make_package
+from src.helpers import make_package, walk_dirs_no_links
 from src.registry import fetch_manifest_digest, fetch_manifest_from_registry
 from src.runner import OcxRunner, PackageInfo, current_platform, registry_dir
 
@@ -688,6 +689,9 @@ def test_previous_clean_deletes_v2_companion_new_binary_reports_missing(
     companion_path = Path(location)
     assert companion_path.exists(), "setup: the rule's companion was installed"
     previous = previous_ocx(None)
+    # A 0.6.x `clean` cannot remove a read-only package, and this case is about the recovery after it.
+    for directory in walk_dirs_no_links(world.ocx.ocx_home / "packages"):
+        os.chmod(directory, os.stat(directory).st_mode | stat.S_IWUSR)
 
     cleaned = previous.run("clean", "--force", format=None, check=False)
 

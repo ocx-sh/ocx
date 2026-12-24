@@ -142,18 +142,6 @@ That walk takes absolute entries only and skips the launcher's own directory and
 - Value: `path`
 - See: [Launcher forwarding](../explanation/launcher-forwarding.md)
 
-## `OCX_BLOB_CACHE_DIR` {#ocx-blob-cache-dir}
-
-Directory where blobs fetched from a registry are kept for later runs. Mirrors `--blob-cache-dir`.
-
-Writable, unlike `OCX_BLOB_DIR`; OCX never writes into a blob directory. An empty value is unset.
-
-`--blob-cache-dir` takes precedence, and this variable outranks `[blobs] cache_dir`. Forwarded, so a launcher re-entry fills the same cache.
-
-- Audience: public
-- Value: `path`
-- Flag: [`--blob-cache-dir`](./command-line/index.md#arg-blob-cache-dir)
-
 ## `OCX_BLOB_DIR` {#ocx-blob-dir}
 
 Directories searched, read-only, for the blobs a command needs before it contacts a registry. Mirrors `--blob-dir`, which is repeatable.
@@ -168,6 +156,18 @@ so a launcher re-entry reads the same directories.
 - Audience: public
 - Value: `path_list`
 - Flag: [`--blob-dir`](./command-line/index.md#arg-blob-dir)
+
+## `OCX_CACHE_DIR` {#ocx-cache-dir}
+
+Directory where blobs fetched from a registry are kept for later runs. Mirrors `--cache-dir`.
+
+Writable, unlike `OCX_BLOB_DIR`; OCX never writes into a blob directory. An empty value is unset.
+
+`--cache-dir` takes precedence, and this variable outranks `[cache] dir`. Forwarded, so a launcher re-entry fills the same cache.
+
+- Audience: public
+- Value: `path`
+- Flag: [`--cache-dir`](./command-line/index.md#arg-cache-dir)
 
 ## `OCX_CEILING_PATH` {#ocx-ceiling-path}
 

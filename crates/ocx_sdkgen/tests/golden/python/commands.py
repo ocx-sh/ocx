@@ -185,10 +185,8 @@ class GlobalOptions:
     blob_dir: Sequence[StrPath] = ()
     """Directory searched, read-only, for blobs before a registry is contacted [env: OCX_BLOB_DIR] [config: blobs.dirs]
     """
-    blob_cache_dir: StrPath | None = None
-    """Directory where blobs fetched from a registry are kept for later runs [env: OCX_BLOB_CACHE_DIR] [config:
-    blobs.cache_dir]
-    """
+    cache_dir: StrPath | None = None
+    """Directory where blobs fetched from a registry are kept for later runs [env: OCX_CACHE_DIR] [config: cache.dir]"""
     log_level: LogLevelChoice | None = None
     """The log level to use [env: OCX_LOG_LEVEL]"""
     color: ColorChoice | None = None
@@ -205,7 +203,7 @@ class GlobalOptions:
         argv.flag("jobs", () if self.jobs is None else (str(self.jobs),), Presence.OPTIONAL)
         argv.flag("index", () if self.index is None else (self.index,), Presence.OPTIONAL)
         argv.flag("blob-dir", self.blob_dir, Presence.OPTIONAL)
-        argv.flag("blob-cache-dir", () if self.blob_cache_dir is None else (self.blob_cache_dir,), Presence.OPTIONAL)
+        argv.flag("cache-dir", () if self.cache_dir is None else (self.cache_dir,), Presence.OPTIONAL)
         argv.flag(
             "log-level",
             () if self.log_level is None else (self.log_level,),

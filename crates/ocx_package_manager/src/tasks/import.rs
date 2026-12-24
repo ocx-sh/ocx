@@ -1021,7 +1021,7 @@ async fn write_blob_to_home(
     let (home, registry) = (home.to_path_buf(), registry.to_owned());
     let digest = digest.clone();
     tokio::task::spawn_blocking(move || {
-        let mut writer = BlobWriter::root_for(&home, &registry, &digest)?;
+        let mut writer = BlobWriter::root_for(&home, &registry, &digest, Some(bytes.len() as u64))?;
         writer.write(&bytes).map_err(|source| LookupError::Io {
             path: home.clone(),
             source,
@@ -2313,6 +2313,53 @@ mod tests {
                 .exists(),
             "the carried signature referrer lands in the home"
         );
+    }
+
+    /// Junk a cache writer lists under a true subject is no verification candidate: only the export's signature is.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn junk_referrers_in_the_cache_are_no_candidates_at_import() {
+        use ocx_oci::blob_lookup::{BlobCacheDir, markers};
+
+        let home = TempDir::new().unwrap();
+        let export_dir = TempDir::new().unwrap();
+        let cache = TempDir::new().unwrap();
+        let (entry, referrer) = export_with_rule_set(export_dir.path()).await;
+        let subject = &entry.digest;
+        let planted_store = ocx_store::file_structure::BlobStore::new(cache.path());
+        let junk = ocx_oci::Algorithm::Sha256.hash(b"not a manifest");
+        planted_store
+            .write_blob("example.com", &junk, b"not a manifest")
+            .await
+            .unwrap();
+        let missing = ocx_oci::Algorithm::Sha256.hash(b"nothing serves this");
+        for name in [&junk, &missing] {
+            markers::write_marker(cache.path(), "example.com", subject, name).unwrap();
+        }
+        markers::write_complete(cache.path(), "example.com", subject).unwrap();
+        let lookup = BlobLookup::new(Vec::new(), Some(BlobCacheDir::at(cache.path().to_path_buf())));
+        let manager = offline_manager(home.path()).with_blob_lookup(Arc::new(lookup));
+        let export = ExportDir::open(export_dir.path(), export_dir.path()).await.unwrap();
+
+        let view = manager.import_view(&bare_local_index(&manager), export.dir.as_path(), "example.com");
+        let found = view.blob_lookup.referrers("example.com", subject).await.unwrap();
+        assert_eq!(found.digests, vec![referrer.clone()]);
+
+        manager
+            .import_rule_sets(
+                &export,
+                std::slice::from_ref(&entry),
+                &trust(false),
+                &ChainDelegations::default(),
+                &bare_local_index(&manager),
+            )
+            .await
+            .expect("junk in the cache never fails an import");
+
+        let blobs = manager.file_structure().blobs.root();
+        assert!(blob_dir_path(blobs, "example.com", &referrer).exists());
+        for name in [&junk, &missing] {
+            assert!(!blob_dir_path(blobs, "example.com", name).exists(), "{name}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -32,9 +32,8 @@ pub enum Class {
     Never,
 }
 
-/// The class of a command: `leaf` is `None` for an external plugin, and `diverted` is whether the run
-/// never returns to the exporting code: `env` or `package env` with `--shell` (output evaluated by the
-/// user's shell), or `package test` that execs the child (`--keep`/`--output` without `--script`).
+/// The class of a command: `leaf` is `None` for an external plugin, and `diverted` is `env` or
+/// `package env` with `--shell`, whose output a login shell evaluates at every start.
 ///
 /// An exhaustive match over [`Leaf`], so a new leaf is a compile error until its class is decided.
 pub fn class(leaf: Option<Leaf>, diverted: bool) -> Class {
@@ -54,7 +53,7 @@ pub fn class(leaf: Option<Leaf>, diverted: bool) -> Class {
         | Leaf::Version
         | Leaf::Status
         | Leaf::ConfigTest => Class::Never,
-        Leaf::Env | Leaf::PackageEnv | Leaf::PackageTest if diverted => Class::Never,
+        Leaf::Env | Leaf::PackageEnv if diverted => Class::Never,
         Leaf::Env
         | Leaf::PackageEnv
         | Leaf::About
@@ -129,7 +128,6 @@ pub fn command_class(command: Option<&Command>) -> Class {
     let diverted = match command {
         Some(Command::Env(env)) => env.shell_requested(),
         Some(Command::Package(Package::Env(env))) => env.shell_requested(),
-        Some(Command::Package(Package::Test(test))) => test.replaces_process(),
         _ => false,
     };
     match command {
@@ -397,7 +395,7 @@ mod tests {
             };
             assert_eq!(class(Some(leaf), false), expected, "{leaf:?}");
         }
-        for leaf in [Leaf::Env, Leaf::PackageEnv, Leaf::PackageTest] {
+        for leaf in [Leaf::Env, Leaf::PackageEnv] {
             assert_eq!(class(Some(leaf), true), Class::Never, "{leaf:?} diverted");
             assert_eq!(class(Some(leaf), false), Class::Send, "{leaf:?} not diverted");
         }
@@ -433,9 +431,8 @@ mod tests {
             class_of(&words)
         };
         assert_eq!(with(&[], &["--", "true"]), Class::Send);
-        assert_eq!(with(&["--keep"], &["--", "true"]), Class::Never);
-        assert_eq!(with(&["--output", "out"], &["--", "true"]), Class::Never);
-        // A scripted run returns before the exec, so it exports.
+        assert_eq!(with(&["--keep"], &["--", "true"]), Class::Send);
+        assert_eq!(with(&["--output", "out"], &["--", "true"]), Class::Send);
         assert_eq!(with(&["--keep", "--script", "s.star"], &[]), Class::Send);
     }
 

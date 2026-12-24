@@ -31,6 +31,7 @@ from src.documents import condition, rule, rule_set
 from src.helpers import make_package
 from src.registry import clone_manifest_chain, fetch_platform_manifest_digest
 from src.runner import OcxRunner, PackageInfo, current_platform, registry_dir
+from src.toolchain_fixtures import remove_package_tree
 from src.vendor_fixtures import (
     VENDOR_TOKEN,
     empty_dir_package,
@@ -1885,7 +1886,7 @@ def test_vendor_patches_offline_applies_a_companion_assembled_from_cached_layers
     companion_dir = next(
         p for p in held if (p / "content" / "share" / "companion.txt").is_file()
     )
-    shutil.rmtree(companion_dir)  # the layer stays in `layers/`
+    remove_package_tree(companion_dir)  # the layer stays in `layers/`
     out = tmp_path / "out"
 
     result = _vendor_raw(ocx, world.project, out, PATCHES_ON, root=("--offline",))
@@ -2119,7 +2120,7 @@ def test_vendor_patches_offline_fails_on_a_companion_that_is_not_in_the_store(
     )
     assert fetched, "setup: the sync must have stored the companion"
     for path in fetched:
-        shutil.rmtree(path)
+        remove_package_tree(path)
     offline_env = _run(ocx, [str(ocx.binary), "--offline", "env", "--pinned"], project)
     assert offline_env.returncode != 0, "control: `ocx env` cannot compose it offline"
 

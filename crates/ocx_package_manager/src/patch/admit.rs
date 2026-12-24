@@ -358,6 +358,7 @@ fn write_pin(store: &FileStructure, repository: &PackageRef, key: &PinKey, pin: 
     // A directory in the pin's place cannot be renamed over; sync owns the file and replaces it. `dir` holds
     // pin files only, so the directory is never another repository's namespace.
     if path.is_dir() {
+        // not a package tree: a directory squatting on a pin file name in the pin directory
         std::fs::remove_dir_all(&path).map_err(io(&path))?;
     }
     ocx_util::fs::write_private_file_atomic(&path, &pin.to_file_bytes()).map_err(io(&path))

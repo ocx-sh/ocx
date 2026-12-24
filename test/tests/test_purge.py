@@ -9,6 +9,7 @@ import pytest
 from src import OcxRunner, PackageInfo, assert_dir_exists, assert_not_exists
 from src.helpers import dep_entry, make_package, rglob_no_links
 from tests.test_assembly import _make_two_packages_sharing_layer
+from tests.test_read_only_packages import _assert_protected
 
 pytestmark = pytest.mark.command("uninstall")
 
@@ -52,6 +53,7 @@ def test_purge_removes_object_directory(
     candidate = Path(result[0]["path"])
     content = candidate.resolve()
     assert_dir_exists(content)
+    _assert_protected(content / "content")
 
     ocx.plain("package", "uninstall", "--purge", pkg.short)
     assert_not_exists(content)
@@ -349,6 +351,24 @@ def test_purge_preserves_shared_layer_inodes(
     assert "shared-layer-binary" in content_bytes, (
         f"Package B's file content corrupted after purging A: {content_bytes!r}"
     )
+
+
+@pytest.mark.smoke
+def test_purge_leaves_the_shared_file_of_another_package_protected(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+):
+    """Removal gives write permission back to directories only, never to a shared file."""
+    short_a, short_b, shared = _make_two_packages_sharing_layer(ocx, tmp_path, unique_repo)
+    roots = [
+        Path(ocx.json("package", "install", "--select", short)["items"][0]["path"]).resolve()
+        for short in (short_a, short_b)
+    ]
+    assert os.path.samefile(*(root / "content" / shared for root in roots))
+
+    ocx.plain("package", "uninstall", "--purge", "-d", short_a)
+
+    assert not roots[0].exists()
+    _assert_protected(roots[1] / "content")
 
 
 def test_purge_keeps_a_package_a_lock_pins(ocx: OcxRunner, published_package: PackageInfo):

@@ -93,7 +93,6 @@ The usual cases:
 
 - **No `app.installation.id`.** OCX sends it only to a collector, never under `OCX_TELEMETRY=log` and never in CI. An id the operator sets is sent as given. A fresh `OCX_HOME` mints a new id on every run.
 - **No package record.** A command that fails before it resolves a package writes only its command record, because the registry never confirmed the name. A package that `exec` installs writes none.
-- **No record at all for `package test`.** With `--keep` or `--output` it replaces the process with the tested command. It sends with `--script` and bare.
 - **Only `sh.ocx.ci.provider` for some CI systems.** Buildkite, CircleCI, Azure Pipelines and Jenkins are tagged with the provider alone. Supply the run id and the attempt through `OTEL_RESOURCE_ATTRIBUTES`, as [Join across a pipeline][telemetry-ci-join-other] shows.
 - **No record for a cancelled run.** A signal such as Ctrl-C or a runner's SIGTERM, or a panic, ends the process before the export, and nothing is flushed.
 

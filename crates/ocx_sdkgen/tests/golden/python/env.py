@@ -19,8 +19,8 @@ __all__ = [
     "OCX_AUTH_REGISTRY_TYPE",
     "OCX_AUTH_REGISTRY_USER",
     "OCX_BINARY_PIN",
-    "OCX_BLOB_CACHE_DIR",
     "OCX_BLOB_DIR",
+    "OCX_CACHE_DIR",
     "OCX_CEILING_PATH",
     "OCX_CONFIG",
     "OCX_CONSENT_NAMESPACES",
@@ -171,15 +171,15 @@ PUBLIC: Final[tuple[EnvVar, ...]] = (
         secret=False,
     ),
     EnvVar(
-        name="OCX_BLOB_CACHE_DIR",
-        value="path",
-        summary="Directory where blobs fetched from a registry are kept for later runs. Mirrors",
-        secret=False,
-    ),
-    EnvVar(
         name="OCX_BLOB_DIR",
         value="path_list",
         summary="Directories searched, read-only, for the blobs a command needs before it contacts a registry.",
+        secret=False,
+    ),
+    EnvVar(
+        name="OCX_CACHE_DIR",
+        value="path",
+        summary="Directory where blobs fetched from a registry are kept for later runs. Mirrors",
         secret=False,
     ),
     EnvVar(
@@ -509,11 +509,11 @@ OCX_AUTH_REGISTRY_USER: Final = EnvPattern("OCX_AUTH_{REGISTRY}_USER")
 OCX_BINARY_PIN: Final = EnvName("OCX_BINARY_PIN")
 """The variable `OCX_BINARY_PIN`."""
 
-OCX_BLOB_CACHE_DIR: Final = EnvName("OCX_BLOB_CACHE_DIR")
-"""The variable `OCX_BLOB_CACHE_DIR`."""
-
 OCX_BLOB_DIR: Final = EnvName("OCX_BLOB_DIR")
 """The variable `OCX_BLOB_DIR`."""
+
+OCX_CACHE_DIR: Final = EnvName("OCX_CACHE_DIR")
+"""The variable `OCX_CACHE_DIR`."""
 
 OCX_CEILING_PATH: Final = EnvName("OCX_CEILING_PATH")
 """The variable `OCX_CEILING_PATH`."""

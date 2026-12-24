@@ -29,7 +29,7 @@ Two tiers. The split is firm.
 
 ## Global Flags (all commands)
 
-`--global` is a root flag: **before** the subcommand name (peer of `--project`), never after. The root-only flags are `-c/--config`, `--project`, `-g/--global`, `--jobs`, `--index`, `--blob-dir`, `--blob-cache-dir` and `-l/--log-level`; `--format`, `--json`, `--offline`, `--remote`, `--frozen`, `-q/--quiet` and `--color` are accepted before or after the subcommand. Reason (ARGS-EVO-05): a global argument copies its short letter into every subcommand, and `-c` was `--cascade`, `-l` was `--compression-level` and `-g` is `--group` there, so `--config`, `--log-level` and `--global` stay root-only. After the `--` of `package exec` the flags (`-q`, `--json`, `--format`) belong to the child.
+`--global` is a root flag: **before** the subcommand name (peer of `--project`), never after. The root-only flags are `-c/--config`, `--project`, `-g/--global`, `--jobs`, `--index`, `--blob-dir`, `--cache-dir` and `-l/--log-level`; `--format`, `--json`, `--offline`, `--remote`, `--frozen`, `-q/--quiet` and `--color` are accepted before or after the subcommand. Reason (ARGS-EVO-05): a global argument copies its short letter into every subcommand, and `-c` was `--cascade`, `-l` was `--compression-level` and `-g` is `--group` there, so `--config`, `--log-level` and `--global` stay root-only. After the `--` of `package exec` the flags (`-q`, `--json`, `--format`) belong to the child.
 
 | Flag | Env Var | Default | Purpose |
 |------|---------|---------|---------|
@@ -41,7 +41,7 @@ Two tiers. The split is firm.
 | `--format plain\|json` | — | plain (all commands, no exceptions) | Output format; `--json` is shorthand for `--format json`; accepted before or after the subcommand |
 | `--index PATH` | `OCX_INDEX` | — | Override local index directory |
 | `--blob-dir PATH` (repeatable) | `OCX_BLOB_DIR` (path list), `[blobs] dirs` | — | Read-only blob directories, searched in order: home, blob directories, blob cache, network. The winning tier (flags, env, config) replaces the others whole |
-| `--blob-cache-dir PATH` | `OCX_BLOB_CACHE_DIR`, `[blobs] cache_dir` | — | The one writable blob cache; fetched blobs are copied in, `ocx clean` never prunes it |
+| `--cache-dir PATH` | `OCX_CACHE_DIR`, `[cache] dir` | — | The one writable blob cache (`<dir>/ocx-cache.json`, `<dir>/blobs/`); fetched blobs are copied in, `ocx clean` never prunes it |
 | `-l/--log-level` | — | — | Tracing level |
 | `--global` | (none) | false | Select `$OCX_HOME/ocx.toml` toolchain tier; affects toolchain-tier commands `add`/`remove`/`lock`/`update`/`pull`/`exec`/`env` (plus `patch freeze`, which reads `context.global()`); mutually exclusive with `--project` |
 

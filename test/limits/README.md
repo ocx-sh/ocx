@@ -12,7 +12,7 @@ ceiling updates its row in the same commit.
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
 | `macos` | 583 | 4 | `verify-deep.yml` run 50976546788, `Acceptance (macOS) / merged`: 581 skipped, plus two cases added since |
-| `windows` | 2214 | 2 | `verify-deep.yml` run 50976546788, `Acceptance (Windows) / merged`: 2208 skipped, plus six cases added since |
+| `windows` | 2271 | 2 | `verify-deep.yml` run 51502789827, `Acceptance (Windows) / merged`: 2271 skipped |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -80,3 +80,9 @@ the `windows` and `windows-release` ceilings each rose by six. The macOS runners
 shell with a prompt hook, nushell included. All six skip on `win32` because the module does: the `windows` and
 `windows-release` ceilings each rose by six. The macOS runners have no fish and no elvish, so the `macos` and
 `macos-release` ceilings each rose by two. The two release ceilings are not measured by a run.
+
+The runner cache branch adds 57 cases that skip on `win32`, because they check POSIX modes, links, signals or a shell
+command: 24 in `test_package_test.py`, 14 in `test_read_only_removal.py`, eight in `test_blob_cache.py`, four in
+`test_exec_clean_home.py`, two each in `test_patches.py` and `test_runner_cache.py`, and one each in `test_exec_rm.py`,
+`test_vendor.py` and `test_package_vendor.py`. The `windows` and `windows-release` ceilings each rose by 57. One of them reads a macOS code signature and carries the smoke
+marker, so the Linux and the `windows-smoke` ceilings rose by one.

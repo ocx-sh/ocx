@@ -24,6 +24,7 @@ pub mod index_trust;
 pub mod launcher;
 pub mod managed_config;
 pub mod mutate;
+pub mod protection;
 pub mod report;
 
 pub mod tasks;
@@ -512,6 +513,8 @@ pub struct PackageManager {
     /// from every loaded config tier). When `Some`, patch discovery
     /// runs after every user-requested base install (online only).
     patches: Option<ResolvedPatchConfig>,
+    /// `[packages]`: which install loses its write permission.
+    protection: protection::PackageProtection,
     /// Frozen companion pinning snapshot for opt-in determinism.
     ///
     /// When `Some`, the compose overlay prefers the snapshot's pinned
@@ -581,6 +584,7 @@ impl PackageManager {
             default_registry,
             progress: ocx_console::progress::ProgressManager::disabled(),
             patches: None,
+            protection: protection::PackageProtection::default(),
             patch_snapshot: None,
             patch_v2: None,
             managed_config_client: None,
@@ -734,6 +738,18 @@ impl PackageManager {
     /// Returns the resolved patch configuration, if any.
     pub fn patches(&self) -> Option<&ResolvedPatchConfig> {
         self.patches.as_ref()
+    }
+
+    /// Inject the `[packages]` settings. Without it every install is protected.
+    #[must_use]
+    pub fn with_protection(mut self, protection: protection::PackageProtection) -> Self {
+        self.protection = protection;
+        self
+    }
+
+    /// The `[packages]` settings.
+    pub fn protection(&self) -> &protection::PackageProtection {
+        &self.protection
     }
 
     /// Inject the active patch snapshot for opt-in compose determinism.
@@ -1005,6 +1021,7 @@ impl PackageManager {
             // silently skips required overlays there: an unavailable `required`
             // companion would fail open instead of closed.
             patches: self.patches.clone(),
+            protection: self.protection.clone(),
             // Carry the snapshot through so offline env paths (direnv export,
             // global toolchain) still resolve frozen companion digests when a
             // snapshot is active.

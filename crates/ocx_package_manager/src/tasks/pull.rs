@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinSet;
 use tracing::info_span;
 
+use crate::protection::Placement;
 use crate::{composer, concurrency::Concurrency, error::PackageErrorKind};
 use ocx_oci::{self, media_type::MEDIA_TYPE_PACKAGE_V1};
 use ocx_package::{
@@ -16,6 +17,8 @@ use ocx_package::{
 };
 use ocx_store::file_structure;
 
+use ocx_util::error::FileError;
+use ocx_util::fs::protected_tree::{Protection, protect_tree};
 use ocx_util::prelude::SerdeExt;
 use ocx_util::singleflight;
 
@@ -89,6 +92,10 @@ impl PackageManager {
         // `true` for callers that discover later themselves, and for internal pulls of `ocx` itself.
         skip_discovery: bool,
     ) -> Result<Vec<InstallInfo>, crate::error::Error> {
+        // Before the empty return: a pull whose tools are all deferred sets up nothing here.
+        self.protection()
+            .check(self.default_registry())
+            .map_err(crate::error::Error::from)?;
         if packages.is_empty() {
             return Ok(Vec::new());
         }
@@ -175,6 +182,8 @@ async fn walk_uninstalled_closure(
     package: &ocx_oci::PackageRef,
     platform: &ocx_oci::Platform,
 ) -> Result<(), PackageErrorKind> {
+    // Before the walk, which downloads manifests.
+    placement_of(mgr, package)?;
     // A digest-pinned root answers from the store without resolving, which would reach the network.
     if let Ok(pinned) = ocx_oci::PinnedPackageRef::try_from(package.clone())
         && is_installed(mgr, &pinned).await
@@ -248,6 +257,9 @@ async fn setup_impl(
 ) -> Result<InstallInfo, PackageErrorKind> {
     log::debug!("Pulling package: {}", package);
 
+    // Before any download, and whether or not the content is already here: a warm store must not hide a bad entry.
+    let placement = placement_of(mgr, package)?;
+
     let resolve_watch = Stopwatch::start(mgr.activity_log().is_some());
     let resolved = mgr.resolve(package, platform.clone()).await?;
     let resolve_time = resolve_watch.elapsed();
@@ -278,6 +290,9 @@ async fn setup_impl(
                 &resolved,
             )
             .await?;
+            mgr.protection()
+                .warn_if_installed_before(placement, package, &pinned, info.dir())
+                .await;
             return Ok(info);
         }
         singleflight::Acquisition::Leader(handle) => handle,
@@ -291,11 +306,11 @@ async fn setup_impl(
     };
 
     // Fail the handle explicitly: a dropped one tells waiters only "abandoned".
-    let (installed, outcome) =
-        match setup_owned_outcome(mgr, &pinned, resolved, platform, groups, dest_override, None).await {
-            Ok(done) => done,
-            Err(e) => return Err(fail_leader(mgr, handle, &pinned, role, e)),
-        };
+    let setup = setup_owned_outcome(mgr, &pinned, resolved, platform, groups, dest_override, None, placement);
+    let (installed, outcome) = match setup.await {
+        Ok(done) => done,
+        Err(e) => return Err(fail_leader(mgr, handle, &pinned, role, e)),
+    };
 
     // Written last, on the placed content: a crash before it leaves content `find` re-verifies, never a marker
     // for content that was not verified. Content already in the store gets it too, which no fetch ever writes.
@@ -310,6 +325,12 @@ async fn setup_impl(
             role,
             PackageErrorKind::Internal(error.into()),
         ));
+    }
+    // Content already here was laid down under whatever the list said then.
+    if outcome.store_hit {
+        mgr.protection()
+            .warn_if_installed_before(placement, package, &pinned, installed.dir())
+            .await;
     }
     if let Some(log) = mgr.activity_log() {
         log.record(outcome.into_activity(&pinned, &installed, role, resolve_time));
@@ -413,6 +434,7 @@ pub async fn setup_owned(
     dest_override: Option<&std::path::Path>,
     provided_metadata: Option<metadata::Metadata>,
 ) -> Result<InstallInfo, PackageErrorKind> {
+    let placement = placement_of(mgr, pinned.as_identifier())?;
     let (info, outcome) = setup_owned_outcome(
         mgr,
         pinned,
@@ -421,6 +443,7 @@ pub async fn setup_owned(
         groups,
         dest_override,
         provided_metadata,
+        placement,
     )
     .await?;
     if let Some(log) = mgr.activity_log() {
@@ -594,7 +617,23 @@ async fn write_package_launchers(
     crate::launcher::generate(final_root, entrypoints, &pkg.launchers(&generation)).await
 }
 
+/// How `requested`, the name the caller asked for, is to be laid down.
+///
+/// Never the location the index routes the download to: `writable` lists the names users type.
+pub(super) fn placement_of(
+    mgr: &PackageManager,
+    requested: &ocx_oci::PackageRef,
+) -> Result<Placement, PackageErrorKind> {
+    mgr.protection()
+        .decide(requested, mgr.default_registry())
+        .map_err(|error| PackageErrorKind::Internal(error.into()))
+}
+
 /// [`setup_owned`] plus what it observed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the pipeline's inputs plus the caller's placement"
+)]
 async fn setup_owned_outcome(
     mgr: &PackageManager,
     pinned: &ocx_oci::PinnedPackageRef,
@@ -603,6 +642,7 @@ async fn setup_owned_outcome(
     groups: SetupGroups,
     dest_override: Option<&std::path::Path>,
     provided_metadata: Option<metadata::Metadata>,
+    placement: Placement,
 ) -> Result<(InstallInfo, SetupOutcome), PackageErrorKind> {
     // Stamped at this single return boundary so no early return in `setup_owned_impl` skips it;
     // the candidate-symlink gate reads the platform to suppress foreign-platform installs.
@@ -620,6 +660,7 @@ async fn setup_owned_outcome(
         groups,
         dest_override,
         provided_metadata,
+        placement,
     )
     .await
     .map(|(info, outcome)| {
@@ -658,6 +699,10 @@ async fn reuse_installed(
     Ok(Reuse::Reused(Box::new(info)))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the pipeline's inputs plus the caller's placement"
+)]
 async fn setup_owned_impl(
     mgr: &PackageManager,
     pinned: &ocx_oci::PinnedPackageRef,
@@ -666,6 +711,7 @@ async fn setup_owned_impl(
     groups: SetupGroups,
     dest_override: Option<&std::path::Path>,
     provided_metadata: Option<metadata::Metadata>,
+    placement: Placement,
 ) -> Result<(InstallInfo, SetupOutcome), PackageErrorKind> {
     // Skipped under `dest_override`, or a store hit never reaches the override path.
     if dest_override.is_none() {
@@ -746,6 +792,13 @@ async fn setup_owned_impl(
     link_layers_in_temp(&pkg, pinned.registry(), &layer_digests, fs)?;
 
     let extract_watch = Stopwatch::start(timed);
+    // A writable package may share no inode: a write through a link would change the layer and its other packages.
+    // shortcut: files hard-linked to each other inside a layer become separate copies; vendoring's HardlinkIndex
+    // keeps them one, pass it here if the size matters.
+    let link_mode = match placement {
+        Placement::Writable => ocx_store::hardlink::LinkMode::Copy,
+        Placement::Protected | Placement::Plain => ocx_store::hardlink::LinkMode::HardlinkOrCopy,
+    };
     assemble_layers(
         fs,
         pinned,
@@ -753,7 +806,7 @@ async fn setup_owned_impl(
         &manifest,
         &metadata,
         &pkg.content(),
-        ocx_store::hardlink::LinkMode::Hardlink,
+        link_mode,
     )
     .await?;
 
@@ -797,6 +850,25 @@ async fn setup_owned_impl(
     // reach the chain from the installed package.
     super::common::stage_and_link_chain_blobs(fs, mgr.index(), &pkg.content(), &resolved).await?;
 
+    // In the temp tree, so the marker is published with the copy it describes, or not at all.
+    if placement == Placement::Writable {
+        let marker = pkg.writable_marker();
+        tokio::fs::write(&marker, b"")
+            .await
+            .map_err(|e| PackageErrorKind::Internal(crate::Error::InternalFile(marker.clone(), e)))?;
+    }
+
+    // Last, so nothing above writes into a closed tree; before the move, so no unprotected package is published.
+    if placement == Placement::Protected {
+        let content = pkg.content();
+        let protection = tokio::task::spawn_blocking(move || protect_tree(&content))
+            .await
+            .map_err(|error| {
+                PackageErrorKind::Internal(crate::Error::InternalFile(pkg.content(), std::io::Error::other(error)))
+            })?;
+        protection_result(pinned, protection)?;
+    }
+
     let install_info = move_temp_to_object_store(
         mgr.file_structure(),
         pinned,
@@ -815,6 +887,23 @@ async fn setup_owned_impl(
         extract: extract_watch.elapsed(),
     };
     Ok((install_info, outcome))
+}
+
+/// A package left partly writable is installed with one warning; a failure to walk its tree is an error.
+fn protection_result(
+    pinned: &ocx_oci::PinnedPackageRef,
+    protection: Result<Protection, FileError>,
+) -> Result<(), PackageErrorKind> {
+    match protection.map_err(|error| PackageErrorKind::Internal(crate::Error::InternalFile(error.path, error.cause)))? {
+        Protection::Full => {}
+        Protection::Partial { first } => {
+            tracing::warn!(
+                "{} is installed, but its files could not be made read-only ({first}); it works, but a tool can change it",
+                pinned.as_identifier().without_specifiers()
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Relies on `setup_dependencies` returning declaration order, to zip declarations with their installs.
@@ -1323,10 +1412,10 @@ fn origin_label(origin: ocx_oci::blob_lookup::LookupOrigin) -> String {
 /// Removes what a failed extraction left, so the next source starts in an empty output directory.
 async fn reset_layer_output(output_dir: &std::path::Path) -> Result<(), PackageErrorKind> {
     let internal = |error| PackageErrorKind::Internal(ocx_oci::client::error::ClientError::internal(error).into());
-    match tokio::fs::remove_dir_all(output_dir.join("content")).await {
+    match ocx_util::fs::protected_tree::remove_tree(&output_dir.join("content")).await {
         Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(internal(error)),
+        Err(error) if error.cause.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(internal(error.cause)),
     }
     match tokio::fs::remove_file(output_dir.join(ocx_util::archive::SYMLINKS_FILENAME)).await {
         Ok(()) => Ok(()),
@@ -1509,7 +1598,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::{NoTransport, SetupGroups, extract_layers, setup_owned};
+    use super::{FileError, NoTransport, Protection, SetupGroups, extract_layers, setup_owned};
     use crate::{
         PackageManager,
         activity::{Action, Role},
@@ -1529,6 +1618,7 @@ mod tests {
         },
     };
     use ocx_store::file_structure::FileStructure;
+    use ocx_util::fs::protected_tree::grant_dirs;
 
     /// A pull writes `launchers/<G>/` recording the post-move root, and nothing under `entrypoints/`.
     #[tokio::test]
@@ -2161,6 +2251,7 @@ mod tests {
         next_id: std::sync::atomic::AtomicU64,
         spans: std::sync::Mutex<Vec<(u64, &'static str, Option<u64>)>>,
         event_parents: std::sync::Mutex<Vec<Option<u64>>>,
+        warnings: AtomicUsize,
     }
 
     #[derive(Clone, Default)]
@@ -2191,6 +2282,9 @@ mod tests {
         fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
         fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
         fn event(&self, event: &tracing::Event<'_>) {
+            if *event.metadata().level() == tracing::Level::WARN {
+                self.0.warnings.fetch_add(1, Ordering::SeqCst);
+            }
             if *event.metadata().level() == tracing::Level::INFO {
                 self.0
                     .event_parents
@@ -2923,7 +3017,7 @@ mod tests {
     fn layered_manager(
         layers: &[(Vec<u8>, ocx_oci::Descriptor)],
         log: crate::activity::ActivityLog,
-    ) -> (PackageManager, tempfile::TempDir) {
+    ) -> (PackageManager, Home) {
         let dir = tempfile::tempdir().unwrap();
         let index = Index::from_chained(
             LocalIndex::new(LocalConfig {
@@ -2947,7 +3041,23 @@ mod tests {
             "example.com",
         )
         .with_activity_log(log);
-        (manager, dir)
+        (manager, Home(dir))
+    }
+
+    /// A temporary home holding installed, so read-only, content: dropping it must still delete everything.
+    struct Home(tempfile::TempDir);
+
+    impl Home {
+        fn path(&self) -> &std::path::Path {
+            self.0.path()
+        }
+    }
+
+    impl Drop for Home {
+        fn drop(&mut self) {
+            // A refusal only leaves files in the temp directory; panicking here would hide the test's own failure.
+            let _ = grant_dirs(self.0.path());
+        }
     }
 
     /// A resolved package named `repository`, identified by `fill` repeated, whose manifest carries `layers`.
@@ -3699,6 +3809,188 @@ mod tests {
             "expected the bad-copy verdict, got {error:?}"
         );
         assert!(!layer_is_extracted(&manager, &layer));
+    }
+
+    // ── read-only content ────────────────────────────────────────────────────
+
+    /// Behind an index redirect the name asked for counts, and `pinned` keeps that name.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn writable_matches_the_requested_name_behind_an_index_redirect() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        for (entry, writable) in [("ocx.sh/acme/tool", true), ("example.com/contrib/tool", false)] {
+            let (_, fs, dir) = offline_manager(crate::activity::ActivityLog::new());
+            let digest = write_zero_layer_package(&fs, serde_json::to_value(bundle_metadata()).unwrap()).await;
+            let index = Index::from_chained_with_content_store(
+                LocalIndex::new(LocalConfig {
+                    index_store: IndexStore::machine_local(&fs),
+                }),
+                vec![ocx_index::test_source::RoutingSource::rewriting("example.com", "contrib/tool").into_index()],
+                ChainMode::Default,
+                fs.blobs.clone(),
+            );
+            let manager = PackageManager::new(fs.clone(), index, None, "ocx.sh")
+                .with_protection(crate::protection::PackageProtection::new(true, vec![entry.to_owned()]));
+            let package = ocx_oci::PackageRef::new_registry("acme/tool", "ocx.sh").clone_with_digest(digest);
+
+            let resolved = manager.resolve(&package, ocx_oci::Platform::any()).await.unwrap();
+            assert_eq!(resolved.pinned.registry(), "ocx.sh");
+            assert_eq!(
+                resolved.transport_pinned.unwrap().registry(),
+                "example.com",
+                "no redirect"
+            );
+            let info = super::setup_impl(
+                &manager,
+                &package,
+                ocx_oci::Platform::any(),
+                SetupGroups::new(),
+                None,
+                crate::activity::Role::Root,
+            )
+            .await
+            .expect("the package sets up");
+
+            let mode = std::fs::metadata(info.dir().content()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o222 != 0, writable, "{entry}");
+            grant_dirs(dir.path()).unwrap();
+        }
+    }
+
+    /// The task that waits for another one's setup warns too, and only once.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_waiter_for_shared_content_warns_once() {
+        let recorder = SpanRecorder::default();
+        let _default = tracing::subscriber::set_default(recorder.clone());
+        let (manager, fs, dir) = offline_manager(crate::activity::ActivityLog::new());
+        let digest = write_zero_layer_package(&fs, serde_json::to_value(bundle_metadata()).unwrap()).await;
+        let protection = crate::protection::PackageProtection::new(true, vec!["acme/tool".to_owned()]);
+        let manager = manager.with_protection(protection);
+        let package = ocx_oci::PackageRef::new_registry("acme/tool", "ocx.sh").clone_with_digest(digest);
+        let groups = SetupGroups::new();
+        let set_up = || {
+            super::setup_impl(
+                &manager,
+                &package,
+                ocx_oci::Platform::any(),
+                groups.clone(),
+                None,
+                crate::activity::Role::Root,
+            )
+        };
+        let content = set_up().await.expect("the package sets up").dir().content();
+        std::fs::write(content.join("tool"), b"tool").unwrap();
+        std::fs::hard_link(content.join("tool"), dir.path().join("layer-file")).unwrap();
+        // As a package installed before it was listed: no marker.
+        std::fs::remove_file(content.with_file_name("writable")).unwrap();
+        let before = recorder.0.warnings.load(Ordering::SeqCst);
+
+        set_up().await.expect("the first waiter");
+        set_up().await.expect("the second waiter");
+
+        assert_eq!(recorder.0.warnings.load(Ordering::SeqCst), before + 1);
+    }
+
+    /// A tool may hard-link inside a package that was installed as writable.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_writable_install_with_its_own_hard_link_is_not_warned_about() {
+        let recorder = SpanRecorder::default();
+        let _default = tracing::subscriber::set_default(recorder.clone());
+        let (manager, fs, _dir) = offline_manager(crate::activity::ActivityLog::new());
+        let digest = write_zero_layer_package(&fs, serde_json::to_value(bundle_metadata()).unwrap()).await;
+        let manager = manager.with_protection(crate::protection::PackageProtection::new(
+            true,
+            vec!["acme/tool".to_owned()],
+        ));
+        let package = ocx_oci::PackageRef::new_registry("acme/tool", "ocx.sh").clone_with_digest(digest);
+        let set_up = || {
+            super::setup_impl(
+                &manager,
+                &package,
+                ocx_oci::Platform::any(),
+                SetupGroups::new(),
+                None,
+                crate::activity::Role::Root,
+            )
+        };
+        let content = set_up().await.expect("the package sets up").dir().content();
+        std::fs::write(content.join("tool"), b"tool").unwrap();
+        std::fs::hard_link(content.join("tool"), content.join("second")).unwrap();
+        let before = recorder.0.warnings.load(Ordering::SeqCst);
+
+        set_up().await.expect("already installed");
+
+        assert_eq!(recorder.0.warnings.load(Ordering::SeqCst), before);
+    }
+
+    /// A pull of deferred tools only hands `pull_all` nothing, and still refuses a bad entry.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_empty_pull_refuses_a_bad_writable_entry() {
+        let (manager, _fs, _dir) = offline_manager(crate::activity::ActivityLog::new());
+        let manager = manager.with_protection(crate::protection::PackageProtection::new(
+            true,
+            vec!["acme/tool:1".to_owned()],
+        ));
+
+        let pulled = manager
+            .pull_all(&[], ocx_oci::Platform::any(), crate::Concurrency::cores(), true)
+            .await;
+        assert!(pulled.is_err(), "the entry was not checked");
+
+        // Nothing to pull and nothing to prepare, as when a lock changed no entry.
+        manager
+            .pull_or_prepare(&[], ocx_oci::Platform::any(), crate::Concurrency::cores())
+            .await
+            .expect("an empty set installs nothing");
+    }
+
+    #[test]
+    fn a_partly_protected_package_gives_success_and_one_warning() {
+        let recorder = SpanRecorder::default();
+        let _default = tracing::subscriber::set_default(recorder.clone());
+        let first = FileError::new("content/tool", std::io::ErrorKind::PermissionDenied.into());
+
+        super::protection_result(&plain_pinned(), Ok(Protection::Partial { first })).expect("the install goes on");
+
+        assert_eq!(recorder.0.warnings.load(Ordering::SeqCst), 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_install_protects_its_content_and_follows_no_link() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let (bytes, layer) = layer_with_file("tool", b"tool");
+        let (manager, dir) = layered_manager(&[(bytes, layer.clone())], crate::activity::ActivityLog::new());
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("file"), b"kept").unwrap();
+        // Planted as an extracted layer: the extractor refuses a link that leaves its root.
+        let digest = ocx_oci::Digest::try_from(layer.digest.as_str()).unwrap();
+        let layer_content = manager.file_structure().layers.content("example.com", &digest);
+        std::fs::create_dir_all(&layer_content).unwrap();
+        std::fs::write(layer_content.join("tool"), b"tool").unwrap();
+        std::os::unix::fs::symlink(&outside, layer_content.join("link")).unwrap();
+
+        let info = set_up(
+            &manager,
+            layered_chain("test/tool", "a", std::slice::from_ref(&layer)),
+            SetupGroups::new(),
+        )
+        .await;
+
+        let writable = |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o222 != 0;
+        let content = info.dir().content();
+        assert!(!writable(&content), "the content directory is protected");
+        assert!(!writable(&content.join("tool")), "and so is the file in it");
+        assert_eq!(std::fs::read_link(content.join("link")).unwrap(), outside);
+        assert!(
+            writable(&outside) && writable(&outside.join("file")),
+            "the link was followed"
+        );
     }
 }
 

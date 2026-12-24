@@ -2841,7 +2841,11 @@ def _materialize_tool(package: Path, key: str, *, binaries: Sequence[str] | None
     tier's config blob so one tool cannot compose down one call path and not the
     other.
     """
-    binroot = package / "content" / "bin"
+    content = package / "content"
+    if content.is_dir():
+        # `ocx lock` installed it read-only; the payload below needs one entry in it.
+        content.chmod(0o755)
+    binroot = content / "bin"
     binroot.mkdir(parents=True, exist_ok=True)
     for name in binaries or ():
         # A payload only the `bin` arena needs, and only for item 37: a

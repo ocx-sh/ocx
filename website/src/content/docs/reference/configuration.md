@@ -20,24 +20,14 @@ OCX reads each file that exists, lowest precedence first. A file over 64 KiB is 
 
 ## `blobs` {#keys-blobs}
 
-Blob directories and the blob cache (`[blobs]`).
+Blob directories (`[blobs]`).
 
 Read from `config.toml` tiers only: a project's `ocx.toml` refuses it and the loader strips
 it from a project tier. Not lockable, so `OCX_NO_CONFIG` drops it.
 
-Absent → no blob directories and no blob cache.
+Absent → no blob directories.
 
 - Type: `table`
-
-## `blobs.cache_dir` {#keys-blobs-cache-dir}
-
-Directory where blobs fetched from a registry are kept for later runs. Absent → no blob cache.
-
-A leading `~` expands to the home directory, and a relative path resolves against the directory of the `config.toml` that declares it. A `[managed]` payload expands `~` too but refuses a relative value, which has no declaring file.
-
-Overridden by the `OCX_BLOB_CACHE_DIR` environment variable and the `--blob-cache-dir` flag.
-
-- Type: `string`
 
 ## `blobs.dirs` {#keys-blobs-dirs}
 
@@ -48,6 +38,27 @@ A leading `~` expands to the home directory, and a relative path resolves agains
 More than 32 entries are refused (exit 78). Overridden by the `OCX_BLOB_DIR` environment variable and the `--blob-dir` flag.
 
 - Type: `array`
+
+## `cache` {#keys-cache}
+
+The blob cache (`[cache]`).
+
+Read from `config.toml` tiers only: a project's `ocx.toml` refuses it and the loader strips
+it from a project tier. Not lockable, so `OCX_NO_CONFIG` drops it.
+
+Absent → no blob cache.
+
+- Type: `table`
+
+## `cache.dir` {#keys-cache-dir}
+
+Directory where blobs fetched from a registry are kept for later runs. Absent → no blob cache.
+
+A leading `~` expands to the home directory, and a relative path resolves against the directory of the `config.toml` that declares it. A `[managed]` payload expands `~` too but refuses a relative value, which has no declaring file.
+
+Overridden by the `OCX_CACHE_DIR` environment variable and the `--cache-dir` flag.
+
+- Type: `string`
 
 ## `extra_ca_certs` {#keys-extra_ca_certs}
 
@@ -178,6 +189,33 @@ or `{registry: ..., index: ...}`).
 
 - Type: `string`
 - See: [Use a corporate mirror](../guides/corporate-mirror.mdx)
+
+## `packages` {#keys-packages}
+
+How packages are installed (`[packages]`).
+
+Read from `config.toml` tiers only: a project's `ocx.toml` refuses it and the loader strips
+it from a project tier. Not lockable, so `OCX_NO_CONFIG` drops it.
+
+Absent → every installed package is read-only.
+
+- Type: `table`
+
+## `packages.read_only` {#keys-packages-read-only}
+
+Whether an installed package loses its write permission. Absent → `true`.
+
+A higher tier's value replaces a lower tier's.
+
+- Type: `boolean`
+
+## `packages.writable` {#keys-packages-writable}
+
+Package names that are installed as a private, writable copy: no tag, no digest, no pattern.
+
+A name without a registry takes the default registry. The lists of all tiers add up.
+
+- Type: `array`
 
 ## `patches` {#keys-patches}
 

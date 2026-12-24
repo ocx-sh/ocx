@@ -200,9 +200,9 @@ pub struct Policy {
     /// Relaxing, `OCX_BLOB_DIR`: the directories as a list, each absolute, at most 32.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blob_dir: Option<Vec<PathBuf>>,
-    /// Relaxing, `OCX_BLOB_CACHE_DIR`; absolute.
+    /// Relaxing, `OCX_CACHE_DIR`; absolute.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub blob_cache_dir: Option<PathBuf>,
+    pub cache_dir: Option<PathBuf>,
 }
 
 /// One value ocx applied to an environment.
