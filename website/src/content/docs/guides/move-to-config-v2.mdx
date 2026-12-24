@@ -241,7 +241,7 @@ No hosted registry has been checked. Each one below reads "not verified":
 
 Push one test document to your registry before you rely on it. If the registry refuses or rewrites the empty layer list, report it. The reader already accepts a document with one empty layer, and the writer can switch to that shape. Documents published after a switch get new digests, so sign them again. Documents already published keep their digests, pins and signatures.
 
-Plain GitLab registries are not compatible. That is accepted and tracked in [ocx-sh/ocx#480][issue-480].
+A self-managed GitLab accepts both documents, but may need [one registry setting][gitlab-registry] first. gitlab.com accepts only media types it already knows, as [issue 480][issue-480] tracks.
 
 ## Count requests per refresh \{#move-cold-start\}
 
@@ -300,6 +300,7 @@ A moved host still reads its seed at every refresh. A removed legacy repository 
 [manage]: ./manage-config-centrally.mdx
 [in-depth-chain]: ../explanation/managed-configuration.md#managed-chain
 [move-host-old-binary]: #move-host-old-binary
+[gitlab-registry]: ../publishing/gitlab-registry.mdx
 
 {/* external */}
 [issue-480]: https://github.com/ocx-sh/ocx/issues/480

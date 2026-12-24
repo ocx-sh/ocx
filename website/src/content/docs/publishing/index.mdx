@@ -31,6 +31,7 @@ This section has a page for each step and for each decision around it. Follow th
 - [Publish a package][authoring-building-pushing]: the first push, `--cascade` for rolling tags and layer reuse by digest.
 - [Publish for several platforms][authoring-multi-platform]: push per platform under one tag and let OCX assemble the [image index][oci-image-index].
 - [Publish glibc and musl builds][authoring-libc-variants]: publish Linux builds that differ by C library.
+- [Host packages on GitLab][authoring-gitlab-registry]: the setting GitLab's own registry needs before it accepts a push.
 
 ### Make it resolvable \{#journey-announce\}
 
@@ -167,6 +168,7 @@ A Python script, a JAR or anything else that needs an interpreter should declare
 [authoring-script-tests]: ./script-tests.mdx
 [authoring-multi-platform]: ./multi-platform.mdx
 [authoring-libc-variants]: ./libc-variants.mdx
+[authoring-gitlab-registry]: ./gitlab-registry.mdx
 [authoring-sign]: ./sign-a-release.mdx
 [authoring-attest]: ./attest-and-sbom.mdx
 [authoring-promote]: ./promote-packages.mdx

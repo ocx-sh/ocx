@@ -1,0 +1,105 @@
+---
+title: "Host packages on GitLab"
+description: "Fix `unknown media type: application/vnd.sh.ocx.package.v1` and host OCX packages in a self-managed GitLab container registry."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: everyday */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+This page shows how to host OCX packages in the [container registry][gitlab-registry] of a self-managed GitLab. An administrator has to turn on one registry setting first.
+
+## The error \{#gitlab-registry-error\}
+
+Without the setting, `ocx package push` ends with exit 69 and this answer from GitLab:
+
+```text
+{"errors":[{"code":"MANIFEST_INVALID","message":"manifest invalid","detail":"unknown media type: application/vnd.sh.ocx.package.v1"}]}
+```
+
+GitLab's registry keeps its metadata in a database or in its storage backend. With the database, it accepts only the media types on [its own list][gitlab-media-types]. The OCX types are not on that list.
+
+## Which GitLab works \{#gitlab-registry-support\}
+
+| GitLab | OCX packages | Measured with |
+|---|---|---|
+| Self-managed, metadata database, setting on | Work | GitLab CE 19.7.0 |
+| Self-managed, metadata database, setting off | Push refused | GitLab CE 19.7.0 |
+| Self-managed, metadata in the storage backend | Work without the setting | GitLab's registry 4.43.0, run on its own |
+| gitlab.com | Push refused, and users cannot change the setting | gitlab.com on 2026-11-13 |
+
+New GitLab installations use the metadata database [by default since 19.0][gitlab-database-default]. GitLab describes [how to check which one your registry uses][gitlab-database-check].
+
+## Turn on the setting \{#gitlab-registry-enable\}
+
+The setting is `REGISTRY_FF_DYNAMIC_MEDIA_TYPES`, available since GitLab 17.1. On a Linux package installation, add it to `gitlab.rb`:
+
+```ruby title="/etc/gitlab/gitlab.rb"
+registry['env'] = {
+  'REGISTRY_FF_DYNAMIC_MEDIA_TYPES' => 'true'
+}
+```
+
+If `registry['env']` is already set there, add the line to it. Then apply the change:
+
+{/* doc-example: no-run, the commands change a GitLab server */}
+<ShellSession>
+
+```sh
+sudo gitlab-ctl reconfigure
+sudo gitlab-ctl restart registry
+```
+
+</ShellSession>
+
+{/* doc-example: end no-run */}
+
+For the Helm chart and for Docker, follow [GitLab's instructions][gitlab-feature-flags]. OCX has not been tested with those two.
+
+:::caution[GitLab may change this setting]
+It is off by default. GitLab says such settings control "experimental or transitional functionality". GitLab also advises [against turning it on for a public registry][gitlab-media-types], because the registry can store only a limited number of media types.
+:::
+
+The registry remembers each media type from its first push. Known types stay accepted when the setting is turned off again. A type that OCX uses for the first time later needs the setting once more. [Media types][media-types] lists all of them.
+
+## Check it \{#gitlab-registry-check\}
+
+Push a package to a project you can write to, then install it from there:
+
+{/* doc-example: no-run, the commands need a self-managed GitLab */}
+<ShellSession>
+
+```sh
+ocx login registry.gitlab.example.com
+ocx package push -p linux/amd64 -m metadata.json \
+  -i registry.gitlab.example.com/acme/tools/mytool:1.0.0 mytool-1.0.0.tar.xz
+ocx package install registry.gitlab.example.com/acme/tools/mytool:1.0.0
+```
+
+</ShellSession>
+
+{/* doc-example: end no-run */}
+
+On GitLab CE 19.7.0 with the setting on, package pushes and installs worked. So did descriptions, signatures, SBOMs, config documents and patch rule sets.
+
+## Use gitlab.com \{#gitlab-registry-saas\}
+
+The registry on gitlab.com refuses OCX packages. Host the packages in another registry, such as [GHCR][ghcr], and keep only the index on GitLab. People who install a package do not notice the split.
+
+- [Announce from CI][announce-ci-gitlab] writes the index entry from a GitLab job.
+- [Snapshot tracks][snapshot-gitlab] has a full GitLab pipeline that pushes to GHCR.
+- [Issue 480][issue-480] tracks support for gitlab.com.
+
+{/* internal */}
+[media-types]: ../reference/media-types.md
+[announce-ci-gitlab]: ./announce-from-ci.md#announcing-gitlab-token
+[snapshot-gitlab]: ./snapshot-tracks.mdx#snapshot-tracks-ci-gitlab
+
+{/* external */}
+[gitlab-registry]: https://docs.gitlab.com/user/packages/container_registry/
+[gitlab-media-types]: https://gitlab.com/gitlab-org/container-registry/-/blob/master/docs/supported-media-types.md
+[gitlab-feature-flags]: https://docs.gitlab.com/administration/packages/container_registry/#configure-container-registry-feature-flags
+[gitlab-database-default]: https://docs.gitlab.com/administration/packages/container_registry_metadata_database/#default-configuration
+[gitlab-database-check]: https://docs.gitlab.com/administration/packages/container_registry_metadata_database/#verify-which-metadata-backend-is-active
+[ghcr]: https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry
+[issue-480]: https://github.com/ocx-sh/ocx/issues/480

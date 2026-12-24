@@ -164,6 +164,9 @@ preflight. `--transport` stays at its default.
 
 The hidden `.install-ocx` job puts OCX on the bare `alpine:3` image. The recipes that use `--transport git` also install `git`.
 
+`$CI_REGISTRY_IMAGE` names GitLab's own registry, which may refuse OCX packages. [Host packages on GitLab][gitlab-hosting] says when,
+and what to change. If the packages are in another registry, put its address after `oci://`.
+
 ### GitLab, from a CI job {#announcing-gitlab-job-token}
 
 ```yaml title=".gitlab-ci.yml"
@@ -313,4 +316,5 @@ For a failing run, see [troubleshooting][announcing-troubleshooting] on the anno
 [announcing-tags]: ./announce.mdx#announcing-tags
 [announcing-troubleshooting]: ./announce.mdx#announcing-troubleshooting
 [integration-publisher-ci]: ../integration/publisher-ci.mdx
+[gitlab-hosting]: ./gitlab-registry.mdx
 [authentication-storing]: ../guides/authenticate.mdx#authentication-storing
