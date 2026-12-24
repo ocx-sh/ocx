@@ -8,12 +8,15 @@ Implementation is complete — the tests pass against the production binary.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -254,6 +257,35 @@ def test_exit_code_propagation(
         f"expected ocx to propagate plugin exit code 42; got {result.returncode}\n"
         f"stderr: {result.stderr!r}"
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_a_signal_sent_to_ocx_reaches_the_plugin(ocx: OcxRunner, tmp_path: Path) -> None:
+    started, caught = tmp_path / "started", tmp_path / "caught"
+    plugin = tmp_path / "ocx-waits"
+    plugin.write_text(
+        f"#!/bin/sh\ntrap 'echo x > \"{caught}\"; exit 7' TERM\n: > \"{started}\"\nwhile :; do sleep 0.05; done\n"
+    )
+    plugin.chmod(0o755)
+    env = {**ocx.env, "PATH": str(tmp_path) + os.pathsep + ocx.env.get("PATH", "")}
+
+    # Its own session: no terminal, so only the signal to this one pid can reach the plugin.
+    proc = subprocess.Popen([str(ocx.binary), "waits"], stderr=subprocess.PIPE, env=env, text=True, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 60
+        while not started.exists():
+            assert proc.poll() is None and time.monotonic() < deadline, "the plugin never started"
+            time.sleep(0.05)
+        proc.send_signal(signal.SIGTERM)
+        returncode = proc.wait(timeout=30)
+    finally:
+        # A lost signal leaves the plugin alive without ocx.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        _, stderr = proc.communicate(timeout=30)
+
+    assert returncode == 7, (returncode, stderr)
+    assert caught.exists(), "the plugin ran its own handler"
 
 
 def test_plugin_not_found(ocx: OcxRunner) -> None:

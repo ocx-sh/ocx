@@ -12,7 +12,7 @@ ceiling updates its row in the same commit.
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
 | `macos` | 583 | 4 | `verify-deep.yml` run 50976546788, `Acceptance (macOS) / merged`: 581 skipped, plus two cases added since |
-| `windows` | 2275 | 2 | `verify-deep.yml` run 51502789827, `Acceptance (Windows) / merged`: 2271 skipped, plus four cases added since |
+| `windows` | 2276 | 2 | `verify-deep.yml` run 51502789827, `Acceptance (Windows) / merged`: 2271 skipped, plus five cases added since |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -90,3 +90,6 @@ marker, so the Linux and the `windows-smoke` ceilings rose by one.
 Four cases of `test_package_test.py` check POSIX signals and skip on `win32`: three of
 `test_a_signal_ends_the_command_a_script_runs` and one of `test_an_interrupt_on_a_terminal_reaches_the_command_once`.
 The `windows` and `windows-release` ceilings each rose by four.
+
+`test_a_signal_sent_to_ocx_reaches_the_plugin` checks a POSIX signal and skips on `win32`. The `windows` and
+`windows-release` ceilings each rose by one.

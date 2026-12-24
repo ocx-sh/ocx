@@ -19,12 +19,12 @@ use clap::CommandFactory as _;
 use crate::tracing_init::LogSettings;
 use ocx_config::exec_state::{Inherited, Owner, Selection, WriteMode};
 use ocx_package_manager::exec_env::{ExecMode, Spawn, project};
-use ocx_util::child_process::propagate_exit_code;
 
 use crate::app::context_options::ContextOptions;
 
 /// Runs the plugin for `Command::External(argv)`, `argv[0]` being the unrecognized
-/// subcommand name, and propagates its exit status.
+/// subcommand name. On Unix the plugin replaces this process, so this returns only on failure;
+/// elsewhere it returns the plugin's exit status.
 pub async fn dispatch(argv: Vec<OsString>, opts: &ContextOptions) -> anyhow::Result<ExitCode> {
     // This path skips `Context::try_init`'s logging setup; without it `app::finish` logs returned errors nowhere.
     LogSettings::default()
@@ -79,8 +79,23 @@ pub async fn dispatch(argv: Vec<OsString>, opts: &ContextOptions) -> anyhow::Res
     let pin = tokio::task::spawn_blocking(plugin_binary_pin).await?;
 
     let mut cmd = build_plugin_command(&binary, &argv, opts, pin.as_deref())?;
-    let status = cmd.status().await?;
-    Ok(propagate_exit_code(status))
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+
+        // Not a child: a signal sent to ocx alone would end ocx and leave the plugin running.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a plugin is an ocx extension, not a package tool: nothing to record, nothing to clean up"
+        )]
+        let error = cmd.as_std_mut().exec();
+        Err(error.into())
+    }
+    #[cfg(not(unix))]
+    {
+        let status = cmd.status().await?;
+        Ok(ocx_util::child_process::propagate_exit_code(status))
+    }
 }
 
 /// The built-in command `name`, from the tagged tree `ocx help <name>` prints; `None` when no built-in has it.

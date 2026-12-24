@@ -35,7 +35,7 @@ This decision is reversible pre-1.0 but becomes a one-way door for the **public 
 - **CLI authority** — `handshake_toolchain_cli.md` defines current taxonomy; plugin variant must not collide with reserved names (`package`, `self`, `shell`, `env`, `run`, `add`, `remove`, `lock`, `upgrade`, `pull`, `init`, `index`, `login`, `logout`, `clean`, `direnv`, `about`, `version`, `launcher`)
 - **Static-command bypass precedent** — plugins must skip `Context::try_init` (no FileStructure / OCI client init), like `Version` / `Shell::Completion` / `Self_::Activate` do today
 - **Env forwarding** — must reuse `OcxConfigView` + `Env::apply_ocx_config` (same contract as every other subprocess spawn)
-- **Exit code** — must propagate child status via `utility::child_process::propagate_exit_code` (Unix passthrough, Windows saturate)
+- **Exit code** — must propagate child status via `utility::child_process::propagate_exit_code` (Unix passthrough, Windows saturate). (Amended 2026-12-24: on Unix the plugin replaces the `ocx` process, so its status is the status and a signal sent to `ocx` reaches it; Windows keeps the spawn and this helper.)
 - **Pre-1.0** — no API/CLI stability promise; reversibility expected within the next 6 months
 
 ---
