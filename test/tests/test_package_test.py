@@ -45,6 +45,7 @@ from src.helpers import (
     rglob_no_links,
 )
 from src.runner import PackageInfo
+from src.terminal import requires_pty
 
 pytestmark = pytest.mark.command("package_test")
 
@@ -1584,6 +1585,91 @@ def test_a_signal_is_passed_on_to_the_command(
 
     assert proc.returncode == 7, (proc.returncode, stderr)
     assert caught.exists(), "the command ran its own handler"
+    assert list(_temp_test_dir(ocx).iterdir()) == []
+
+
+# On macOS a SIGINT from a process looks like one from the terminal, so ocx does not pass it on there.
+@requires_pty
+@pytest.mark.filterwarnings("ignore:This process .* is multi-threaded, use of forkpty\\(\\):DeprecationWarning")
+@pytest.mark.parametrize("sender", ["terminal", "process"] if sys.platform == "linux" else ["terminal"])
+def test_an_interrupt_on_a_terminal_reaches_the_command_once(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, sender: str
+) -> None:
+    """Ctrl-C reaches the command from the terminal, `kill -INT` of ocx only through ocx."""
+    import pexpect
+
+    args, _ = _test_args(ocx, unique_repo, tmp_path)
+    started, caught, end = tmp_path / "started", tmp_path / "caught", tmp_path / "end"
+    # Not `sh`: it runs a trap only after its `sleep`, so two close interrupts would count as one.
+    tool = (
+        "import pathlib, signal, sys, time\n"
+        "started, caught, end = map(pathlib.Path, sys.argv[1:])\n"
+        "signal.signal(signal.SIGINT, lambda *_: caught.open('a').write('x'))\n"
+        "started.touch()\n"
+        "while not end.exists():\n"
+        "    time.sleep(0.05)\n"
+        "sys.exit(7)\n"
+    )
+    command = [sys.executable, "-c", tool, str(started), str(caught), str(end)]
+    with _default_action("SIGINT"):
+        child = pexpect.spawn(
+            str(ocx.binary), [*args, "--", *command], env=ocx.env, timeout=60, encoding="utf-8"
+        )
+    try:
+        deadline = time.monotonic() + 60
+        while not started.exists():
+            assert child.isalive() and time.monotonic() < deadline, "the command never started"
+            time.sleep(0.05)
+        child.sendintr() if sender == "terminal" else child.kill(signal.SIGINT)
+        deadline = time.monotonic() + 10
+        while not caught.exists():
+            assert time.monotonic() < deadline, "the command never got the interrupt"
+            time.sleep(0.05)
+        # Long enough for a second one to show.
+        time.sleep(1)
+        end.touch()
+        child.expect(pexpect.EOF)
+    finally:
+        end.touch()
+        child.close()
+
+    assert child.exitstatus == 7, child.before
+    assert caught.read_text() == "x"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT", "SIGHUP"])
+def test_a_signal_ends_the_command_a_script_runs(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, name: str
+) -> None:
+    args, _ = _test_args(ocx, unique_repo, tmp_path)
+    pid_file, second, script = tmp_path / "pid", tmp_path / "second", tmp_path / "script.star"
+    script.write_text(
+        f"ocx.run('sh', '-c', 'echo $$ > {pid_file}.new; mv {pid_file}.new {pid_file}; exec sleep 120')\n"
+        f"ocx.run('touch', '{second}')\n"
+    )
+    # Its own session: no terminal, so nothing but ocx can stop the command.
+    with _default_action(name):
+        proc = subprocess.Popen(
+            [str(ocx.binary), *args, "--script", str(script)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ocx.env, text=True, start_new_session=True,
+        )
+    try:
+        deadline = time.monotonic() + 60
+        while not pid_file.exists():
+            assert proc.poll() is None and time.monotonic() < deadline, "the command never started"
+            time.sleep(0.05)
+        proc.send_signal(getattr(signal, name))
+        _, stderr = proc.communicate(timeout=30)
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid_file.read_text()), 0)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+
+    assert proc.returncode == 128 + getattr(signal, name), (proc.returncode, stderr)
+    assert "did not stop after signal" not in stderr, stderr
+    assert not second.exists(), "the script went on after the signal"
     assert list(_temp_test_dir(ocx).iterdir()) == []
 
 

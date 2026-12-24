@@ -25,6 +25,7 @@ pub mod serde_ext;
 pub mod singleflight;
 pub mod size;
 pub mod string_ext;
+pub mod termination_signals;
 pub mod time;
 pub mod tls;
 pub mod vec_ext;

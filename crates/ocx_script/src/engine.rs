@@ -90,6 +90,9 @@ fn classify(error: &StarlarkError) -> ScriptOutcomeKind {
     if host::timed_out() {
         return ScriptOutcomeKind::Timeout;
     }
+    if let Some(signal) = host::stopped_by() {
+        return ScriptOutcomeKind::Stopped { signal };
+    }
     let recorded = host::last_assertion();
     match error.kind() {
         ErrorKind::Fail(_) => ScriptOutcomeKind::Failed {

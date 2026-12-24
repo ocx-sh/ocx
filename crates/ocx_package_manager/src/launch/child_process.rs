@@ -47,73 +47,6 @@ async fn wait_ignoring_ctrl_c(child: &mut tokio::process::Child) -> std::io::Res
     }
 }
 
-/// The signals that ask ocx to end: SIGINT, SIGTERM and SIGHUP.
-///
-/// A signal ocx was started ignoring (`nohup`, a background job) is left ignored, so the child
-/// inherits that too. Off Unix none is watched and [`Self::recv`] never returns.
-pub struct TerminationSignals {
-    #[cfg(unix)]
-    streams: Vec<(i32, tokio::signal::unix::Signal)>,
-}
-
-impl TerminationSignals {
-    /// Starts watching; from here on these signals no longer end the process by themselves.
-    ///
-    /// # Errors
-    ///
-    /// The handler cannot be installed.
-    #[cfg(unix)]
-    pub fn new() -> std::io::Result<Self> {
-        use tokio::signal::unix::{SignalKind, signal};
-
-        let streams = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP]
-            .into_iter()
-            .filter(|number| !is_ignored(*number))
-            .map(|number| Ok((number, signal(SignalKind::from_raw(number))?)))
-            .collect::<std::io::Result<_>>()?;
-        Ok(Self { streams })
-    }
-
-    /// Off Unix: watches nothing.
-    ///
-    /// # Errors
-    ///
-    /// Never.
-    #[cfg(not(unix))]
-    pub fn new() -> std::io::Result<Self> {
-        Ok(Self {})
-    }
-
-    /// Waits for the next of the watched signals and returns its number.
-    pub async fn recv(&mut self) -> i32 {
-        #[cfg(unix)]
-        {
-            std::future::poll_fn(|context| {
-                for (number, stream) in &mut self.streams {
-                    if stream.poll_recv(context).is_ready() {
-                        return std::task::Poll::Ready(*number);
-                    }
-                }
-                std::task::Poll::Pending
-            })
-            .await
-        }
-        #[cfg(not(unix))]
-        {
-            std::future::pending().await
-        }
-    }
-}
-
-#[cfg(unix)]
-fn is_ignored(number: i32) -> bool {
-    // SAFETY: a null new action only reads the current one into `current`, a zeroed plain C struct.
-    unsafe {
-        let mut current: libc::sigaction = std::mem::zeroed();
-        libc::sigaction(number, std::ptr::null(), &mut current) == 0 && current.sa_sigaction == libc::SIG_IGN
-    }
-}
-
 /// Passes signal `number` on to the running, not yet reaped, child `pid`.
 #[cfg(unix)]
 fn forward_signal(pid: libc::pid_t, number: i32) {
@@ -121,8 +54,10 @@ fn forward_signal(pid: libc::pid_t, number: i32) {
 
     // A terminal's Ctrl-C already reached every process of its foreground group, and many tools
     // read a second SIGINT as "quit now, skip the clean-up". So none is sent when the child shares
-    // that group with ocx.
+    // that group with ocx. A SIGINT from a process is passed on: it reached ocx alone, unless it was
+    // sent to the whole group, which nothing here can tell.
     if number == libc::SIGINT
+        && !ocx_util::termination_signals::interrupt_came_from_a_process()
         && let Ok(terminal) = std::fs::File::open("/dev/tty")
     {
         // SAFETY: all three only read process group ids.
@@ -243,7 +178,7 @@ where
     // Before the spawn, so no signal falls between the two; a caught signal is reset to its default
     // in the child.
     #[cfg(unix)]
-    let mut signals = TerminationSignals::new().map_err(spawn_error)?;
+    let mut signals = ocx_util::termination_signals::TerminationSignals::new().map_err(spawn_error)?;
 
     let mut child = tokio::process::Command::new(program)
         .args(args)

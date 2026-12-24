@@ -507,7 +507,7 @@ pub(crate) async fn clean_up_on_signal<T>(
     child_runs: &AtomicBool,
     work: impl Future<Output = anyhow::Result<T>>,
 ) -> anyhow::Result<T> {
-    let mut signals = launch::TerminationSignals::new()?;
+    let mut signals = ocx_util::termination_signals::TerminationSignals::new()?;
     let mut work = Box::pin(work);
     let number = loop {
         tokio::select! {

@@ -535,6 +535,22 @@ mod tests {
         assert_eq!(found.as_deref(), Some(&b"payload"[..]));
     }
 
+    /// The limit comes from a manifest that may state too little, so a good entry must survive it.
+    #[tokio::test]
+    async fn a_cache_entry_over_the_limit_is_skipped_and_kept() {
+        let cache = tempfile::tempdir().unwrap();
+        let digest = put_blob(cache.path(), REG, b"payload");
+        let lookup = lookup(&[], Some(cache.path()));
+
+        let mut walk = lookup.walk(REG, &digest).at_most(6);
+        assert!(walk.next_source().await.unwrap().is_none());
+        assert_eq!(walk.exhausted().unwrap().discarded_cache_entries, 0);
+        assert!(blob_data_path(cache.path(), REG, &digest).is_file(), "the entry stays");
+
+        let mut walk = lookup.walk(REG, &digest).at_most(7);
+        assert!(walk.next_source().await.unwrap().is_some());
+    }
+
     #[tokio::test]
     async fn reject_spares_a_replacement() {
         let cache = tempfile::tempdir().unwrap();

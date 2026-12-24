@@ -742,7 +742,10 @@ impl Run {
         missing: Error,
     ) -> Result<WriteOutcome> {
         self.note_registry(registry)?;
-        let mut walk = self.lookup.walk(registry, digest);
+        let mut walk = self
+            .lookup
+            .walk(registry, digest)
+            .at_most(size.unwrap_or(MAX_MANIFEST_BYTES));
         while let Some(stream) = walk.next_source().await.map_err(|error| self.lookup_error(error))? {
             let origin = stream.origin;
             let length = stream.size;
