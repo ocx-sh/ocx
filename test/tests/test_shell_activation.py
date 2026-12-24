@@ -670,9 +670,6 @@ def test_the_first_prompt_keeps_a_value_the_profile_sets_after_ocx(shell: str, t
 
 _FED_MARK = "\n@@fed@@\n"
 
-# Colours, cursor moves, window titles.
-_TERMINAL_CONTROL = re.compile(r"\x1b\[[0-9;?<>=]*[a-zA-Z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[78=>]")
-
 # elvish shows this until it has computed its prompt, so whether it appears is a race.
 _ELVISH_UNFINISHED_PROMPT = "???>"
 
@@ -693,7 +690,7 @@ def _open_terminal(shell: str, shell_abs: str, home: Path, project: Path) -> tup
         controlling_tty=True,
         fed_mark=_FED_MARK,
     )
-    opening, _, later = _TERMINAL_CONTROL.sub("", transcript).partition(_FED_MARK)
+    opening, _, later = matrix.TERMINAL_CONTROL.sub("", transcript).partition(_FED_MARK)
     # A line editor pads and redraws its prompt, so text far apart on one line counts as separate output.
     printed = [text.strip() for text in re.split(r"[\r\n]|\s{2,}", opening)]
     return [text for text in printed if text not in ("", _ELVISH_UNFINISHED_PROMPT)], later

@@ -877,6 +877,10 @@ def executable_identity(path: str, host: str = sys.platform, exists: Callable[[s
 # ---------------------------------------------------------------------------
 
 
+# Colours, cursor moves, window titles.
+TERMINAL_CONTROL = re.compile(r"\x1b\[[0-9;?<>=]*[a-zA-Z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[78=>]")
+
+
 def line_editor_is_reading(master: int) -> bool:
     """Whether a line editor currently owns the pty — the keystroke handshake.
 
@@ -1015,6 +1019,13 @@ def pty_session(
                 # Quiet but canonical: the previous command has not handed the
                 # pty back to a line editor yet. Feeding here is what merges
                 # two lines into one.
+                continue
+            if (
+                fed_mark
+                and Path(command[0]).stem == "pwsh"
+                and not TERMINAL_CONTROL.sub("", collected.decode("utf-8", "replace")).strip()
+            ):
+                # A slow pwsh owns the pty before it draws its first prompt. Other shells may have an empty one.
                 continue
             # CR, never LF: a line editor puts the pty in raw mode, where the
             # Enter key is carriage return. PSReadLine buffers an LF as
