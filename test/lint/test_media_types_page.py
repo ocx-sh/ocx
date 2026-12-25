@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The OCX Authors
-"""The media types page lists exactly the media types `ocx_oci` names on the OCI wire.
+"""The media types page lists the media types a registry has to accept for OCX 0.7.0 and later.
 
 Registries that check media types against a list refuse a push for a missing one, so an operator
-copies this page. A type added to the code and not to the page fails here, and so does the reverse.
+copies this page. A new type in `ocx_oci` fails here until it is on the page or in `NOT_LISTED`.
 """
 
 from __future__ import annotations
@@ -20,6 +20,15 @@ PAGE = PROJECT_ROOT / "website" / "src" / "content" / "docs" / "reference" / "me
 FROM_OCI_CLIENT = {
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.oci.image.manifest.v1+json",
+}
+# Read only: OCX creates no artifact with these, so a registry need not accept them.
+NOT_LISTED = {
+    "application/vnd.docker.distribution.manifest.v2+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.dev.cosign.artifact.sig.v1+json",
+    "application/vnd.dev.cosign.artifact.sbom.v1+json",
+    "application/vnd.cyclonedx+xml",
+    "text/spdx+json",
 }
 # 28 literals at the time of writing.
 SOURCE_FLOOR = 20
@@ -44,8 +53,10 @@ def test_the_source_reader_finds_the_types() -> None:
     assert "application/vnd.sh.ocx.package.v1" in types
 
 
-def test_the_page_lists_exactly_the_types_the_code_names() -> None:
+def test_the_page_lists_exactly_the_types_a_registry_has_to_accept() -> None:
     listed = set(_TABLE_CELL.findall(PAGE.read_text(encoding="utf-8")))
-    expected = source_types() | FROM_OCI_CLIENT
-    assert sorted(expected - listed) == [], "in the code, missing from the page"
-    assert sorted(listed - expected) == [], "on the page, not in the code"
+    named = source_types() | FROM_OCI_CLIENT
+    assert sorted(NOT_LISTED - named) == [], "in NOT_LISTED, no longer in the code"
+    expected = named - NOT_LISTED
+    assert sorted(expected - listed) == [], "in the code, neither on the page nor in NOT_LISTED"
+    assert sorted(listed - expected) == [], "on the page, not in the code or in NOT_LISTED"
