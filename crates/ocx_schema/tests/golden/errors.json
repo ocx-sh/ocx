@@ -631,8 +631,8 @@
           "exit_code": 81
         },
         {
-          "value": "config_push_platform_requires_legacy_package",
-          "description": "A platform was given for a config document; drop it or push with --legacy-package",
+          "value": "config_push_platform_requires_legacy",
+          "description": "A platform was given for a config document; drop it or push with --legacy",
           "exit_code": 64
         },
         {

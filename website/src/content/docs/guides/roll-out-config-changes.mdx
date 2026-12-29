@@ -131,7 +131,7 @@ Pass a dotted key to narrow the report to that key. An unknown key gives an empt
 
 ## Flat-package setups \{#managed-config-legacy\}
 
-A fleet that still publishes one flat `config.toml` as a package keeps working. `ocx config push --legacy-package` writes that format, and a host on it reads its payload as before. Pushing to that line without the flag exits 81 and the error names `--legacy-package`.
+A fleet that still publishes one flat `config.toml` as a package keeps working. `ocx config push --legacy` writes that format, and a host on it reads its payload as before. Pushing to that line without the flag exits 81 and the error names `--legacy`. The flag is deprecated and is removed in 1.0.0.
 
 To move such a fleet, name a `config.v2` document in a `[[successor]]` entry of the old line. Hosts then offer the move at `ocx config update`, and `ocx config upgrade` makes it. [Move to config.v2](./move-to-config-v2.mdx) walks through it.
 

@@ -16,6 +16,6 @@ source = "registry.corp/ocx/config-v2/leaf-ber:1"
 # endregion cast
 TOML
 
-report=$(ocx --format json config test --legacy-package legacy-ber.toml)
+report=$(ocx --format json config test --legacy legacy-ber.toml)
 grep -q '"valid": true' <<<"$report"
 grep -q '"unknown_keys": \[\]' <<<"$report"

@@ -14,7 +14,7 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, Command};
 use ocx::command::contract::{self, ValueType};
-use ocx::command::deprecated::{self, RenamedFlag};
+use ocx::command::deprecated::{self, EndingFlag, RenamedFlag};
 use ocx::command::leaf::Leaf;
 use ocx::command::removed::{Removed, Tombstone};
 use ocx_env::{Change, EnvValue, EnvVar, OnInvalid, Propagation, Retired, Status, Visibility};
@@ -228,6 +228,7 @@ pub struct RemovedSpec {
 pub struct Deprecation {
     /// The release that opened the window.
     pub since: String,
+    /// What to type instead; the bare command for a flag that ends without a renamed one.
     pub replacement: String,
     pub removal: String,
 }
@@ -239,6 +240,7 @@ pub struct Sources<'a> {
     pub retired: &'a [Retired],
     pub env_flags: &'a [(&'a EnvVar, &'a str)],
     pub renamed_flags: &'a [RenamedFlag],
+    pub ending_flags: &'a [EndingFlag],
     pub removed: &'a [Tombstone],
     /// Leaf command path and its stability level.
     pub stability: Vec<(&'a [&'a str], &'a str)>,
@@ -254,7 +256,8 @@ impl Sources<'static> {
             env: ocx_env::all().collect(),
             retired: ocx_env::RETIRED,
             env_flags: ocx::app::ENV_FLAGS,
-            renamed_flags: ocx::command::deprecated::FLAGS,
+            renamed_flags: deprecated::FLAGS,
+            ending_flags: deprecated::ENDING,
             removed: ocx::command::removed::REMOVED,
             stability: Leaf::ALL
                 .iter()
@@ -496,19 +499,27 @@ fn removed_spec(row: &Tombstone) -> RemovedSpec {
     }
 }
 
-/// The window `arg`'s spelling is in, from the flag rows of `sources.renamed_flags`.
+/// The window `arg`'s spelling is in, from the flag rows of `sources`.
 fn deprecation(arg: &Arg, path: &str, sources: &Sources) -> Option<Deprecation> {
     // A long name wins over a short one, as it does when the argument is typed.
     let (long, short) = (arg.get_long(), arg.get_short().filter(|_| arg.get_long().is_none()));
-    sources
+    let renamed = sources
         .renamed_flags
         .iter()
         .find(|row| row.path.path().join(" ") == path && row.old.is_spelled(long, short))
-        .map(|row| Deprecation {
-            since: deprecated::SINCE.to_string(),
-            replacement: format!("{path} {}", row.new),
-            removal: deprecated::REMOVAL.to_string(),
-        })
+        .map(|row| format!("{path} {}", row.new));
+    let ending = || {
+        sources
+            .ending_flags
+            .iter()
+            .find(|row| row.path.path().join(" ") == path && row.flag.is_spelled(long, short))
+            .map(|_| path.to_owned())
+    };
+    renamed.or_else(ending).map(|replacement| Deprecation {
+        since: deprecated::SINCE.to_string(),
+        replacement,
+        removal: deprecated::REMOVAL.to_string(),
+    })
 }
 
 fn value_spec(arg: &Arg, path: &str) -> ValueSpec {
@@ -1169,6 +1180,7 @@ mod tests {
             retired: &[],
             env_flags: &[],
             renamed_flags: &[],
+            ending_flags: &[],
             removed: &[],
             stability: Vec::new(),
             config_keys: &[],
@@ -1743,8 +1755,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("`ocx {}` has no argument {id}", path.join(" ")));
             arg.required_unless.clone()
         };
-        assert_eq!(waivers(&["patch", "publish"], "base"), vec!["global"]);
-        assert!(waivers(&["patch", "publish"], "global").is_empty());
+        assert_eq!(waivers(&["patch", "push"], "identifier"), vec!["legacy"]);
+        assert!(waivers(&["patch", "push"], "legacy").is_empty());
         assert_eq!(waivers(&["package", "test"], "command"), vec!["junit", "script"]);
         assert!(waivers(&["package", "test"], "script").is_empty());
     }
@@ -1786,6 +1798,25 @@ mod tests {
                     .iter()
                     .any(|arg| !arg.hidden && arg.deprecated.is_none()),
                 "`{at}` is replaced by a visible `{replacement}`"
+            );
+        }
+    }
+
+    /// A flag that ends with its older format is exported visible, with its window and the bare command.
+    #[test]
+    fn every_ending_flag_exports_its_window_and_stays_visible() {
+        let rows = ocx::command::deprecated::ENDING;
+        assert_eq!(rows.len(), 4, "a dropped row reds here");
+        let cli = export(ocx_command(), &Sources::ocx());
+        for row in rows {
+            let path = row.path.path();
+            let found = spelled(command_at(&cli.root, path), &row.flag.to_string());
+            assert_eq!(found.len(), 1, "`ocx {}` declares {}", path.join(" "), row.flag);
+            assert!(!found[0].hidden);
+            let window = found[0].deprecated.as_ref().expect("a window");
+            assert_eq!(
+                (window.replacement.as_str(), window.removal.as_str()),
+                (path.join(" ").as_str(), "1.0.0")
             );
         }
     }
@@ -2204,7 +2235,7 @@ mod tests {
         all_args(&cli.root, &mut args);
         let bad: &[(&str, &str, &[&str])] = &[("--registry", "patches.registry", &["patch pubish"])];
         assert_eq!(rows_naming_no_declaring_command(bad, &args).0.len(), 1);
-        let wrong_flag: &[(&str, &str, &[&str])] = &[("--nope", "patches.registry", &["patch publish"])];
+        let wrong_flag: &[(&str, &str, &[&str])] = &[("--nope", "patches.registry", &["patch push"])];
         assert_eq!(rows_naming_no_declaring_command(wrong_flag, &args).0.len(), 1);
     }
 
@@ -2230,7 +2261,7 @@ mod tests {
                 .find(|(spec, arg)| spec.path.join(" ") == path && arg.long.as_deref() == Some("registry"))
                 .map(|(_, arg)| arg.config_key.clone())
         };
-        assert_eq!(key_on("patch publish"), Some(Some("patches.registry".to_owned())));
+        assert_eq!(key_on("patch push"), Some(Some("patches.registry".to_owned())));
         assert_eq!(key_on("patch test"), Some(Some("patches.registry".to_owned())));
         assert_eq!(key_on("index sign"), Some(None));
     }

@@ -251,11 +251,11 @@ def _publish_companion(
         json.dumps({"version": 1, "rules": [{"match": "*", "packages": [companion.fq]}]})
     )
     publish = ocx.run(
-        "patch", "publish", "--descriptor", str(descriptor), base.fq,
+        "patch", "push", "--legacy", str(descriptor), "--base", base.fq,
         format=None, check=False,
     )
     assert publish.returncode == EXIT_SUCCESS, (
-        f"patch publish must succeed; rc={publish.returncode}\nstderr:\n{publish.stderr}"
+        f"descriptor push must succeed; rc={publish.returncode}\nstderr:\n{publish.stderr}"
     )
 
 

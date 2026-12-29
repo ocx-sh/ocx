@@ -62,20 +62,6 @@ pub enum PatchGroup {
         whatever a teammate might run offline. Pass one `--platform` to narrow it.")]
     Sync(super::patch_sync::PatchSyncArgs),
 
-    /// Publish a patch descriptor to the patch registry.
-    #[command(long_about = "\
-        Publish a patch descriptor to the patch registry.\n\n\
-        Reads a descriptor JSON file and validates it. Then it pushes the descriptor to the configured patch \
-        registry. The target is either the reserved global repository (`--global`) or the package-specific \
-        sub-path for a given base identifier.\n\n\
-        The descriptor only references companion packages by identifier. Publish the companion \
-        packages separately with `ocx package push`.\n\n\
-        Requires network access; fails in offline mode.\n\n\
-        `--registry HOST/PATH` overrides the configured `[patches]` tier for this command, which \
-        bootstraps a new patch registry without a config block. The descriptor is validated \
-        before any network work, so a malformed file fails with its path named.")]
-    Publish(super::patch_publish::PatchPublishArgs),
-
     /// Push a patch rule document to the patch registry.
     #[command(long_about = "\
         Push a patch rule document to the patch registry.\n\n\
@@ -86,22 +72,29 @@ pub enum PatchGroup {
         Scripts are read only from plain file names beside the document. With `--cascade`, \
         pushing `1.2.0` also advances `1.2`, `1` and `latest`. `--sign` signs the document \
         before any tag is written.\n\n\
-        Publish a version 1 descriptor with `ocx patch publish` instead.\n\n\
+        `--legacy` publishes the older descriptor JSON file, which hosts still on the \
+        previous patch system read. It goes to a fixed place in the configured patch registry. \
+        `--global` selects every base and `--base` one base, so it takes no `--identifier`, \
+        `--cascade` or `--sign`. `--registry HOST/PATH` names the patch registry when no `[patches]` \
+        tier is configured, or overrides it. The file is validated before any network work. A \
+        descriptor only references companion packages; publish those with `ocx package push`.\n\n\
         Details: <https://ocx.sh/docs/reference/command-line/patch/#patch-push>")]
     Push(super::patch_push::PatchPushArgs),
 
     /// Compose a patch rule document onto a base locally, without publishing.
     #[command(long_about = "\
         Compose a patch rule document onto a base locally, without publishing.\n\n\
-        Reads an authored rule document (`--rules`) or an older descriptor JSON file \
-        (`--descriptor`) and \
-        composes its matched companions onto the given base identifier in a scratch store. It then \
+        Reads an authored rule document and composes its matched companions onto the package \
+        `--base` names, in a scratch store. It then \
         runs a test script, runs a trailing command in the composed environment, or prints the \
         composed environment. Composes the surface a consumer of the base sees, or the base's own \
         with `--self`.\n\n\
-        Lets a maintainer verify a rule document or a descriptor before publishing it. With \
-        `--rules`, the JSON report also lists how each rule applied to the base and which bases \
-        carry no version annotation; `--fact NAME=VALUE` sets a fact for the evaluation.\n\n\
+        Lets a maintainer verify a rule document before `ocx patch push` publishes it. The JSON \
+        report also lists how each rule applied to the base and which bases carry no version \
+        annotation; `--fact NAME=VALUE` sets a fact for the evaluation.\n\n\
+        `--legacy` tests the older descriptor JSON file instead, which hosts still on the previous \
+        patch system read. `--registry HOST/PATH` then names the patch registry when no `[patches]` \
+        tier is configured, or overrides it.\n\n\
         Required companion packages must be resolvable (installed locally or pulled from the \
         registry); an unresolvable required companion fails the command. An optional companion \
         that cannot be resolved is warned about and skipped, matching production fail-open.\n\n\
@@ -133,7 +126,6 @@ impl PatchGroup {
         match self {
             PatchGroup::Freeze(args) => boxed(move || args.execute(context)).await,
             PatchGroup::Sync(args) => boxed(move || args.execute(context)).await,
-            PatchGroup::Publish(args) => boxed(move || args.execute(context)).await,
             PatchGroup::Push(args) => boxed(move || args.execute(context)).await,
             PatchGroup::Test(args) => boxed(move || args.execute(context)).await,
             PatchGroup::Why(args) => boxed(move || args.execute(context)).await,

@@ -30,7 +30,7 @@ pub struct PatchTestEntry {
 
 /// Report emitted by `ocx patch test` (env-inspection mode, no script/command).
 ///
-/// Shows which companions the descriptor matched for the base identifier and
+/// Shows which companions the file's rules matched for the base identifier and
 /// the composed environment that results from overlaying them.
 ///
 /// Plain format: a hint line naming the matched companions, followed by a table
@@ -39,13 +39,13 @@ pub struct PatchTestEntry {
 ///
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PatchTestReport {
-    /// The base identifier the descriptor was composed onto.
+    /// The base identifier the file was tried on.
     pub base: String,
-    /// Companion identifiers that matched the base under the descriptor's rules.
+    /// Companion identifiers that matched the base under the file's rules.
     pub companions: Vec<String>,
     /// Composed env entries: the base's interface surface (private under `--self`), then the companion overlay.
     pub items: Vec<PatchTestEntry>,
-    /// How each rule of `--rules` applied to the base; JSON only, omitted under `--descriptor`.
+    /// How each rule of the document applied to the base; JSON only, omitted under `--legacy`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<super::patch_why::RuleOut>,
     /// Base identities that carry no version annotation; JSON only.

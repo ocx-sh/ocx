@@ -114,7 +114,6 @@ pub fn visit_report_roots(visitor: &mut impl RootVisitor) {
     visitor.root::<data::package_prune::PackagePrune>();
     visitor.root::<data::package_receipt::PackageReceipt>();
     visitor.root::<data::patch_freeze::PatchFreezeReport>();
-    visitor.root::<data::patch_publish::PatchPublishReport>();
     visitor.root::<data::patch_sync::PatchSyncReport>();
     visitor.root::<data::patch_test::PatchTestReport>();
     visitor.root::<data::patch_why::PatchWhyReport>();
@@ -342,7 +341,7 @@ mod tests {
     #[test]
     fn every_registered_root_has_a_version_of_at_least_one() {
         let versions = report_versions();
-        assert_eq!(versions.len(), 62, "{versions:?}");
+        assert_eq!(versions.len(), 61, "{versions:?}");
         assert!(versions.values().all(|version| *version >= 1), "{versions:?}");
     }
 

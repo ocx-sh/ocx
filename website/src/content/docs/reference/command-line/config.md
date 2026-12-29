@@ -23,9 +23,9 @@ The payload can never redirect the tier that fetches it, hence no `[managed]` se
 
 With `--cascade`, pushing `user-1.4.2` also advances `user-1.4`, `user-1` and `user`, so fleets track a rolling tag while hosts can still pin any version.
 
-`--legacy-package` publishes the older package form, which hosts still on the previous configuration system read; it refuses `extends`, `requires`, `[facts]` and `patches.sources`. `--platform` is valid only with it.
+`--legacy` publishes the older config format, which hosts still on the previous configuration system read; it refuses `extends`, `requires`, `[facts]` and `patches.sources`. `--platform` is valid only with it.
 
-A pipeline that pushes to a tag the legacy form owns fails with exit 81 and names this flag.
+A pipeline that pushes to a tag the older format owns fails with exit 81 and names this flag.
 
 `--deny-notices` fails the push when it would print a notice about the chain, such as a base that names a successor. `--sign` signs the document; the modifiers need it.
 
@@ -42,7 +42,7 @@ ocx config push [OPTIONS] --identifier <IDENTIFIER> <FILE>
 | `--identity-token-file` | `PATH` | Read the OIDC identity token from this file (highest precedence) |
 | `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
-| `--legacy-package` |  | Publish the older package form instead of a `config.v2` document |
+| `--legacy` |  | (deprecated) Publish the older config format, not `config.v2` |
 | `--no-rekor-upload` |  | Skip the Rekor entry [config: sigstore.{name}.rekor_upload] |
 | `--no-tty` |  | Suppress the interactive browser OAuth fallback (CI / headless) |
 | `--platform`, `-p` | `PLATFORM` | Platform entry written into the package index. Defaults to `any` |
@@ -109,7 +109,7 @@ ocx config test [OPTIONS] <FILE>
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--legacy-package` |  | Check the file as the older package payload instead of a `config.v2` document |
+| `--legacy` |  | (deprecated) Check the older config format, not `config.v2` |
 
 ## `ocx config update` {#config-update}
 

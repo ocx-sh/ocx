@@ -453,7 +453,6 @@ pub use tasks::inspect::{
 pub use tasks::lazy_advisory::LazyAdvisory;
 pub use tasks::managed_config::{ManagedConfigRefreshOutcome, ManagedConfigUpdateResult};
 pub use tasks::patch_discovery::PatchDiscoveryMode;
-pub use tasks::patch_publish::PatchPublishReport;
 pub use tasks::patch_sync::PatchSyncReport;
 pub use tasks::purge::{PurgeUnrooted, RootSet};
 pub use tasks::selection::WireSelectionOutcome;

@@ -9,7 +9,7 @@
 # violation of its rule. Where the kept places of a rule are a finite released set, the rule is also
 # listed in `pinned-findings.json`: the wrapper runs the lints again without that pin and compares
 # what they find with the list (today JDOC-NAME-01, SEAM-03, JDOC-NAME-10 and JSCH-08). A rule narrowed
-# by scope (ARGS-CMD-12, one pin per command) needs no list. A pin for a systematic deviation
+# by scope (ARGS-CMD-12 and ARGS-EVO-13, one pin per command) needs no list. A pin for a systematic deviation
 # (JDOC-NAME-06) has none and its reason says what it stops seeing.
 #
 # Every `decision` is a file of the repository and an anchor that is a heading of that file. A pin
@@ -135,12 +135,33 @@ pointer = "package announce --tags"
 reason = "--tags is a repeatable flag here and a TAGS operand on the commands that select tags: two shapes of one released name."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
 
-[[exemption]]
-rule = "ARGS-CMD-03"
+[[pin]]
+rule = "ARGS-EVO-13"
 tool = "ocx"
-pointer = "patch test BASE-ID"
-reason = "BASE-ID is required here, while `patch publish` requires it unless `--global` is given, which the surface file reads as optional; released grammar."
-decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
+scope = "config push"
+reason = "`config push --legacy` ends with the older format it selects, so no new spelling could replace it in help; its help line starts with (deprecated). Another deprecated flag shown in the help of this command goes unseen."
+decision = "../../../../.claude/artifacts/adr_patch_config_v2.md#amendment-2026-12-29-legacy-writers-end-at-100"
+
+[[pin]]
+rule = "ARGS-EVO-13"
+tool = "ocx"
+scope = "config test"
+reason = "`config test --legacy` ends with the older format it selects, so no new spelling could replace it in help; its help line starts with (deprecated). Another deprecated flag shown in the help of this command goes unseen."
+decision = "../../../../.claude/artifacts/adr_patch_config_v2.md#amendment-2026-12-29-legacy-writers-end-at-100"
+
+[[pin]]
+rule = "ARGS-EVO-13"
+tool = "ocx"
+scope = "patch push"
+reason = "`patch push --legacy` ends with the older format it selects, so no new spelling could replace it in help; its help line starts with (deprecated). Another deprecated flag shown in the help of this command goes unseen."
+decision = "../../../../.claude/artifacts/adr_patch_config_v2.md#amendment-2026-12-29-legacy-writers-end-at-100"
+
+[[pin]]
+rule = "ARGS-EVO-13"
+tool = "ocx"
+scope = "patch test"
+reason = "`patch test --legacy` ends with the older format it selects, so no new spelling could replace it in help; its help line starts with (deprecated). Another deprecated flag shown in the help of this command goes unseen."
+decision = "../../../../.claude/artifacts/adr_patch_config_v2.md#amendment-2026-12-29-legacy-writers-end-at-100"
 
 [[exemption]]
 rule = "ARGS-CMD-03"
@@ -159,8 +180,8 @@ decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
 [[exemption]]
 rule = "FAM-VOC-12"
 tool = "ocx"
-pointer = "patch publish --registry"
-reason = "--registry takes HOST/PATH here and REGISTRY on index sign; released grammar."
+pointer = "patch push --registry"
+reason = "--registry takes HOST/PATH here, the form `patch test` takes, and REGISTRY on index sign."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
 
 [[exemption]]

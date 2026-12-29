@@ -21,6 +21,6 @@ unless = [
 # endregion cast
 TOML
 
-report=$(ocx --format json patch test --rules rules.toml --fact site=ber "$PKG_ASTRAL_SH_UV")
+report=$(ocx --format json patch test --base "$PKG_ASTRAL_SH_UV" --fact site=ber rules.toml)
 grep -q '"status": "not_matched"' <<<"$report"
 ocx patch push -i "$REGISTRY/d$$r$RANDOM/rules:1.0.0" rules.toml >/dev/null

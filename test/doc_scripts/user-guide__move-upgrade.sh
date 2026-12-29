@@ -50,7 +50,7 @@ default = "registry.corp"
 [[successor]]
 source = "registry.corp/ocx/config-v2/leaf-ber:1"
 TOML
-ocx config push --legacy-package -i registry.corp/ocx/config/ber:1.5.0 --cascade legacy-ber.toml >/dev/null
+ocx config push --legacy -i registry.corp/ocx/config/ber:1.5.0 --cascade legacy-ber.toml >/dev/null
 export OCX_MANAGED_CONFIG=registry.corp/ocx/config/ber:1
 ocx config update >/dev/null
 

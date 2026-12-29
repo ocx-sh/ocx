@@ -382,7 +382,7 @@ fn tags_a_config_key_row_for_some_commands_does_not_reach_the_others() {
             );
         }
     }
-    let on_patch = help_texts(flag_of(&args, "patch publish", "--registry")).join(" ");
+    let on_patch = help_texts(flag_of(&args, "patch push", "--registry")).join(" ");
     assert!(on_patch.contains("[config: patches.registry]"), "{on_patch}");
 }
 

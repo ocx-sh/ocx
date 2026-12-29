@@ -149,9 +149,9 @@ ocx_step "delegating to setup-patches.sh for the patch tier"
 # shows someone else's companion. A base-specific descriptor is addressed by
 # the base's own repository and cannot collide that way.
 ocx_step "publishing the integrations companion descriptor to custom-tool's path"
-ocx patch publish \
-    --descriptor "${PKG_ROOT}/patches/descriptors/integrations-companion.json" \
-    "${REGISTRY}/${NAMESPACE}/custom-tool:${TAG}"
+ocx patch push --legacy \
+    --base "${REGISTRY}/${NAMESPACE}/custom-tool:${TAG}" \
+    "${PKG_ROOT}/patches/descriptors/integrations-companion.json"
 
 # ── Step 4: install the roots + lock the toolchain projects ──────────────────
 

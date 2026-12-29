@@ -253,7 +253,7 @@ def test_matching_patch_rule_leaves_manifest_byte_identical(
         ),
         encoding="utf-8",
     )
-    ocx.plain("patch", "publish", "--descriptor", str(descriptor), base.fq)
+    ocx.plain("patch", "push", "--legacy", str(descriptor), "--base", base.fq)
 
     # Control: the rule is live, so `ocx env` of the same project carries the companion variable.
     env_keys = {
@@ -1103,7 +1103,7 @@ def _patch_v1(
         encoding="utf-8",
     )
     for base in bases:
-        ocx.plain("patch", "publish", "--descriptor", str(descriptor), base.fq)
+        ocx.plain("patch", "push", "--legacy", str(descriptor), "--base", base.fq)
 
 
 def _world(

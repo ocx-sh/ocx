@@ -86,7 +86,6 @@ leaves! {
     PackageVerify,
     PackageWhich,
     PatchFreeze,
-    PatchPublish,
     PatchPush,
     PatchSync,
     PatchTest,
@@ -170,7 +169,6 @@ impl Leaf {
             Self::PackageVerify => &["package", "verify"],
             Self::PackageWhich => &["package", "which"],
             Self::PatchFreeze => &["patch", "freeze"],
-            Self::PatchPublish => &["patch", "publish"],
             Self::PatchPush => &["patch", "push"],
             Self::PatchSync => &["patch", "sync"],
             Self::PatchTest => &["patch", "test"],
@@ -402,10 +400,6 @@ impl Leaf {
                 1,
                 const { &[OutputMode::report::<data::patch_freeze::PatchFreezeReport>()] },
             ),
-            Self::PatchPublish => (
-                1,
-                const { &[OutputMode::report::<data::patch_publish::PatchPublishReport>()] },
-            ),
             Self::PatchPush => (1, const { &[OutputMode::report::<data::push::PushReport>()] }),
             Self::PatchSync => (
                 1,
@@ -585,7 +579,6 @@ impl Command {
             Command::Patch(group) => match group {
                 PatchGroup::Freeze(_) => Leaf::PatchFreeze,
                 PatchGroup::Sync(_) => Leaf::PatchSync,
-                PatchGroup::Publish(_) => Leaf::PatchPublish,
                 PatchGroup::Push(_) => Leaf::PatchPush,
                 PatchGroup::Test(_) => Leaf::PatchTest,
                 PatchGroup::Why(_) => Leaf::PatchWhy,
@@ -707,7 +700,7 @@ mod tests {
                 "push",
                 "-i",
                 "corp/cfg:1.0",
-                "--legacy-package",
+                "--legacy",
                 "-p",
                 "linux/amd64",
                 "c.toml",
@@ -724,7 +717,7 @@ mod tests {
                 "--no-rekor-upload",
                 "c.toml",
             ],
-            &["ocx", "config", "test", "--legacy-package", "c.toml"],
+            &["ocx", "config", "test", "--legacy", "c.toml"],
             &["ocx", "patch", "push", "-i", "corp/p/java:1.0", "r.toml"],
             &[
                 "ocx",
@@ -736,25 +729,37 @@ mod tests {
                 "--sign",
                 "r.toml",
             ],
-            &["ocx", "patch", "test", "--descriptor", "d.json", "cmake:1.0"],
+            &["ocx", "patch", "push", "--legacy", "--global", "d.json"],
+            &["ocx", "patch", "push", "--legacy", "--base", "cmake", "d.json"],
+            &[
+                "ocx",
+                "patch",
+                "push",
+                "--legacy",
+                "--global",
+                "--registry",
+                "corp.example/patches",
+                "d.json",
+            ],
+            &["ocx", "patch", "test", "--legacy", "--base", "cmake:1.0", "d.json"],
             &[
                 "ocx",
                 "patch",
                 "test",
-                "--rules",
-                "r.toml",
+                "--base",
+                "cmake:1.0",
                 "--fact",
                 "a=b",
                 "--fact",
                 "c=d",
-                "cmake:1.0",
+                "r.toml",
             ],
         ];
         for words in valid {
             assert!(parses(words), "`{}` must parse", words.join(" "));
         }
         let invalid: &[&[&str]] = &[
-            // `-p` is valid only with `--legacy-package`: a document has no platform.
+            // `-p` is valid only with `--legacy`: a document has no platform.
             &[
                 "ocx",
                 "config",
@@ -788,15 +793,63 @@ mod tests {
             ],
             &["ocx", "config", "upgrade", "--check", "--revert"],
             &["ocx", "patch", "push", "r.toml"],
+            // A descriptor's address is `--global` or `--base`, never both and never an identifier.
+            &["ocx", "patch", "push", "--legacy", "d.json"],
+            // Only the required `--identifier` stops these: clap drops the `requires` of the first flag.
+            &["ocx", "patch", "push", "--global", "--cascade", "r.toml"],
+            &["ocx", "patch", "push", "--registry", "h/p", "--sign", "r.toml"],
+            &[
+                "ocx",
+                "patch",
+                "push",
+                "--legacy",
+                "--registry",
+                "corp.example/p",
+                "d.json",
+            ],
+            &[
+                "ocx", "patch", "push", "--legacy", "--global", "--base", "cmake", "d.json",
+            ],
+            &[
+                "ocx",
+                "patch",
+                "push",
+                "--legacy",
+                "--global",
+                "-i",
+                "corp/p:1.0",
+                "d.json",
+            ],
+            &["ocx", "patch", "push", "--legacy", "-i", "corp/p:1.0", "d.json"],
+            // A descriptor has no version tags and no signature.
+            &["ocx", "patch", "push", "--legacy", "--global", "--cascade", "d.json"],
+            &["ocx", "patch", "push", "--legacy", "--global", "--sign", "d.json"],
+            &[
+                "ocx", "patch", "push", "--legacy", "--global", "--key", "k.pem", "d.json",
+            ],
+            // The descriptor's own flags do nothing for a rule set.
+            &["ocx", "patch", "push", "--global", "r.toml"],
+            &["ocx", "patch", "push", "-i", "corp/p:1.0", "--global", "r.toml"],
+            &["ocx", "patch", "push", "-i", "corp/p:1.0", "--base", "cmake", "r.toml"],
+            &[
+                "ocx",
+                "patch",
+                "push",
+                "-i",
+                "corp/p:1.0",
+                "--registry",
+                "corp.example/p",
+                "r.toml",
+            ],
             &[
                 "ocx",
                 "patch",
                 "test",
-                "--rules",
-                "r.toml",
+                "--base",
+                "cmake:1.0",
                 "--fact",
                 "novalue",
-                "cmake:1.0",
+                "r.toml",
             ],
         ];
         for words in invalid {

@@ -318,17 +318,17 @@ mod tests {
             };
             counts[slot] += 1;
         }
-        assert_eq!(counts, [37, 10, 7, 24]);
+        assert_eq!(counts, [36, 10, 7, 24]);
     }
 
     #[test]
-    fn the_spliced_text_holds_116_methods() {
+    fn the_spliced_text_holds_115_methods() {
         let java = spliced();
-        assert_eq!(java.matches("    @Generated\n    public ").count(), 116);
+        assert_eq!(java.matches("    @Generated\n    public ").count(), 115);
         let ir = ir();
         let streams = ir.commands.iter().filter(|c| shape::is_passthrough(c)).count();
         let overloads = names::no_required_args(&ir).len();
-        assert_eq!((ir.commands.len(), overloads, streams), (78, 31, 7));
+        assert_eq!((ir.commands.len(), overloads, streams), (77, 31, 7));
     }
 
     #[test]

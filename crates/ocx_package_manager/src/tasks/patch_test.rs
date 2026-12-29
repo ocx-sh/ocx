@@ -280,7 +280,7 @@ impl PackageManager {
     }
 }
 
-/// Outcome of [`PackageManager::compose_rules_test`] (`ocx patch test --rules`).
+/// Outcome of [`PackageManager::compose_rules_test`] (`ocx patch test`).
 #[derive(Debug, Clone)]
 pub struct RulesTestComposition {
     /// Every rule's outcome for the base, in document order.
@@ -299,11 +299,11 @@ pub struct RulesTestComposition {
 
 impl PackageManager {
     /// Composes a local rule document onto `base` under the folded facts overlaid with `fact_overlay`
-    /// (`ocx patch test --rules FILE --fact k=v`, § 7.14). Nothing is written to a registry or to the CAS: the
+    /// (`ocx patch test --fact k=v FILE`, § 7.14). Nothing is written to a registry or to the CAS: the
     /// rule set rides the manager in memory.
     ///
     /// `published` is the rule document in published form (`rule_set::publish` output). The caller materialised
-    /// any companion the rules name into this scratch store, as for `--descriptor`.
+    /// any companion the rules name into this scratch store, as for a descriptor.
     ///
     /// # Errors
     ///
@@ -323,7 +323,7 @@ impl PackageManager {
         let rule_set =
             read_published(published, SUPPORTED_API).map_err(|error| PackageErrorKind::Internal(error.into()))?;
         let loaded = LoadedRuleSet {
-            source: "--rules".to_owned(),
+            source: "<FILE>".to_owned(),
             digest: ocx_oci::Algorithm::Sha256.hash(published),
             rule_set: Arc::new(rule_set),
         };
@@ -332,7 +332,7 @@ impl PackageManager {
             None => super::patch_discovery::PatchV2::new(
                 ocx_config::patch::PatchWorldDecision {
                     world: ocx_config::patch::PatchWorld::V2,
-                    decided_by: "--rules".to_owned(),
+                    decided_by: "<FILE>".to_owned(),
                     ignored: Vec::new(),
                 },
                 Vec::new(),
@@ -990,7 +990,7 @@ mod tests {
     }
 }
 
-/// `ocx patch test --rules FILE --fact k=v` (`adr_patch_config_v2.md` § 7.14).
+/// `ocx patch test --fact k=v FILE` (`adr_patch_config_v2.md` § 7.14).
 #[cfg(test)]
 mod rules_test_tests {
     use tempfile::TempDir;

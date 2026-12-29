@@ -94,11 +94,11 @@ The placeholder config of a manifest that needs none.
 
 | Media type | Field |
 |---|---|
-| `application/vnd.oci.empty.v1+json` | `config.mediaType` of descriptions, signatures, attestations and SBOMs |
+| `application/vnd.oci.empty.v1+json` | `config.mediaType` of descriptions, signatures, attestations, SBOMs and version 1 patch descriptors |
 
 ## Older types {#media-types-older}
 
-The version 1 patch descriptor, the patch format before 0.7.0. A registry needs these types only if you still use `ocx patch publish`.
+The version 1 patch descriptor, the patch format before 0.7.0. A registry needs these types only if you still use `ocx patch push --legacy`.
 
 | Media type | Field |
 |---|---|

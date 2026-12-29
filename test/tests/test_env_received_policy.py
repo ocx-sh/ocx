@@ -411,13 +411,13 @@ def test_received_toolchain_dir_faces_the_environment_tier_refusals(
 def test_received_patches_select_the_patch_registry_in_the_child(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """A parent's ``OCX_PATCHES`` travels in the state: ``patch publish`` finds a registry without ``--registry``."""
+    """A parent's ``OCX_PATCHES`` travels in the state: ``patch push`` finds a registry without ``--registry``."""
     needle = "no patch registry configured"
     args = (
         "patch",
-        "publish",
+        "push",
+        "--legacy",
         "--global",
-        "--descriptor",
         str(tmp_path / "missing.json"),
     )
 

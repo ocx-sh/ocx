@@ -167,13 +167,13 @@ def push_config_v2(
     check: bool = True,
     **run_kwargs: Any,
 ):
-    """`ocx config push -i REF [--cascade] [--legacy-package] [sign...] FILE`; returns the completed process."""
+    """`ocx config push -i REF [--cascade] [--legacy] [sign...] FILE`; returns the completed process."""
     file = write_document(directory, "config.toml", toml)
     args = ["config", "push", "-i", ref]
     if cascade:
         args.append("--cascade")
     if legacy:
-        args.append("--legacy-package")
+        args.append("--legacy")
     args += sign or []
     return ocx.run(*args, str(file), check=check, **run_kwargs)
 

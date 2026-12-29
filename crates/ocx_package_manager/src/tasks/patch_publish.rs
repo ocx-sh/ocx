@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! `ocx patch publish`: push a `__ocx.patch` descriptor to the patch registry
+//! `ocx patch push`: push a rule set or a version 1 descriptor to the patch registry
 //! (`adr_infrastructure_patches.md § Patch maintainer workflow`).
 
 use crate::patch::PatchDescriptor;
 use ocx_oci::{
-    self, Algorithm, ManifestBuilder, PackageRef, client::error::ClientError, media_type::MEDIA_TYPE_OCI_EMPTY_CONFIG,
-    media_type::MEDIA_TYPE_OCI_IMAGE_MANIFEST, tag::InternalTag,
+    self, Algorithm, ManifestBuilder, PackageRef, PinnedIdentity, client::error::ClientError,
+    media_type::MEDIA_TYPE_OCI_EMPTY_CONFIG, media_type::MEDIA_TYPE_OCI_IMAGE_MANIFEST, tag::InternalTag,
 };
 
 use super::super::{PackageManager, error::PackageErrorKind};
@@ -83,21 +83,11 @@ async fn push_patch_descriptor(
     Ok(manifest_digest)
 }
 
-// ── Public report type ────────────────────────────────────────────────────────
-
-/// Summary of a completed [`PackageManager::publish_patch_descriptor`] run.
-#[derive(Debug, Clone)]
-pub struct PatchPublishReport {
-    /// `registry/repository:__ocx.patch`.
-    pub patch_reference: String,
-    pub manifest_digest: ocx_oci::Digest,
-    pub rule_count: usize,
-}
-
 // ── PackageManager::publish_patch_descriptor ──────────────────────────────────
 
 impl PackageManager {
-    /// Publishes a validated patch descriptor to `patch_repo_id`, which must not carry the `__ocx.patch` tag.
+    /// Publishes a validated patch descriptor to `patch_repo_id`, which must not carry the `__ocx.patch` tag, and
+    /// returns the tagged reference it is stored under with its manifest digest.
     ///
     /// # Errors
     ///
@@ -107,10 +97,8 @@ impl PackageManager {
         &self,
         patch_repo_id: &PackageRef,
         descriptor_bytes: &[u8],
-    ) -> Result<PatchPublishReport, PackageErrorKind> {
-        let descriptor =
-            PatchDescriptor::from_json_bytes(descriptor_bytes).map_err(PackageErrorKind::PatchDiscovery)?;
-        let rule_count = descriptor.rules.len();
+    ) -> Result<PinnedIdentity, PackageErrorKind> {
+        PatchDescriptor::from_json_bytes(descriptor_bytes).map_err(PackageErrorKind::PatchDiscovery)?;
 
         let client = self.require_client().map_err(PackageErrorKind::Internal)?;
 
@@ -118,15 +106,10 @@ impl PackageManager {
             .await
             .map_err(PackageErrorKind::Internal)?;
 
-        let patch_reference = patch_repo_id
-            .clone_with_tag(ocx_oci::tag::InternalTag::PATCH_TAG)
-            .to_string();
-
-        Ok(PatchPublishReport {
-            patch_reference,
+        Ok(PinnedIdentity::new(
+            patch_repo_id.clone_with_tag(InternalTag::PATCH_TAG),
             manifest_digest,
-            rule_count,
-        })
+        ))
     }
 }
 

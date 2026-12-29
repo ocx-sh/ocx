@@ -43,7 +43,6 @@
 ["FAM-GATE-08", "ocx", "surface.json", "package verify"],
 ["FAM-GATE-08", "ocx", "surface.json", "package which"],
 ["FAM-GATE-08", "ocx", "surface.json", "patch freeze"],
-["FAM-GATE-08", "ocx", "surface.json", "patch publish"],
 ["FAM-GATE-08", "ocx", "surface.json", "patch push"],
 ["FAM-GATE-08", "ocx", "surface.json", "patch sync"],
 ["FAM-GATE-08", "ocx", "surface.json", "patch test"],

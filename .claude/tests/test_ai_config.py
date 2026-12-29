@@ -2259,7 +2259,7 @@ class TestSubsystemCliCommandsTableCoverage:
         "package_test": "package test",
         # Patch-group subcommands (file stem -> "patch <verb>").
         "patch_freeze": "patch freeze",
-        "patch_publish": "patch publish",
+        "patch_push": "patch push",
         "patch_sync": "patch sync",
         "patch_test": "patch test",
         "patch_why": "patch why",

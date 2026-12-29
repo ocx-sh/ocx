@@ -28,7 +28,7 @@ You need these before step 1:
 <Steps>
 
 1. Publish packages with a new `ocx`. Each platform manifest then carries a version annotation, which rules use to match a version. A re-push gives the version tag a new platform manifest digest. Re-sign it, or pass `--no-default-annotations` for versions that are already signed or pinned.
-2. Translate each v1 patch descriptor into a rule document. A `when` list replaces the glob, and version matchers replace tag globs. Test it with `ocx patch test --rules FILE BASE-ID`, whose JSON report lists bases that carry no annotation. Push it with `ocx patch push` to a rule-set repository. [Patch packages][patch-packages] describes the rule format.
+2. Translate each v1 patch descriptor into a rule document. A `when` list replaces the glob, and version matchers replace tag globs. Test it with `ocx patch test --base BASE-ID FILE`, whose JSON report lists bases that carry no annotation. Push it with `ocx patch push` to a rule-set repository. [Patch packages][patch-packages] describes the rule format.
 3. Write the `config.v2` documents: an organization base, unit layers and one leaf per environment. Name the rule sets in `patches.sources`, and set `requires` where a leaf needs a minimum OCX version. Push the bases first, then the units, then the leaves, and raise `requires` on a leaf only after its bases carry it. `ocx config test` on a unit or leaf exits 79 until its bases are in the registry, so go in turn: base, units, leaves. [Manage configuration for a fleet][manage-publish] shows the documents.
 4. Optional: sign the documents with `--sign`, and add a `[[trust.policy]]` for them. Set `signatures = "required"` only on a registry that holds nothing but documents, because it also applies to every package there and each install exits 81 without declared publishers. Set it only after the documents are signed and hosts have refreshed. [Pin signer identity][pin-signer] has the details.
 
@@ -46,7 +46,7 @@ That guard protects only new publishers. A 0.6.x publisher, or a `package push -
 
 ## Offer the move from the legacy config line \{#move-successor\}
 
-Push one more version of each legacy config line with `[[successor]]` naming that environment's leaf. Everything else in the payload stays as it was. Use `--legacy-package` to write the flat format, and `--cascade` so the rolling tag that hosts follow, such as `:1`, moves to the new version. Without it, hosts never see the `[[successor]]` entry:
+Push one more version of each legacy config line with `[[successor]]` naming that environment's leaf. Everything else in the payload stays as it was. Use `--legacy` to write the flat format, and `--cascade` so the rolling tag that hosts follow, such as `:1`, moves to the new version. Without it, hosts never see the `[[successor]]` entry. The flag is deprecated and is removed in 1.0.0:
 
 \<\<\< @/_scripts/user-guide/move-legacy-successor.sh\{toml title="legacy-ber.toml"\}
 
@@ -58,7 +58,7 @@ Push one more version of each legacy config line with `[[successor]]` naming tha
 
 A 0.6.x host reads the file, ignores `[[successor]]` and applies the rest. No release from 0.6.0 to 0.6.8 prints a line for it.
 
-A push without `--legacy-package` to a legacy config line exits 81, and the error names the flag.
+A push without `--legacy` to a legacy config line exits 81, and the error names the flag.
 
 ### Require the config.v2 line to be signed \{#move-successor-policy\}
 

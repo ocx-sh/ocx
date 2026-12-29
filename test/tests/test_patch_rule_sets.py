@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The OCX Authors
-"""Acceptance tests for `patch.v2` rule sets: push, sync, matching, modes, `patch why`, `patch test --rules`.
+"""Acceptance tests for `patch.v2` rule sets: push, sync, matching, modes, `patch why`, `patch test`.
 
 Design record: ``.claude/artifacts/adr_patch_config_v2.md`` (7.3 to 7.5, 7.12.3,
 7.13, 7.14, 9.7, 15.5), rule-set side.
@@ -1198,7 +1198,7 @@ def test_patch_world_v1_unchanged_without_sources(
     (ocx.ocx_home / "config.toml").write_text(
         f'[patches]\nregistry = "{registry}/{rig.prefix}_v1"\nrequired = true\n'
     )
-    ocx.plain("patch", "publish", "--descriptor", str(descriptor), base.fq)
+    ocx.plain("patch", "push", "--legacy", str(descriptor), "--base", base.fq)
     ocx.plain("package", "install", base.short)
 
     assert "CMP_LEGACY" in rig.env(base)
@@ -1316,7 +1316,7 @@ def test_recovery_commands_run_while_rule_set_is_broken(rig: Rig) -> None:
 
 
 # ---------------------------------------------------------------------------
-# patch test --rules (ADR 7.14)
+# patch test (ADR 7.14)
 # ---------------------------------------------------------------------------
 
 
@@ -1340,7 +1340,7 @@ def test_patch_test_rules_reports_outcomes_without_registry_write(
     file = authored_rules(tmp_path, companion)
 
     report = rig.ocx.json(
-        "patch", "test", "--rules", str(file), "--fact", "site=lab", base.fq
+        "patch", "test", "--base", base.fq, "--fact", "site=lab", str(file)
     )
 
     outcomes = {r["name"]: r["status"] for r in report["rules"]}
@@ -1356,7 +1356,7 @@ def test_patch_test_rules_fact_flag_changes_outcome(rig: Rig, tmp_path: Path) ->
     file = authored_rules(tmp_path, companion)
 
     report = rig.ocx.json(
-        "patch", "test", "--rules", str(file), "--fact", "site=muc", base.fq
+        "patch", "test", "--base", base.fq, "--fact", "site=muc", str(file)
     )
 
     lab = next(r for r in report["rules"] if r["name"] == "lab")
@@ -1371,7 +1371,7 @@ def test_patch_test_rules_overrides_a_configured_fact(rig: Rig, tmp_path: Path) 
     rig.use(facts={"site": "muc"})
 
     report = rig.ocx.json(
-        "patch", "test", "--rules", str(file), "--fact", "site=lab", base.fq
+        "patch", "test", "--base", base.fq, "--fact", "site=lab", str(file)
     )
 
     assert (
@@ -1384,38 +1384,35 @@ def test_patch_test_rules_lists_unannotated_bases(rig: Rig, tmp_path: Path) -> N
     base = rig.base("17.0.9", extra_push_args=NO_ANNOTATIONS, install=False)
     file = authored_rules(tmp_path, companion)
 
-    report = rig.ocx.json("patch", "test", "--rules", str(file), base.fq)
+    report = rig.ocx.json("patch", "test", "--base", base.fq, str(file))
 
     assert base.repo in json.dumps(report["unannotated_bases"])
 
 
-def test_patch_test_rules_with_descriptor_refused(rig: Rig, tmp_path: Path) -> None:
+def test_patch_test_registry_without_legacy_refused(rig: Rig, tmp_path: Path) -> None:
+    """A rule document names no patch registry, so `--registry` must not silently do nothing."""
     companion = rig.companion("a")
     base = rig.base(install=False)
     file = authored_rules(tmp_path, companion)
-    descriptor = tmp_path / "descriptor.json"
-    descriptor.write_text(json.dumps({"version": 1, "rules": []}))
 
-    result = rig.ocx.run(
-        "patch",
-        "test",
-        "--rules",
-        str(file),
-        "--descriptor",
-        str(descriptor),
-        base.fq,
-        check=False,
-    )
+    words = ("patch", "test", "--base", base.fq, "--registry", "h.example/p")
+    result = rig.ocx.run(*words, str(file), check=False)
+    with_fact = rig.ocx.run(*words, "--fact", "site=lab", str(file), check=False)
 
-    assert result.returncode == 64
+    assert (result.returncode, with_fact.returncode) == (64, 64)
+    assert "--legacy" in result.stderr
 
 
-def test_patch_test_requires_rules_or_descriptor(rig: Rig) -> None:
+def test_patch_test_requires_a_base_and_a_file(rig: Rig, tmp_path: Path) -> None:
     base = rig.base(install=False)
+    file = authored_rules(tmp_path, rig.companion("a"))
 
-    result = rig.ocx.run("patch", "test", base.fq, check=False)
+    without_file = rig.ocx.run("patch", "test", "--base", base.fq, check=False)
+    without_base = rig.ocx.run("patch", "test", str(file), check=False)
 
-    assert result.returncode == 64
+    assert (without_file.returncode, without_base.returncode) == (64, 64)
+    assert "<FILE>" in without_file.stderr
+    assert "--base <BASE-ID>" in without_base.stderr
 
 
 def test_patch_test_fact_with_descriptor_refused(rig: Rig, tmp_path: Path) -> None:
@@ -1426,11 +1423,11 @@ def test_patch_test_fact_with_descriptor_refused(rig: Rig, tmp_path: Path) -> No
     result = rig.ocx.run(
         "patch",
         "test",
-        "--descriptor",
-        str(descriptor),
+        "--legacy", "--base",
+        base.fq,
         "--fact",
         "a=b",
-        base.fq,
+        str(descriptor),
         check=False,
     )
 
@@ -1511,7 +1508,7 @@ def test_patch_test_fact_refuses_an_invalid_name(rig: Rig, tmp_path: Path) -> No
 
     for bad in ("BAD NAME=1", "x\x1b[31m=1"):
         result = rig.ocx.run(
-            "patch", "test", "--rules", str(file), "--fact", bad, base.fq, check=False
+            "patch", "test", "--base", base.fq, "--fact", bad, str(file), check=False
         )
         assert result.returncode == 64, (bad, result.stderr)
         assert "\x1b" not in result.stderr

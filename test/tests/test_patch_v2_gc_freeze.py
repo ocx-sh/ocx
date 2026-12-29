@@ -723,7 +723,7 @@ def test_freeze_v1_world_writes_version_2(rig: Rig, ocx: OcxRunner) -> None:
             {"version": 1, "rules": [{"match": "*", "packages": [companion.fq]}]}
         )
     )
-    ocx.plain("patch", "publish", "--descriptor", str(descriptor), base.fq)
+    ocx.plain("patch", "push", "--legacy", str(descriptor), "--base", base.fq)
     ocx.plain("package", "install", base.short)
 
     report, snapshot = freeze(ocx)
@@ -1227,7 +1227,7 @@ def test_v1_descriptor_world_crosses_an_air_gap(
             {"version": 1, "rules": [{"match": "*", "packages": [companion.fq]}]}
         )
     )
-    ocx.plain("patch", "publish", "--descriptor", str(descriptor), base.fq)
+    ocx.plain("patch", "push", "--legacy", str(descriptor), "--base", base.fq)
     project = tmp_path / "project"
     project.mkdir()
     (project / "ocx.toml").write_text(

@@ -38,6 +38,11 @@ pub static REMOVED: &[Tombstone] = &[
     command("run", &[], "'exec'"),
     command("describe", &["package"], "'package description push'"),
     command("info", &["package"], "'package description pull'"),
+    command(
+        "publish",
+        &["patch"],
+        "'patch push --legacy <--global|--base <BASE-ID>> <FILE>'",
+    ),
     flag(Leaf::ConfigPush, Spelling::Short('c'), "--cascade"),
     flag(Leaf::PackageCopy, Spelling::Short('c'), "--cascade"),
     flag(Leaf::PackagePush, Spelling::Short('c'), "--cascade"),
@@ -50,6 +55,11 @@ pub static REMOVED: &[Tombstone] = &[
         Leaf::PackageAnnounce,
         Spelling::Long("package"),
         "the <PACKAGE> positional",
+    ),
+    flag(
+        Leaf::PatchTest,
+        Spelling::Long("descriptor"),
+        "'patch test --legacy --base <BASE-ID> <FILE>'",
     ),
 ];
 
@@ -215,8 +225,8 @@ mod tests {
     }
 
     #[test]
-    fn find_matches_the_twelve_removed_spellings() {
-        let cases: [(&[&str], &str, &str); 12] = [
+    fn find_matches_every_removed_spelling() {
+        let cases: [(&[&str], &str, &str); 14] = [
             (&["ocx", "run", "--", "true"], "'run'", "use 'exec'"),
             (
                 &["ocx", "package", "describe", "acme/widget"],
@@ -227,6 +237,11 @@ mod tests {
                 &["ocx", "package", "info", "acme/widget"],
                 "'package info'",
                 "use 'package description pull'",
+            ),
+            (
+                &["ocx", "patch", "publish", "--descriptor", "d.json", "--global"],
+                "'patch publish'",
+                "use 'patch push --legacy <--global|--base <BASE-ID>> <FILE>'",
             ),
             (&["ocx", "config", "push", "-c", "r.example/a:1"], "-c", "use --cascade"),
             (&["ocx", "package", "copy", "-c", "a", "b"], "-c", "use --cascade"),
@@ -256,6 +271,11 @@ mod tests {
                 &["ocx", "package", "announce", "--package", "acme/widget"],
                 "--package",
                 "use the <PACKAGE> positional",
+            ),
+            (
+                &["ocx", "patch", "test", "--descriptor", "d.json", "cmake:1.0"],
+                "--descriptor",
+                "use 'patch test --legacy --base <BASE-ID> <FILE>'",
             ),
         ];
         for (words, old, help) in cases {

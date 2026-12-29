@@ -602,7 +602,7 @@ mod tests {
             .filter(|def| !matches!(def.shape, Shape::Alias(_)))
             .count();
         assert_eq!(names.types.len(), files);
-        assert_eq!(names.methods.len(), 78);
+        assert_eq!(names.methods.len(), 77);
         assert_eq!(names.type_of("ExitCode"), Some("ExitCode"));
         assert_eq!(names.type_of("Env"), None, "an alias has no class");
     }

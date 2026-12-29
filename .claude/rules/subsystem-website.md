@@ -26,7 +26,7 @@ Starlight + shared `@ocx-sh/theme` (one theme across ocx.sh sites); interactive 
 | `src/content/docs/reference/{command-line/**,environment.md,configuration.md,project-file.md,exit-codes.md}` | **Generated and committed**, never hand-edited — `task website:reference:generate` rewrites them from `ocx_schema`; `task website:reference:check` fails on drift |
 | `src/_scripts/` | **Generated** — doc-script snippets the pages include |
 | `src/public/{casts,data,schemas}` | **Generated, gitignored** — asciinema recordings, SBOM data, the published JSON schemas |
-| `src/public/schemas/{metadata,config,project,project-lock,patch,reports,execution-record,errors}/v*.json` | The eight schemas from the `ocx_schema` crate (`patch` = `ocx patch publish --descriptor` format; `reports` and `errors` = the `--format json` output contract) |
+| `src/public/schemas/{metadata,config,project,project-lock,patch,reports,execution-record,errors}/v*.json` | The eight schemas from the `ocx_schema` crate (`patch` = `ocx patch push --legacy` format; `reports` and `errors` = the `--format json` output contract) |
 | `taskfile.yml` | Website tasks (install, serve, build, test, check, lint:links, check:budget, reference) |
 | `BUILD.bazel`, `site.bzl` | Coarse Bazel rule `//website:site` (`task website:bazel:build`; runs `schema:generate` first, and the action fails without the generated schemas tree) |
 

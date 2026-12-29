@@ -1198,18 +1198,20 @@
             "output_mode": "report",
             "args": [
               {
-                "id": "legacy_package",
-                "long": "--legacy-package",
+                "id": "legacy",
+                "long": "--legacy",
                 "value_type": "bool",
                 "arity": {
                   "min": 0,
                   "max": 0
                 },
-                "help": "Check the file as the older package payload instead of a `config.v2` document",
+                "deprecated": true,
+                "help": "(deprecated) Check the older config format, not `config.v2`",
                 "provenance": {
                   "long": "native",
                   "value_type": "native",
                   "arity": "native",
+                  "deprecated": "native",
                   "help": "native"
                 }
               },
@@ -1287,18 +1289,33 @@
                 }
               },
               {
-                "id": "legacy_package",
-                "long": "--legacy-package",
+                "id": "legacy",
+                "long": "--legacy",
                 "value_type": "bool",
                 "arity": {
                   "min": 0,
                   "max": 0
                 },
-                "help": "Publish the older package form instead of a `config.v2` document",
+                "deprecated": true,
+                "conflicts": [
+                  "fulcio_url",
+                  "identity_token_file",
+                  "identity_token_stdin",
+                  "key",
+                  "no_rekor_upload",
+                  "no_tty",
+                  "rekor_upload",
+                  "rekor_url",
+                  "sign",
+                  "signature_format"
+                ],
+                "help": "(deprecated) Publish the older config format, not `config.v2`",
                 "provenance": {
                   "long": "native",
                   "value_type": "native",
                   "arity": "native",
+                  "deprecated": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -1326,11 +1343,15 @@
                   "min": 0,
                   "max": 0
                 },
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Sign the pushed document before any tag is written",
                 "provenance": {
                   "long": "native",
                   "value_type": "native",
                   "arity": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -1347,7 +1368,8 @@
                   "sign"
                 ],
                 "conflicts": [
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "help": "Fulcio CA endpoint (the keyless certificate issuer)",
                 "provenance": {
@@ -1373,6 +1395,9 @@
                 "requirements": [
                   "sign"
                 ],
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
                 "provenance": {
                   "long": "native",
@@ -1381,6 +1406,7 @@
                   "arity": "native",
                   "config_key": "native",
                   "requirements": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -1398,7 +1424,8 @@
                 ],
                 "conflicts": [
                   "identity_token_stdin",
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "help": "Read the OIDC identity token from this file (highest precedence)",
                 "provenance": {
@@ -1424,7 +1451,8 @@
                 ],
                 "conflicts": [
                   "identity_token_file",
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "help": "Read the OIDC identity token from stdin (second precedence)",
                 "provenance": {
@@ -1448,7 +1476,8 @@
                   "sign"
                 ],
                 "conflicts": [
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "help": "Suppress the interactive browser OAuth fallback (CI / headless)",
                 "provenance": {
@@ -1477,6 +1506,9 @@
                 "requirements": [
                   "sign"
                 ],
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64)",
                 "provenance": {
                   "long": "native",
@@ -1485,6 +1517,7 @@
                   "arity": "native",
                   "choices": "native",
                   "requirements": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -1504,6 +1537,7 @@
                   "fulcio_url",
                   "identity_token_file",
                   "identity_token_stdin",
+                  "legacy",
                   "no_tty"
                 ],
                 "help": "Sign or verify with a key pair instead of keyless Sigstore",
@@ -1532,6 +1566,9 @@
                 "requirements": [
                   "sign"
                 ],
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]",
                 "provenance": {
                   "long": "native",
@@ -1540,6 +1577,7 @@
                   "config_key": "native",
                   "overrides": "native",
                   "requirements": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -1558,6 +1596,9 @@
                 "requirements": [
                   "sign"
                 ],
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Skip the Rekor entry [config: sigstore.{name}.rekor_upload]",
                 "provenance": {
                   "long": "native",
@@ -1566,6 +1607,7 @@
                   "config_key": "native",
                   "overrides": "native",
                   "requirements": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -1580,7 +1622,8 @@
                   "max": 1
                 },
                 "requirements": [
-                  "legacy_package"
+                  "legacy",
+                  "sign"
                 ],
                 "help": "Platform entry written into the package index. Defaults to `any`",
                 "provenance": {
@@ -9412,103 +9455,6 @@
           {
             "path": [
               "patch",
-              "publish"
-            ],
-            "summary": "Publish a patch descriptor to the patch registry",
-            "output_mode": "report",
-            "args": [
-              {
-                "id": "descriptor",
-                "long": "--descriptor",
-                "value_name": "FILE",
-                "value_type": "path",
-                "arity": {
-                  "min": 1,
-                  "max": 1
-                },
-                "required": true,
-                "help": "Path to the patch descriptor JSON file to publish",
-                "provenance": {
-                  "long": "native",
-                  "value_name": "native",
-                  "value_type": "native",
-                  "arity": "native",
-                  "required": "native",
-                  "help": "native"
-                }
-              },
-              {
-                "id": "global",
-                "long": "--global",
-                "value_type": "bool",
-                "arity": {
-                  "min": 0,
-                  "max": 0
-                },
-                "conflicts": [
-                  "base"
-                ],
-                "help": "Publish the descriptor as the global descriptor so it applies to every base. Stored at the reserved `global` repository in the patch registry. Mutually exclusive with a base identifier",
-                "provenance": {
-                  "long": "native",
-                  "value_type": "native",
-                  "arity": "native",
-                  "conflicts": "native",
-                  "help": "native"
-                }
-              },
-              {
-                "id": "base",
-                "value_name": "BASE-ID",
-                "value_type": "identifier",
-                "arity": {
-                  "min": 1,
-                  "max": 1
-                },
-                "conflicts": [
-                  "global"
-                ],
-                "position": 0,
-                "help": "Base identifier whose package-specific patch path receives the descriptor. Omit with `--global` for the global descriptor",
-                "provenance": {
-                  "value_name": "native",
-                  "value_type": "native",
-                  "arity": "native",
-                  "conflicts": "native",
-                  "position": "native",
-                  "help": "native"
-                }
-              },
-              {
-                "id": "registry",
-                "long": "--registry",
-                "value_name": "HOST/PATH",
-                "value_type": "string",
-                "arity": {
-                  "min": 1,
-                  "max": 1
-                },
-                "config_key": "patches.registry",
-                "help": "Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry]",
-                "provenance": {
-                  "long": "native",
-                  "value_name": "native",
-                  "value_type": "native",
-                  "arity": "native",
-                  "config_key": "native",
-                  "help": "native"
-                }
-              }
-            ],
-            "commands": [],
-            "provenance": {
-              "summary": "native",
-              "output_mode": "native"
-            }
-          },
-          {
-            "path": [
-              "patch",
               "push"
             ],
             "summary": "Push a patch rule document to the patch registry",
@@ -9524,7 +9470,12 @@
                   "min": 1,
                   "max": 1
                 },
-                "required": true,
+                "conflicts": [
+                  "base",
+                  "global",
+                  "legacy",
+                  "registry"
+                ],
                 "help": "Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`)",
                 "provenance": {
                   "long": "native",
@@ -9532,7 +9483,7 @@
                   "value_name": "native",
                   "value_type": "native",
                   "arity": "native",
-                  "required": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -9544,11 +9495,15 @@
                   "min": 0,
                   "max": 0
                 },
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Update rolling tags derived from the version tag",
                 "provenance": {
                   "long": "native",
                   "value_type": "native",
                   "arity": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -9560,11 +9515,15 @@
                   "min": 0,
                   "max": 0
                 },
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Sign the pushed document before any tag is written",
                 "provenance": {
                   "long": "native",
                   "value_type": "native",
                   "arity": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -9581,7 +9540,8 @@
                   "sign"
                 ],
                 "conflicts": [
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "help": "Fulcio CA endpoint (the keyless certificate issuer)",
                 "provenance": {
@@ -9607,6 +9567,9 @@
                 "requirements": [
                   "sign"
                 ],
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
                 "provenance": {
                   "long": "native",
@@ -9615,6 +9578,7 @@
                   "arity": "native",
                   "config_key": "native",
                   "requirements": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -9632,7 +9596,8 @@
                 ],
                 "conflicts": [
                   "identity_token_stdin",
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "help": "Read the OIDC identity token from this file (highest precedence)",
                 "provenance": {
@@ -9658,7 +9623,8 @@
                 ],
                 "conflicts": [
                   "identity_token_file",
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "help": "Read the OIDC identity token from stdin (second precedence)",
                 "provenance": {
@@ -9682,7 +9648,8 @@
                   "sign"
                 ],
                 "conflicts": [
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "help": "Suppress the interactive browser OAuth fallback (CI / headless)",
                 "provenance": {
@@ -9711,6 +9678,9 @@
                 "requirements": [
                   "sign"
                 ],
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64)",
                 "provenance": {
                   "long": "native",
@@ -9719,6 +9689,7 @@
                   "arity": "native",
                   "choices": "native",
                   "requirements": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -9738,6 +9709,7 @@
                   "fulcio_url",
                   "identity_token_file",
                   "identity_token_stdin",
+                  "legacy",
                   "no_tty"
                 ],
                 "help": "Sign or verify with a key pair instead of keyless Sigstore",
@@ -9766,6 +9738,9 @@
                 "requirements": [
                   "sign"
                 ],
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]",
                 "provenance": {
                   "long": "native",
@@ -9774,6 +9749,7 @@
                   "config_key": "native",
                   "overrides": "native",
                   "requirements": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -9792,6 +9768,9 @@
                 "requirements": [
                   "sign"
                 ],
+                "conflicts": [
+                  "legacy"
+                ],
                 "help": "Skip the Rekor entry [config: sigstore.{name}.rekor_upload]",
                 "provenance": {
                   "long": "native",
@@ -9800,6 +9779,108 @@
                   "config_key": "native",
                   "overrides": "native",
                   "requirements": "native",
+                  "conflicts": "native",
+                  "help": "native"
+                }
+              },
+              {
+                "id": "legacy",
+                "long": "--legacy",
+                "value_type": "bool",
+                "arity": {
+                  "min": 0,
+                  "max": 0
+                },
+                "deprecated": true,
+                "conflicts": [
+                  "cascade",
+                  "fulcio_url",
+                  "identifier",
+                  "identity_token_file",
+                  "identity_token_stdin",
+                  "key",
+                  "no_rekor_upload",
+                  "no_tty",
+                  "rekor_upload",
+                  "rekor_url",
+                  "sign",
+                  "signature_format"
+                ],
+                "help": "(deprecated) Publish the older JSON descriptor, not a rule document",
+                "provenance": {
+                  "long": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "deprecated": "native",
+                  "conflicts": "native",
+                  "help": "native"
+                }
+              },
+              {
+                "id": "global",
+                "long": "--global",
+                "value_type": "bool",
+                "arity": {
+                  "min": 0,
+                  "max": 0
+                },
+                "conflicts": [
+                  "base",
+                  "identifier"
+                ],
+                "help": "Publish the descriptor that applies to every base",
+                "provenance": {
+                  "long": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "conflicts": "native",
+                  "help": "native"
+                }
+              },
+              {
+                "id": "base",
+                "long": "--base",
+                "value_name": "BASE-ID",
+                "value_type": "identifier",
+                "arity": {
+                  "min": 1,
+                  "max": 1
+                },
+                "conflicts": [
+                  "global",
+                  "identifier"
+                ],
+                "help": "Publish the descriptor that applies to this base",
+                "provenance": {
+                  "long": "native",
+                  "value_name": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "conflicts": "native",
+                  "help": "native"
+                }
+              },
+              {
+                "id": "registry",
+                "long": "--registry",
+                "value_name": "HOST/PATH",
+                "value_type": "string",
+                "arity": {
+                  "min": 1,
+                  "max": 1
+                },
+                "config_key": "patches.registry",
+                "conflicts": [
+                  "identifier"
+                ],
+                "help": "Patch registry the descriptor goes to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry]",
+                "provenance": {
+                  "long": "native",
+                  "value_name": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "config_key": "native",
+                  "conflicts": "native",
                   "help": "native"
                 }
               },
@@ -9839,47 +9920,43 @@
             "output_mode": "report_then_fail",
             "args": [
               {
-                "id": "descriptor",
-                "long": "--descriptor",
-                "value_name": "FILE",
-                "value_type": "path",
+                "id": "base",
+                "long": "--base",
+                "value_name": "BASE-ID",
+                "value_type": "identifier",
                 "arity": {
                   "min": 1,
                   "max": 1
                 },
-                "conflicts": [
-                  "facts",
-                  "rules"
-                ],
-                "help": "Path to the version 1 patch descriptor JSON file to compose",
+                "required": true,
+                "help": "Base identifier to try the file on",
                 "provenance": {
                   "long": "native",
                   "value_name": "native",
                   "value_type": "native",
                   "arity": "native",
-                  "conflicts": "native",
+                  "required": "native",
                   "help": "native"
                 }
               },
               {
-                "id": "rules",
-                "long": "--rules",
-                "value_name": "FILE",
-                "value_type": "path",
+                "id": "legacy",
+                "long": "--legacy",
+                "value_type": "bool",
                 "arity": {
-                  "min": 1,
-                  "max": 1
+                  "min": 0,
+                  "max": 0
                 },
+                "deprecated": true,
                 "conflicts": [
-                  "descriptor",
-                  "registry"
+                  "facts"
                 ],
-                "help": "Path to the authored rule document (version 2) to evaluate",
+                "help": "(deprecated) Test the older JSON descriptor, not a rule document",
                 "provenance": {
                   "long": "native",
-                  "value_name": "native",
                   "value_type": "native",
                   "arity": "native",
+                  "deprecated": "native",
                   "conflicts": "native",
                   "help": "native"
                 }
@@ -9895,7 +9972,8 @@
                   "max": 1
                 },
                 "conflicts": [
-                  "descriptor"
+                  "legacy",
+                  "registry"
                 ],
                 "help": "Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable",
                 "provenance": {
@@ -9954,33 +10032,13 @@
                   "min": 1,
                   "max": 1
                 },
-                "help": "Path to a local archive for a companion package, read without a registry round-trip; needs a `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor lists. Repeatable",
+                "help": "Path to a local archive for a companion package, read without a registry round-trip; needs a `<archive-stem>-metadata.json` sidecar whose identifier names a companion the file lists. Repeatable",
                 "provenance": {
                   "long": "native",
                   "value_name": "native",
                   "value_type": "native",
                   "repeatable": "native",
                   "arity": "native",
-                  "help": "native"
-                }
-              },
-              {
-                "id": "base",
-                "value_name": "BASE-ID",
-                "value_type": "identifier",
-                "arity": {
-                  "min": 1,
-                  "max": 1
-                },
-                "required": true,
-                "position": 0,
-                "help": "Base identifier to compose the descriptor onto",
-                "provenance": {
-                  "value_name": "native",
-                  "value_type": "native",
-                  "arity": "native",
-                  "required": "native",
-                  "position": "native",
                   "help": "native"
                 }
               },
@@ -9994,8 +10052,11 @@
                   "max": 1
                 },
                 "config_key": "patches.registry",
+                "requirements": [
+                  "legacy"
+                ],
                 "conflicts": [
-                  "rules"
+                  "facts"
                 ],
                 "help": "Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry]",
                 "provenance": {
@@ -10004,6 +10065,7 @@
                   "value_type": "native",
                   "arity": "native",
                   "config_key": "native",
+                  "requirements": "native",
                   "conflicts": "native",
                   "help": "native"
                 }
@@ -10087,6 +10149,26 @@
                   "value_type": "native",
                   "repeatable": "native",
                   "arity": "native",
+                  "help": "native"
+                }
+              },
+              {
+                "id": "rules",
+                "value_name": "FILE",
+                "value_type": "path",
+                "arity": {
+                  "min": 1,
+                  "max": 1
+                },
+                "required": true,
+                "position": 0,
+                "help": "The authored rule document to evaluate",
+                "provenance": {
+                  "value_name": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "required": "native",
+                  "position": "native",
                   "help": "native"
                 }
               },
@@ -12377,6 +12459,20 @@
   ],
   "retirements": [
     {
+      "old": "config test --legacy",
+      "new": "config test",
+      "status": "window",
+      "since": "0.7.0",
+      "removal": "1.0.0"
+    },
+    {
+      "old": "config push --legacy",
+      "new": "config push",
+      "status": "window",
+      "since": "0.7.0",
+      "removal": "1.0.0"
+    },
+    {
       "old": "login --auth-type",
       "status": "internal",
       "reason": "plumbing"
@@ -12409,6 +12505,20 @@
       "old": "launcher shim",
       "status": "internal",
       "reason": "plumbing"
+    },
+    {
+      "old": "patch push --legacy",
+      "new": "patch push",
+      "status": "window",
+      "since": "0.7.0",
+      "removal": "1.0.0"
+    },
+    {
+      "old": "patch test --legacy",
+      "new": "patch test",
+      "status": "window",
+      "since": "0.7.0",
+      "removal": "1.0.0"
     },
     {
       "old": "shell completion --interactive",
@@ -12469,6 +12579,12 @@
       "since": "0.7.0"
     },
     {
+      "old": "patch publish",
+      "reason": "patch push --legacy <--global|--base <BASE-ID>> <FILE>",
+      "status": "removed",
+      "since": "0.7.0"
+    },
+    {
       "old": "config push -c",
       "new": "config push --cascade",
       "status": "removed",
@@ -12519,6 +12635,12 @@
     {
       "old": "package announce --package",
       "reason": "the <PACKAGE> positional",
+      "status": "removed",
+      "since": "0.7.0"
+    },
+    {
+      "old": "patch test --descriptor",
+      "reason": "patch test --legacy --base <BASE-ID> <FILE>",
       "status": "removed",
       "since": "0.7.0"
     }

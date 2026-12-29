@@ -322,9 +322,9 @@ public final class ErrorDetail extends Model {
      */
     public static final ErrorDetail CONFIG_PUSH_NOTICE_DENIED = new ErrorDetail("config_push_notice_denied", ExitCode.POLICY_BLOCKED, true);
     /**
-     * A platform was given for a config document; drop it or push with --legacy-package
+     * A platform was given for a config document; drop it or push with --legacy
      */
-    public static final ErrorDetail CONFIG_PUSH_PLATFORM_REQUIRES_LEGACY_PACKAGE = new ErrorDetail("config_push_platform_requires_legacy_package", ExitCode.USAGE_ERROR, true);
+    public static final ErrorDetail CONFIG_PUSH_PLATFORM_REQUIRES_LEGACY = new ErrorDetail("config_push_platform_requires_legacy", ExitCode.USAGE_ERROR, true);
     /**
      * A config document requires a newer OCX; upgrade OCX
      */
@@ -2405,7 +2405,7 @@ public final class ErrorDetail extends Model {
                     CONFIG_EDIT_TOO_LARGE, CONFIG_FILE_NOT_FOUND, CONFIG_FILE_TOO_LARGE, CONFIG_IO,
                     CONFIG_LIST_TOO_LONG, CONFIG_PARSE, CONFIG_PATH_CONTAINS_SEPARATOR,
                     CONFIG_PATH_UNEXPANDABLE, CONFIG_PUSH_NOTICE_DENIED,
-                    CONFIG_PUSH_PLATFORM_REQUIRES_LEGACY_PACKAGE, CONFIG_REQUIRES_NEWER_OCX,
+                    CONFIG_PUSH_PLATFORM_REQUIRES_LEGACY, CONFIG_REQUIRES_NEWER_OCX,
                     CREDENTIAL_HELPER_FAILED, CREDENTIAL_HELPER_INVALID_JSON,
                     CREDENTIAL_HELPER_NOT_INSTALLED, CREDENTIAL_HELPER_NOT_ON_PATH,
                     CREDENTIAL_HELPER_TIMEOUT, CREDENTIAL_HELPER_UNSAFE_PATH,

@@ -108,8 +108,8 @@ def _empty_global_descriptor_slot_afterwards(
     descriptor = home / "empty_descriptor.json"
     _write_descriptor(descriptor, rules=[])
     OcxRunner(ocx_binary, home, registry).run(
-        "patch", "publish",
-        "--descriptor", str(descriptor),
+        "patch", "push", "--legacy",
+        str(descriptor),
         "--global",
         "--registry", registry,
         format=None,
@@ -192,26 +192,26 @@ def _publish_descriptor_at_base(
 ) -> None:
     """Publish descriptor at the per-base path (`base_id` form)."""
     result = ocx.plain(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
-        base_fq,
+        "patch", "push", "--legacy",
+        str(descriptor_path),
+        "--base", base_fq,
     )
     assert result.returncode == 0, (
-        f"patch publish at base {base_fq} failed:\n{result.stderr}"
+        f"patch push at base {base_fq} failed:\n{result.stderr}"
     )
 
 
 def _publish_descriptor_global(ocx: OcxRunner, descriptor_path: Path) -> None:
     """Publish descriptor to the reserved `global` repository."""
     result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
     )
     assert result.returncode == 0, (
-        f"--global patch publish failed:\n{result.stderr}"
+        f"--global descriptor push failed:\n{result.stderr}"
     )
 
 
@@ -304,8 +304,8 @@ def test_global_descriptor_applies_to_multiple_bases(
 
     # Publish as global — MUST succeed on registry:2 (core regression guard)
     result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
@@ -370,8 +370,8 @@ def test_global_companion_appears_once_when_it_matches_several_bases(
     _write_config(ocx, registry)
 
     result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
@@ -1839,7 +1839,7 @@ def test_patch_companion_integrations_appear_once_across_several_bases(
     _write_config(ocx, registry)
 
     publish = ocx.run(
-        "patch", "publish", "--descriptor", str(descriptor_path), "--global",
+        "patch", "push", "--legacy", str(descriptor_path), "--global",
         format=None, check=False,
     )
     assert publish.returncode == 0, f"--global publish failed:\n{publish.stderr}"
@@ -1877,10 +1877,10 @@ def test_no_patches_opt_out_honored_across_launcher_in_run(
     _write_descriptor(descriptor_path, rules=[{"match": "*", "packages": [companion_fq]}])
     _write_config(ocx, registry, required=False)
     publish = ocx.run(
-        "patch", "publish", "--descriptor", str(descriptor_path), "--global",
+        "patch", "push", "--legacy", str(descriptor_path), "--global",
         format=None, check=False,
     )
-    assert publish.returncode == 0, f"global patch publish must succeed:\n{publish.stderr}"
+    assert publish.returncode == 0, f"global descriptor push must succeed:\n{publish.stderr}"
 
     # Entrypoint `showenv` dispatches to the system `env` dumper so the test reads the
     # launchered tool's real process env after the launcher re-entry.
@@ -2272,8 +2272,8 @@ def test_patch_test_composes_env_locally_without_publishing(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -2473,9 +2473,9 @@ def test_patch_test_companion_archive_still_resolves(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--companion-archive", str(archive),
-        base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -2527,8 +2527,8 @@ def test_frozen_patch_test_resolves_an_unindexed_companion_live(
     result = ocx.run(
         "--frozen",
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -2550,7 +2550,7 @@ def test_frozen_patch_test_resolves_an_unindexed_companion_live(
 def test_patch_publish_roundtrip_install_discovers_companion(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, registry: str
 ) -> None:
-    """ADR behaviour: after `ocx patch publish`, a fresh install of the base
+    """ADR behaviour: after `ocx patch push --legacy`, a fresh install of the base
     discovers the companion via lazy discovery and composes its interface env var.
     This is the canonical publish -> install -> env flow.
     """
@@ -2565,24 +2565,26 @@ def test_patch_publish_roundtrip_install_discovers_companion(
 
     # Publish with JSON report verification
     publish_result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
-        base_pkg.fq,
+        "patch", "push", "--legacy",
+        str(descriptor_path),
+        "--base", base_pkg.fq,
         format="json",
         check=False,
     )
     assert publish_result.returncode == 0, (
-        f"patch publish must succeed; got {publish_result.returncode}\nstderr: {publish_result.stderr}"
+        f"descriptor push must succeed; got {publish_result.returncode}\nstderr: {publish_result.stderr}"
     )
     publish_report = json.loads(publish_result.stdout)
-    assert "reference" in publish_report, f"must have 'reference'; got: {list(publish_report.keys())}"
-    assert "manifest_digest" in publish_report
-    assert publish_report["rule_count"] == 1, f"must have 1 rule; got: {publish_report['rule_count']}"
+    assert publish_report["kind"] == "patch_descriptor", publish_report
+    assert publish_report["identifier"].endswith(":__ocx.patch"), publish_report
+    assert publish_report["tags_written"] == ["__ocx.patch"], publish_report
+    assert publish_report["digest"].startswith("sha256:"), publish_report
+    assert publish_result.stderr.count("warning: --legacy is deprecated") == 1, publish_result.stderr
 
     # Install (lazy discovery fires)
     install_result = ocx.run("package", "install", base_pkg.short, format=None, check=False)
     assert install_result.returncode == 0, (
-        f"install must succeed after patch publish; got {install_result.returncode}\n"
+        f"install must succeed after the descriptor push; got {install_result.returncode}\n"
         f"stderr: {install_result.stderr}"
     )
 
@@ -2672,7 +2674,7 @@ def test_exec_receives_companion_env_var(
 
 
 # ---------------------------------------------------------------------------
-# Scenario 13: patch publish without config errors clearly
+# Scenario 13: patch push --legacy without config errors clearly
 # ---------------------------------------------------------------------------
 
 
@@ -2680,7 +2682,7 @@ def test_exec_receives_companion_env_var(
 def test_patch_publish_without_config_errors(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """ADR behaviour: `ocx patch publish` without [patches] config must fail
+    """ADR behaviour: `ocx patch push --legacy` without [patches] config must fail
     with a non-zero exit and a clear error, not silently succeed.
     """
     descriptor_path = tmp_path / "nodesc.json"
@@ -2688,16 +2690,40 @@ def test_patch_publish_without_config_errors(
     # No config.toml written
 
     result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
     )
-    assert result.returncode != 0, (
-        "`ocx patch publish` without [patches] config must fail; got exit 0. "
-        "Should error with 'no patch registry configured'."
+    assert result.returncode == 64, (
+        f"must exit 64 without a [patches] tier; got {result.returncode}\nstderr: {result.stderr}"
     )
+    assert "no patch registry configured" in result.stderr, result.stderr
+
+
+def test_a_malformed_legacy_descriptor_exits_65_and_names_the_file(ocx: OcxRunner, tmp_path: Path) -> None:
+    """The file is validated before any network work, so the unreachable registry is never dialled."""
+    descriptor_path = tmp_path / "broken.json"
+    descriptor_path.write_text('{"version": 1, "rules": ', encoding="utf-8")
+    result = ocx.run(
+        "patch", "push", "--legacy", str(descriptor_path),
+        "--base", "registry.invalid/tool", "--registry", "registry.invalid/patches",
+        format=None, check=False,
+    )
+    assert result.returncode == 65, f"got {result.returncode}\nstderr: {result.stderr}"
+    assert str(descriptor_path) in result.stderr, result.stderr
+
+
+def test_an_offline_legacy_descriptor_push_is_refused(ocx: OcxRunner, tmp_path: Path) -> None:
+    descriptor_path = tmp_path / "offline.json"
+    _write_descriptor(descriptor_path, rules=[{"match": "*", "packages": ["registry.invalid/companion:latest"]}])
+    result = ocx.run(
+        "--offline", "patch", "push", "--legacy", str(descriptor_path),
+        "--base", "registry.invalid/tool", "--registry", "registry.invalid/patches",
+        format=None, check=False,
+    )
+    assert result.returncode == 81, f"got {result.returncode}\nstderr: {result.stderr}"
 
 
 # ---------------------------------------------------------------------------
@@ -2724,8 +2750,8 @@ def test_patch_test_without_config_errors(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         format=None,
         check=False,
     )
@@ -2959,8 +2985,8 @@ def test_patch_on_sealed_dep_not_inherited(
         rules=[{"match": f"{dep.fq}*", "packages": [companion_fq], "required": False}],
     )
     publish_result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
@@ -3043,8 +3069,8 @@ def test_patch_on_private_dep_only_under_self(
         rules=[{"match": f"{dep.fq}*", "packages": [companion_fq], "required": False}],
     )
     publish_result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
@@ -3433,8 +3459,8 @@ def test_patch_on_public_dep_inherited_by_consumer(
         rules=[{"match": f"{dep.fq}*", "packages": [companion_fq], "required": False}],
     )
     publish_result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
@@ -3509,8 +3535,8 @@ def test_patch_on_interface_dep_inherited_by_consumer(
         rules=[{"match": f"{dep.fq}*", "packages": [companion_fq], "required": False}],
     )
     publish_result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
@@ -3787,14 +3813,14 @@ def test_package_specific_descriptor_overrides_global_on_shared_key(
     global_descriptor_path = tmp_path / "override_global_descriptor.json"
     _write_descriptor(global_descriptor_path, rules=[{"match": "*", "packages": [global_companion_fq]}])
     global_pub = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(global_descriptor_path),
+        "patch", "push", "--legacy",
+        str(global_descriptor_path),
         "--global",
         format=None,
         check=False,
     )
     assert global_pub.returncode == 0, (
-        f"global patch publish must succeed; got {global_pub.returncode}\nstderr: {global_pub.stderr}"
+        f"global descriptor push must succeed; got {global_pub.returncode}\nstderr: {global_pub.stderr}"
     )
 
     # Base + per-base descriptor → package-specific companion.
@@ -3835,7 +3861,7 @@ def test_package_specific_descriptor_overrides_global_on_shared_key(
 def test_patch_test_script_asserts_composed_env(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, registry: str
 ) -> None:
-    """ADR behaviour: `ocx patch test --descriptor d.json --script test.star <base>`
+    """ADR behaviour: `ocx patch test --legacy --base <base> --script test.star d.json`
     composes the descriptor's companions onto the base and runs the Starlark script
     in that composed environment. The script reads the companion's var via
     `ocx.env` and asserts it with `expect.eq`; a passing assertion exits 0. Sibling
@@ -3862,9 +3888,9 @@ def test_patch_test_script_asserts_composed_env(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--script", str(script_path),
-        base_pkg.short,
+        str(descriptor_path),
         format=None,
         check=False,
     )
@@ -3910,14 +3936,14 @@ def test_index_update_does_not_pin_a_global_companion_in_the_local_index(
     descriptor_path = tmp_path / "index_update_global_descriptor.json"
     _write_descriptor(descriptor_path, rules=[{"match": "*", "packages": [companion_fq]}])
     published = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
     )
     assert published.returncode == 0, (
-        f"global patch publish must succeed; got {published.returncode}\nstderr: {published.stderr}"
+        f"global descriptor push must succeed; got {published.returncode}\nstderr: {published.stderr}"
     )
 
     base_pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, cascade=True)
@@ -4145,8 +4171,8 @@ def test_patch_test_runs_generated_entrypoint(
 
     result = ocx.plain(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         "--",
         "showenv",  # the generated entrypoint launcher, not a bin/ script
         check=False,
@@ -4195,9 +4221,9 @@ def test_patch_test_env_flag_survives_generated_entrypoint_launcher(
 
     result = ocx.plain(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--env", "LAUNCHER_PROBE=flag-value",
-        base_pkg.short,
+        str(descriptor_path),
         "--",
         "showenv",  # the generated entrypoint launcher, not a bin/ script
         check=False,
@@ -4234,9 +4260,9 @@ def test_patch_test_report_lists_env_override_without_companion(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--env", "REPORT_PROBE=from-flag",
-        base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4280,9 +4306,9 @@ def test_patch_test_report_lists_env_override_alongside_companion(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--env", "REPORT_PROBE=from-flag",
-        base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4362,8 +4388,8 @@ def test_patch_test_with_path_prefixed_registry_composes(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4451,9 +4477,9 @@ def test_patch_test_companion_archive_composes_unpublished_companion(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--companion-archive", str(companion_bundle),
-        base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4539,9 +4565,9 @@ def test_patch_test_companion_archive_tag_mismatch_is_loud(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--companion-archive", str(companion_bundle),
-        base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4599,8 +4625,8 @@ def test_patch_test_resolves_registry_from_managed_config(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4645,8 +4671,8 @@ def test_patch_test_optional_tier_with_path_prefixed_registry_composes(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4707,9 +4733,9 @@ def test_patch_test_registry_flag_composes_without_config(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--registry", f"{registry}/ocx-patches",
-        base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4765,9 +4791,9 @@ def test_patch_test_registry_flag_wins_over_configured_tier(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--registry", f"{registry}/override_prefix",
-        base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4838,9 +4864,9 @@ def test_patch_test_platform_flag_composes_for_named_platform(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "-p", foreign_platform,
-        base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -4882,8 +4908,8 @@ def test_patch_test_invalid_descriptor_json_exits_65(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         format=None,
         check=False,
     )
@@ -4918,8 +4944,8 @@ def test_patch_test_unsupported_descriptor_version_exits_65(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         format=None,
         check=False,
     )
@@ -4957,8 +4983,8 @@ def test_patch_test_forwards_child_exit_code(
 
     result = ocx.plain(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         "--",
         "sh", "-c", "exit 7",
         check=False,
@@ -4977,9 +5003,9 @@ def test_patch_test_mode_flags_conflict(ocx: OcxRunner, tmp_path: Path) -> None:
 
     result = ocx.plain(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", "cmake:1.0",
         "--isolate", "--clean",
-        "cmake:1.0",
+        str(descriptor_path),
         "--",
         "true",
         check=False,
@@ -5006,8 +5032,8 @@ def test_patch_test_layers_onto_the_calling_environment(
     ocx.env["OCX_TEST_AMBIENT_FOO"] = sentinel
     result = ocx.plain(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         "--",
         "sh", "-c", 'echo "${OCX_TEST_AMBIENT_FOO:-ABSENT}"',
         check=False,
@@ -5046,8 +5072,8 @@ def test_patch_test_optional_missing_companion_warns_and_skips(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
-        base_pkg.short,
+        "--legacy", "--base", base_pkg.short,
+        str(descriptor_path),
         format="json",
         check=False,
     )
@@ -5110,9 +5136,9 @@ def test_patch_test_script_failing_assertion_exits_1(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor_path),
+        "--legacy", "--base", base_pkg.short,
         "--script", str(script_path),
-        base_pkg.short,
+        str(descriptor_path),
         format=None,
         check=False,
     )
@@ -5160,8 +5186,8 @@ def test_global_descriptor_publishes_at_the_bare_registry_root(
     )
 
     result = ocx.run(
-        "patch", "publish",
-        "--descriptor", str(descriptor_path),
+        "patch", "push", "--legacy",
+        str(descriptor_path),
         "--global",
         format=None,
         check=False,
@@ -6676,7 +6702,7 @@ def test_patch_test_and_why_preview_the_private_surface_under_self(
     previews = {}
     for flags in ([], ["--self"]):
         result = ocx.run(
-            "patch", "test", *flags, "--descriptor", str(descriptor_path), base_pkg.short,
+            "patch", "test", *flags, "--legacy", "--base", base_pkg.short, str(descriptor_path),
             format="json", check=False,
         )
         assert result.returncode == 0, f"patch test {flags} must succeed; stderr: {result.stderr}"
@@ -6709,9 +6735,9 @@ def _patch_test_base_and_descriptor(ocx: OcxRunner, unique_repo: str, tmp_path: 
     descriptor.write_text(json.dumps({"version": 1, "rules": []}))
     return [
         "patch", "test",
-        "--descriptor", str(descriptor),
+        "--legacy", "--base", base.short,
         "--registry", f"{ocx.registry}/{unique_repo}_patches",
-        base.short,
+        str(descriptor),
     ]
 
 

@@ -31,30 +31,6 @@ Under `--global` the file is written beside `$OCX_HOME/ocx.lock`; the flag goes 
 ocx patch freeze [OPTIONS]
 ```
 
-## `ocx patch publish` {#patch-publish}
-
-Publish a patch descriptor to the patch registry.
-
-Reads a descriptor JSON file and validates it. Then it pushes the descriptor to the configured patch registry.
-
-The target is either the reserved global repository (`--global`) or the package-specific sub-path for a given base identifier.
-
-The descriptor only references companion packages by identifier. Publish the companion packages separately with `ocx package push`.
-
-Requires network access; fails in offline mode.
-
-`--registry HOST/PATH` overrides the configured `[patches]` tier for this command, which bootstraps a new patch registry without a config block. The descriptor is validated before any network work, so a malformed file fails with its path named.
-
-```text
-ocx patch publish [OPTIONS] --descriptor <FILE> [BASE-ID]
-```
-
-| Flag | Value | Description |
-| --- | --- | --- |
-| `--descriptor` | `FILE` | Path to the patch descriptor JSON file to publish |
-| `--global` |  | Publish the descriptor as the global descriptor so it applies to every base. Stored at the reserved `global` repository in the patch registry. Mutually exclusive with a base identifier |
-| `--registry` | `HOST/PATH` | Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry] |
-
 ## `ocx patch push` {#patch-push}
 
 Push a patch rule document to the patch registry.
@@ -67,24 +43,33 @@ Scripts are read only from plain file names beside the document. With `--cascade
 
 `--sign` signs the document before any tag is written.
 
-Publish a version 1 descriptor with `ocx patch publish` instead.
+`--legacy` publishes the older descriptor JSON file, which hosts still on the previous patch system read. It goes to a fixed place in the configured patch registry.
+
+`--global` selects every base and `--base` one base, so it takes no `--identifier`, `--cascade` or `--sign`. `--registry HOST/PATH` names the patch registry when no `[patches]` tier is configured, or overrides it.
+
+The file is validated before any network work. A descriptor only references companion packages; publish those with `ocx package push`.
 
 Details: <https://ocx.sh/docs/reference/command-line/patch/#patch-push>
 
 ```text
 ocx patch push [OPTIONS] --identifier <IDENTIFIER> <FILE>
+ocx patch push [OPTIONS] --legacy <--global|--base <BASE-ID>> <FILE>
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
+| `--base` | `BASE-ID` | Publish the descriptor that applies to this base |
 | `--cascade` |  | Update rolling tags derived from the version tag |
 | `--fulcio-url` | `URL` | Fulcio CA endpoint (the keyless certificate issuer) |
+| `--global` |  | Publish the descriptor that applies to every base |
 | `--identifier`, `-i` | `IDENTIFIER` | Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`) |
 | `--identity-token-file` | `PATH` | Read the OIDC identity token from this file (highest precedence) |
 | `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
+| `--legacy` |  | (deprecated) Publish the older JSON descriptor, not a rule document |
 | `--no-rekor-upload` |  | Skip the Rekor entry [config: sigstore.{name}.rekor_upload] |
 | `--no-tty` |  | Suppress the interactive browser OAuth fallback (CI / headless) |
+| `--registry` | `HOST/PATH` | Patch registry the descriptor goes to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry] |
 | `--rekor-upload` |  | Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload] |
 | `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
 | `--sign` |  | Sign the pushed document before any tag is written |
@@ -126,31 +111,33 @@ ocx patch sync [OPTIONS]
 
 Compose a patch rule document onto a base locally, without publishing.
 
-Reads an authored rule document (`--rules`) or an older descriptor JSON file (`--descriptor`) and composes its matched companions onto the given base identifier in a scratch store. It then runs a test script, runs a trailing command in the composed environment, or prints the composed environment.
+Reads an authored rule document and composes its matched companions onto the package `--base` names, in a scratch store. It then runs a test script, runs a trailing command in the composed environment, or prints the composed environment.
 
 Composes the surface a consumer of the base sees, or the base's own with `--self`.
 
-Lets a maintainer verify a rule document or a descriptor before publishing it. With `--rules`, the JSON report also lists how each rule applied to the base and which bases carry no version annotation; `--fact NAME=VALUE` sets a fact for the evaluation.
+Lets a maintainer verify a rule document before `ocx patch push` publishes it. The JSON report also lists how each rule applied to the base and which bases carry no version annotation; `--fact NAME=VALUE` sets a fact for the evaluation.
+
+`--legacy` tests the older descriptor JSON file instead, which hosts still on the previous patch system read. `--registry HOST/PATH` then names the patch registry when no `[patches]` tier is configured, or overrides it.
 
 Required companion packages must be resolvable (installed locally or pulled from the registry); an unresolvable required companion fails the command. An optional companion that cannot be resolved is warned about and skipped, matching production fail-open.
 
 Nothing is published and `$OCX_HOME` is not modified. With `--script`, a Starlark test script runs against the composed environment.
 
 ```text
-ocx patch test [OPTIONS] <--descriptor <FILE>|--rules <FILE>> <BASE-ID> [-- <COMMAND>...]
+ocx patch test [OPTIONS] --base <BASE-ID> <FILE> [-- <COMMAND>...]
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
+| `--base` | `BASE-ID` | Base identifier to try the file on |
 | `--clean` |  | Start the child from an empty environment holding only the composed variables (plus `SystemRoot` on Windows) |
-| `--companion-archive` | `PATH` | Path to a local archive for a companion package, read without a registry round-trip; needs a `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor lists. Repeatable |
-| `--descriptor` | `FILE` | Path to the version 1 patch descriptor JSON file to compose |
+| `--companion-archive` | `PATH` | Path to a local archive for a companion package, read without a registry round-trip; needs a `<archive-stem>-metadata.json` sidecar whose identifier names a companion the file lists. Repeatable |
 | `--env` | `NAME\|KEY[:TYPE[:SEP]]=VALUE` | Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64 |
 | `--fact` | `NAME=VALUE` | Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable |
 | `--isolate` |  | Remove every value OCX applied to the calling environment before composing |
+| `--legacy` |  | (deprecated) Test the older JSON descriptor, not a rule document |
 | `--platform`, `-p` | `PLATFORM` | Target platform for composing the environment. Defaults to the host platform |
 | `--registry` | `HOST/PATH` | Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry] |
-| `--rules` | `FILE` | Path to the authored rule document (version 2) to evaluate |
 | `--script` | `PATH` | Path to a Starlark test script to run in the composed environment. Mutually exclusive with a trailing command |
 | `--self` |  | Use the base's own surface, the one its launchers see, instead of its consumers' |
 

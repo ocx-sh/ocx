@@ -243,22 +243,20 @@ done
 
 # 3a. Global corp CA bundle (match="*", required=true) — applies to every base.
 ocx_step "publishing global corp-ca-bundle descriptor (match=*, required=true)"
-ocx patch publish \
-    --descriptor "${DESCRIPTORS}/global.json" \
-    --global
+ocx patch push --legacy --global "${DESCRIPTORS}/global.json"
 
 # 3b. base-tool gets the fail-open license-server companion (required=false).
 ocx_step "publishing license-server descriptor to base-tool path (required=false)"
-ocx patch publish \
-    --descriptor "${DESCRIPTORS}/license-fail-open.json" \
-    "$(id_of "patches/base-tool")"
+ocx patch push --legacy \
+    --base "$(id_of "patches/base-tool")" \
+    "${DESCRIPTORS}/license-fail-open.json"
 
 # 3c. base-java gets the java-truststore companion (required=true), on top of
 #     the global corp CA bundle.
 ocx_step "publishing java-truststore descriptor to base-java path (required=true)"
-ocx patch publish \
-    --descriptor "${DESCRIPTORS}/java-specific.json" \
-    "$(id_of "patches/base-java")"
+ocx patch push --legacy \
+    --base "$(id_of "patches/base-java")" \
+    "${DESCRIPTORS}/java-specific.json"
 
 # ── Step 4: Update the local index ───────────────────────────────────────────
 

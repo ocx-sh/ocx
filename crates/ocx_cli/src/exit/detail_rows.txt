@@ -79,7 +79,7 @@ config_parse	ConfigError	A config file does not parse
 config_path_contains_separator	ConfigError	A config path contains the OCX_CONFIG list separator
 config_path_unexpandable	ConfigError	A config path key starts with a '~' that cannot expand; write the path out in full
 config_push_notice_denied	PolicyBlocked	The config carries a notice and --deny-notices is set; remove the notice or the flag
-config_push_platform_requires_legacy_package	UsageError	A platform was given for a config document; drop it or push with --legacy-package
+config_push_platform_requires_legacy	UsageError	A platform was given for a config document; drop it or push with --legacy
 config_requires_newer_ocx	Unsupported	A config document requires a newer OCX; upgrade OCX
 credential_helper_failed	AuthError	The credential helper failed to supply credentials
 credential_helper_invalid_json	DataError	The credential helper answered with invalid JSON

@@ -55,18 +55,18 @@ pub enum ConfigPushArtifact {
 }
 
 impl ConfigPushArtifact {
-    /// Reads the `--legacy-package` and `--platform` flags together.
+    /// Reads the `--legacy` and `--platform` flags together.
     ///
     /// # Errors
     ///
-    /// [`ManagedConfigPublishError::PlatformWithoutLegacyPackage`] for a platform on a document push.
-    pub fn from_flags(legacy_package: bool, platform: Option<Platform>) -> Result<Self, ManagedConfigPublishError> {
-        match (legacy_package, platform) {
+    /// [`ManagedConfigPublishError::PlatformWithoutLegacy`] for a platform on a document push.
+    pub fn from_flags(legacy: bool, platform: Option<Platform>) -> Result<Self, ManagedConfigPublishError> {
+        match (legacy, platform) {
             (true, platform) => Ok(Self::LegacyPackage {
                 platform: platform.unwrap_or(Platform::Any),
             }),
             (false, None) => Ok(Self::Document),
-            (false, Some(_)) => Err(ManagedConfigPublishError::PlatformWithoutLegacyPackage),
+            (false, Some(_)) => Err(ManagedConfigPublishError::PlatformWithoutLegacy),
         }
     }
 }
@@ -81,7 +81,7 @@ pub struct ConfigPushRequest<'a> {
     /// Turn any notice into [`DocumentPublishError::NoticeDenied`].
     pub deny_notices: bool,
     pub artifact: ConfigPushArtifact,
-    /// Sign the pushed document manifest; a legacy package signs through the package round instead.
+    /// Sign the pushed document manifest. Only a document push reads it: `--legacy` refuses `--sign`.
     pub sign: Option<&'a SignOptions>,
 }
 
@@ -149,17 +149,17 @@ pub struct ConfigPushOutcome {
 /// Errors raised while validating or publishing a managed-config payload.
 #[derive(Debug, thiserror::Error, ocx_exit::Classify)]
 pub enum ManagedConfigPublishError {
-    /// A document has no platform, so `--platform` without `--legacy-package` is a usage error.
-    #[error("a platform applies only with `--legacy-package`: a config document has none")]
+    /// A document has no platform, so `--platform` without `--legacy` is a usage error.
+    #[error("a platform applies only with `--legacy`: a config document has none")]
     #[exit(
         UsageError,
-        slug = "config_push_platform_requires_legacy_package",
-        summary = "A platform was given for a config document; drop it or push with --legacy-package"
+        slug = "config_push_platform_requires_legacy",
+        summary = "A platform was given for a config document; drop it or push with --legacy"
     )]
-    PlatformWithoutLegacyPackage,
+    PlatformWithoutLegacy,
 
     /// A legacy package is read by 0.6.x hosts, which know none of the document header keys.
-    #[error("a legacy managed-config package cannot carry `{key}`; push it as a config document instead")]
+    #[error("a legacy managed config cannot carry `{key}`; push it as a config document instead")]
     #[exit(
         DataError,
         slug = "config_document_invalid",
@@ -1177,7 +1177,7 @@ async fn push_document(
         client,
         identifier,
         &tags,
-        "config.v2 document (`--legacy-package` pushes a package)",
+        "config.v2 document (`--legacy` pushes the older format)",
         |kind| matches!(kind, ArtifactKind::Document(DocumentKind::Config)),
     )
     .await?;

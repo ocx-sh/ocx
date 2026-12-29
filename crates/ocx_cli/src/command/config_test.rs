@@ -13,9 +13,11 @@ use crate::api::data::config_test::{ConfigTestData, ConfigTestLayer, IgnoredKey}
 /// Arguments for `ocx config test`.
 #[derive(Parser)]
 pub struct ConfigTestArgs {
-    /// Check the file as the older package payload instead of a `config.v2` document
-    #[clap(long = "legacy-package")]
-    legacy_package: bool,
+    /// (deprecated) Check the older config format, not `config.v2`
+    ///
+    /// Removed in 1.0.0.
+    #[clap(long = "legacy")]
+    legacy: bool,
 
     /// The config file to check.
     #[arg(value_name = "FILE")]
@@ -29,7 +31,7 @@ impl ConfigTestArgs {
         // the size gate rather than after being read whole.
         let bytes = read_candidate_payload(&self.config).await?;
         // The checks `config push` makes of the same shape, so a file that tests clean also pushes.
-        let header = super::config_push::check_shape(&bytes, self.legacy_package)
+        let header = super::config_push::check_shape(&bytes, self.legacy)
             .map_err(|error| name_the_candidate(error, &self.config))?;
 
         // The candidate takes the managed tier's place in this machine's own
@@ -71,7 +73,7 @@ impl ConfigTestArgs {
         report
             .unknown_keys
             .retain(|key| !matches!(key.split('.').next(), Some("extends" | "requires" | "successor")));
-        if self.legacy_package && has_successor(&bytes) {
+        if self.legacy && has_successor(&bytes) {
             report.ignored_keys.push(IgnoredKey {
                 key: "successor".to_owned(),
                 reason: "read by hosts on the config.v2 line only; older hosts ignore it".to_owned(),
@@ -223,10 +225,9 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
             path
         }
 
-        /// The flat payloads these tests write are the older package form; `config.v2` has its own tests below.
+        /// The flat payloads these tests write are the older config format; `config.v2` has its own tests below.
         async fn config_test(&self, json: bool, candidate: &Path, vars: &[(&str, &str)]) -> Outcome {
-            self.config_test_with(json, &["--legacy-package"], candidate, vars)
-                .await
+            self.config_test_with(json, &["--legacy"], candidate, vars).await
         }
 
         async fn config_test_with(
@@ -745,7 +746,7 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
         );
     }
 
-    // ── config.v2 candidates and `--legacy-package` ───────────────────────
+    // ── config.v2 candidates and `--legacy` ───────────────────────
 
     #[tokio::test]
     async fn legacy_mode_refuses_the_document_header_keys_65() {

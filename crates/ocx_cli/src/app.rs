@@ -600,7 +600,6 @@ fn leaf_evaluates_environment(leaf: command::leaf::Leaf) -> bool {
         | Leaf::PackageVerify
         | Leaf::PackageWhich
         | Leaf::PatchFreeze
-        | Leaf::PatchPublish
         | Leaf::PatchPush
         | Leaf::PatchSync
         | Leaf::PatchTest

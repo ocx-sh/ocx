@@ -61,7 +61,7 @@ CLI thin on purpose: business logic lives in the library crates (`ocx_package_ma
 | `app/plugin_dispatch.rs` | Git/cargo-style external subcommand dispatch; see "Cross-Cutting: Plugin Dispatch" |
 | `command/*.rs` | One file per subcommand |
 | `command/removed.rs` | Permanent tombstone table: a removed command or flag answers exit 64, `removed_spelling`, before plugin lookup |
-| `command/deprecated.rs` | Open-window table of hidden spellings; stays until 1.0.0, when each row becomes a `removed.rs` row |
+| `command/deprecated.rs` | Open-window tables: hidden renamed spellings, and visible flags that end with the older format they select; stays until 1.0.0, when each row becomes a `removed.rs` row |
 | `command/stability.rs` | Stability level of every leaf (stable, experimental, internal); a label in help, `cli.json` and the docs, no runtime gate |
 | `command/env.rs` | OCI-tier `ocx package env` |
 | `command/toolchain_env.rs` | Toolchain-tier composed-env command (`ocx env`) |
@@ -80,13 +80,13 @@ A command group with subcommands is **flat, not a subdirectory**: no `mod.rs` (`
 - `<command>_<subcommand>.rs`: one leaf per subcommand (`Args` struct + `execute`).
 - `<command>_common.rs` (optional): helpers shared by 2+ leaves.
 
-Exemplars: `package.rs` + `package_{create,push,test}.rs`; `index.rs` + `index_{list,update}.rs`; `patch.rs` + `patch_{freeze,sync,publish,test,why}.rs`.
+Exemplars: `package.rs` + `package_{create,push,test}.rs`; `index.rs` + `index_{list,update}.rs`; `patch.rs` + `patch_{freeze,sync,push,test,why}.rs`.
 
 A leaf can itself dispatch a **nested** group, still flat files: `package.rs` (`Cascade(#[command(subcommand)] …)` variant) + `package_cascade.rs` (dispatcher, `CascadeGroup`) + `package_cascade_{check,repair}.rs`. `ocx package cascade check`/`repair` is the first command two levels below `package`.
 
 ## Flag Naming Convention
 
-Name a flag for the thing it denotes (semantic domain name), never suffixed `-file`/`-path` (Warn-tier). That suffix is reserved for a flag that **writes to** a file (output sink), e.g. `--export-file`. `--metadata`, `--readme`, `--logo`, `--script`, `--descriptor` take a file path as input and carry no suffix. A qualifier distinguishing a local resource from a registry identifier belongs in the domain word (`--companion-archive`), not a `-file` suffix.
+Name a flag for the thing it denotes (semantic domain name), never suffixed `-file`/`-path` (Warn-tier). That suffix is reserved for a flag that **writes to** a file (output sink), e.g. `--export-file`. `--metadata`, `--readme`, `--logo`, `--script` take a file path as input and carry no suffix. A qualifier distinguishing a local resource from a registry identifier belongs in the domain word (`--companion-archive`), not a `-file` suffix.
 
 **One exception: a shared file with two ends.** A `-file` flag may also *read* a file another OCX command wrote, when both ends deliberately carry one spelling: `push --tags-file` and `cascade repair --tags-file` write the tag list that `announce --tags-file` and `sign --tags-file` read. Two names for one file is the worse failure, so the writer's spelling wins on the read side, and every writer of the same file spells it the same way.
 

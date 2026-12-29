@@ -2,7 +2,7 @@
 # state: setup:basic
 # doc: user-guide/move-legacy-push
 # title: Push the legacy payload with its successor offer
-# description: Push the legacy flat payload with --legacy-package and read its tags back.
+# description: Push the legacy flat payload with --legacy and read its tags back.
 set -euo pipefail
 cd "$SCENARIO_TMP"
 
@@ -24,7 +24,7 @@ source = "registry.corp/ocx/config-v2/leaf-ber:1"
 TOML
 
 # region cast
-ocx config push --legacy-package --cascade -i registry.corp/ocx/config/ber:1.5.0 legacy-ber.toml
+ocx config push --legacy --cascade -i registry.corp/ocx/config/ber:1.5.0 legacy-ber.toml
 # endregion cast
 
 tags=$(curl -fsS "http://$REGISTRY/v2/$P/ocx/config/ber/tags/list")

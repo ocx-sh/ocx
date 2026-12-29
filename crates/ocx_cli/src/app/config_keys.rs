@@ -21,7 +21,7 @@ pub static CONFIG_KEYS: &[(&str, &str, &[&str])] = &[
     ("--no-profile", "shell.profiles", &[]),
     ("--managed-config", "managed.source", &[]),
     // `index sign --registry` names the registry an index serves, so it stays out.
-    ("--registry", "patches.registry", &["patch publish", "patch test"]),
+    ("--registry", "patches.registry", &["patch push", "patch test"]),
     ("--rekor-upload", "sigstore.{name}.rekor_upload", &[]),
     ("--no-rekor-upload", "sigstore.{name}.rekor_upload", &[]),
     ("--rekor-url", "sigstore.{name}.rekor_url", &[]),

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Deprecated flag spellings, each a hidden argument that still works and warns once.
+//! Deprecated flags: renamed spellings, each a hidden argument that still works, and flags that end with
+//! the older format they write. Both warn once.
 //!
 //! A flag spelling is a hidden argument whose id [`RenamedFlag::arg_id`] derives, read back by
 //! [`renamed_flags_used`]. A clap alias could never warn: `ArgMatches` reports only the canonical
@@ -104,6 +105,51 @@ pub const LOGIN_NO_VERIFY: RenamedFlag = renamed_flag!(Login, Long("no-verify") 
 /// Every flag spelling the open window renames.
 pub static FLAGS: &[RenamedFlag] = &[LOGIN_VERIFY, LOGIN_NO_VERIFY];
 
+/// A flag [`REMOVAL`] removes with the older format it selects. It has no renamed twin, so it stays visible
+/// under its own name until then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EndingFlag {
+    pub path: Leaf,
+    pub flag: Spelling,
+    /// The format to publish instead, as the notice names it.
+    instead: &'static str,
+}
+
+impl EndingFlag {
+    /// The warning for this flag.
+    #[must_use]
+    pub fn notice(&self) -> String {
+        format!(
+            "warning: {} is deprecated and will be removed in {REMOVAL}; use {}",
+            self.flag, self.instead
+        )
+    }
+}
+
+/// Every flag that ends with the older format it selects.
+pub static ENDING: &[EndingFlag] = &[
+    EndingFlag {
+        path: Leaf::ConfigPush,
+        flag: Spelling::Long("legacy"),
+        instead: "a config.v2 document",
+    },
+    EndingFlag {
+        path: Leaf::ConfigTest,
+        flag: Spelling::Long("legacy"),
+        instead: "a config.v2 document",
+    },
+    EndingFlag {
+        path: Leaf::PatchPush,
+        flag: Spelling::Long("legacy"),
+        instead: "a patch.v2 rule set",
+    },
+    EndingFlag {
+        path: Leaf::PatchTest,
+        flag: Spelling::Long("legacy"),
+        instead: "a patch.v2 rule set",
+    },
+];
+
 /// The flag rows of [`FLAGS`] the command line spelled the old way, in table order.
 #[must_use]
 pub fn renamed_flags_used(matches: &ArgMatches, argv: &[OsString]) -> Vec<RenamedFlag> {
@@ -127,14 +173,20 @@ fn typed(spelling: Spelling, argv: &[OsString]) -> bool {
         })
 }
 
-/// The rows of `rows` the command line spelled the old way, in table order.
-fn renamed_flags_in(rows: &[RenamedFlag], matches: &ArgMatches, argv: &[OsString]) -> Vec<RenamedFlag> {
+/// The words of the command `matches` runs, and that command's own matches.
+fn leaf_of(matches: &ArgMatches) -> (Vec<&str>, &ArgMatches) {
     let mut path = Vec::new();
     let mut leaf = matches;
     while let Some((name, sub)) = leaf.subcommand() {
         path.push(name);
         leaf = sub;
     }
+    (path, leaf)
+}
+
+/// The rows of `rows` the command line spelled the old way, in table order.
+fn renamed_flags_in(rows: &[RenamedFlag], matches: &ArgMatches, argv: &[OsString]) -> Vec<RenamedFlag> {
+    let (path, leaf) = leaf_of(matches);
     rows.iter()
         .copied()
         .filter(|row| {
@@ -147,16 +199,30 @@ fn renamed_flags_in(rows: &[RenamedFlag], matches: &ArgMatches, argv: &[OsString
         .collect()
 }
 
-/// Warn on stderr once for each renamed flag the command line spelled the old way. Direct stderr:
+/// The rows of [`ENDING`] the command line typed, in table order.
+fn ending_flags_used(matches: &ArgMatches, argv: &[OsString]) -> Vec<EndingFlag> {
+    let (path, _) = leaf_of(matches);
+    ENDING
+        .iter()
+        .copied()
+        .filter(|row| row.path.path() == path.as_slice() && typed(row.flag, argv))
+        .collect()
+}
+
+/// Warn on stderr once for each deprecated flag the command line typed. Direct stderr:
 /// `ui().warn` is a log line off a terminal, and this notice must always reach the operator.
 pub fn warn_used(matches: &ArgMatches, argv: &[OsString]) {
     warn_in(FLAGS, matches, argv, &mut std::io::stderr().lock());
 }
 
 fn warn_in(rows: &[RenamedFlag], matches: &ArgMatches, argv: &[OsString], out: &mut impl std::io::Write) {
-    for row in renamed_flags_in(rows, matches, argv) {
+    let renamed = renamed_flags_in(rows, matches, argv)
+        .into_iter()
+        .map(|row| row.notice());
+    let ending = ending_flags_used(matches, argv).into_iter().map(|row| row.notice());
+    for notice in renamed.chain(ending) {
         // A closed stderr must not fail the command the warning rides on.
-        let _ = writeln!(out, "{}", row.notice());
+        let _ = writeln!(out, "{notice}");
     }
 }
 
@@ -189,6 +255,38 @@ mod tests {
             .try_get_matches_from(["ocx", "about"])
             .expect("`ocx about` parses");
         assert!(renamed_flags_used(&matches, &os(&["ocx", "about"])).is_empty());
+    }
+
+    /// The notices `argv` prints on the real command tree.
+    fn notices(argv: &[&str]) -> String {
+        let matches = crate::app::Cli::command().try_get_matches_from(argv).expect("parses");
+        let mut out = Vec::new();
+        warn_in(super::FLAGS, &matches, &os(argv), &mut out);
+        String::from_utf8(out).expect("notice is UTF-8")
+    }
+
+    #[test]
+    fn each_ending_flag_warns_once_with_its_release_and_its_successor() {
+        let package = "warning: --legacy is deprecated and will be removed in 1.0.0; use a config.v2 document\n";
+        let descriptor = "warning: --legacy is deprecated and will be removed in 1.0.0; use a patch.v2 rule set\n";
+        for (argv, expected) in [
+            (
+                &["ocx", "config", "push", "-i", "r.example/c:1", "--legacy", "c.toml"][..],
+                package,
+            ),
+            (&["ocx", "config", "test", "--legacy", "c.toml"], package),
+            (&["ocx", "patch", "push", "--legacy", "--global", "d.json"], descriptor),
+            (
+                &["ocx", "patch", "test", "--legacy", "--base", "r.example/b:1", "d.json"],
+                descriptor,
+            ),
+            (&["ocx", "config", "push", "-i", "r.example/c:1", "c.toml"], ""),
+            (&["ocx", "config", "test", "c.toml"], ""),
+            (&["ocx", "patch", "push", "-i", "r.example/p:1", "r.toml"], ""),
+            (&["ocx", "patch", "test", "--base", "r.example/b:1", "r.toml"], ""),
+        ] {
+            assert_eq!(notices(argv), expected, "{argv:?}");
+        }
     }
 
     #[test]

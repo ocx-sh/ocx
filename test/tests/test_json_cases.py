@@ -42,7 +42,7 @@ def _json_leaves() -> set[str]:
 
 def test_every_json_leaf_has_a_usage_case() -> None:
     leaves = _json_leaves()
-    assert len(leaves) >= 66, f"the surface reader found {len(leaves)} leaves; it stopped reading"
+    assert len(leaves) >= 65, f"the surface reader found {len(leaves)} leaves; it stopped reading"
     usage = {c["command"] for c in _cases() if c["type"] == "usage"}
     assert usage == leaves, (
         f"missing usage case: {sorted(leaves - usage)}; names no leaf: {sorted(usage - leaves)}"

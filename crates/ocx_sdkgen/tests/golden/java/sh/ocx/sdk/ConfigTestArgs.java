@@ -9,7 +9,7 @@ package sh.ocx.sdk;
  */
 @Generated
 public final class ConfigTestArgs {
-    private final boolean legacyPackage;
+    private final boolean legacy;
     private final java.nio.file.Path config;
 
     /**
@@ -19,20 +19,20 @@ public final class ConfigTestArgs {
         this(false, config);
     }
 
-    private ConfigTestArgs(boolean legacyPackage, java.nio.file.Path config) {
-        this.legacyPackage = legacyPackage;
+    private ConfigTestArgs(boolean legacy, java.nio.file.Path config) {
+        this.legacy = legacy;
         this.config = config;
     }
 
     /**
-     * Check the file as the older package payload instead of a <code>config.v2</code> document
+     * (deprecated) Check the older config format, not <code>config.v2</code>
      */
-    public ConfigTestArgs withLegacyPackage(boolean value) {
+    public ConfigTestArgs withLegacy(boolean value) {
         return new ConfigTestArgs(value, this.config);
     }
 
     void push(Argv argv) {
-        argv.switchFlag("legacy-package", this.legacyPackage);
+        argv.switchFlag("legacy", this.legacy);
         argv.positional(
                 "config",
                 java.util.List.of(this.config.toString()),

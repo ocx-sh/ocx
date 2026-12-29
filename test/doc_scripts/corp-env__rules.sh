@@ -19,5 +19,5 @@ when = [
 # endregion cast
 TOML
 
-report=$(ocx --format json patch test --rules rules.toml $PKG_NODEJS_NODE 2>&1)
+report=$(ocx --format json patch test --base $PKG_NODEJS_NODE rules.toml 2>&1)
 grep -q '"status": "matched"' <<<"$report"

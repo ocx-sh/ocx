@@ -27,6 +27,6 @@ when = [
   { match = "script", script = "jdk_proxy.star" },
 ]
 TOML
-report=$(ocx --format json patch test --rules rules.toml --fact site=ber "$PKG_ASTRAL_SH_UV")
+report=$(ocx --format json patch test --base "$PKG_ASTRAL_SH_UV" --fact site=ber rules.toml)
 grep -q '"status": "not_matched"' <<<"$report"
 grep -q 'JDK older than 21' <<<"$report"

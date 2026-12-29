@@ -883,8 +883,6 @@ struct ArgNode {
     #[serde(default)]
     hidden: bool,
     #[serde(default)]
-    deprecated: Option<Value>,
-    #[serde(default)]
     allow_hyphen_values: bool,
     #[serde(default)]
     last: bool,
@@ -972,13 +970,11 @@ fn lower_cli(cli: &Value, roots: &[Root]) -> Result<Lowered, IrError> {
     })
 }
 
-/// The visible arguments of one node, each with its `global` flag; hidden and deprecated ones are not exposed.
+/// The visible arguments of one node, each with its `global` flag. A renamed spelling is hidden, so it is not
+/// exposed; a deprecated flag with no renamed twin is visible and stays callable until its removal release.
 fn arguments(nodes: &[ArgNode], pointer: &str) -> Result<Vec<(bool, Arg)>, IrError> {
     let mut args = Vec::new();
-    let visible: Vec<&ArgNode> = nodes
-        .iter()
-        .filter(|node| !node.hidden && node.deprecated.is_none())
-        .collect();
+    let visible: Vec<&ArgNode> = nodes.iter().filter(|node| !node.hidden).collect();
     let negatives: BTreeSet<&str> = visible
         .iter()
         .filter_map(|node| negative_of(node, &visible))
@@ -1182,8 +1178,8 @@ pub(crate) mod tests {
     #[test]
     fn the_goldens_lower_and_every_part_is_populated() {
         let ir = load(&documents()).expect("the goldens lower");
-        assert_eq!(ir.roots.len(), 63, "62 report roots and the error document");
-        assert_eq!(ir.commands.len(), 78, "versioned, visible commands");
+        assert_eq!(ir.roots.len(), 62, "61 report roots and the error document");
+        assert_eq!(ir.commands.len(), 77, "versioned, visible commands");
         assert!(ir.types.len() > 150, "{} types", ir.types.len());
         assert!(ir.exit_codes.len() == 14 && ir.categories.len() == 11 && ir.details.len() > 100);
         assert!(!ir.env.is_empty() && ir.env.iter().all(|var| !var.name.is_empty()));
@@ -1498,12 +1494,12 @@ pub(crate) mod tests {
         let documents = documents();
         let ir = load(&documents).expect("lowers");
         let nodes = raw_nodes(&documents.cli["root"]);
-        assert!(nodes.len() >= 88, "{} command nodes read", nodes.len());
+        assert!(nodes.len() >= 87, "{} command nodes read", nodes.len());
         let mut pairs = 0;
         for node in nodes {
             let visible: Vec<_> = raw_args(node)
                 .into_iter()
-                .filter(|arg| arg["hidden"] != json!(true) && arg.get("deprecated").is_none_or(Value::is_null))
+                .filter(|arg| arg["hidden"] != json!(true))
                 .collect();
             for positive in &visible {
                 let Some(long) = positive["long"].as_str() else {
@@ -1592,11 +1588,12 @@ pub(crate) mod tests {
         assert!(flag("zequals"));
     }
 
-    /// A deprecated or hidden side is not exposed, so the other side is never folded with it.
+    /// A hidden side, a renamed spelling included, is not exposed, so the other side is never folded with it.
     #[test]
-    fn a_deprecated_negative_or_a_hidden_positive_does_not_fold() {
+    fn a_renamed_negative_or_a_hidden_positive_does_not_fold() {
         let mut deprecated = switch("no_dp", "no-dp", &["dp"]);
         deprecated["deprecated"] = json!({"since": "0.7.0"});
+        deprecated["hidden"] = json!(true);
         let mut hidden = switch("hp", "hp", &["no_hp"]);
         hidden["hidden"] = json!(true);
         let documents = documents_with_cli(|root| {
@@ -1613,6 +1610,18 @@ pub(crate) mod tests {
         assert!(global("no_dp").is_none());
         assert!(global("hp").is_none());
         assert!(global("no_hp").expect("the negative stays").negative.is_none());
+    }
+
+    /// A flag that ends without a renamed twin is the only way to ask for its format, so an SDK keeps it.
+    #[test]
+    fn a_visible_deprecated_flag_stays_exposed() {
+        let mut ending = switch("old_format", "old-format", &[]);
+        ending["deprecated"] = json!({"since": "0.7.0", "replacement": "push", "removal": "1.0.0"});
+        let documents = documents_with_cli(|root| {
+            root["args"].as_array_mut().expect("args").push(ending);
+        });
+        let ir = load(&documents).expect("lowers");
+        assert!(ir.globals.iter().any(|arg| arg.id == "old_format"));
     }
 
     /// Only a single optional value spelled `--long[=value]` is bare.

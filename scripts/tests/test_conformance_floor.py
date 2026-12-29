@@ -353,7 +353,7 @@ def test_a_report_on_a_failing_exit_records_no_command(contract: conformance.Con
 
 def test_floor_red_when_a_report_leaf_has_no_success(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     leaves = _golden_leaves()
-    assert len(leaves) >= 63
+    assert len(leaves) >= 62
     missing = leaves[0]
     junit = _junit(tmp_path / "junit.xml", [*ROOTED, *_commands(leaves[1:])])
     assert floor.run(junit, *_files(tmp_path, 3, 3)) == 1
@@ -371,7 +371,7 @@ def test_a_golden_without_report_leaves_is_an_error(tmp_path: Path, capsys: pyte
 
 def test_the_golden_yields_the_report_leaves() -> None:
     leaves = _golden_leaves()
-    assert len(leaves) == 63 and "version" in leaves and "package push" in leaves
+    assert len(leaves) == 62 and "version" in leaves and "package push" in leaves
 
 
 def test_a_partial_run_skips_the_success_floor(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

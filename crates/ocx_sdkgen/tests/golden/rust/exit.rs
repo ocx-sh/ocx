@@ -488,7 +488,7 @@ impl ErrorDetail {
             | Self::BindingAmbiguous
             | Self::BindingNotSelected
             | Self::BotIdentity
-            | Self::ConfigPushPlatformRequiresLegacyPackage
+            | Self::ConfigPushPlatformRequiresLegacy
             | Self::DeleteNeedsTag
             | Self::DestinationNotADirectory
             | Self::DestinationNotEmpty

@@ -123,7 +123,7 @@ Each document is described by a JSON Schema published on this site, so a program
 | `ocx.toml`, project file | [project][schema-project] |
 | `ocx.lock`, machine-generated | [project-lock][schema-project-lock] |
 | `metadata.json`, package | [metadata][schema-metadata] |
-| Patch descriptor (`ocx patch publish --descriptor`) | [patch][schema-patch] |
+| Patch descriptor (`ocx patch push --legacy`) | [patch][schema-patch] |
 | Patch rule document (`patch.v2`) | [patch-v2][schema-patch-v2] |
 | Execution record (`[records]` sink) | [execution-record][schema-execution-record] |
 | Vendor manifest (`manifest.json` of `ocx vendor`) | [vendor-manifest][schema-vendor-manifest] |

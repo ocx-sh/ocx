@@ -1028,7 +1028,7 @@ def push_managed_config(
     payload = tmp_path / f"managed-config-{uuid4().hex[:8]}.toml"
     payload.write_text(config_toml)
     # The default push is a `config.v2` document; these callers prove the legacy package form.
-    args = ["config", "push", "-i", f"{ocx.registry}/{repo}:{tag}", "--legacy-package"]
+    args = ["config", "push", "-i", f"{ocx.registry}/{repo}:{tag}", "--legacy"]
     if cascade:
         args.append("--cascade")
     args.append(str(payload))

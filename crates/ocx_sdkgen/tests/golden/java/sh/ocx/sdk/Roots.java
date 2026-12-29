@@ -211,12 +211,6 @@ public final class Roots {
             new Root<>("PatchFreezeReport", sh.ocx.sdk.types.PatchFreezeReport::fromJson);
 
     /**
-     * The report root <code>PatchPublishReport</code>.
-     */
-    public static final Root<sh.ocx.sdk.types.PatchPublishReport> PATCH_PUBLISH_REPORT =
-            new Root<>("PatchPublishReport", sh.ocx.sdk.types.PatchPublishReport::fromJson);
-
-    /**
      * The report root <code>PatchSyncReport</code>.
      */
     public static final Root<sh.ocx.sdk.types.PatchSyncReport> PATCH_SYNC_REPORT =
@@ -428,7 +422,6 @@ public final class Roots {
             case "PackagePrune" -> PACKAGE_PRUNE;
             case "PackageReceipt" -> PACKAGE_RECEIPT;
             case "PatchFreezeReport" -> PATCH_FREEZE_REPORT;
-            case "PatchPublishReport" -> PATCH_PUBLISH_REPORT;
             case "PatchSyncReport" -> PATCH_SYNC_REPORT;
             case "PatchTestReport" -> PATCH_TEST_REPORT;
             case "PatchWhyReport" -> PATCH_WHY_REPORT;
