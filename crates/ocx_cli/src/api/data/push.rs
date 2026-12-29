@@ -137,6 +137,8 @@ pub enum PushKind {
     ConfigV2,
     /// A `patch.v2` rule set.
     PatchV2,
+    /// A version 1 patch descriptor.
+    PatchDescriptor,
 }
 
 /// A base document and the successor it names.

@@ -256,7 +256,7 @@ def test_config_push_kind_guard_refuses_legacy_tag(
     assert result.returncode == 81
     error = error_of(result)
     assert error["detail"] == "document_push_tag_kind_conflict"
-    assert "--legacy-package" in error["message"], (
+    assert "--legacy" in error["message"], (
         "the refusal names the flag that fits the line"
     )
     assert lines.digest("org", "1.0.0") == before
@@ -1108,7 +1108,7 @@ def test_config_test_legacy_mode_refuses_header_keys(
         lines.dir, "legacy.toml", extends(lines.ref("org"))
     )
 
-    result = ocx.run("config", "test", "--legacy-package", str(candidate), check=False)
+    result = ocx.run("config", "test", "--legacy", str(candidate), check=False)
 
     assert result.returncode == 65
     assert error_of(result)["detail"] == "config_document_invalid"

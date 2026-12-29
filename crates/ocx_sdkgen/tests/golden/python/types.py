@@ -230,7 +230,6 @@ __all__ = [
     "PackageSettingsOut",
     "PackageVersion",
     "PatchFreezeReport",
-    "PatchPublishReport",
     "PatchSourceOut",
     "PatchSyncReport",
     "PatchTestEntry",
@@ -3237,7 +3236,7 @@ class ConfigTestData:
     config_layers: "Sequence[ConfigTestLayer] | None" = None
     """The bases a `config.v2` candidate extends, bases first, each at the digest it resolves to."""
     ignored_keys: "Sequence[IgnoredKey] | None" = None
-    """Keys a `--legacy-package` candidate sets that older hosts ignore."""
+    """Keys a `--legacy` candidate sets that older hosts ignore."""
 
     @classmethod
     def from_json(cls, value: JsonValue) -> "ConfigTestData":
@@ -5396,8 +5395,8 @@ class ErrorDetail(Enum):
     """A config path key starts with a '~' that cannot expand; write the path out in full"""
     CONFIG_PUSH_NOTICE_DENIED = "config_push_notice_denied"
     """The config carries a notice and --deny-notices is set; remove the notice or the flag"""
-    CONFIG_PUSH_PLATFORM_REQUIRES_LEGACY_PACKAGE = "config_push_platform_requires_legacy_package"
-    """A platform was given for a config document; drop it or push with --legacy-package"""
+    CONFIG_PUSH_PLATFORM_REQUIRES_LEGACY = "config_push_platform_requires_legacy"
+    """A platform was given for a config document; drop it or push with --legacy"""
     CONFIG_REQUIRES_NEWER_OCX = "config_requires_newer_ocx"
     """A config document requires a newer OCX; upgrade OCX"""
     CREDENTIAL_HELPER_FAILED = "credential_helper_failed"
@@ -10207,52 +10206,6 @@ def _decode_PatchFreezeReport(value: JsonValue) -> PatchFreezeReport:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class PatchPublishReport:
-    """Report emitted by `ocx [--global] patch publish`.
-
-    Plain format: a single-row table (`Reference | Digest | Rules`) showing the published patch repo reference, the
-    manifest digest, and the descriptor rule count.
-    """
-
-    reference: str
-    """Canonical reference the descriptor was published to (`registry/repository:__ocx.patch`)."""
-    manifest_digest: Digest
-    """Manifest digest of the pushed `__ocx.patch` artifact."""
-    rule_count: int
-    """Number of rules in the published descriptor."""
-
-    @classmethod
-    def from_json(cls, value: JsonValue) -> "PatchPublishReport":
-        """Decodes `value` as a `PatchPublishReport` document.
-
-        Raises:
-            DecodeError: `value` is not one, or a field of it is malformed.
-        """
-        return _decoded(_decode_PatchPublishReport, value)
-
-    def unknowns(self) -> list[str]:
-        """The sorted JSON pointers of every value that landed in an `Unknown` arm."""
-        return unknown_pointers(self)
-
-    def to_json(self) -> JsonValue:
-        """The document, by wire names; an unset optional is absent."""
-        out: dict[str, JsonValue] = {}
-        out["reference"] = _dump(self.reference)
-        out["manifest_digest"] = _dump(self.manifest_digest)
-        out["rule_count"] = _dump(self.rule_count)
-        return out
-
-
-def _decode_PatchPublishReport(value: JsonValue) -> PatchPublishReport:
-    obj = expect_object(value)
-    return PatchPublishReport(
-        reference=get(obj, "reference", expect_str),
-        manifest_digest=get(obj, "manifest_digest", expect_str),
-        rule_count=get(obj, "rule_count", expect_int),
-    )
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class PatchSourceOut:
     """A rule source the configuration names."""
 
@@ -10411,7 +10364,7 @@ def _decode_PatchTestEntry(value: JsonValue) -> PatchTestEntry:
 class PatchTestReport:
     """Report emitted by `ocx patch test` (env-inspection mode, no script/command).
 
-    Shows which companions the descriptor matched for the base identifier and the composed environment that results
+    Shows which companions the file's rules matched for the base identifier and the composed environment that results
     from overlaying them.
 
     Plain format: a hint line naming the matched companions, followed by a table of composed env entries (`Key | Type
@@ -10419,13 +10372,13 @@ class PatchTestReport:
     """
 
     base: str
-    """The base identifier the descriptor was composed onto."""
+    """The base identifier the file was tried on."""
     companions: Sequence[str]
-    """Companion identifiers that matched the base under the descriptor's rules."""
+    """Companion identifiers that matched the base under the file's rules."""
     items: Sequence[PatchTestEntry]
     """Composed env entries: the base's interface surface (private under `--self`), then the companion overlay."""
     rules: "Sequence[RuleOut] | None" = None
-    """How each rule of `--rules` applied to the base; JSON only, omitted under `--descriptor`."""
+    """How each rule of the document applied to the base; JSON only, omitted under `--legacy`."""
     unannotated_bases: Sequence[str] | None = None
     """Base identities that carry no version annotation; JSON only."""
 
@@ -11706,6 +11659,8 @@ class PushKind(Enum):
     """A `config.v2` document."""
     PATCH_V2 = "patch_v2"
     """A `patch.v2` rule set."""
+    PATCH_DESCRIPTOR = "patch_descriptor"
+    """A version 1 patch descriptor."""
 
     @classmethod
     def from_value(cls, value: str) -> "PushKind | Unknown[str]":

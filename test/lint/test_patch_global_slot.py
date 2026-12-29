@@ -2,7 +2,7 @@
 # Copyright 2026 The OCX Authors
 """The one registry-wide singleton this suite writes, and who may write it.
 
-`ocx patch publish --global` targets `<patch-registry>/global:__ocx.patch` — a
+`ocx patch push --legacy --global` targets `<patch-registry>/global:__ocx.patch` — a
 single reserved repository per patch registry (`ocx_config::patch`). No
 `unique_repo` prefix reaches that name, so the SP7 per-worker isolation every
 other registry write relies on does not apply: two xdist workers publishing
@@ -43,9 +43,9 @@ _KNOWN_PUBLISHERS = {"test_patches.py": 3, "test_managed_config.py": 1}
 
 
 def global_publish_sites(path: Path) -> list[str]:
-    """Every `patch publish … --global` argv spelled in `path`, unparsed.
+    """Every `patch push … --global` argv spelled in `path`, unparsed.
 
-    The argv reaches ocx either as a call (`ocx.run("patch", "publish", …)`) or
+    The argv reaches ocx either as a call (`ocx.run("patch", "push", …)`) or
     as a list a helper hands back (`tests/test_exit_codes.py`), so both node
     kinds are read. Needles are single-quoted because that is what
     `ast.unparse` emits, whatever the source spells.
@@ -56,7 +56,7 @@ def global_publish_sites(path: Path) -> list[str]:
         for node in ast.walk(tree)
         if isinstance(node, (ast.Call, ast.List))
         for text in [ast.unparse(node)]
-        if "'patch', 'publish'" in text and "'--global'" in text
+        if "'patch', 'push'" in text and "'--global'" in text
     ]
 
 
@@ -81,7 +81,7 @@ def test_the_sweep_reads_the_publishers_it_is_meant_to_judge() -> None:
         for name in _KNOWN_PUBLISHERS
     }
     assert all(found[name] >= floor for name, floor in _KNOWN_PUBLISHERS.items()), (
-        f"the `patch publish --global` needle no longer matches what it used to: "
+        f"the `patch push --global` needle no longer matches what it used to: "
         f"expected at least {_KNOWN_PUBLISHERS}, found {found}. Every verdict in "
         f"test_no_unsynchronised_global_patch_publisher is vacuous until this is fixed."
     )
@@ -231,12 +231,12 @@ class Module:
         return "{" + ast.unparse(node) + "}"
 
     def publish_sites(self) -> list[ast.AST]:
-        """Every `patch publish … --global` argv, as a call or as a list a helper returns."""
+        """Every `patch push … --global` argv, as a call or as a list a helper returns."""
         return [
             node
             for node in ast.walk(self.tree)
             if isinstance(node, (ast.Call, ast.List))
-            and "'patch', 'publish'" in ast.unparse(node)
+            and "'patch', 'push'" in ast.unparse(node)
             and "'--global'" in ast.unparse(node)
         ]
 
@@ -245,7 +245,7 @@ class Module:
 
         A `[patches]` block in a string, an `OCX_PATCHES` wire dict (the one
         dict carrying a `path_template`), and the value after `--registry` in a
-        `patch publish --global` argv.
+        `patch push --global` argv.
         """
         tiers = [
             (node, found["value"])
@@ -302,7 +302,7 @@ def test_the_per_function_sweep_reads_the_sites_it_is_meant_to_judge() -> None:
 def test_every_patch_tier_names_a_path_of_its_own() -> None:
     """Every patch tier names a registry path of its own, or runs in the group.
 
-    A tier is a WRITER when a `patch publish --global` goes through it and a
+    A tier is a WRITER when a `patch push --global` goes through it and a
     READER when an install probes it, and a reader of the bare slot composes
     whatever `match: "*"` rule a grouped writer left there. So every tier is
     judged, not only the publishers': a `[patches]` block, an `OCX_PATCHES`

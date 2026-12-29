@@ -2395,11 +2395,11 @@ def _publish_companion_for(
         )
     )
     publish = ocx.run(
-        "patch", "publish", "--descriptor", str(descriptor), base.fq,
+        "patch", "push", "--legacy", str(descriptor), "--base", base.fq,
         format=None, check=False,
     )
     assert publish.returncode == EXIT_SUCCESS, (
-        f"patch publish must succeed; rc={publish.returncode}\n"
+        f"descriptor push must succeed; rc={publish.returncode}\n"
         f"stderr:\n{publish.stderr}"
     )
     return companion.fq
@@ -2550,11 +2550,11 @@ def test_a_self_view_records_the_companion_private_and_its_dependencies(
         json.dumps({"version": 1, "rules": [{"match": "*", "packages": [companion.fq]}]})
     )
     publish = ocx.run(
-        "patch", "publish", "--descriptor", str(descriptor), base.fq,
+        "patch", "push", "--legacy", str(descriptor), "--base", base.fq,
         format=None, check=False,
     )
     assert publish.returncode == EXIT_SUCCESS, (
-        f"patch publish must succeed; rc={publish.returncode}\nstderr:\n{publish.stderr}"
+        f"descriptor push must succeed; rc={publish.returncode}\nstderr:\n{publish.stderr}"
     )
 
     install = ocx.run("package", "install", base.short, format=None, check=False)

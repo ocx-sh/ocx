@@ -162,17 +162,17 @@ See `subsystem-cli.md` § Cross-Cutting: `--global` Toolchain Tier (root flag, p
 |---------|---------|-----------|
 | `patch freeze` | Write `patches.snapshot.json` pinning companion + descriptor digests beside `ocx.lock` (or `$OCX_HOME/ocx.lock` under `--global`) | — |
 | `patch sync [OPTIONS]` | Re-fetch every patch descriptor for all installed packages, install newly-referenced companions; `installed_companion_count` counts distinct companions, a shared one is installed once | `-p/--platform` |
-| `patch publish --descriptor <FILE> [--global \| <BASE-ID>]` | Push a patch descriptor to the configured (or `--registry`) `[patches]` registry | `--descriptor`, `--global`, `--registry` |
-| `patch test (--descriptor <FILE> \| --rules <FILE>) [OPTIONS] <BASE-ID> [-- CMD]` | Compose a descriptor onto a base locally without publishing (maintainer preview); `--self` previews the private surface a launcher sees | `--descriptor` or `--rules` (one required), `--fact NAME=VALUE`, `--companion-archive`, `-p/--platform`, `--self`, `--script`, `--registry`, `--env` |
+| `patch test --base <BASE-ID> [OPTIONS] <FILE> [-- CMD]` | Compose a rule document onto a base locally without publishing (maintainer preview); `--legacy` takes the older descriptor JSON instead; `--self` previews the private surface a launcher sees | `--base` (required), `--legacy`, `--fact NAME=VALUE`, `--companion-archive`, `-p/--platform`, `--self`, `--script`, `--registry`, `--env` |
 | `patch push -i <ID> [--cascade] [sign flags] <FILE>` | Publish a `patch.v2` rule document as a rolling-tag rule set (`PushReport` plus `lints[]`); refuses any `__ocx.*` tag | `-i`, `--cascade`, sign flags |
+| `patch push --legacy (--global \| --base <BASE-ID>) <FILE>` | Publish a version 1 descriptor (JSON) to the configured (or `--registry`) `[patches]` registry (`PushReport`, kind `patch_descriptor`); deprecated, removed in 1.0.0 | `--global`, `--base`, `--registry` |
 | `patch why <BASE-ID>` | List which companion, and which descriptor rule, contributes each patched env var to a base; `--self` traces the private surface | `-p/--platform`, `--self` |
 
 **`patch` group notes:**
-- Files: `crates/ocx_cli/src/command/patch.rs` (dispatcher) + `patch_{freeze,sync,publish,test,why}.rs` (one leaf per subcommand).
-- Only `freeze` reads the root `context.global()` flag — without it, the snapshot lands beside the project's `ocx.lock`; with `--global` (root flag, before the subcommand), beside `$OCX_HOME/ocx.lock`. `sync`, `publish`, `test`, `why` never call `context.global()`.
-- `publish`'s own `--global` (declared on `PatchPublishArgs`) is unrelated to the root toolchain flag: a subcommand-local selector for the reserved `global` descriptor repository, mutually exclusive with a `<BASE-ID>` positional.
-- `publish`, `test`, `why` are registry/maintainer commands against the configured `[patches]` tier; none consult `ocx.toml`. `sync` re-checks whatever is installed locally, not scoped to one project.
-- `publish` and `test` accept `--registry <HOST/PATH>` (via shared `patch_common::effective_patches`) to override — or stand in for a missing — `[patches]` tier, so a maintainer can bootstrap a brand-new patch registry without a config block. No configured tier and no `--registry` → usage error (exit 64).
+- Files: `crates/ocx_cli/src/command/patch.rs` (dispatcher) + `patch_{freeze,sync,push,test,why}.rs` (one leaf per subcommand).
+- Only `freeze` reads the root `context.global()` flag — without it, the snapshot lands beside the project's `ocx.lock`; with `--global` (root flag, before the subcommand), beside `$OCX_HOME/ocx.lock`. `sync`, `push`, `test`, `why` never call `context.global()`.
+- `push`'s own `--global` (declared on `PatchPushArgs`) is unrelated to the root toolchain flag: a subcommand-local selector for the reserved `global` descriptor repository, valid only with `--legacy` and mutually exclusive with `--base`.
+- `push`, `test`, `why` are registry/maintainer commands against the configured `[patches]` tier; none consult `ocx.toml`. `sync` re-checks whatever is installed locally, not scoped to one project.
+- `push --legacy` and `test --legacy` accept `--registry <HOST/PATH>` (via shared `patch_common::effective_patches`) to override — or stand in for a missing — `[patches]` tier, so a maintainer can bootstrap a brand-new patch registry without a config block. No configured tier and no `--registry` → usage error (exit 64).
 
 ### Managed-Config Commands (`ocx config`)
 
@@ -180,10 +180,10 @@ See `subsystem-cli.md` § Cross-Cutting: `--global` Toolchain Tier (root flag, p
 |---------|---------|-----------|
 | `config setup` | Adopt (or clear) the `[managed]` tier — config-only counterpart to `self setup --managed-config`; shares `ocx_setup::apply_managed_config` + the CLI precedence seam `command/config_setup.rs::resolve_managed_config_arg` (flag > `OCX_MANAGED_CONFIG` > seed). Nothing resolved → exit 64 (unlike `self setup`'s no-op); dirty fence → exit 81 | `--managed-config REF`, `--dry-run`, `--force` |
 | `config update [VERSION]` | Fetch + persist the managed-config snapshot (throttle-bypassing); `--check` probes only (exit: see the `--check` bullet under Semantics & Gotchas; an unreadable successor fails by cause); `--pause`/`--resume` gate the background tick | `--check`, `--pause`, `--resume` |
-| `config push -i ID CONFIG` | Operator-side publish of a `config.toml` as a `config.v2` document (rolling tags via `cascade()`); `--legacy-package` writes the 0.6.x package form instead | `-i`, `--cascade`, `--legacy-package`, `--deny-notices`, sign flags, `-p` (legacy only) |
+| `config push -i ID CONFIG` | Operator-side publish of a `config.toml` as a `config.v2` document (rolling tags via `cascade()`); `--legacy` writes the older format 0.6.x reads instead | `-i`, `--cascade`, `--legacy`, `--deny-notices`, sign flags (not with `--legacy`), `-p` (legacy only) |
 | `config upgrade [--check] [--revert]` | Move the host to the successor named by `[[successor]]` (recorded in host state, seed never rewritten); `config update` only offers it. `--check` follows the `--check` exit rule; plain and `--check`, an unreadable successor fails by the code of its cause and a blocked one exits 82. Not `ocx upgrade` (which moves `ocx.toml` tags) | `--check`, `--revert` |
 | `config why [KEY]` | Explain the resolved chain: layers, dedup, pins, per-key origin and shadowing, facts, rule sources, dropped policies (`ConfigWhyReport`) | `KEY` |
-| `config test CONFIG` (`--legacy-package`) | Validate a managed-config payload locally — reports what a fleet would adopt (default registry, registries, mirrors, `[patches]`) plus this machine's `[managed]` posture. Unknown keys are warnings, never failures; keys inside a `[mirrors]` entry are not checked. Nothing is published, adopted or written; exit 78 when the file is not a publishable payload | — |
+| `config test CONFIG` (`--legacy`) | Validate a managed-config payload locally — reports what a fleet would adopt (default registry, registries, mirrors, `[patches]`) plus this machine's `[managed]` posture. Unknown keys are warnings, never failures; keys inside a `[mirrors]` entry are not checked. Nothing is published, adopted or written; exit 78 when the file is not a publishable payload | — |
 
 All `ConfigGroup` variants are exempt from the required-snapshot gate; `config setup`, `config update`, and `self setup` are the three onboarding commands that get a managed-fetch client with no seed present (`app.rs::is_managed_config_onboarding_command`).
 
@@ -215,7 +215,7 @@ All `ConfigGroup` variants are exempt from the required-snapshot gate; `config s
 
 ### Deleted vs Deprecated Commands
 
-**Deleted** commands **do not exist** in the current model. Any invocation returns exit 64. The 0.7.0 removals (`run`, `package describe`, `package info` and nine flags; the 12 rows of `command/removed.rs`, published as `cli.json` `removed`) answer with a tombstone (`error: <old> was removed in 0.7.0`, `help: use ...`, slug `removed_spelling`) checked before the clap parse and plugin lookup; the older deletions below have no row and answer as an unknown subcommand (ocx maps clap usage errors → EX_USAGE 64; `app.rs`):
+**Deleted** commands **do not exist** in the current model. Any invocation returns exit 64. The 0.7.0 removals (the rows of `command/removed.rs`, published as `cli.json` `removed`) answer with a tombstone (`error: <old> was removed in 0.7.0`, `help: use ...`, slug `removed_spelling`) checked before the clap parse and plugin lookup; the older deletions below have no row and answer as an unknown subcommand (ocx maps clap usage errors → EX_USAGE 64; `app.rs`):
 
 | Deleted command | Replacement |
 |-----------------|-------------|
@@ -232,7 +232,7 @@ All `ConfigGroup` variants are exempt from the required-snapshot gate; `config s
 
 Root `ocx exec` is **not** deleted: the pre-handshake root `exec` moved to `ocx package exec`, and the name was reused by the toolchain-tier command renamed from `ocx run`.
 
-**Deprecated** spellings are a different mechanism: a renamed command or flag is carried during a deprecation window as a hidden variant (never a clap alias, which cannot warn), declared as a `RenamedCommand` or `RenamedFlag` row in `command/deprecated.rs`, published through `cli.json`'s `deprecated` field and swept by `test/lint/test_deprecated_spellings.py`. `deprecated.rs` stays until 1.0.0; one window is in flight: `login --verify`/`--no-verify`. At 1.0.0 every spelling in it is removed and becomes a `removed.rs` row; `removed.rs` is permanent (a tombstone row is never deleted).
+**Deprecated** spellings are a different mechanism: a renamed command or flag is carried during a deprecation window as a hidden variant (never a clap alias, which cannot warn), declared as a `RenamedCommand` or `RenamedFlag` row in `command/deprecated.rs`, published through `cli.json`'s `deprecated` field and swept by `test/lint/test_deprecated_spellings.py`. `deprecated.rs` stays until 1.0.0; one window is in flight: `login --verify`/`--no-verify`. A flag that ends with the older format it selects (`--legacy` on `config push`, `config test`, `patch push` and `patch test`) has no renamed twin: it stays visible under its own name as an `EndingFlag` row in the same file, warns the same way, and publishes its removal release in `cli.json`. At 1.0.0 every spelling in it is removed and becomes a `removed.rs` row; `removed.rs` is permanent (a tombstone row is never deleted).
 
 ---
 

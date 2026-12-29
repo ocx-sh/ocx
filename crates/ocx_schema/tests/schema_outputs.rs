@@ -401,7 +401,7 @@ fn project_lock_schema_describes_platforms_map() {
 
 /// The patch descriptor schema must publish at its canonical `$id`. This is
 /// the schema for the JSON document authored for
-/// `ocx patch publish --descriptor` and carried in the `__ocx.patch`
+/// `ocx patch push --legacy` and carried in the `__ocx.patch`
 /// artifact layer.
 #[test]
 fn patch_schema_publishes_at_canonical_id() {

@@ -73,7 +73,6 @@ pub mod package_verify;
 pub mod patch;
 pub mod patch_common;
 pub mod patch_freeze;
-pub mod patch_publish;
 pub mod patch_push;
 pub mod patch_sync;
 pub mod patch_test;

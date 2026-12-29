@@ -2154,7 +2154,7 @@ pub struct ConfigTestData {
     /// The bases a `config.v2` candidate extends, bases first, each at the digest it resolves to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_layers: Option<Vec<ConfigTestLayer>>,
-    /// Keys a `--legacy-package` candidate sets that older hosts ignore.
+    /// Keys a `--legacy` candidate sets that older hosts ignore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ignored_keys: Option<Vec<IgnoredKey>>,
 }
@@ -3874,8 +3874,8 @@ pub enum ErrorDetail {
     ConfigPathUnexpandable,
     /// The config carries a notice and --deny-notices is set; remove the notice or the flag
     ConfigPushNoticeDenied,
-    /// A platform was given for a config document; drop it or push with --legacy-package
-    ConfigPushPlatformRequiresLegacyPackage,
+    /// A platform was given for a config document; drop it or push with --legacy
+    ConfigPushPlatformRequiresLegacy,
     /// A config document requires a newer OCX; upgrade OCX
     ConfigRequiresNewerOcx,
     /// The credential helper failed to supply credentials
@@ -4995,7 +4995,7 @@ impl ErrorDetail {
             Self::ConfigPathContainsSeparator => "config_path_contains_separator",
             Self::ConfigPathUnexpandable => "config_path_unexpandable",
             Self::ConfigPushNoticeDenied => "config_push_notice_denied",
-            Self::ConfigPushPlatformRequiresLegacyPackage => "config_push_platform_requires_legacy_package",
+            Self::ConfigPushPlatformRequiresLegacy => "config_push_platform_requires_legacy",
             Self::ConfigRequiresNewerOcx => "config_requires_newer_ocx",
             Self::CredentialHelperFailed => "credential_helper_failed",
             Self::CredentialHelperInvalidJson => "credential_helper_invalid_json",
@@ -5592,7 +5592,7 @@ impl ErrorDetail {
             "config_path_contains_separator" => Self::ConfigPathContainsSeparator,
             "config_path_unexpandable" => Self::ConfigPathUnexpandable,
             "config_push_notice_denied" => Self::ConfigPushNoticeDenied,
-            "config_push_platform_requires_legacy_package" => Self::ConfigPushPlatformRequiresLegacyPackage,
+            "config_push_platform_requires_legacy" => Self::ConfigPushPlatformRequiresLegacy,
             "config_requires_newer_ocx" => Self::ConfigRequiresNewerOcx,
             "credential_helper_failed" => Self::CredentialHelperFailed,
             "credential_helper_invalid_json" => Self::CredentialHelperInvalidJson,
@@ -9515,28 +9515,6 @@ impl Unknowns for PatchFreezeReport {
     }
 }
 
-/// Report emitted by `ocx \[--global\] patch publish`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PatchPublishReport {
-    /// Canonical reference the descriptor was published to (`registry/repository:__ocx.patch`).
-    pub reference: String,
-    /// Manifest digest of the pushed `__ocx.patch` artifact.
-    pub manifest_digest: Digest,
-    /// Number of rules in the published descriptor.
-    pub rule_count: i64,
-}
-
-impl Sealed for PatchPublishReport {}
-
-impl Unknowns for PatchPublishReport {
-    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "reference", &self.reference);
-        field(pointer, out, "manifest_digest", &self.manifest_digest);
-        field(pointer, out, "rule_count", &self.rule_count);
-    }
-}
-
 /// A rule source the configuration names.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -9621,14 +9599,14 @@ impl Unknowns for PatchTestEntry {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PatchTestReport {
-    /// The base identifier the descriptor was composed onto.
+    /// The base identifier the file was tried on.
     pub base: String,
-    /// Companion identifiers that matched the base under the descriptor's rules.
+    /// Companion identifiers that matched the base under the file's rules.
     pub companions: Vec<String>,
     /// Composed env entries: the base's interface surface (private under `--self`), then the
     /// companion overlay.
     pub items: Vec<PatchTestEntry>,
-    /// How each rule of `--rules` applied to the base; JSON only, omitted under `--descriptor`.
+    /// How each rule of the document applied to the base; JSON only, omitted under `--legacy`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<Vec<RuleOut>>,
     /// Base identities that carry no version annotation; JSON only.
@@ -10754,6 +10732,8 @@ pub enum PushKind {
     ConfigV2,
     /// A `patch.v2` rule set.
     PatchV2,
+    /// A version 1 patch descriptor.
+    PatchDescriptor,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -10766,6 +10746,7 @@ impl PushKind {
             Self::Package => "package",
             Self::ConfigV2 => "config_v2",
             Self::PatchV2 => "patch_v2",
+            Self::PatchDescriptor => "patch_descriptor",
             Self::Unknown(value) => value,
         }
     }
@@ -10777,6 +10758,7 @@ impl PushKind {
             "package" => Self::Package,
             "config_v2" => Self::ConfigV2,
             "patch_v2" => Self::PatchV2,
+            "patch_descriptor" => Self::PatchDescriptor,
             _ => Self::Unknown(value),
         }
     }

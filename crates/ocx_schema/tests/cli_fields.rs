@@ -133,7 +133,7 @@ fn a_command_entry_carries_its_stability_level_and_a_flag_its_config_key() {
     assert_eq!(key_of(&["add"], "group"), None);
 
     let removed = document["removed"].as_array().expect("removed");
-    assert_eq!(removed.len(), 12);
+    assert_eq!(removed.len(), 14);
     let run = removed.iter().find(|row| row["spelling"] == "run").expect("run row");
     assert_eq!(run["replacement"], "exec");
     assert_eq!(run["path"], serde_json::json!([]));

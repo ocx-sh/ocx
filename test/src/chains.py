@@ -157,7 +157,7 @@ def push_legacy_line(
     extra: str = "",
     **kwargs,
 ):
-    """Push a legacy package-line config (`config push --legacy-package`)."""
+    """Push a legacy package-line config (`config push --legacy`)."""
     return documents.push_config_v2(
         ocx, ref, legacy_payload(successor, extra), directory, legacy=True, **kwargs
     )

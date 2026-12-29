@@ -464,14 +464,14 @@ def test_script_reason_is_capped_at_256_bytes(rig: Rig) -> None:
 
 
 def patch_test_rules(rig: Rig, script: str):
-    """Authors `scripted` and its script beside each other, then runs `patch test --rules` on a base."""
+    """Authors `scripted` and its script beside each other, then runs `patch test` on a base."""
     companion = rig.companion("a")
     base = rig.base()
     documents.write_document(rig.tmp, SCRIPT, script)
     file = documents.write_document(
         rig.tmp, "authored.toml", rig.script_rule(companion)
     )
-    return rig.ocx.run("patch", "test", "--rules", str(file), base.fq, check=False)
+    return rig.ocx.run("patch", "test", "--base", base.fq, str(file), check=False)
 
 
 def test_patch_test_failing_script_shows_its_message_and_line(rig: Rig) -> None:
@@ -501,7 +501,7 @@ def test_patch_test_matched_script_reports_its_own_reason(rig: Rig) -> None:
         rig.tmp, "authored.toml", rig.script_rule(companion)
     )
 
-    report = rig.ocx.json("patch", "test", "--rules", str(file), base.fq)
+    report = rig.ocx.json("patch", "test", "--base", base.fq, str(file))
 
     assert "jdk seventeen line" in rule_named_in(report, "scripted")["message"]
 

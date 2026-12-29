@@ -17,7 +17,7 @@ cd "$SCENARIO_TMP"
 # registry.
 
 # region cast
-ocx patch test --descriptor descriptor.json "$PKG_ACME_MYTOOL"
-ocx patch test --descriptor descriptor.json "$PKG_ACME_MYTOOL" -- mytool --version
-ocx patch test --descriptor descriptor-preview.json --companion-archive preview-companion.tar.xz "$PKG_ACME_MYTOOL"
+ocx patch test --legacy --base "$PKG_ACME_MYTOOL" descriptor.json
+ocx patch test --legacy --base "$PKG_ACME_MYTOOL" descriptor.json -- mytool --version
+ocx patch test --legacy --base "$PKG_ACME_MYTOOL" --companion-archive preview-companion.tar.xz descriptor-preview.json
 # endregion cast

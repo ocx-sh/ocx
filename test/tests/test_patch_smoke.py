@@ -27,7 +27,7 @@ pytestmark = pytest.mark.command("patch_test")
 def test_patch_test_composes_a_companion_onto_a_base(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, registry: str
 ) -> None:
-    """`ocx patch test --descriptor <file> --registry <tier> <base>` dry-runs the
+    """`ocx patch test --legacy --base <base> --registry <tier> <file>` dry-runs the
     descriptor: the companion's INTERFACE env var appears in the composed
     entries, and the report names the companion.
 
@@ -65,9 +65,9 @@ def test_patch_test_composes_a_companion_onto_a_base(
 
     result = ocx.run(
         "patch", "test",
-        "--descriptor", str(descriptor),
+        "--legacy", "--base", base.short,
         "--registry", f"{registry}/{unique_repo}_patches",
-        base.short,
+        str(descriptor),
         format="json",
         check=False,
     )

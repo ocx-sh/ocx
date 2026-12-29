@@ -145,10 +145,10 @@ pub enum ConfigGroup {
         The payload can never redirect the tier that fetches it, hence no `[managed]` section.\n\n\
         With `--cascade`, pushing `user-1.4.2` also advances `user-1.4`, `user-1` and `user`, so \
         fleets track a rolling tag while hosts can still pin any version.\n\n\
-        `--legacy-package` publishes the older package form, which hosts still on the previous \
+        `--legacy` publishes the older config format, which hosts still on the previous \
         configuration system read; it refuses `extends`, `requires`, `[facts]` and \
         `patches.sources`. `--platform` is valid only with it. A pipeline that pushes to a tag \
-        the legacy form owns fails with exit 81 and names this flag.\n\n\
+        the older format owns fails with exit 81 and names this flag.\n\n\
         `--deny-notices` fails the push when it would print a notice about the chain, such as a \
         base that names a successor. `--sign` signs the document; the modifiers need it.")]
     Push(super::config_push::ConfigPushArgs),

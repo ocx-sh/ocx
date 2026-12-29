@@ -29,7 +29,7 @@ when = [
 # endregion cast
 TOML
 
-report=$(ocx --format json patch test --rules rules.toml --fact environment=ci $PKG_DENOLAND_DENO 2>&1)
+report=$(ocx --format json patch test --base $PKG_DENOLAND_DENO --fact environment=ci rules.toml 2>&1)
 grep -q '"deno-otel"' <<<"$report"
-report=$(ocx --format json patch test --rules rules.toml --fact environment=workstation $PKG_DENOLAND_DENO 2>&1)
+report=$(ocx --format json patch test --base $PKG_DENOLAND_DENO --fact environment=workstation rules.toml 2>&1)
 grep -q '"not_matched"' <<<"$report"

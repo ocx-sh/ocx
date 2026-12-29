@@ -500,7 +500,7 @@ def patches_consumer(ocx: OcxRunner, tmp_path: Path, prefix: str = "") -> dict[s
         "version": 1,
         "rules": [{"match": "*", "packages": [companion.fq], "required": True}],
     }))
-    ocx.run("patch", "publish", "--descriptor", str(descriptor), python.fq, format=None)
+    ocx.run("patch", "push", "--legacy", str(descriptor), "--base", python.fq, format=None)
 
     return {"astral-sh/python-build-standalone": [python], "corp/ca": [companion]}
 
@@ -514,13 +514,13 @@ def patches_maintainer(ocx: OcxRunner, tmp_path: Path, prefix: str = "") -> dict
     Publishes a base tool ``mytool`` and an env-only ``corp-ca`` companion
     (INTERFACE ``SSL_CERT_FILE``), configures the ``[patches]`` tier, and writes
     the ``descriptor.json`` both casts preview with ``ocx patch test``;
-    ``patches-maintainer`` additionally publishes it with ``ocx patch publish``,
+    ``patches-maintainer`` also runs ``ocx patch push --legacy``,
     installs the base with ``ocx package install`` (the descriptor is already
     published by then, so lazy discovery pulls in ``corp-ca`` on screen), and
     pins both with ``ocx --global patch freeze``.
 
     The descriptor lives in the work dir (``$SCENARIO_TMP``) so the recorded
-    ``--descriptor descriptor.json`` resolves it; its companion reference
+    ``descriptor.json`` argument resolves; its companion reference
     is the prefixed fq, which the cast sanitiser rewrites back to ``corp-ca``.
 
     Also builds an UNPUBLISHED ``corp-ca:2.0.0`` bundle (via ``ocx package
@@ -561,7 +561,7 @@ def patches_maintainer(ocx: OcxRunner, tmp_path: Path, prefix: str = "") -> dict
     )
 
     # The cast authors a descriptor; provide it in the work dir so the recorded
-    # `ocx patch test/publish --descriptor descriptor.json` resolve it.
+    # `ocx patch test` and `ocx patch push --legacy` find it.
     descriptor = tmp_path / "descriptor.json"
     descriptor.write_text(json.dumps({
         "version": 1,

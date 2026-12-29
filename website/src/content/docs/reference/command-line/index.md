@@ -192,7 +192,7 @@ Every command is documented on the page of its group.
 | [`ocx index`](./index-commands.md) | `ocx index`, `ocx index catalog`, `ocx index list`, `ocx index regenerate`, `ocx index sign`, `ocx index sync`, `ocx index update` |
 | [`ocx package`: publishing](./package-publishing.md) | `ocx package`, `ocx package announce`, `ocx package attest`, `ocx package cascade`, `ocx package cascade check`, `ocx package cascade repair`, `ocx package claim`, `ocx package copy`, `ocx package create`, `ocx package description`, `ocx package description pull`, `ocx package description push`, `ocx package export`, `ocx package push`, `ocx package sign`, `ocx package test`, `ocx package vendor` |
 | [`ocx package`: consuming](./package-consuming.md) | `ocx package deps`, `ocx package deselect`, `ocx package env`, `ocx package exec`, `ocx package import`, `ocx package inspect`, `ocx package install`, `ocx package prune`, `ocx package pull`, `ocx package receipt`, `ocx package sbom`, `ocx package select`, `ocx package uninstall`, `ocx package verify`, `ocx package which` |
-| [`ocx patch`](./patch.md) | `ocx patch`, `ocx patch freeze`, `ocx patch publish`, `ocx patch push`, `ocx patch sync`, `ocx patch test`, `ocx patch why` |
+| [`ocx patch`](./patch.md) | `ocx patch`, `ocx patch freeze`, `ocx patch push`, `ocx patch sync`, `ocx patch test`, `ocx patch why` |
 | [`ocx self`](./self.md) | `ocx self`, `ocx self activate`, `ocx self setup`, `ocx self update` |
 | [`ocx shell`](./shell.md) | `ocx shell`, `ocx shell allow`, `ocx shell completion`, `ocx shell revoke`, `ocx shell state` |
 
@@ -279,7 +279,6 @@ These anchors resolve on the page listed.
 | `package-verify` | [package-consuming.md#package-verify](./package-consuming.md#package-verify) |
 | `patch` | [patch.md#patch](./patch.md#patch) |
 | `patch-freeze` | [patch.md#patch-freeze](./patch.md#patch-freeze) |
-| `patch-publish` | [patch.md#patch-publish](./patch.md#patch-publish) |
 | `patch-push` | [patch.md#patch-push](./patch.md#patch-push) |
 | `patch-sync` | [patch.md#patch-sync](./patch.md#patch-sync) |
 | `patch-test` | [patch.md#patch-test](./patch.md#patch-test) |

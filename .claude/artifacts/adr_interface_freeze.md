@@ -566,8 +566,8 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 ### Pin K12
 
 **One operand or value name per role: the residue**
-- Kept: `--registry` as `REGISTRY` on `index sign` and `HOST/PATH` on `patch publish` and `patch test`; `--tags` on `package announce`; the operands `BASE-ID`, `PACKAGE` and `REGISTRIES` that differ in requiredness or repetition from the same role elsewhere. Against ARGS-CMD-02 (2 findings), ARGS-CMD-03 (3) and FAM-VOC-12 (1).
-- Why: the value names are fixed in 0.7.0 wherever a name alone differs. These rows differ in grammar (required or repeatable, or two meanings of one flag name). The `--registry` of `patch publish` and `patch test` is released, so a rename would break a script; `index sign` is new in 0.7.0, its operand is the index directory it signs and its `--registry` is written into the signed statement; `package announce PACKAGE` is required only since 0.7.0.
+- Kept: `--registry` as `REGISTRY` on `index sign` and `HOST/PATH` on `patch push` and `patch test`; `--tags` on `package announce`; the operands `PACKAGE` and `REGISTRIES` that differ in requiredness or repetition from the same role elsewhere. Against ARGS-CMD-02 (2 findings), ARGS-CMD-03 (2) and FAM-VOC-12 (1).
+- Why: the value names are fixed in 0.7.0 wherever a name alone differs. These rows differ in grammar (required or repeatable, or two meanings of one flag name). The `--registry` of `patch test` is released, so a rename would break a script, and `patch push --legacy` takes the same value (`patch publish`, which it replaced on 2026-12-29, did too); `index sign` is new in 0.7.0, its operand is the index directory it signs and its `--registry` is written into the signed statement; `package announce PACKAGE` is required only since 0.7.0.
 - Lift: not ruled.
 - Status: ruled by the owner on 2026-12-14.
 

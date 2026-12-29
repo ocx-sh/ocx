@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! `ocx patch test` — compose a patch descriptor onto a base, without publishing.
+//! `ocx patch test` — compose a patch rule document onto a base, without publishing.
 //!
-//! Reads a descriptor JSON file and composes its matched companions onto the
-//! given base identifier in a scratch store, then either runs a Starlark test
+//! Reads a rule document, or with `--legacy` a descriptor JSON file, and composes
+//! its matched companions onto the given base identifier in a scratch store, then either runs a Starlark test
 //! script, runs a trailing command in the composed environment, or prints the
-//! composed environment. Lets a maintainer verify a descriptor before publishing
+//! composed environment. Lets a maintainer verify a file before publishing
 //! it. Required companion packages must be resolvable (installed locally or
 //! pulled from the registry); an unresolvable required companion fails.
 
@@ -41,25 +41,23 @@ fn parse_fact(argument: &str) -> Result<(String, String), String> {
 
 /// Arguments for `ocx patch test`.
 #[derive(Args)]
-#[clap(group(clap::ArgGroup::new("patch_input").args(["descriptor", "rules"]).required(true)))]
 pub struct PatchTestArgs {
-    /// Path to the version 1 patch descriptor JSON file to compose.
+    /// Base identifier to try the file on
     ///
-    /// Exactly one of `--descriptor` and `--rules` is required.
-    #[clap(long = "descriptor", value_name = "FILE")]
-    descriptor: Option<PathBuf>,
+    /// It must be published: the command pulls it into the scratch store.
+    #[clap(long = "base", value_name = "BASE-ID")]
+    base: options::Identifier,
 
-    /// Path to the authored rule document (version 2) to evaluate.
+    /// (deprecated) Test the older JSON descriptor, not a rule document
     ///
-    /// Exactly one of `--descriptor` and `--rules` is required. The report lists how each rule
-    /// applied to the base.
-    #[clap(long = "rules", value_name = "FILE")]
-    rules: Option<PathBuf>,
+    /// Read by hosts still on the previous patch system. Takes no `--fact`. Removed in 1.0.0.
+    #[clap(long = "legacy")]
+    legacy: bool,
 
     /// Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable.
     ///
-    /// Overrides a fact the configuration declares. Valid with `--rules` only.
-    #[clap(long = "fact", value_name = "NAME=VALUE", value_parser = parse_fact, conflicts_with = "descriptor")]
+    /// Overrides a fact the configuration declares. Not valid with `--legacy`.
+    #[clap(long = "fact", value_name = "NAME=VALUE", value_parser = parse_fact, conflicts_with = "legacy")]
     facts: Vec<(String, String)>,
 
     /// Target platform for composing the environment. Defaults to the host
@@ -75,26 +73,28 @@ pub struct PatchTestArgs {
     #[clap(long = "self", default_value_t = false)]
     self_view: bool,
 
-    /// Path to a local archive for a companion package, read without a registry round-trip; needs a `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor lists. Repeatable.
+    /// Path to a local archive for a companion package, read without a registry round-trip; needs a `<archive-stem>-metadata.json` sidecar whose identifier names a companion the file lists. Repeatable.
     ///
     /// The archive's sidecar metadata file, `<archive-stem>-metadata.json`,
-    /// must carry an "identifier" field naming a companion the descriptor lists
+    /// must carry an "identifier" field naming a companion the file lists
     /// for this base, matching on registry, repository and tag. Anything else is
     /// a usage error.
     #[clap(long = "companion-archive", value_name = "PATH")]
     companion_archives: Vec<PathBuf>,
 
-    /// Base identifier to compose the descriptor onto.
-    #[clap(value_name = "BASE-ID", required = true)]
-    base: options::Identifier,
-
     /// Patch registry to compose against, as `HOST/PATH`
     /// (e.g. registry.corp.example/ocx-patches).
     ///
-    /// Overrides the configured `[patches]` tier for this command, so you can
+    /// Valid only with `--legacy`. Overrides the configured `[patches]` tier for this command, so you can
     /// preview a descriptor against a new patch registry without first adding a
     /// `[patches]` config block. Defaults to the configured registry.
-    #[clap(long = "registry", value_name = "HOST/PATH", conflicts_with = "rules")]
+    // Conflicts with `--fact` by name: clap drops the `requires` while `--fact` rules `--legacy` out.
+    #[clap(
+        long = "registry",
+        value_name = "HOST/PATH",
+        requires = "legacy",
+        conflicts_with = "facts"
+    )]
     registry: Option<String>,
 
     /// Path to a Starlark test script to run in the composed environment.
@@ -107,6 +107,13 @@ pub struct PatchTestArgs {
 
     #[clap(flatten)]
     env: crate::options::EnvOverride,
+
+    /// The authored rule document to evaluate
+    ///
+    /// Scripts it names are read from plain file names beside it. The report lists how each rule
+    /// applied to the base. With `--legacy`, the descriptor JSON file.
+    #[arg(value_name = "FILE")]
+    rules: PathBuf,
 
     /// Command to run in the composed environment, after `--`. Mutually
     /// exclusive with `--script`. When neither is given, the composed
@@ -191,13 +198,14 @@ async fn run_patch_test(
     context: crate::app::Context,
     child_runs: &AtomicBool,
 ) -> anyhow::Result<ExitCode> {
-    // ── Step 0: Resolve the effective patch tier (honours --registry); `--rules` reads no registry tier. ──
-    let patches = match args.rules {
-        Some(_) => None,
-        None => Some(crate::command::patch_common::effective_patches(
+    // ── Step 0: Resolve the effective patch tier (honours --registry); a rule document reads no registry tier. ──
+    let patches = if args.legacy {
+        Some(crate::command::patch_common::effective_patches(
             args.registry.as_deref(),
             &context,
-        )?),
+        )?)
+    } else {
+        None
     };
 
     let platform = args.platform.clone().unwrap_or_else(ocx_oci::Platform::host_or_any);
@@ -208,24 +216,19 @@ async fn run_patch_test(
     let mut env_overrides = args.env.entries(&cwd)?;
 
     // ── Step 1: Read + validate the descriptor file, or the rule document. ──
-    let input = match (&args.descriptor, &args.rules) {
-        (Some(descriptor_path), _) => {
-            let descriptor_bytes = tokio::fs::read(descriptor_path)
-                .await
-                .map_err(|error| ocx_util::error::FileError::new(descriptor_path, error))
-                .with_context(|| format!("reading descriptor file {}", descriptor_path.display()))?;
-            let descriptor = ocx_package_manager::patch::PatchDescriptor::from_json_bytes(&descriptor_bytes)
-                .with_context(|| format!("validating patch descriptor file {}", descriptor_path.display()))?;
-            Input::Descriptor {
-                descriptor,
-                bytes: descriptor_bytes,
-            }
+    let input = if args.legacy {
+        let descriptor_bytes = tokio::fs::read(&args.rules)
+            .await
+            .map_err(|error| ocx_util::error::FileError::new(&args.rules, error))
+            .with_context(|| format!("reading descriptor file {}", args.rules.display()))?;
+        let descriptor = ocx_package_manager::patch::PatchDescriptor::from_json_bytes(&descriptor_bytes)
+            .with_context(|| format!("validating patch descriptor file {}", args.rules.display()))?;
+        Input::Descriptor {
+            descriptor,
+            bytes: descriptor_bytes,
         }
-        (None, Some(rules_path)) => read_rules(rules_path, &context).await?,
-        // The `patch_input` group makes this unreachable at parse time.
-        (None, None) => {
-            return Err(UsageError::new("exactly one of --descriptor and --rules is required").into());
-        }
+    } else {
+        read_rules(&args.rules, &context).await?
     };
 
     // ── Step 2: Provision a scratch FileStructure (tempdir). ──
@@ -551,7 +554,7 @@ async fn compose(
                 unannotated: composition.unannotated.iter().map(ToString::to_string).collect(),
             })
         }
-        // `--descriptor` always resolves a patch tier in step 0.
+        // `--legacy` always resolves a patch tier in step 0.
         (Input::Descriptor { .. }, None) => unreachable!("a descriptor input always carries a patch tier"),
     }
 }
@@ -895,7 +898,7 @@ mod tests {
         use ocx_package_manager::exec_env::ExecMode;
 
         let mode = |flags: &[&str]| {
-            let argv = ["ocx", "patch", "test", "--descriptor", "p.json", "cmake:1.0"]
+            let argv = ["ocx", "patch", "test", "--base", "cmake:1.0", "r.toml"]
                 .into_iter()
                 .chain(flags.iter().copied());
             crate::app::Cli::try_parse_from(argv).map(|cli| match cli.command {
@@ -910,97 +913,42 @@ mod tests {
         assert!(mode(&["--isolate", "--clean"]).is_err());
     }
 
-    // --- Clap surface: --descriptor rename ---
-
-    /// `--descriptor` parses and is threaded through to the args struct.
+    /// The file is positional and the base is a flag, as on `patch push`; the older format's flags stay apart.
     #[test]
-    fn descriptor_flag_parses() {
+    fn patch_test_takes_a_base_flag_and_a_file() {
         use clap::Parser as _;
-
-        let cli = crate::app::Cli::try_parse_from(["ocx", "patch", "test", "--descriptor", "p.json", "cmake:1.0"])
-            .expect("--descriptor must parse");
-        let Some(crate::command::Command::Patch(crate::command::patch::PatchGroup::Test(args))) = cli.command else {
-            panic!("expected Patch(Test(..)) subcommand");
+        let parse = |words: &[&str]| {
+            crate::app::Cli::try_parse_from(["ocx", "patch", "test"].iter().chain(words)).map(|cli| match cli.command {
+                Some(crate::command::Command::Patch(crate::command::patch::PatchGroup::Test(args))) => args,
+                _ => panic!("expected Patch(Test(..)) subcommand"),
+            })
         };
-        assert_eq!(args.descriptor, Some(PathBuf::from("p.json")));
-    }
+        let rules = parse(&["--base", "cmake:1.0", "--fact", "a=b", "r.toml", "--", "env"]).expect("rule document");
+        assert_eq!((rules.legacy, rules.rules), (false, PathBuf::from("r.toml")));
+        assert_eq!(rules.command, ["env"]);
+        let legacy = parse(&["--legacy", "--base", "cmake:1.0", "--registry", "h/p", "d.json"]).expect("descriptor");
+        assert_eq!((legacy.legacy, legacy.registry.as_deref()), (true, Some("h/p")));
+        assert!(parse(&["--base", "cmake:1.0", "--companion-archive", "c.tar.gz", "r.toml"]).is_ok());
 
-    /// `--registry` overrides the target patch registry and threads through to
-    /// the args struct — the ad-hoc bootstrap/preview path.
-    #[test]
-    fn registry_flag_parses() {
-        use clap::Parser as _;
-
-        let cli = crate::app::Cli::try_parse_from([
-            "ocx",
-            "patch",
-            "test",
-            "--descriptor",
-            "p.json",
-            "--registry",
-            "registry.corp.example/ocx-patches",
-            "cmake:1.0",
-        ])
-        .expect("--registry must parse");
-        let Some(crate::command::Command::Patch(crate::command::patch::PatchGroup::Test(args))) = cli.command else {
-            panic!("expected Patch(Test(..)) subcommand");
-        };
-        assert_eq!(args.registry.as_deref(), Some("registry.corp.example/ocx-patches"));
-    }
-
-    /// `--descriptor-file` is the OLD flag name — it must be an unknown flag
-    /// now that `patch test` uses `--descriptor`.
-    #[test]
-    fn descriptor_file_flag_is_rejected() {
-        use clap::Parser as _;
-
-        let result =
-            crate::app::Cli::try_parse_from(["ocx", "patch", "test", "--descriptor-file", "p.json", "cmake:1.0"]);
-        assert!(
-            result.is_err(),
-            "--descriptor-file must be rejected; the flag was renamed to --descriptor"
-        );
-    }
-
-    /// `--companion-archive` is unchanged by the `--descriptor` rename — still parses.
-    #[test]
-    fn companion_archive_flag_still_parses() {
-        use clap::Parser as _;
-
-        crate::app::Cli::try_parse_from([
-            "ocx",
-            "patch",
-            "test",
-            "--descriptor",
-            "p.json",
-            "--companion-archive",
-            "companion.tar.gz",
-            "cmake:1.0",
-        ])
-        .expect("--companion-archive must still parse unchanged");
-    }
-
-    /// `--descriptor` (version 1) and `--rules` (version 2) are one required, mutually exclusive group.
-    #[test]
-    fn patch_test_descriptor_and_rules_are_one_required_group() {
-        use clap::Parser as _;
-        let parse = |extra: &[&str]| {
-            let mut words = vec!["ocx", "patch", "test"];
-            words.extend_from_slice(extra);
-            words.push("cmake:1.0");
-            crate::app::Cli::try_parse_from(words)
-        };
-        assert!(parse(&[]).is_err(), "neither flag is a usage error");
-        assert!(
-            parse(&["--descriptor", "d.json", "--rules", "r.toml"]).is_err(),
-            "both flags are a usage error"
-        );
-        assert!(parse(&["--descriptor", "d.json"]).is_ok());
-        assert!(parse(&["--rules", "r.toml"]).is_ok());
-        assert!(
-            parse(&["--descriptor", "d.json", "--fact", "A=b"]).is_err(),
-            "`--fact` belongs to `--rules`"
-        );
+        for (refused, why) in [
+            (&["r.toml"][..], "no base to try the file on"),
+            (&["--base", "cmake:1.0"], "no file"),
+            (
+                &["--base", "cmake:1.0", "--registry", "h/p", "r.toml"],
+                "a rule document reads no patch registry",
+            ),
+            (
+                &["--base", "cmake:1.0", "--registry", "h/p", "--fact", "a=b", "r.toml"],
+                "a fact does not switch that refusal off",
+            ),
+            (
+                &["--legacy", "--base", "cmake:1.0", "--fact", "a=b", "d.json"],
+                "a descriptor reads no facts",
+            ),
+            (&["--rules", "r.toml", "--base", "cmake:1.0"], "the file is positional"),
+        ] {
+            assert!(parse(refused).is_err(), "{why}");
+        }
     }
 
     #[test]

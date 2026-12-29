@@ -317,37 +317,44 @@ reason = "the status migrated is gone: setup no longer migrates a profile block 
 [[break]]
 document = "cli"
 subjects = ["patch test"]
-rule = "G10"
+rule = "G02"
 pointer = "/root/commands/15/commands/3/args/0"
-reason = "`--descriptor` now conflicts with the new `--rules`; the two select the descriptor or the rule-set document under test, and every old invocation still parses"
+reason = "`--descriptor FILE` is replaced by `--legacy` and the file as the operand, the shape of `patch push`; a tombstone names the new form"
 
 [[break]]
 document = "cli"
 subjects = ["patch test"]
-rule = "G10"
-pointer = "/root/commands/16/commands/4/groups/0"
-reason = "`--descriptor` and `--rules` form one required argument group; an invocation that named `--descriptor` is unaffected"
+rule = "G07"
+pointer = "/root/commands/15/commands/3/args/4"
+reason = "the operand is now the file under test; the base package it is tried on moved to `--base`"
+
+[[break]]
+document = "cli"
+subjects = ["patch test"]
+rule = "G04"
+pointer = "/root/commands/16/commands/3/args/11"
+reason = "the operand FILE names the file under test, which `--descriptor` did"
 
 [[break]]
 document = "cli"
 subjects = ["config push"]
 rule = "G09"
 pointer = "/root/commands/3/commands/3/args/3"
-reason = "`--platform` no longer defaults to `any`: a `config.v2` document has no platform, so the flag now needs `--legacy-package`"
+reason = "`--platform` no longer defaults to `any`: a `config.v2` document has no platform, so the flag now needs `--legacy`"
 
 [[break]]
 document = "cli"
 subjects = ["config push"]
 rule = "G10"
 pointer = "/root/commands/3/commands/3/args/3"
-reason = "`--platform` now requires `--legacy-package`; without it the command exits 64"
+reason = "`--platform` now requires `--legacy`; without it the command exits 64"
 
 [[break]]
 document = "cli"
 subjects = ["config push"]
 rule = "semantic"
 pointer = "/root/commands/3/commands/3/args/3"
-reason = "the default artifact is a `config.v2` document instead of the legacy package; `-p/--platform` needs `--legacy-package`, which publishes the old line"
+reason = "the default artifact is a `config.v2` document instead of the legacy package; `-p/--platform` needs `--legacy`, which publishes the old line"
 
 [[break]]
 document = "cli"
@@ -382,7 +389,7 @@ document = "cli"
 subjects = ["patch test"]
 rule = "G10"
 pointer = "/root/commands/15/commands/3/args/5"
-reason = "`patch test` now refuses an argument combination that two flags used to accept together; the two selectors name one rule source each"
+reason = "`--registry` now needs `--legacy`: a rule document reads no patch registry, and without the flag the file is a rule document"
 
 [[break]]
 document = "cli"
@@ -1107,10 +1114,38 @@ reason = "the key is renamed or dropped in the interface freeze; the same fact i
 
 [[break]]
 document = "reports"
+subjects = ["PatchTestReport"]
+rule = "doc"
+pointer = "/$defs/PatchTestReportRoot"
+reason = "reworded: the file under test is a rule document or a descriptor; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PatchTestReport"]
+rule = "doc"
+pointer = "/$defs/PatchTestReportRoot/properties/base"
+reason = "reworded: the file under test is a rule document or a descriptor; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PatchTestReport"]
+rule = "doc"
+pointer = "/$defs/PatchTestReportRoot/properties/companions"
+reason = "reworded: the file under test is a rule document or a descriptor; the meaning is unchanged"
+
+[[break]]
+document = "reports"
 subjects = ["PatchPublishReport"]
-rule = "B02"
-pointer = "/$defs/PatchPublishReportRoot/properties/rules"
-reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+rule = "B01"
+pointer = "/reports/PatchPublishReport"
+reason = "`patch publish` is removed; `patch push --legacy` reports `PushReport` with kind `patch_descriptor`, and the rule count is no longer reported"
+
+[[break]]
+document = "cli"
+subjects = ["patch publish"]
+rule = "G01"
+pointer = "/root/commands/15/commands/2"
+reason = "one command publishes both patch formats; `patch push --legacy` replaces it, with `--global` or `--base` naming where the descriptor applies"
 
 [[break]]
 document = "reports"

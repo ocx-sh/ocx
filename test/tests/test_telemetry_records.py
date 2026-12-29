@@ -142,7 +142,7 @@ def test_install_reports_a_patch_companion_with_the_companion_role(
         ocx,
         f'[patches]\nregistry = "{ocx.registry}/p_{unique_repo}"\nrequired = true\n',
     )
-    ocx.plain("patch", "publish", "--descriptor", str(descriptor), base.fq)
+    ocx.plain("patch", "push", "--legacy", str(descriptor), "--base", base.fq)
 
     _, export = run_armed(ocx, otlp_collector, "package", "install", base.short)
 

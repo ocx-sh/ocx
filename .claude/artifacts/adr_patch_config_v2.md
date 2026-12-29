@@ -64,7 +64,7 @@ The owner chose the outcome shape: a new managed-config artifact type `config.v2
 
 | Record | Statement | Effect of this ADR |
 |---|---|---|
-| `adr_managed_config_tier.md`, v2 amendment (2026-07-05) | Managed config is an ordinary OCX package (config-as-package). | **Amended.** The package shape stays as the *legacy line* that 0.6.x reads and that `ocx config push --legacy-package` still writes. The second-generation managed config is the `config.v2` artifact (D1). A new binary reads both. |
+| `adr_managed_config_tier.md`, v2 amendment (2026-07-05) | Managed config is an ordinary OCX package (config-as-package). | **Amended.** The package shape stays as the *legacy line* that 0.6.x reads and that `ocx config push --legacy` still writes. The second-generation managed config is the `config.v2` artifact (D1). A new binary reads both. |
 | `adr_managed_config_tier.md`, Decision D (snapshot storage) | "managed config = singleton, wholesale-replaced"; CAS blobs + GC roots rejected. | **Superseded for the `config.v2` path.** A host holds a chain of documents. They are kept by digest in `state/config-chain/documents/`, not in the CAS (D12, reason in § 6.5), and the chain is replaced wholesale by one pointer write. The legacy snapshot (`state/managed-config/`) keeps its two-file shape. |
 | `adr_managed_config_tier.md`, § Security posture | Unsigned-but-digest-verified v1 is a deliberate deferral to `[trust.policy]` (#98) and auto-verify (#99); no downgrade monotonicity. | **Superseded for `config.v2` and `patch.v2`** on signatures: verification is supported and tested, not required by default (D11). **Unchanged** on monotonicity: a rolling tag that moves to a lower version is followed, with a warning (§ 12.3). The legacy line stays unsigned. |
 | `adr_managed_config_tier.md`, Decision C6 / persistence strip text | "a remote payload can never redirect the tier that fetched it" | **Amended.** A payload may *offer* a successor and may *name* bases and rule sources. It never redirects a host without an explicit `ocx config upgrade`, and `extends` resolution is defined by D4. The `[managed]` strip stays. |
@@ -227,7 +227,7 @@ Weights as above; each row's winner is chosen. Reversibility is O for the first 
 | Fact precedence | A. config layers are defaults, host-local tiers win, system-tier facts locked (**50**); B. managed wins like other keys (41: a fact describes the machine, the fleet cannot know it); C. host-local wins with no lock (44: a user tier can switch off an `unless fact:` security rule) | A — the machine is the authority on facts; the system lock mirrors `PatchConfig::system_locked`. |
 | `patches.sources` merge | A. append, one entry per repository, nearer reference wins, system-tier repositories locked (**50**); B. arrays replace like other keys (32: a unit drops the organisation's sources); C. append with duplicates kept (34: two digests of one rule set apply) | A — owner "nearer wins" per repository; append keeps organisation sources. |
 | Successor shape | A. ordered `[[successor]]` table list (**50**); B. one string (46: no fallback candidate for an older binary); C. list of strings (48: no room for per-entry keys) | A — the list is a gate ladder: newest candidate first, a candidate an older binary passes next; unknown keys inside an entry are ignored, so the entry can grow. |
-| `ocx config push` default | A. `config.v2` by default, `--legacy-package` for the old line (**53**); B. old format by default, `--config-v2` opt-in (42: the new system is not the default case); C. two commands (32: two names for one action) | A — explicit flag, loud failure (81 with a hint) on a legacy line; break recorded in the ledger (§ 17). |
+| `ocx config push` default | A. `config.v2` by default, `--legacy` for the old line (**53**); B. old format by default, `--config-v2` opt-in (42: the new system is not the default case); C. two commands (32: two names for one action) | A — explicit flag, loud failure (81 with a hint) on a legacy line; break recorded in the ledger (§ 17). |
 | A rolling tag moved to a lower version | A. follow it and warn (**48**); B. a high-water mark per reference that refuses a lower version, with a reset flag (29: it blocks every host after an admin's own mistake, the reset is a per-host act, and it protects little while signatures are optional); C. an `expires` key in documents (30: owner "logic bomb and yagni") | A — no requirement asks for rollback protection, the legacy line has none, and B can be added later without a wire change (§ 12.3). |
 | Which patch world applies | A. the nearest tier that makes a patch statement decides, a locked system tier decides alone (**53**); B. any rule source anywhere selects v2 (38: a user file would switch off the descriptors a managed legacy line serves); C. both worlds apply together (20: owner "everything moves at once"; two matching meanings for one package) | A — the precedence every other key already has, so no rule of its own (§ 7.13). |
 
@@ -267,7 +267,7 @@ Media type reasons: `artifactType` names the product major version (`v2`), so a 
 - Every push writes its primary tag (the tag of `-i`). As for `ocx package push`, any tag is accepted without `--cascade`, and `--cascade` needs a primary tag that is an OCX version (`version_invalid`, 65, the existing slug `[S]`). A document push checks this before it uploads anything. A tag starting `__ocx.` is always refused (`document_push_tag_invalid`, 64): a `patch.v2` manifest at `__ocx.patch` would fail a 0.6.x install with `UnexpectedArtifactType` (65) under a required patch tier `[S]`.
 - `--cascade` writes rolling tags with `ocx_package::cascade::cascade()` over versions listed from the repository; a blocker is any higher version tag in range (no platform dimension).
 - The tag writer pushes the same manifest bytes under each tag (`push_manifest_raw`), never through `merge_platform_into_index`. It writes the primary tag first; when a rolling tag write fails (a registry with immutable tags, for example), the push exits with the registry error and the report lists `tags_written[]`. Re-running the push is idempotent.
-- **Kind guard.** Before writing, `ocx config push` and `ocx patch push` fetch every tag they will write. If one exists and holds a different artifact kind, the push is refused with `document_push_tag_kind_conflict` (81). `ocx config push --legacy-package` applies the mirror-image guard. Reason: a `config.v2` manifest on a tag a 0.6.x host follows fails that host's refresh with exit 65 `[E]`. The supported layout is a separate repository per line, write-protected from legacy pipelines by registry permissions (R8: a 0.6.x or unguarded publisher can still wrap a document in an index).
+- **Kind guard.** Before writing, `ocx config push` and `ocx patch push` fetch every tag they will write. If one exists and holds a different artifact kind, the push is refused with `document_push_tag_kind_conflict` (81). `ocx config push --legacy` applies the mirror-image guard. Reason: a `config.v2` manifest on a tag a 0.6.x host follows fails that host's refresh with exit 65 `[E]`. The supported layout is a separate repository per line, write-protected from legacy pipelines by registry permissions (R8: a 0.6.x or unguarded publisher can still wrap a document in an index).
 
 #### 7.1.4 How the artifacts reference each other
 
@@ -337,7 +337,7 @@ Rules for a `config.v2` document (same guards as today's managed payload, applie
 - Settings that today require a digest-pinned source (`trusted_root_json`, `fulcio_url`, `rekor_url`, `rekor_upload = false`, index-signing loosening, consent grants) are honoured only when the document sits on a **pinned path**: the host-local seed is digest-pinned and every edge from the seed to the document (the successor entry, each `extends` entry) names a digest. A digest written by a parent that itself sits behind a movable tag does not count. The edges counted are those that *determined* the digest: for a document whose digest an ancestor's pin overrode (§ 7.7.2), the pinning ancestor's own entry and the path to that ancestor, not the overridden entry. A document reached by several paths is on a pinned path when any determining path is pinned. The loader's existing guards (`guard_managed_sigstore_trust`, `guard_managed_index_signing`, `guard_managed_shell_consent`) take a `pinned: bool` computed this way instead of reading `source.digest()` of the document's own reference, which today is the seed's. **[Superseded 2026-12-10: see the closing amendment.]**
 - Unknown keys are ignored (fleet forward-compat, `arch-principles.md`); typo detection is the published JSON schema's job.
 
-A legacy payload (package line) read by a new binary ignores `extends`, `requires`, `[facts]` and `patches.sources`, as 0.6.x does `[S]` `[E]`, with no new output (debug log only). `ocx config push --legacy-package` refuses them. Reason: requirement 1, a new binary with old config behaves as today. A local `config.toml` (system, user, `$OCX_HOME`, `OCX_CONFIG`, `--config`) ignores the three header keys the same way and honours `[facts]` and `patches.sources`, which are ordinary new keys of the config.
+A legacy payload (package line) read by a new binary ignores `extends`, `requires`, `[facts]` and `patches.sources`, as 0.6.x does `[S]` `[E]`, with no new output (debug log only). `ocx config push --legacy` refuses them. Reason: requirement 1, a new binary with old config behaves as today. A local `config.toml` (system, user, `$OCX_HOME`, `OCX_CONFIG`, `--config`) ignores the three header keys the same way and honours `[facts]` and `patches.sources`, which are ordinary new keys of the config.
 
 **Fact precedence reason.** A fact describes the machine; the machine is its authority. A config layer may supply a default (`business_unit`), and every host-local tier overrides it. Every other key keeps today's precedence (managed above local files), because those keys are policy.
 
@@ -752,22 +752,25 @@ The fallback is never silent: once per invocation the loader warns with the reas
 #### 7.10.1 `ocx config push`
 
 ```
-ocx config push -i <ID> [--cascade] [--legacy-package [-p <PLATFORM>]] [--deny-notices]
+ocx config push -i <ID> [--cascade] [--legacy [-p <PLATFORM>]] [--deny-notices]
                 [--sign [--key <KEY>] [--rekor-upload|--no-rekor-upload] [--signature-format <F>] …] <FILE>
 ```
 
 - Default: publishes a `config.v2` document. Validates (existing payload validation plus the header keys; `patches.registry`, `patches.path` and `patches.required` are refused, 65 `config_document_invalid`), inlines path-form values as today, resolves the chain (fetching bases) and refuses `config_chain_conflict` (65), prints the notices of § 7.8.5, runs the kind guard, pushes the config blob and manifest by digest, signs when `--sign`, then writes tags (only after signing succeeds, as `package push --sign`).
-- `--legacy-package`: today's package push, unchanged, plus refusal of `extends`, `requires`, `[facts]`, `patches.sources` (65 `config_document_invalid`); `[[successor]]` allowed.
-- `-p/--platform` (today default `any` `[S]`) is valid only with `--legacy-package`; without it, a usage error (64), because a document has no platform. This is a flag-grammar change in `cli.json` (§ 17).
-- Reason for a flag rather than two commands or content detection: explicit over convention, and the new system is the default case. An admin pipeline that runs today's command against the legacy line fails loudly on the kind guard (81) with a hint naming `--legacy-package`.
+- `--legacy`: today's package push, unchanged, plus refusal of `extends`, `requires`, `[facts]`, `patches.sources` (65 `config_document_invalid`); `[[successor]]` allowed.
+- `-p/--platform` (today default `any` `[S]`) is valid only with `--legacy`; without it, a usage error (64), because a document has no platform. This is a flag-grammar change in `cli.json` (§ 17).
+- Reason for a flag rather than two commands or content detection: explicit over convention, and the new system is the default case. An admin pipeline that runs today's command against the legacy line fails loudly on the kind guard (81) with a hint naming `--legacy`.
 
 #### 7.10.2 `ocx patch push`
 
 ```
 ocx patch push -i <ID> [--cascade] [--sign …] <FILE>
+ocx patch push --legacy (--global | --base <BASE-ID>) [--registry <HOST/PATH>] <FILE>
 ```
 
-Validates the authored document (all of § 7.3, every script compiled), sets `api`, prints the lints of § 7.3.2, inlines scripts, refuses a tag starting `__ocx.` (§ 7.1.3), then kind guard, push, sign, tags. It resolves every companion reference and warns for one that does not resolve (a mistyped companion fails every host whose `required` or `strict` rule names it); `--offline` skips the check. `ocx patch publish --descriptor` stays for the legacy descriptor.
+The second form publishes a version 1 descriptor and is removed in 1.0.0 (Amendment 2026-12-29); the rest of this section is about the first.
+
+Validates the authored document (all of § 7.3, every script compiled), sets `api`, prints the lints of § 7.3.2, inlines scripts, refuses a tag starting `__ocx.` (§ 7.1.3), then kind guard, push, sign, tags. It resolves every companion reference and warns for one that does not resolve (a mistyped companion fails every host whose `required` or `strict` rule names it); `--offline` skips the check.
 
 Script inlining reads only a plain file name beside the document: the name has no `/`, `\`, `:`, NUL or `..`; the resolved path must stay inside the document's directory and must not be a symlink. A compile error names the file and line, never echoes file bytes.
 
@@ -1006,11 +1009,11 @@ Both give a parent and its child different patches on one host. The moving guide
 | `ocx config upgrade` | `[--check] [--revert]` | `ConfigUpgradeReport { schema_version, status: moved\|offered\|none\|blocked\|reverted\|not_moved, from?, to?, verified_by?[], reason?, config_layers?: [ConfigLayerOut] }` |
 | `ocx config why` | `[KEY]` (dotted config key) | `ConfigWhyReport` below |
 | `ocx config update` | unchanged: `[VERSION] [--check] [--pause <DURATION>] [--resume]` `[S]` | `ConfigUpdateData` gains optional `successor {status: offered\|blocked\|none, source?, reason?}`, `config_layers[] {reference, manifest_digest, version?, previous_version?, drift: unchanged\|moved\|unreachable\|new, blocked?}`, `rule_sets[]` (the `patch sync` shape), `legacy_refresh? {status: ok\|failed, reason?}`, `last_refreshed_at?` (additive) |
-| `ocx config push` | adds `--legacy-package`, `--deny-notices` and the sign flags; `-p` only with `--legacy-package` | `PushReport` gains optional `kind: package\|config_v2\|patch_v2`, `tags_written[]`, `superseded_bases[] {base, successor}`, `requires_changed? {from?, to?}` (additive) |
-| `ocx config test` | adds `--legacy-package` | gains `config_layers[] {reference, manifest_digest}`, `ignored_keys[] {key, reason}` (additive) |
-| `ocx patch push` | `-i <ID> [--cascade] [sign flags] <FILE>` | `PushReport` (shared shape) plus `lints[] {rule, message}` |
+| `ocx config push` | adds `--legacy`, `--deny-notices` and the sign flags; `-p` only with `--legacy` | `PushReport` gains optional `kind: package\|config_v2\|patch_v2`, `tags_written[]`, `superseded_bases[] {base, successor}`, `requires_changed? {from?, to?}` (additive) |
+| `ocx config test` | adds `--legacy` | gains `config_layers[] {reference, manifest_digest}`, `ignored_keys[] {key, reason}` (additive) |
+| `ocx patch push` | `-i <ID> [--cascade] [sign flags] <FILE>`, or `--legacy (--global \| --base <BASE-ID>) [--registry <HOST/PATH>] <FILE>` | `PushReport` (shared shape) plus `lints[] {rule, message}`; `kind` is `patch_descriptor` for the second form |
 | `ocx patch sync` | unchanged; `--offline` stays refused (81 `offline_mode` `[S]`) | gains `rule_sets[] {source, digest?, version?, status: pinned\|unchanged\|failed, verified_by?[], unsupported_rules[] {name, mark}, reason?, detail?}` (additive) |
-| `ocx patch test` | adds `--rules <FILE>`, `--fact NAME=VALUE` (repeatable); `--descriptor` and `--rules` become one required, mutually exclusive argument group | gains `rules[]` (`RuleOut`, below) and `unannotated[]` (base identities with no version annotation) (additive) |
+| `ocx patch test` | `--base <BASE-ID> [--fact NAME=VALUE]… <FILE>`, or `--legacy --base <BASE-ID> [--registry <HOST/PATH>] <FILE>` (Amendment 2026-12-29) | gains `rules[]` (`RuleOut`, below) and `unannotated[]` (base identities with no version annotation) (additive) |
 | `ocx patch why` | unchanged | gains `world: v1\|v2`, `decided_by` (a tier name or `snapshot`), `ignored[] {key, from}` (statements of the other world, § 7.13), `fallback?` (reason the configuration fell back, § 7.8.4), `rule_sets[] {source, digest, version?, verified_by?[], rules[]: RuleOut}`, `unannotated[]` (additive) |
 | `ocx patch freeze` | unchanged | `format_version` reports 2 or 3; `world: v1\|v2` (additive) |
 | `ocx package push` | adds `--no-default-annotations`; `--annotation` help changes | unchanged |
@@ -1022,7 +1025,7 @@ Element shapes, all fields snake_case, unset optionals omitted (IC-04), enums op
 - `ConfigWhyReport {schema_version, source_kind: legacy\|chain\|none, seed?, root?, moved?, fallback?, config_layers[]: ConfigLayerOut, deduplicated[] {repository, digest, paths[][]}, pins[] {repository, pinned_by, replaced_digest, replaced_in}, keys[] {key, value, from, shadowed[] {value, from}}, facts[] {name, value, from}, patch_sources[] {reference, from}, dropped_policies[] {scope, from}}`. `value` is the TOML inline rendering of the value as a string, so the schema stays inside the `ocx_sdkgen` subset; `from` is a config-layer reference or a tier name.
 - `RuleOut {name, mode, outcome: matched\|not_matched\|excluded\|cannot_evaluate, deciding?: {list: when\|unless, index}, mark?, reason, packages[]}`. `outcome` and `mark` are the stable machine contract; `reason` is free text for humans, excluded from the contract.
 
-The managed required gate (`enforce_required_snapshot` in `Context::try_init` `[S]`) already exempts every `Command::Config(_)`, so the new `config` sub-commands need no exemption change. `Command::Patch(_)` is not exempt: `ocx patch push` stays gated like `ocx patch publish` (admin commands on a configured host). The gate keeps its place and its condition, with one addition: on a directly seeded host whose chain is not usable because `requires` is unmet, it exits 82 `config_requires_newer_ocx` instead of 78 (§ 7.8.4). A chain is either usable or not; there is no third state, and nothing runs between the load and the gate.
+The managed required gate (`enforce_required_snapshot` in `Context::try_init` `[S]`) already exempts every `Command::Config(_)`, so the new `config` sub-commands need no exemption change. `Command::Patch(_)` is not exempt: `ocx patch push` stays gated, for rule sets and descriptors alike (admin commands on a configured host). The gate keeps its place and its condition, with one addition: on a directly seeded host whose chain is not usable because `requires` is unmet, it exits 82 `config_requires_newer_ocx` instead of 78 (§ 7.8.4). A chain is either usable or not; there is no third state, and nothing runs between the load and the gate.
 
 ## 8. System design
 
@@ -1437,7 +1440,7 @@ pub struct OcxRequiresGate { /* running version */ } // implements ocx_config::R
 | Slug | Code | Owning enum (file) | Raised when |
 |---|---|---|---|
 | `document_push_tag_invalid` | 64 | `DocumentPublishError` (`ocx_package/src/publisher/document.rs`) | a tag starting `__ocx.` |
-| `config_push_platform_requires_legacy_package` | 64 | `DocumentPublishError` | a platform given to a config document push; drop it or push with `--legacy-package` |
+| `config_push_platform_requires_legacy` | 64 | `DocumentPublishError` | a platform given to a config document push; drop it or push with `--legacy` |
 | `version_invalid` (existing) | 65 | existing | `--cascade` with a primary tag that is not a version |
 | `config_document_invalid` | 65 | `ConfigDocumentError` (`ocx_config/src/document.rs`) | not UTF-8 TOML; a legacy push with header keys; a `config.v2` push with a version 1 `[patches]` key; invalid header types (non-table `requires`, non-array `extends`); one repository twice in one `extends` |
 | `config_chain_conflict` | 65 | `ChainRefusal` (`ocx_config/src/chain.rs`) | `VersionConflict`, `Cycle`, `TooMany*` (push and refresh) |
@@ -1532,7 +1535,7 @@ Evidence. `[S]` rows were read in the source at the tags v0.6.0 to v0.6.8: the m
 | patch world | v1 while no tier names a rule source and the managed tier is not a chain (§ 7.13): descriptors, glob, `required`, three-state discovery unchanged; `glob_match` moved verbatim and pinned by the PR-566 form table (§ 9.1) |
 | `OCX_PATCHES` and the exec-state `policy.patches` | read and passed on exactly as today |
 | `ocx patch freeze` | writes version 2 |
-| `ocx config push` | **publishing changes**: default is `config.v2`; against a legacy line it fails loudly on the kind guard with a hint for `--legacy-package`. Consumption is unchanged. |
+| `ocx config push` | **publishing changes**: default is `config.v2`; against a legacy line it fails loudly on the kind guard with a hint for `--legacy`. Consumption is unchanged. |
 | `ocx package push` | writes the version annotation on the platform manifest (publishing behaviour; opt-out exists) |
 
 ### 11.4 Residual risks
@@ -1542,7 +1545,7 @@ Evidence. `[S]` rows were read in the source at the tags v0.6.0 to v0.6.8: the m
 | R1 | A 0.6.x `ocx clean` on a home a new binary also uses deletes rule-set blobs and the companion packages v2 rules installed. | Config documents live outside `blobs/` and survive `[E]`. A pin whose blob is gone is repaired by digest when the next composing or installing command may fetch; otherwise compose fails closed (`patch_source_unsynced`, 78). A missing companion takes today's companion-unavailable path. Remedy `ocx patch sync` (online) or `ocx import` (air-gapped); both run, because recovery commands never compose. The moving guide says not to run a 0.6.x `ocx clean` on a shared home. Acceptance tests pin both halves. |
 | R2 | A version 3 snapshot reaches a 0.6.x binary (a team with mixed binaries; a nested 0.6.x child under a new `ocx exec`, which inherits the variable or the exec-state path). | The child fails every context-initialising command with 65 and "re-run `ocx patch freeze`" `[E]`; version 3 is written only when rule sets are pinned; guide: freeze rule sets only when every binary in the process tree is new, and a project that wraps a 0.6.x tool keeps a v1 world. The new binary does not strip the variable for children (a new child must see the same pins). A test pins the nested failure. |
 | R3 | An admin seeds a 0.6.x host with a `config.v2` reference. | 65 at fetch, no seed written; a fresh required host fails with 78 `[E]`; kind guard and guide. |
-| R4 | The signer policy a legacy payload carries for its successor is read by every 0.6.x host: a signer without `kind` fails the whole payload there (65 `[S]`), and a scope wider than the successor's repository makes those hosts require that signer for packages. | `ocx config push --legacy-package` validates with the same parser, which refuses a signer without `kind` (78 `[E]`); the guide gives the scoped form; a previous-release test applies such a payload on a 0.6.x host. |
+| R4 | The signer policy a legacy payload carries for its successor is read by every 0.6.x host: a signer without `kind` fails the whole payload there (65 `[S]`), and a scope wider than the successor's repository makes those hosts require that signer for packages. | `ocx config push --legacy` validates with the same parser, which refuses a signer without `kind` (78 `[E]`); the guide gives the scoped form; a previous-release test applies such a payload on a 0.6.x host. |
 | R5 | A parent and a child of different generations compose different patches on one host (§ 7.13): a 0.6.x child of a new parent, a new child of a 0.6.0–0.6.5 parent, or a 0.6.x binary beside a new one on a host whose tiers select the v2 world. | Named in the guide; pinned by tests; the alternative (forwarding v2 state through `OCX_PATCHES`) breaks every 0.6.x child. A host that must give both binaries the same patches keeps a v1 world until the 0.6.x binary is gone. |
 | R6 | A registry refuses zero-layer manifests or the `+toml` config media type. | zot 2.1.21 and 2.1.23 and `registry:2` 2.8.3 accept both `[E]`; hosted registries (GHCR, ECR, ACR, GAR, Harbor, Artifactory, Quay, Docker Hub) were not pushed to by any run of this change, so acceptance of an empty layer list there is unverified (§ 20.2 P1, plan DP-15). Verified instead: push and pull of zero-layer documents against zot (`test_config_v2.py`, `test_patch_rule_sets.py`) and `registry:2` (`test_config_upgrade.py::test_base_and_rule_source_on_a_second_registry_resolve`, `test_patch_rule_sets_signing.py::test_signed_rule_source_on_a_second_registry_resolves`), the writer unit test `push_document_writes_layers_key_as_empty_array`, and a reader that accepts a document with one empty layer (`fetch_document_empty_descriptor_layer_blob_never_fetched`, `test_zero_layer_and_empty_descriptor_documents_both_read`). Writers keep zero layers; if a registry refuses or rewrites the empty list, the fallback below applies. The reader already accepts the empty-descriptor layer, and the writer switch is the decided fallback (§ 7.1.2), with new digests for documents published after it. Incompatibility with plain GitLab registries is accepted (owner; https://github.com/ocx-sh/ocx/issues/480). |
 | R7 | 0.6.0–0.6.3 glob semantics differ from 0.6.4+ for bare-repository rules `[S]`. | Pre-existing (PR 566), unchanged by this design. |
@@ -1674,17 +1677,17 @@ Matcher evaluation is synchronous CPU work; called from async code it runs throu
 
 ### 13.4 Operability
 
-`ocx config why [KEY]`, `ocx patch why` (incl. `world`, `ignored[]`, `unannotated[]` and `fallback`), `ocx config update --check --format json` (per-layer drift and reachability, successor status, `last_refreshed_at`), `ocx patch sync --format json` (`unsupported_rules[]` per rule set), `ocx config upgrade --check`, `ocx config test`, `ocx patch test --rules --fact`.
+`ocx config why [KEY]`, `ocx patch why` (incl. `world`, `ignored[]`, `unannotated[]` and `fallback`), `ocx config update --check --format json` (per-layer drift and reachability, successor status, `last_refreshed_at`), `ocx patch sync --format json` (`unsupported_rules[]` per rule set), `ocx config upgrade --check`, `ocx config test`, `ocx patch test --fact`.
 
 ## 14. Migration, rollout and rollback
 
 ### 14.1 Admin steps
 
 1. Publish with a new `ocx` (or a mirror on the new submodule): platform manifests get the version annotation. Backfill of already published versions: https://github.com/ocx-sh/ocx-mirror/issues/130. A re-push or backfill gives the version tag a new platform manifest digest: re-sign it, or pass `--no-default-annotations` for versions that are already signed or pinned (§ 7.10.4).
-2. Translate each v1 descriptor into a rule document (`when` replaces the glob, version matchers replace tag globs; `present` guards an `unless` on an annotation); test with `ocx patch test --rules FILE BASE-ID [--fact …]`, which lists unannotated bases; push with `ocx patch push` to a rule-set repository.
+2. Translate each v1 descriptor into a rule document (`when` replaces the glob, version matchers replace tag globs; `present` guards an `unless` on an annotation); test with `ocx patch test --base BASE-ID [--fact …] FILE`, which lists unannotated bases; push with `ocx patch push` to a rule-set repository.
 3. Write `config.v2` documents: an organisation base, unit layers, one leaf per environment; name rule sets in `patches.sources`; set `requires` if the leaf needs a minimum `ocx` (raise it on leaf lines before bases); `ocx config test`; `ocx config push` into a **separate repository** from the legacy line, write-protected from legacy pipelines (R8). Units that want to stage base changes extend a minor rolling tag (`org:1.4`) or a digest; a ring rollout is one leaf per ring that extends the base by digest, promoted by a push.
 4. Optional: `--sign` on pushes; add `[[trust.policy]]` host-local or in the documents that name the signed artifacts. Security rules that use facts in `unless` rely on system-tier facts only. Set `signatures = "required"` for a registry only after its documents are signed and hosts have refreshed: from then on a host does not use a config layer or rule set it has not verified (§ 7.11.5).
-5. On each legacy line, push a new version with `[[successor]]` naming that environment's leaf: `ocx config push --legacy-package` (everything else unchanged). To require the `config.v2` line to be signed, add a `[[trust.policy]]` in the same legacy payload, scoped to the successor's repository and with `kind` on every signer (R4); moved hosts keep applying it to their root at every refresh (§ 7.11.2). The same holds for a `config.v2` seed document that names a successor.
+5. On each legacy line, push a new version with `[[successor]]` naming that environment's leaf: `ocx config push --legacy` (everything else unchanged). To require the `config.v2` line to be signed, add a `[[trust.policy]]` in the same legacy payload, scoped to the successor's repository and with `kind` on every signer (R4); moved hosts keep applying it to their root at every refresh (§ 7.11.2). The same holds for a `config.v2` seed document that names a successor.
 6. While 0.6.x hosts exist: keep the legacy line and the v1 descriptors; do not run a 0.6.x `ocx clean` on a shared home (R1); freeze rule sets only where every binary in the process tree is new (R2); expect a 0.6.x binary beside a new one to keep composing descriptors (R5).
 7. CI with `OCX_MANAGED_CONFIG`: set the variable to the `config.v2` leaf (preferred), or add an `ocx config upgrade` step.
 8. Mirrored or air-gapped fleets: place every config repository, rule-set repository and companion in the mirror, documents with an OCI tool that copies referrers (`oras cp -r`) or by pushing the file again with `--sign`, packages with `ocx package copy`. Put the `[mirrors]` entry for config and rule-set registries in a host-local tier written at provisioning; a chain document cannot route document fetches (§ 7.9).
@@ -1864,7 +1867,7 @@ After integration, waves of 5–10 Sonnet subagents act as admins, CI pipelines 
 | `guides/patch-packages.mdx` | how-to / everyday | rewritten for rule sets, `when`/`unless`, `mode`, version lines and ranges, `present` guards, examples | WP14a |
 | `guides/configure-ocx.mdx` | how-to / everyday | `[facts]`, `patches.sources`, the system-tier lock | WP14a |
 | `guides/pin-signer-identity.mdx`, `guides/verify-installs.mdx` | how-to / everyday | document signing, delegated policy, `signatures = "required"` for documents; a `[[trust.policy]]` in the legacy payload (or `config.v2` seed) scoped to the successor so the next line must be signed (§ 7.11.2) | WP14a |
-| `publishing/maintain-patches.mdx` | how-to / integration | rewritten: rule documents, scripts, `ocx patch test --rules`, `ocx patch push`, lints, signing; legacy descriptor section for 0.6.x fleets | WP14a |
+| `publishing/maintain-patches.mdx` | how-to / integration | rewritten: rule documents, scripts, `ocx patch test`, `ocx patch push`, lints, signing; legacy descriptor section for 0.6.x fleets | WP14a |
 | `publishing/build-and-push.mdx` | how-to / everyday | default annotations, opt-out, what a re-push does to digests and signatures | WP14a |
 | `reference/config-document.md` (new, generated) | reference | `config.v2` header and new keys | WP10 (renderer), WP13 (generated) |
 | `reference/rule-document.md` (new, generated) | reference | rule document fields, kinds, version grammar, vectors | WP10, WP13 |
@@ -1878,7 +1881,7 @@ After integration, waves of 5–10 Sonnet subagents act as admins, CI pipelines 
 
 **Sidebar and inventory.** Every new page gets a `page()` entry in `astro.config.mjs` (the two reference pages under "Look things up", the guide under "Settings and trust") and a row in `.claude/artifacts/docs_ia.md` section 5, or `tests/cluster-set.test.mjs` fails. Both files are owned by WP14b alone.
 
-**Tested examples.** Every fenced TOML config or rule document in a guide is a doc-script include bound to a test key (DOC-EX-01/02): the bound script runs `ocx config test` or `ocx patch test --rules` on it, so an example that stops validating fails the gate. Command examples follow the `ShellSession` rules.
+**Tested examples.** Every fenced TOML config or rule document in a guide is a doc-script include bound to a test key (DOC-EX-01/02): the bound script runs `ocx config test` or `ocx patch test` on it, so an example that stops validating fails the gate. Command examples follow the `ShellSession` rules.
 
 ### 16.2 Glossary (`website/src/data/glossary.json`)
 
@@ -1916,9 +1919,9 @@ Updated entries: managed config (no longer "an ordinary OCX package" only), patc
 
 | Surface | Change | Obligation |
 |---|---|---|
-| `cli.json` | new commands `config upgrade`, `config why`, `patch push`; new flags (`--legacy-package`, `--deny-notices`, `--rules`, `--fact`, `--no-default-annotations`) | additive; goldens and reference regenerated |
-| `ocx config push` | default artifact changes; `-p/--platform` now requires `--legacy-package` | **semantic break**: ledger entry (`semantic`, subject `config push`), bumped command version, `!` commit subject |
-| `ocx patch test` | `--descriptor` moves from `required = true` into a required argument group with `--rules` | `cli.json` argument diff; additive for callers (every old invocation still parses); goldens regenerated |
+| `cli.json` | new commands `config upgrade`, `config why`, `patch push`; new flags (`--legacy`, `--deny-notices`, `--fact`, `--no-default-annotations`); `patch publish` removed (Amendment 2026-12-29) | additive but for `patch publish`, which has a tombstone and a ledger entry; goldens and reference regenerated |
+| `ocx config push` | default artifact changes; `-p/--platform` now requires `--legacy` | **semantic break**: ledger entry (`semantic`, subject `config push`), bumped command version, `!` commit subject |
+| `ocx patch test` | the file is positional and the base is `--base`, as on `ocx patch push`; `--descriptor` is replaced by `--legacy` (Amendment 2026-12-29) | break: ledger entries and a tombstone for `--descriptor`; goldens regenerated |
 | `ocx package push --annotation` | now also on the platform manifest | **semantic break**: ledger entry, bumped command version, `!` subject |
 | Reports | new `ConfigUpgradeReport`, `ConfigWhyReport`; additive fields on update, push, test, sync, patch why, freeze (§ 7.14) | `schema_version` 1 for new roots (IC-02, IC-21); additive fields and new enum values need no ledger entry (IC-15), success checks fail closed; `RuleOut.outcome` and `mark` are the stable contract, `reason` is free text excluded from it; goldens |
 | Error document | new slugs (§ 9.7) under existing codes | slug registry, `errors.json` baseline, `error.detail` docs; ≥ 3 slugs per code holds; each summary names the next action |
@@ -2103,7 +2106,7 @@ Every assistant proposal the discussion records is adopted as proposed, except t
 
 | Proposal | Verdict | Reason |
 |---|---|---|
-| `ocx config push` of a leaf also generates the flat payload; one `ocx config push` writes both lines | replaced by `--legacy-package` | the two lines carry different content, and a generated flat payload would freeze the chain silently; admins push the legacy line explicitly |
+| `ocx config push` of a leaf also generates the flat payload; one `ocx config push` writes both lines | replaced by `--legacy` | the two lines carry different content, and a generated flat payload would freeze the chain silently; admins push the legacy line explicitly |
 | A moved host rolled back to 0.6.x is seeded again | replaced | the seed is never rewritten, so only a directly seeded host needs a reseed |
 | Chains of successors followed in one step | replaced by an ordered candidate list | a host that moved sees its new root's successor at its next refresh; an admin who wants one step lists the newest line first (§ 7.8.2) |
 | `offer`/`apply` stages on the pointer | rejected (withdrawn) | owner: no forced or dated move |
@@ -2161,7 +2164,7 @@ Questions the discussion left open, or that the reviews raised, and the decision
 | Q7 | A superseded base in a scripted push | Notice, exit 0; `--deny-notices` → 81 | the owner was unsure; one flag covers every push notice, and nothing forces a move by another route |
 | Q8 | Issue 224 ("every annotation is optional") | Superseded for the version annotation; "no ambient derivation" holds | the value comes from the tag |
 | Q9 | Names `include` / `exclude` | `when` / `unless` | the owner read include blocks as any-of twice; the new names carry the AND / any-removes reading |
-| Q10 | Name of the rule-set publish command | `ocx patch push` | mirrors `config push` and `package push`; `patch publish` stays the descriptor command for 0.6.x fleets |
+| Q10 | Name of the rule-set publish command | `ocx patch push` | mirrors `config push` and `package push`; ~~`patch publish` stays the descriptor command for 0.6.x fleets~~ (superseded, Amendment 2026-12-29) |
 | Q11 | Name of the new state directory | `state/config-chain/`, `state/patch-rule-sets/` | "snapshot" is taken twice already |
 | Q12 | Several rule files in one set | Not in this version | a later publish-time merge needs no wire change |
 | Q13 | The flat line going stale between leaf pushes | Not applicable | nothing generates the flat payload; 0.6.x hosts get no base updates by design (guide) |
@@ -2288,7 +2291,7 @@ None.
 | § 7.12.2 `current.toml` stored no record of a pin's replaced digest or of a diamond's other arms, so `ocx config why` (§ 7.14 `pins[]`, `deduplicated[]`) could not be filled from host state | `[[layers]]` gains four additive optional keys written by the refresh: `pin_entry` (the `extends` entry text of the overriding pin), `replaced_digest`, `replaced_in` (the document whose entry the pin replaced) and `also_via` (every non-first path). Readers that predate them ignore them; `format` stays 1 |
 | § 9.7 `document_not_found` row | Listed `config upgrade` among the commands that exit 79 for an absent document, while § 7.8.3 and the closing note of § 9.7 made an unreachable or absent successor candidate `unreadable` with exit 0; since 2026-12-13 such a candidate fails the command with the exit code of its cause (79 when absent). found by a user wave scripting against the codes. |
 | § 13.2 "referrers examined per document" = 32 | Document signature verification runs through `ocx_sign`, which examines at most 8 signature candidates per subject (`MAX_SIGNATURE_CANDIDATES`); the stricter shared cap applies, and the unused 32 constant was removed (review R, RF-C) |
-| § 9.7 slug table | Lacked three slugs the binary carries: `config_push_platform_requires_legacy_package` (64), `patch_snapshot_malformed` (65) and `document_push_tag_overwrite_refused` (81). Rows added; the table now matches the exit registry for the config, patch and document families. |
+| § 9.7 slug table | Lacked three slugs the binary carries: `config_push_platform_requires_legacy` (64), `patch_snapshot_malformed` (65) and `document_push_tag_overwrite_refused` (81). Rows added; the table now matches the exit registry for the config, patch and document families. |
 | § 13.1 rule-set read and declarative matching budgets (3 ms and 1 ms p95) | The design budgets stand. The stored compiled form and the per-rule-set field index are built; matching is within its budget, and the rule-set read carries Amendment A in § 13.1 |
 
 ## Amendment 2026-12-10 — no pinned path
@@ -2305,6 +2308,36 @@ Owner decision. A config layer behind a movable tag has the capabilities of one 
 
 **Superseded (third owner decision, 2026-12-10).** The anchoring of § 7.11.3: `DelegatedPolicy::anchored`, the `Uncovered { unanchored }` decision and the rule that a policy declared by an unverified, non-anchor document never covers. A policy covers a document whatever the signature state of the layer that declared it. A child validly signed under a policy from an unsigned base is recorded `verified_by`; with a missing signature it is refused (81), with an invalid one (65). With no applicable policy and no `required`, the signature is not read and the document is unverified. A `required` setting with no policy still refuses. The laundering route of § 9 (an unverified base naming a second base with an attacker key) is accepted: the base is adopted by a host that trusts its publisher, and what it signs verifies under what it declared.
 
+## Amendment 2026-12-29: legacy writers end at 1.0.0
+
+Owner decision. One command publishes both patch formats, the way `ocx config push` publishes both config formats, and both writers of an older format carry an end date.
+
+```text
+0.6     ocx patch publish --descriptor d.json --global
+        ocx patch publish --descriptor d.json ocx.sh/cmake
+        ocx patch test --descriptor d.json ocx.sh/cmake
+0.7.0   ocx patch push --legacy --global d.json
+        ocx patch push --legacy --base ocx.sh/cmake d.json
+        ocx patch test --legacy --base ocx.sh/cmake d.json
+        ocx patch test --base ocx.sh/cmake r.toml
+```
+
+**Superseded.** Q10's second half: `patch publish` is removed before the first 0.7 release and answers with a tombstone. Its report root `PatchPublishReport` goes with it; the push reports `PushReport` with `kind = "patch_descriptor"`, and the rule count is no longer reported.
+
+**Added.** `--legacy` on `config push`, `config test`, `patch push` and `patch test` selects the older format of that command. It warns once on stderr, stays visible in help with a `(deprecated)` prefix, and publishes its removal release, 1.0.0, in `cli.json`. Each use is an `EndingFlag` row in `command/deprecated.rs`: it ends with the format it selects, so there is no renamed twin to hide it behind.
+
+**One name.** The flag was `--legacy-package` on the config commands and `--legacy-descriptor` on `patch push` until this amendment; neither was released, so neither has a tombstone or an alias. Those names said how OCX stores the result, which the person typing the flag does not decide. For the same reason no text, slug or argument id of the flag says "package". It takes no value: every command has exactly one older format, and `--legacy=NAME` can be added later without changing plain `--legacy`.
+
+**`patch test` takes the shape of `patch push`.** The file is positional and the base is `--base`. `--rules` was unreleased and is gone; `--descriptor` was released and answers with a tombstone.
+
+**Kept.** The wire format of the version 1 descriptor, its fixed place, and reading it.
+
+**An older format is never signed.** `config push --legacy` and `patch push --legacy` refuse `--sign` and its modifiers. `config push --legacy --sign` used to push unsigned and exit 0.
+
+**Accepted deviation.** `--global` on `patch push` means every base, while the root `--global` selects the global toolchain. One flag name should have one meaning (rule FAM-VOC-02). `patch publish` already spelled it this way in 0.6, and the flag is valid only with `--legacy`, so it ends with it in 1.0.0.
+
+**Rejected.** Two commands with a deprecated `patch publish`: the interface freezes at 0.7.0, and two verbs for one action would have been frozen with it.
+
 ## Changelog
 
 | Date | Author | Change |
@@ -2317,3 +2350,4 @@ Owner decision. A config layer behind a movable tag has the capabilities of one 
 | 2026-12-10 | owner decision | Pinned path removed: a floating source has the capabilities of a digest-pinned one (Amendment 2026-12-10) |
 | 2026-12-10 | owner decision | Trust-class filter (§ 7.2.3) removed: a document loads whole or not at all (Amendment 2026-12-10, second paragraph of Superseded) |
 | 2026-12-10 | owner decision | Policy anchoring (§ 7.11.3) removed: a policy covers a document regardless of the signature state of its declaring layer (Amendment 2026-12-10, third paragraph of Superseded) |
+| 2026-12-29 | owner decision | `ocx patch publish` folded into `ocx patch push --legacy`; `ocx patch test` takes the same shape; one `--legacy` flag on all four commands, removed in 1.0.0 (Amendment 2026-12-29) |

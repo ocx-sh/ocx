@@ -1469,7 +1469,7 @@ pub struct PatchV2 {
     pub snapshot: Option<crate::patch::snapshot::PatchSnapshotV3>,
     /// Why the configuration fell back to the legacy snapshot, for `patch why`.
     pub fallback: Option<String>,
-    /// Rule sets handed in instead of read from pins: `ocx patch test --rules`, which writes nothing.
+    /// Rule sets handed in instead of read from pins: `ocx patch test`, which writes nothing.
     preloaded: Option<Arc<Vec<LoadedRuleSet>>>,
     signatures_required: RegistryPredicate,
     /// Registry-wide requirement of the host-local view alone; `None` means `signatures_required` is all there is.
@@ -1541,7 +1541,7 @@ impl PatchV2 {
         self
     }
 
-    /// Composes exactly `sets`, reading no pin (`ocx patch test --rules`).
+    /// Composes exactly `sets`, reading no pin (`ocx patch test`).
     #[must_use]
     pub(crate) fn with_preloaded(mut self, sets: Vec<LoadedRuleSet>) -> Self {
         self.preloaded = Some(Arc::new(sets));
@@ -3241,7 +3241,7 @@ mod tests {
     /// per-package descriptor onto the reserved global slot. The reservation
     /// guard in `patch_descriptor_id` rewrites the collapse to the default
     /// two-segment form, keeping per-package and global descriptors distinct so
-    /// a per-base `patch publish` can never overwrite the org-wide descriptor.
+    /// a per-base descriptor push can never overwrite the org-wide descriptor.
     ///
     /// Traces: reservation guard (Codex review 2026-06-21) — the `global`
     /// repository is enforced, not merely documented.

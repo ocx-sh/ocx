@@ -654,7 +654,7 @@ only because the red one was demonstrated on the same machine, seconds apart.
 
 ### The global patch descriptor is a registry-wide singleton — last writer wins
 
-`ocx patch publish --global` writes to the reserved
+`ocx patch push --legacy --global` writes to the reserved
 `<patch-registry>/global:__ocx.patch`. That path is **one slot per registry**,
 not one per publisher. During development of this rig, a concurrent `task test`
 run against the same `localhost:5000` published its own global descriptor and

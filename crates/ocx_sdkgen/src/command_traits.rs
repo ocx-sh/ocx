@@ -42,7 +42,6 @@ pub const MUTATING: &[&str] = &[
     "package uninstall",
     "package vendor",
     "patch freeze",
-    "patch publish",
     "patch push",
     "patch sync",
     "remove",

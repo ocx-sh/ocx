@@ -66,7 +66,7 @@ certificate, without any per-package configuration.
 ### What the descriptor says
 
 The global descriptor at `patches/descriptors/global.json` is published once
-with `ocx patch publish --global` and has a catch-all rule that fires for every
+with `ocx patch push --legacy --global` and has a catch-all rule that fires for every
 base package:
 
 ```json
@@ -246,18 +246,18 @@ write, no change to `$OCX_HOME`. With no trailing command it prints the composed
 environment:
 
 ```sh
-$OCX patch test \
-    --descriptor test/manual/packages/patches/descriptors/global.json \
-    localhost:5000/patches/base-tool:1.0.0
+$OCX patch test --legacy \
+    --base localhost:5000/patches/base-tool:1.0.0 \
+    test/manual/packages/patches/descriptors/global.json
 ```
 
 Add a trailing command to run it in the composed env (here the base's own
 `mytool` stub, which echoes whether `SSL_CERT_FILE` is set):
 
 ```sh
-$OCX patch test \
-    --descriptor test/manual/packages/patches/descriptors/global.json \
-    localhost:5000/patches/base-tool:1.0.0 -- mytool
+$OCX patch test --legacy \
+    --base localhost:5000/patches/base-tool:1.0.0 \
+    test/manual/packages/patches/descriptors/global.json -- mytool
 ```
 
 Required companions must resolve — installed locally or pullable from the
@@ -265,22 +265,22 @@ registry. For a companion you have built but not yet pushed, hand `patch test` a
 local archive so you can preview before publishing:
 
 ```sh
-$OCX patch test \
-    --descriptor test/manual/packages/patches/descriptors/global.json \
+$OCX patch test --legacy \
+    --base localhost:5000/patches/base-tool:1.0.0 \
     --companion-archive test/manual/packages/patches/corp-ca-bundle/out/corp-ca-bundle-1.0.0.tar.xz \
-    localhost:5000/patches/base-tool:1.0.0 -- mytool
+    test/manual/packages/patches/descriptors/global.json -- mytool
 ```
 
-### 2. Publish the companion, then the descriptor (`ocx patch publish`)
+### 2. Publish the companion, then the descriptor (`ocx patch push --legacy`)
 
 A descriptor only references companions by identifier, so publish the companion
 package itself first (this is what `setup-patches.sh` did via `ocx package
 push`). Then publish the descriptor to a base's package-specific path:
 
 ```sh
-$OCX patch publish \
-    --descriptor test/manual/packages/patches/descriptors/license-fail-open.json \
-    localhost:5000/patches/base-tool:1.0.0
+$OCX patch push --legacy \
+    --base localhost:5000/patches/base-tool:1.0.0 \
+    test/manual/packages/patches/descriptors/license-fail-open.json
 ```
 
 `--global` publishes a descriptor that applies to every base instead of one
@@ -289,9 +289,8 @@ named base. It lands at the reserved `global` repository in the patch registry
 including the local zot registry:
 
 ```sh
-$OCX patch publish \
-    --descriptor test/manual/packages/patches/descriptors/global.json \
-    --global
+$OCX patch push --legacy --global \
+    test/manual/packages/patches/descriptors/global.json
 ```
 
 ### 3. Pin companion digests for reproducible builds (`ocx patch freeze`)

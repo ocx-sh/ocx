@@ -57,7 +57,7 @@ The file name is a plain name with no `/`, `\`, `:` or `..`, and it must not be 
 
 ## Test the rules without publishing \{#patches-maintainer-test\}
 
-`ocx patch test --rules` evaluates the document against a base package in a scratch environment. It writes nothing to a registry and nothing to the real `$OCX_HOME`. Pass `--fact NAME=VALUE`, repeatable, to stand in for the host's configured facts.
+`ocx patch test` evaluates the document against a base package in a scratch environment. It writes nothing to a registry and nothing to the real `$OCX_HOME`. Pass `--fact NAME=VALUE`, repeatable, to stand in for the host's configured facts.
 
 The base, `temurin:21` below, resolves against your default registry. Write the full reference, such as `registry.corp/ocx/temurin:21`, when the base lives elsewhere. A base must be published and pullable.
 
@@ -66,9 +66,9 @@ The base, `temurin:21` below, resolves against your default registry. Write the 
 
 ```shell
 ocx patch test \
-  --rules ./rules.toml \
+  --base temurin:21 \
   --fact site=ber \
-  temurin:21 -- printenv SSL_CERT_FILE
+  ./rules.toml -- printenv SSL_CERT_FILE
 ```
 
 </ShellSession>
@@ -77,7 +77,7 @@ ocx patch test \
 
 The command runs in the composed environment of the matched companions, so `printenv` shows what the companion contributes. `printenv` itself comes from the host `PATH`, so the command warns about that once. It prints the same lints as `ocx patch push`.
 
-With `--format json`, the report lists each rule with its `status` and `message`, and lists base packages that carry no version annotation under `unannotated_bases[]`. Run it once with a host fact that should match and once with one that should not. The `--descriptor` flag and `--rules` are mutually exclusive, and one of them is required. The other flags of `ocx patch test` work as they do for descriptors.
+With `--format json`, the report lists each rule with its `status` and `message`, and lists base packages that carry no version annotation under `unannotated_bases[]`. Run it once with a host fact that should match and once with one that should not.
 
 If the companion package is not yet published, build it and supply the local archive instead of pulling it from the registry. Build it with `ocx package create -m metadata.json -p any -o temurin-cacerts.tar.xz DIR`, using the `metadata.json` shown in [the publish step](#patches-maintainer-publish):
 
@@ -86,9 +86,9 @@ If the companion package is not yet published, build it and supply the local arc
 
 ```shell
 ocx patch test \
-  --rules ./rules.toml \
+  --base temurin:21 \
   --companion-archive ./temurin-cacerts.tar.xz \
-  temurin:21 -- printenv SSL_CERT_FILE
+  ./rules.toml -- printenv SSL_CERT_FILE
 ```
 
 </ShellSession>
@@ -281,7 +281,7 @@ A fleet that still runs 0.6.x binaries reads first-generation descriptors. A des
 }
 ```
 
-Test it with `ocx patch test --descriptor`, and publish it with `ocx patch publish --descriptor`, using `--global` for a descriptor that applies to every package or a base identifier for a per-package one. A host that names `[patches] registry` composes it, and [`ocx patch sync`](#patches-sync) refreshes it. A system tier that names both `registry` and `sources` serves old and new binaries on one machine.
+Test it with `ocx patch test --legacy --base BASE-ID FILE`, and publish it with `ocx patch push --legacy`. On the push, add `--global` for a descriptor that applies to every package, or `--base` with a base identifier for a per-package one. The flag is deprecated and is removed in 1.0.0. A host that names `[patches] registry` composes it, and [`ocx patch sync`](#patches-sync) refreshes it. A system tier that names both `registry` and `sources` serves old and new binaries on one machine.
 
 The [move guide][move-to-v2] translates descriptors to rules and covers the mixed-version cases.
 

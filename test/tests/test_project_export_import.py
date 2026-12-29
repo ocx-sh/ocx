@@ -270,10 +270,10 @@ def _frozen_patch_project(
     )
     base_fq = f"{registry}/{repo}:1.0.0"
     published = _run(
-        ocx, project, "patch", "publish", "--descriptor", str(descriptor), base_fq
+        ocx, project, "patch", "push", "--legacy", str(descriptor), "--base", base_fq
     )
     assert published.returncode == EXIT_SUCCESS, (
-        f"setup: patch publish failed:\n{published.stderr}"
+        f"setup: descriptor push failed:\n{published.stderr}"
     )
     pulled = _run(ocx, project, "pull")
     assert pulled.returncode == EXIT_SUCCESS, (

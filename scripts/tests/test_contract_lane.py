@@ -567,8 +567,8 @@ def test_a_planted_released_reason_for_an_absent_command_is_flagged():
     planted = [
         {"pointer": "index sign --registry", "reason": "--registry is released."},
         {"scope": "package export", "reason": "the released operand grammar stays."},
-        {"pointer": "patch publish --registry", "reason": "--registry takes HOST/PATH here; released grammar."},
-        {"pointer": "patch publish --no-such-flag", "reason": "released."},
+        {"pointer": "patch test --registry", "reason": "--registry takes HOST/PATH here; released grammar."},
+        {"pointer": "patch test --no-such-flag", "reason": "released."},
         {"pointer": "index sign --registry", "reason": "the command is new in 0.7.0."},
         {"scope": "all", "reason": "released."},
         {"pointer": "index sign --registry", "reason": "Released grammar."},
@@ -576,7 +576,7 @@ def test_a_planted_released_reason_for_an_absent_command_is_flagged():
     assert released_violations(planted, commands) == [
         "index sign --registry: the reason says released, the baseline lacks it",
         "package export: the reason says released, the baseline lacks it",
-        "patch publish --no-such-flag: the reason says released, the baseline lacks it",
+        "patch test --no-such-flag: the reason says released, the baseline lacks it",
         "index sign --registry: the reason says released, the baseline lacks it",
     ]
 

@@ -259,14 +259,14 @@ type = "usage"
 argv = ["--format", "json", "--offline", "patch", "sync", "--not-a-flag"]
 
 [[case]]
-command = "patch publish"
+command = "patch push"
 type = "usage"
-argv = ["--format", "json", "--offline", "patch", "publish", "--not-a-flag"]
+argv = ["--format", "json", "--offline", "patch", "push", "--not-a-flag"]
 
 [[case]]
 command = "patch push"
 type = "usage"
-argv = ["--format", "json", "--offline", "patch", "push", "--not-a-flag"]
+argv = ["--format", "json", "--offline", "patch", "push", "--legacy", "descriptor.json"]
 
 [[case]]
 command = "patch test"

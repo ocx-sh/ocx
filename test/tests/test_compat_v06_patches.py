@@ -125,7 +125,7 @@ class World:
                 }
             )
         )
-        self.ocx.plain("patch", "publish", "--descriptor", str(path), base.fq)
+        self.ocx.plain("patch", "push", "--legacy", str(path), "--base", base.fq)
 
     # -- v2 rule sets -------------------------------------------------------
 

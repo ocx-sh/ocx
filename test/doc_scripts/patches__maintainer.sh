@@ -17,8 +17,8 @@ cd "$SCENARIO_TMP"
 # it only reads what discovery has already cached locally.
 
 # region cast
-ocx patch test --descriptor descriptor.json "$PKG_ACME_MYTOOL"
-ocx patch publish --descriptor descriptor.json "$PKG_ACME_MYTOOL"
+ocx patch test --legacy --base "$PKG_ACME_MYTOOL" descriptor.json
+ocx patch push --legacy --base "$PKG_ACME_MYTOOL" descriptor.json
 ocx package install "$PKG_ACME_MYTOOL"
 ocx --global patch freeze
 # endregion cast

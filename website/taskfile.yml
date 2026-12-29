@@ -123,7 +123,8 @@ tasks:
       # docs tree so they are served at `https://ocx.sh/schemas/<kind>/v1.json`.
       # The `project` and `project-lock` schemas back IDE auto-completion via
       # the `#:schema` directive emitted by `ocx init`; the `patch` schema
-      # validates descriptor files authored for `ocx patch publish`.
+      # validates descriptor files authored for
+      # `ocx patch push --legacy`.
       - task: schema:default
       - task: scripts:publish
       - task: recordings:parallel

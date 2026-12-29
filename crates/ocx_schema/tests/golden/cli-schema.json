@@ -135,6 +135,7 @@
           "type": "string"
         },
         "replacement": {
+          "description": "What to type instead; the bare command for a flag that ends without a renamed one.",
           "type": "string"
         },
         "removal": {

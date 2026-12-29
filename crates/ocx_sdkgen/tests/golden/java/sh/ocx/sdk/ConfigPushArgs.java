@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 public final class ConfigPushArgs {
     private final String identifier;
     private final boolean cascade;
-    private final boolean legacyPackage;
+    private final boolean legacy;
     private final boolean denyNotices;
     private final boolean sign;
     private final @Nullable String fulcioUrl;
@@ -53,7 +53,7 @@ public final class ConfigPushArgs {
     private ConfigPushArgs(
             String identifier,
             boolean cascade,
-            boolean legacyPackage,
+            boolean legacy,
             boolean denyNotices,
             boolean sign,
             @Nullable String fulcioUrl,
@@ -69,7 +69,7 @@ public final class ConfigPushArgs {
     ) {
         this.identifier = identifier;
         this.cascade = cascade;
-        this.legacyPackage = legacyPackage;
+        this.legacy = legacy;
         this.denyNotices = denyNotices;
         this.sign = sign;
         this.fulcioUrl = fulcioUrl;
@@ -91,7 +91,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 value,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 this.fulcioUrl,
@@ -108,9 +108,9 @@ public final class ConfigPushArgs {
     }
 
     /**
-     * Publish the older package form instead of a <code>config.v2</code> document
+     * (deprecated) Publish the older config format, not <code>config.v2</code>
      */
-    public ConfigPushArgs withLegacyPackage(boolean value) {
+    public ConfigPushArgs withLegacy(boolean value) {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
@@ -137,7 +137,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 value,
                 this.sign,
                 this.fulcioUrl,
@@ -160,7 +160,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 value,
                 this.fulcioUrl,
@@ -183,7 +183,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 value,
@@ -206,7 +206,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 this.fulcioUrl,
@@ -229,7 +229,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 this.fulcioUrl,
@@ -252,7 +252,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 this.fulcioUrl,
@@ -275,7 +275,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 this.fulcioUrl,
@@ -299,7 +299,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 this.fulcioUrl,
@@ -322,7 +322,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 this.fulcioUrl,
@@ -348,7 +348,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 this.fulcioUrl,
@@ -371,7 +371,7 @@ public final class ConfigPushArgs {
         return new ConfigPushArgs(
                 this.identifier,
                 this.cascade,
-                this.legacyPackage,
+                this.legacy,
                 this.denyNotices,
                 this.sign,
                 this.fulcioUrl,
@@ -395,7 +395,7 @@ public final class ConfigPushArgs {
                 java.util.List.of()
         );
         argv.switchFlag("cascade", this.cascade);
-        argv.switchFlag("legacy-package", this.legacyPackage);
+        argv.switchFlag("legacy", this.legacy);
         argv.switchFlag("deny-notices", this.denyNotices);
         argv.switchFlag("sign", this.sign);
         argv.flag(

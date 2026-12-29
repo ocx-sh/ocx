@@ -730,7 +730,7 @@ def test_config_push_platform_flag_only_with_legacy_package(
         "push",
         "-i",
         line.ref("b", "1"),
-        "--legacy-package",
+        "--legacy",
         "-p",
         "any",
         str(file),
@@ -767,7 +767,7 @@ def test_config_push_kind_guard_refuses_legacy_tag(ocx: OcxRunner, line: Line) -
 
     assert result.returncode == 81, result.stderr
     assert _detail(result) == "document_push_tag_kind_conflict"
-    assert "--legacy-package" in _payload(result)["error"]["message"], (
+    assert "--legacy" in _payload(result)["error"]["message"], (
         "the refusal names the flag"
     )
 

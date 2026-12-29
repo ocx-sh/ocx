@@ -10,9 +10,8 @@ use super::types::{
     About, AnnounceReport, Catalog, ClaimReport, Clean, ConfigSetupData, ConfigTestData, ConfigUpdateData,
     ConfigUpgradeReport, ConfigWhyReport, CopyReport, ExportReport, ImportReport, IndexSignReport, InspectReport,
     Installs, LocatedPaths, LockReport, LoginResult, LogoutResult, PackageCascadeCheck, PackageCascadeRepair,
-    PackageDescriptions, PackageReceipt, PatchFreezeReport, PatchPublishReport, PatchSyncReport, PatchWhyReport, Paths,
-    PruneOutcome, PushReport, RegenerateReport, Removed, SelfSetupData, StatusReport, Tags, VendorReport,
-    VerificationReport,
+    PackageDescriptions, PackageReceipt, PatchFreezeReport, PatchSyncReport, PatchWhyReport, Paths, PruneOutcome,
+    PushReport, RegenerateReport, Removed, SelfSetupData, StatusReport, Tags, VendorReport, VerificationReport,
 };
 use super::wire::{Argv, Hyphen, Presence, Secret};
 
@@ -702,8 +701,8 @@ pub struct ConfigPushArgs {
     identifier: String,
     /// Update rolling variant tags derived from the version tag
     cascade: bool,
-    /// Publish the older package form instead of a `config.v2` document
-    legacy_package: bool,
+    /// (deprecated) Publish the older config format, not `config.v2`
+    legacy: bool,
     /// Fail the push when it would print a notice about the chain
     deny_notices: bool,
     /// Sign the pushed document before any tag is written
@@ -741,7 +740,7 @@ impl ConfigPushArgs {
         Self {
             identifier: identifier.into(),
             cascade: false,
-            legacy_package: false,
+            legacy: false,
             deny_notices: false,
             sign: false,
             fulcio_url: None,
@@ -764,10 +763,10 @@ impl ConfigPushArgs {
         self
     }
 
-    /// Publish the older package form instead of a `config.v2` document
+    /// (deprecated) Publish the older config format, not `config.v2`
     #[must_use]
-    pub fn with_legacy_package(mut self, value: bool) -> Self {
-        self.legacy_package = value;
+    pub fn with_legacy(mut self, value: bool) -> Self {
+        self.legacy = value;
         self
     }
 
@@ -856,7 +855,7 @@ impl ConfigPushArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("identifier", [&self.identifier], Presence::Required, &[]);
         argv.switch("cascade", self.cascade);
-        argv.switch("legacy-package", self.legacy_package);
+        argv.switch("legacy", self.legacy);
         argv.switch("deny-notices", self.deny_notices);
         argv.switch("sign", self.sign);
         argv.flag("fulcio-url", &self.fulcio_url, Presence::Optional, &[]);
@@ -935,8 +934,8 @@ impl ConfigSetupArgs {
 /// The arguments of `ocx config test`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConfigTestArgs {
-    /// Check the file as the older package payload instead of a `config.v2` document
-    legacy_package: bool,
+    /// (deprecated) Check the older config format, not `config.v2`
+    legacy: bool,
     /// The config file to check
     config: PathBuf,
 }
@@ -946,21 +945,21 @@ impl ConfigTestArgs {
     #[must_use]
     pub fn new(config: impl Into<PathBuf>) -> Self {
         Self {
-            legacy_package: false,
+            legacy: false,
             config: config.into(),
         }
     }
 
-    /// Check the file as the older package payload instead of a `config.v2` document
+    /// (deprecated) Check the older config format, not `config.v2`
     #[must_use]
-    pub fn with_legacy_package(mut self, value: bool) -> Self {
-        self.legacy_package = value;
+    pub fn with_legacy(mut self, value: bool) -> Self {
+        self.legacy = value;
         self
     }
 
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
-        argv.switch("legacy-package", self.legacy_package);
+        argv.switch("legacy", self.legacy);
         argv.positional("config", [&self.config], Presence::Required, Hyphen::Refuse);
     }
 }
@@ -5685,74 +5684,12 @@ impl PackageWhichArgs {
     }
 }
 
-/// The arguments of `ocx patch publish`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PatchPublishArgs {
-    /// Path to the patch descriptor JSON file to publish
-    descriptor: PathBuf,
-    /// Publish the descriptor as the global descriptor so it applies to every base. Stored at the
-    /// reserved `global` repository in the patch registry. Mutually exclusive with a base
-    /// identifier
-    global: bool,
-    /// Base identifier whose package-specific patch path receives the descriptor. Omit with
-    /// `--global` for the global descriptor
-    base: Option<String>,
-    /// Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)
-    /// \[config: patches.registry\]
-    registry: Option<String>,
-}
-
-impl PatchPublishArgs {
-    /// The required arguments, every other one unset.
-    #[must_use]
-    pub fn new(descriptor: impl Into<PathBuf>) -> Self {
-        Self {
-            descriptor: descriptor.into(),
-            global: false,
-            base: None,
-            registry: None,
-        }
-    }
-
-    /// Publish the descriptor as the global descriptor so it applies to every base. Stored at the
-    /// reserved `global` repository in the patch registry. Mutually exclusive with a base
-    /// identifier
-    #[must_use]
-    pub fn with_global(mut self, value: bool) -> Self {
-        self.global = value;
-        self
-    }
-
-    /// Base identifier whose package-specific patch path receives the descriptor. Omit with
-    /// `--global` for the global descriptor
-    #[must_use]
-    pub fn with_base(mut self, value: impl Into<String>) -> Self {
-        self.base = Some(value.into());
-        self
-    }
-
-    /// Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)
-    /// \[config: patches.registry\]
-    #[must_use]
-    pub fn with_registry(mut self, value: impl Into<String>) -> Self {
-        self.registry = Some(value.into());
-        self
-    }
-
-    /// Appends the arguments to `argv`.
-    pub(crate) fn push(&self, argv: &mut Argv) {
-        argv.flag("descriptor", [&self.descriptor], Presence::Required, &[]);
-        argv.switch("global", self.global);
-        argv.positional("base", &self.base, Presence::Optional, Hyphen::Refuse);
-        argv.flag("registry", &self.registry, Presence::Optional, &[]);
-    }
-}
-
 /// The arguments of `ocx patch push`.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct PatchPushArgs {
     /// Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`)
-    identifier: String,
+    identifier: Option<String>,
     /// Update rolling tags derived from the version tag
     cascade: bool,
     /// Sign the pushed document before any tag is written
@@ -5777,6 +5714,15 @@ pub struct PatchPushArgs {
     /// `--no-rekor-upload`. Skip the Rekor entry \[config: `sigstore.{name}.rekor_upload`\]. `None`
     /// passes neither flag and leaves the choice to ocx.
     rekor_upload: Option<bool>,
+    /// (deprecated) Publish the older JSON descriptor, not a rule document
+    legacy: bool,
+    /// Publish the descriptor that applies to every base
+    global: bool,
+    /// Publish the descriptor that applies to this base
+    base: Option<String>,
+    /// Patch registry the descriptor goes to, as `HOST/PATH` (e.g.
+    /// registry.corp.example/ocx-patches) \[config: patches.registry\]
+    registry: Option<String>,
     /// The authored rule document to publish
     rules: PathBuf,
 }
@@ -5784,9 +5730,9 @@ pub struct PatchPushArgs {
 impl PatchPushArgs {
     /// The required arguments, every other one unset.
     #[must_use]
-    pub fn new(identifier: impl Into<String>, rules: impl Into<PathBuf>) -> Self {
+    pub fn new(rules: impl Into<PathBuf>) -> Self {
         Self {
-            identifier: identifier.into(),
+            identifier: None,
             cascade: false,
             sign: false,
             fulcio_url: None,
@@ -5797,8 +5743,19 @@ impl PatchPushArgs {
             signature_format: None,
             key: None,
             rekor_upload: None,
+            legacy: false,
+            global: false,
+            base: None,
+            registry: None,
             rules: rules.into(),
         }
+    }
+
+    /// Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`)
+    #[must_use]
+    pub fn with_identifier(mut self, value: impl Into<String>) -> Self {
+        self.identifier = Some(value.into());
+        self
     }
 
     /// Update rolling tags derived from the version tag
@@ -5875,9 +5832,38 @@ impl PatchPushArgs {
         self
     }
 
+    /// (deprecated) Publish the older JSON descriptor, not a rule document
+    #[must_use]
+    pub fn with_legacy(mut self, value: bool) -> Self {
+        self.legacy = value;
+        self
+    }
+
+    /// Publish the descriptor that applies to every base
+    #[must_use]
+    pub fn with_global(mut self, value: bool) -> Self {
+        self.global = value;
+        self
+    }
+
+    /// Publish the descriptor that applies to this base
+    #[must_use]
+    pub fn with_base(mut self, value: impl Into<String>) -> Self {
+        self.base = Some(value.into());
+        self
+    }
+
+    /// Patch registry the descriptor goes to, as `HOST/PATH` (e.g.
+    /// registry.corp.example/ocx-patches) \[config: patches.registry\]
+    #[must_use]
+    pub fn with_registry(mut self, value: impl Into<String>) -> Self {
+        self.registry = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
-        argv.flag("identifier", [&self.identifier], Presence::Required, &[]);
+        argv.flag("identifier", &self.identifier, Presence::Optional, &[]);
         argv.switch("cascade", self.cascade);
         argv.switch("sign", self.sign);
         argv.flag("fulcio-url", &self.fulcio_url, Presence::Optional, &[]);
@@ -5899,6 +5885,10 @@ impl PatchPushArgs {
         argv.flag("key", &self.key, Presence::Optional, &[]);
         argv.switch("rekor-upload", self.rekor_upload == Some(true));
         argv.switch("no-rekor-upload", self.rekor_upload == Some(false));
+        argv.switch("legacy", self.legacy);
+        argv.switch("global", self.global);
+        argv.flag("base", &self.base, Presence::Optional, &[]);
+        argv.flag("registry", &self.registry, Presence::Optional, &[]);
         argv.positional("rules", [&self.rules], Presence::Required, Hyphen::Refuse);
     }
 }
@@ -5932,11 +5922,12 @@ impl PatchSyncArgs {
 
 /// The arguments of `ocx patch test`.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 pub struct PatchTestArgs {
-    /// Path to the version 1 patch descriptor JSON file to compose
-    descriptor: Option<PathBuf>,
-    /// Path to the authored rule document (version 2) to evaluate
-    rules: Option<PathBuf>,
+    /// Base identifier to try the file on
+    base: String,
+    /// (deprecated) Test the older JSON descriptor, not a rule document
+    legacy: bool,
     /// Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable
     facts: Vec<String>,
     /// Target platform for composing the environment. Defaults to the host platform
@@ -5944,11 +5935,9 @@ pub struct PatchTestArgs {
     /// Use the base's own surface, the one its launchers see, instead of its consumers'
     self_view: bool,
     /// Path to a local archive for a companion package, read without a registry round-trip; needs a
-    /// `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor
-    /// lists. Repeatable
+    /// `<archive-stem>-metadata.json` sidecar whose identifier names a companion the file lists.
+    /// Repeatable
     companion_archives: Vec<PathBuf>,
-    /// Base identifier to compose the descriptor onto
-    base: String,
     /// Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)
     /// \[config: patches.registry\]
     registry: Option<String>,
@@ -5963,6 +5952,8 @@ pub struct PatchTestArgs {
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
     env: Vec<String>,
+    /// The authored rule document to evaluate
+    rules: PathBuf,
     /// Command to run in the composed environment, after `--`. Mutually exclusive with `--script`.
     /// When neither is given, the composed environment is printed
     command: Vec<String>,
@@ -5971,35 +5962,28 @@ pub struct PatchTestArgs {
 impl PatchTestArgs {
     /// The required arguments, every other one unset.
     #[must_use]
-    pub fn new(base: impl Into<String>) -> Self {
+    pub fn new(base: impl Into<String>, rules: impl Into<PathBuf>) -> Self {
         Self {
-            descriptor: None,
-            rules: None,
+            base: base.into(),
+            legacy: false,
             facts: Vec::new(),
             platform: None,
             self_view: false,
             companion_archives: Vec::new(),
-            base: base.into(),
             registry: None,
             script: None,
             isolate: false,
             clean: false,
             env: Vec::new(),
+            rules: rules.into(),
             command: Vec::new(),
         }
     }
 
-    /// Path to the version 1 patch descriptor JSON file to compose
+    /// (deprecated) Test the older JSON descriptor, not a rule document
     #[must_use]
-    pub fn with_descriptor(mut self, value: impl Into<PathBuf>) -> Self {
-        self.descriptor = Some(value.into());
-        self
-    }
-
-    /// Path to the authored rule document (version 2) to evaluate
-    #[must_use]
-    pub fn with_rules(mut self, value: impl Into<PathBuf>) -> Self {
-        self.rules = Some(value.into());
+    pub fn with_legacy(mut self, value: bool) -> Self {
+        self.legacy = value;
         self
     }
 
@@ -6025,8 +6009,8 @@ impl PatchTestArgs {
     }
 
     /// Path to a local archive for a companion package, read without a registry round-trip; needs a
-    /// `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor
-    /// lists. Repeatable
+    /// `<archive-stem>-metadata.json` sidecar whose identifier names a companion the file lists.
+    /// Repeatable
     #[must_use]
     pub fn with_companion_archives(mut self, value: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
         self.companion_archives = value.into_iter().map(Into::into).collect();
@@ -6082,18 +6066,18 @@ impl PatchTestArgs {
 
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
-        argv.flag("descriptor", &self.descriptor, Presence::Optional, &[]);
-        argv.flag("rules", &self.rules, Presence::Optional, &[]);
+        argv.flag("base", [&self.base], Presence::Required, &[]);
+        argv.switch("legacy", self.legacy);
         argv.flag("fact", &self.facts, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.switch("self", self.self_view);
         argv.flag("companion-archive", &self.companion_archives, Presence::Optional, &[]);
-        argv.positional("base", [&self.base], Presence::Required, Hyphen::Refuse);
         argv.flag("registry", &self.registry, Presence::Optional, &[]);
         argv.flag("script", &self.script, Presence::Optional, &[]);
         argv.switch("isolate", self.isolate);
         argv.switch("clean", self.clean);
         argv.flag("env", &self.env, Presence::Optional, &[]);
+        argv.positional("rules", [&self.rules], Presence::Required, Hyphen::Refuse);
         argv.operand("command", &self.command, Presence::Optional);
     }
 }
@@ -7988,20 +7972,6 @@ impl Ocx {
     pub fn patch_freeze(&self) -> Result<PatchFreezeReport, Error> {
         let argv = self.argv(&["patch", "freeze"]);
         self.call("patch freeze", "PatchFreezeReport", argv)
-    }
-
-    /// Publish a patch descriptor to the patch registry
-    ///
-    /// Runs `ocx patch publish`.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Ocx`] when `ocx` fails with an error document, [`Error::Exited`] when it fails without one, and the
-    /// errors of running it and decoding what it printed.
-    pub fn patch_publish(&self, arguments: &PatchPublishArgs) -> Result<PatchPublishReport, Error> {
-        let mut argv = self.argv(&["patch", "publish"]);
-        arguments.push(&mut argv);
-        self.call("patch publish", "PatchPublishReport", argv)
     }
 
     /// Push a patch rule document to the patch registry

@@ -85,6 +85,8 @@ SOLE_ALLOWED_HIT: dict[str, Path] = {
             "package announce --out",
             "package claim --out",
             "package announce --package",
+            "patch publish",
+            "patch test --descriptor",
         )
     },
 }
@@ -152,7 +154,8 @@ def renamed_spellings() -> tuple[tuple[str, str], ...]:
         if "deprecated" in command:
             commands.append((" ".join(path), command["deprecated"]["replacement"]))
         for arg in command["args"]:
-            if "deprecated" in arg:
+            # A visible deprecated flag ends with its older format and has no new spelling to sweep towards.
+            if "deprecated" in arg and arg["hidden"]:
                 spelling = f"--{arg['long']}" if "long" in arg else f"-{arg['short']}"
                 flags.append((" ".join([*path, spelling]), arg["deprecated"]["replacement"]))
         for sub in command["commands"]:

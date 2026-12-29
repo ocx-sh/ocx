@@ -33,7 +33,6 @@ pub mod package_inspect;
 pub mod package_prune;
 pub mod package_receipt;
 pub mod patch_freeze;
-pub mod patch_publish;
 pub mod patch_sync;
 pub mod patch_test;
 pub mod patch_why;

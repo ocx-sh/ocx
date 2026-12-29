@@ -130,8 +130,8 @@ def _patched_project(ocx: OcxRunner, tmp_path: Path, registry: str) -> PatchedPr
     # `--registry` names this test's own tier path, so the `global` repository under it is not the shared slot.
     published = ocx.run(
         "patch",
-        "publish",
-        "--descriptor",
+        "push",
+        "--legacy",
         str(descriptor),
         "--global",
         "--registry",

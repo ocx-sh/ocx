@@ -436,7 +436,7 @@ mod tests {
     fn every_command_has_one_args_class() {
         let ir = crate::ir::load(&crate::ir::tests::documents()).expect("the IR loads");
         let files = files();
-        assert_eq!(files.len(), 79);
+        assert_eq!(files.len(), 78);
         for command in &ir.commands {
             let class = names::args_class(command);
             assert!(
@@ -444,7 +444,7 @@ mod tests {
                 "{class}"
             );
         }
-        assert_eq!(ir.commands.len(), 78);
+        assert_eq!(ir.commands.len(), 77);
         for class in ["AboutArgs", "PatchFreezeArgs", "GlobalOptions"] {
             text(&files, class);
         }

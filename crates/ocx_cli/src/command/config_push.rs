@@ -33,12 +33,14 @@ pub struct ConfigPushArgs {
     #[clap(long = "cascade")]
     cascade: bool,
 
-    /// Publish the older package form instead of a `config.v2` document
+    /// (deprecated) Publish the older config format, not `config.v2`
     ///
     /// Read by hosts still on the previous configuration system. Refuses `extends`, `requires`,
-    /// `[facts]` and `patches.sources`.
-    #[clap(long = "legacy-package")]
-    legacy_package: bool,
+    /// `[facts]` and `patches.sources`, and takes no `--sign`. Removed in 1.0.0.
+    // `signing_modifier` is named beside `sign`: clap drops the `requires` of a modifier while `--legacy` rules
+    // `--sign` out.
+    #[clap(long = "legacy", conflicts_with_all = ["sign", "signing_modifier"])]
+    legacy: bool,
 
     /// Fail the push when it would print a notice about the chain
     #[clap(long = "deny-notices")]
@@ -49,10 +51,10 @@ pub struct ConfigPushArgs {
 
     /// Platform entry written into the package index. Defaults to `any`.
     ///
-    /// Valid only with `--legacy-package`: a document has no platform. `ocx config update` only
+    /// Valid only with `--legacy`: a document has no platform. `ocx config update` only
     /// consumes the platform-independent `any` entry; keep the default unless you know the
     /// consumer differs.
-    #[clap(short, long, requires = "legacy_package")]
+    #[clap(short, long, requires = "legacy")]
     platform: Option<ocx_oci::Platform>,
 
     /// The config file to publish (its content is staged as `config.toml`).
@@ -63,10 +65,10 @@ pub struct ConfigPushArgs {
 impl ConfigPushArgs {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
         let identifier = self.identifier.as_target(context.default_registry())?;
-        let artifact = ConfigPushArtifact::from_flags(self.legacy_package, self.platform.clone())?;
+        let artifact = ConfigPushArtifact::from_flags(self.legacy, self.platform.clone())?;
 
         // A payload the fleet would refuse (the retired `[trust.sigstore]` table, say) must fail before any registry contact.
-        check_shape(&read_candidate_payload(&self.config).await?, self.legacy_package)
+        check_shape(&read_candidate_payload(&self.config).await?, self.legacy)
             .map_err(|error| super::config_test::name_the_candidate(error, &self.config))?;
 
         // Resolved before the push so no fallible step runs once the publish has landed.
@@ -104,13 +106,13 @@ impl ConfigPushArgs {
 /// The shape check of `config push` for the candidate's artifact; the header of a document candidate.
 pub(crate) fn check_shape(
     bytes: &[u8],
-    legacy_package: bool,
+    legacy: bool,
 ) -> Result<Option<ocx_config::document::DocumentHeader>, ManagedConfigPublishError> {
-    if !legacy_package {
+    if !legacy {
         refuse_document_syntax(bytes)?;
     }
     let text = validate_managed_config_payload(bytes)?;
-    if legacy_package {
+    if legacy {
         refuse_document_header_keys(text)?;
         return Ok(None);
     }
@@ -227,5 +229,38 @@ mod tests {
         );
         assert!(text.contains(r"corp/base\u{d}\u{1b}[2J"), "{text}");
         assert!(text.contains(r"corp/next\u{202e}\u{200b}\u{85}"), "{text}");
+    }
+
+    /// The older format takes a platform and is never signed; a document is the other way round.
+    #[test]
+    fn the_older_format_takes_a_platform_and_no_signature() {
+        use clap::Parser as _;
+        use clap::error::ErrorKind;
+        let parse = |words: &[&str]| crate::app::Cli::try_parse_from(["ocx", "config", "push"].iter().chain(words));
+
+        for accepted in [
+            &["-i", "corp/c:1", "--cascade", "--sign", "--key", "k", "c.toml"][..],
+            &["--legacy", "-i", "corp/c:1", "--cascade", "-p", "any", "c.toml"],
+        ] {
+            assert!(parse(accepted).is_ok(), "{accepted:?} must be accepted");
+        }
+        let let_through: Vec<_> = [
+            &["-i", "corp/c:1", "-p", "any", "c.toml"][..],
+            &["--legacy", "c.toml"],
+            &["--legacy", "-i", "corp/c:1", "--sign", "c.toml"],
+            &["--legacy", "-i", "corp/c:1", "--key", "k", "c.toml"],
+            &["--legacy", "-i", "corp/c:1", "--sign", "--key", "k", "c.toml"],
+        ]
+        .into_iter()
+        .filter(|words| {
+            !parse(words).is_err_and(|error| {
+                matches!(
+                    error.kind(),
+                    ErrorKind::ArgumentConflict | ErrorKind::MissingRequiredArgument
+                )
+            })
+        })
+        .collect();
+        assert!(let_through.is_empty(), "not refused: {let_through:?}");
     }
 }

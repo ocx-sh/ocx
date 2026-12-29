@@ -31,7 +31,7 @@ What it does, how to invoke, what input, when it fails. Only audience = user who
 - **Lead with the action.** "Compose and print the toolchain environment." not "This command is responsible for composing...".
 - **Link out for depth.** Max one or two inline examples; heavy examples and narrative live on the website. Deep-link the page/anchor (model: `crates/ocx_cli/src/options/content_path.rs` -> `https://ocx.sh/docs/reference/command-line#path-resolution`).
 - **Flags state their default.** The variable and the config key that set a flag are generated tags (`[env: OCX_REMOTE]`, `[config: records.dir]`, the env tag first) appended to the first paragraph of the help and the long help from the variable table and the config key table; never type them or a sentence that only restates them. The ~70 character limit counts the sentence before the tags. Prose that states behaviour (a list separator, which source wins) stays.
-- **Stability prefix.** An experimental command's short help starts with `(experimental)`, kept equal to the table in `command/stability.rs`; the prefix counts toward the ~70 character limit. An internal command takes no prefix: it is labelled in `cli.json` only. A deprecated spelling is hidden. No runtime gate exists: the level is a label.
+- **Stability prefix.** An experimental command's short help starts with `(experimental)`, kept equal to the table in `command/stability.rs`; the prefix counts toward the ~70 character limit. An internal command takes no prefix: it is labelled in `cli.json` only. A renamed spelling is hidden. A flag that ends with the older format it selects (an `EndingFlag` row) stays visible, and its short help starts with `(deprecated)`. No runtime gate exists: the level is a label.
 
 ## Applies to every clap surface
 
@@ -71,7 +71,7 @@ Provenance and implementation rationale belong in `//` comments, `//!` module do
 - Example flood (> 2 inline examples); move the rest to the website.
 - Tautological help restating the name (`/// The format` on `--format`).
 - Abbreviated flag names / value placeholders; prefer full words, hyphen-separated (identifier rule in `quality-rust.md`).
-- `-file`/`-path` suffix on a flag that reads input. Name a flag for the thing it denotes (`--metadata`, `--readme`, `--logo`, `--script`, `--descriptor`), never suffixed `-file`/`-path`. Suffix reserved for a flag that **writes to** a file (output sink), e.g. `--export-file`.
+- `-file`/`-path` suffix on a flag that reads input. Name a flag for the thing it denotes (`--metadata`, `--readme`, `--logo`, `--script`), never suffixed `-file`/`-path`. Suffix reserved for a flag that **writes to** a file (output sink), e.g. `--export-file`.
 
 ### Suggest (improvement)
 - Missing docs deep-link for a behavior-rich command.

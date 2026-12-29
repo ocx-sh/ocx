@@ -71,7 +71,7 @@
       "package-verify": "/docs/reference/command-line/package-consuming/#package-verify",
       "patch": "/docs/reference/command-line/patch/#patch",
       "patch-freeze": "/docs/reference/command-line/patch/#patch-freeze",
-      "patch-publish": "/docs/reference/command-line/patch/#patch-publish",
+      "patch-publish": "/docs/reference/command-line/patch/#patch-push",
       "patch-sync": "/docs/reference/command-line/patch/#patch-sync",
       "patch-test": "/docs/reference/command-line/patch/#patch-test",
       "patch-why": "/docs/reference/command-line/patch/#patch-why",

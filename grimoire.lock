@@ -3,7 +3,7 @@ lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2026-12-24T17:08:41Z"
+generated_at = "2026-12-29T23:23:13Z"
 
 [[skill]]
 name = "assess"
@@ -579,7 +579,7 @@ hash = "sha256:30f2d11be9531375e0f220e332098315fd9b012a231101d707a665d13ef4a3f8"
 [[rule]]
 name = "quality-cli-help"
 path = "./agentic/rules/quality-cli-help.md"
-hash = "sha256:5172ca67f5ec75900c819bb48bde240954b464dfc678098304296404e893004b"
+hash = "sha256:d7c3184217017d7292069e7bdd7bf45daf22816bb406520eb04d2eb03da3f569"
 
 [[rule]]
 name = "quality-core"
@@ -662,7 +662,7 @@ hash = "sha256:d533f9b531df0914545dc4d0a6b151838e70e7ec96af185e10a1d18d966f9ac6"
 [[rule]]
 name = "subsystem-cli"
 path = "./agentic/rules/subsystem-cli.md"
-hash = "sha256:e8edfa9dc526904e0d4131c416577de1c67e800102b8bdb0af8c4af64af70c90"
+hash = "sha256:5c12dba8d02941dda2f54b7b9ed795ff43086c6ba3965b74d841b951876045f8"
 
 [[rule]]
 name = "subsystem-cli-api"
@@ -672,7 +672,7 @@ hash = "sha256:748be686a4d7ca4396d11231980694233e9617a692febb44557eabc8e7e9c72a"
 [[rule]]
 name = "subsystem-cli-commands"
 path = "./agentic/rules/subsystem-cli-commands.md"
-hash = "sha256:2df1d29cf9c789e6debc6f459946fea25e1a6eaad70b430ee376a9141f225ab5"
+hash = "sha256:f11df878ac6289c64790b99d1b5f0edc368d59d9e7fb9c1f24e47fd00fc743a0"
 
 [[rule]]
 name = "subsystem-deps"
@@ -687,7 +687,7 @@ hash = "sha256:8a4e641009f9beee890fcc0f8dcec163e51fbbb758789b814850b95161165348"
 [[rule]]
 name = "subsystem-interface-contract"
 path = "./agentic/rules/subsystem-interface-contract.md"
-hash = "sha256:99024023d35a8041dc476a7aada3a0e0f49ce7fbaccdd6f0ab81514864e7bca8"
+hash = "sha256:0d4f370ca070b59f4eb49494f159b0ee067827e194bd4b5075243e0a3cac091a"
 
 [[rule]]
 name = "subsystem-launcher"
@@ -732,7 +732,7 @@ hash = "sha256:487de2d5596e4bbde1062d6ec85d785a1a50f13141bc28a72a89ed136627801a"
 [[rule]]
 name = "subsystem-website"
 path = "./agentic/rules/subsystem-website.md"
-hash = "sha256:9e38cfb74db4ea3e4aef2b1a0c6f5908ce89e8c11ad7f0dc280cc442512301b4"
+hash = "sha256:d0e660352f0705f2a300f3f1e5587559f2553bbdb286c5e688372fdfd76a3c7b"
 
 [[rule]]
 name = "telemetry-dashboards"

@@ -947,7 +947,7 @@ def _patched_project(arena: Arena, registry: str, *, managed: bool) -> _PatchedP
             json.dumps({"version": 1, "rules": [{"match": rule_match, "packages": [companion.fq], "required": False}]}),
             encoding="utf-8",
         )
-    publish = ("patch", "publish", "--global", "--registry", patch_registry, "--descriptor")
+    publish = ("patch", "push", "--legacy", "--global", "--registry", patch_registry)
     runner.run(*publish, str(descriptors["1.0.0"]), format=None)
     runner.run("package", "install", base.short, format=None)
 

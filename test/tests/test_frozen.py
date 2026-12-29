@@ -371,8 +371,8 @@ def _write_descriptor(path: Path, rules: list[dict]) -> None:
 
 def _publish_descriptor_at_base(ocx: OcxRunner, descriptor_path: Path, base_fq: str) -> None:
     """Publish a descriptor at the per-base path."""
-    result = ocx.plain("patch", "publish", "--descriptor", str(descriptor_path), base_fq)
-    assert result.returncode == 0, f"patch publish at base {base_fq} failed:\n{result.stderr}"
+    result = ocx.plain("patch", "push", "--legacy", str(descriptor_path), "--base", base_fq)
+    assert result.returncode == 0, f"patch push at base {base_fq} failed:\n{result.stderr}"
 
 
 def _companion_pin_path(ocx: OcxRunner, registry: str, repo: str) -> Path:

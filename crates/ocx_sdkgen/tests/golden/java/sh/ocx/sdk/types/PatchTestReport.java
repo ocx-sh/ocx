@@ -31,14 +31,14 @@ public final class PatchTestReport extends Model {
     }
 
     /**
-     * The base identifier the descriptor was composed onto.
+     * The base identifier the file was tried on.
      */
     public String getBase() {
         return base;
     }
 
     /**
-     * Companion identifiers that matched the base under the descriptor's rules.
+     * Companion identifiers that matched the base under the file's rules.
      */
     public java.util.List<String> getCompanions() {
         return companions;
@@ -53,8 +53,8 @@ public final class PatchTestReport extends Model {
     }
 
     /**
-     * How each rule of <code>--rules</code> applied to the base; JSON only, omitted under
-     * <code>--descriptor</code>.
+     * How each rule of the document applied to the base; JSON only, omitted under
+     * <code>--legacy</code>.
      */
     public java.util.@Nullable List<RuleOut> getRules() {
         return rules;

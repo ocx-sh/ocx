@@ -94,7 +94,6 @@ __all__ = [
     "PackageVendorArgs",
     "PackageVerifyArgs",
     "PackageWhichArgs",
-    "PatchPublishArgs",
     "PatchPushArgs",
     "PatchSyncArgs",
     "PatchTestArgs",
@@ -276,8 +275,8 @@ class ConfigPushArgs:
     _: KW_ONLY
     cascade: bool = False
     """Update rolling variant tags derived from the version tag"""
-    legacy_package: bool = False
-    """Publish the older package form instead of a `config.v2` document"""
+    legacy: bool = False
+    """(deprecated) Publish the older config format, not `config.v2`"""
     deny_notices: bool = False
     """Fail the push when it would print a notice about the chain"""
     sign: bool = False
@@ -310,7 +309,7 @@ class ConfigPushArgs:
         """Appends the arguments to `argv`."""
         argv.flag("identifier", [self.identifier], Presence.REQUIRED)
         argv.switch("cascade", self.cascade)
-        argv.switch("legacy-package", self.legacy_package)
+        argv.switch("legacy", self.legacy)
         argv.switch("deny-notices", self.deny_notices)
         argv.switch("sign", self.sign)
         argv.flag("fulcio-url", () if self.fulcio_url is None else (self.fulcio_url,), Presence.OPTIONAL)
@@ -362,12 +361,12 @@ class ConfigTestArgs:
     config: StrPath
     """The config file to check"""
     _: KW_ONLY
-    legacy_package: bool = False
-    """Check the file as the older package payload instead of a `config.v2` document"""
+    legacy: bool = False
+    """(deprecated) Check the older config format, not `config.v2`"""
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
-        argv.switch("legacy-package", self.legacy_package)
+        argv.switch("legacy", self.legacy)
         argv.positional("config", [self.config], Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -2239,41 +2238,14 @@ class PackageWhichArgs:
 
 
 @dataclass(frozen=True, slots=True)
-class PatchPublishArgs:
-    """The arguments of `ocx patch publish`."""
-
-    descriptor: StrPath
-    """Path to the patch descriptor JSON file to publish"""
-    _: KW_ONLY
-    global_: bool = False
-    """Publish the descriptor as the global descriptor so it applies to every base. Stored at the reserved `global`
-    repository in the patch registry. Mutually exclusive with a base identifier
-    """
-    base: str | None = None
-    """Base identifier whose package-specific patch path receives the descriptor. Omit with `--global` for the global
-    descriptor
-    """
-    registry: str | None = None
-    """Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry]
-    """
-
-    def push(self, argv: Argv) -> None:
-        """Appends the arguments to `argv`."""
-        argv.flag("descriptor", [self.descriptor], Presence.REQUIRED)
-        argv.switch("global", self.global_)
-        argv.positional("base", () if self.base is None else (self.base,), Presence.OPTIONAL, Hyphen.REFUSE)
-        argv.flag("registry", () if self.registry is None else (self.registry,), Presence.OPTIONAL)
-
-
-@dataclass(frozen=True, slots=True)
 class PatchPushArgs:
     """The arguments of `ocx patch push`."""
 
-    identifier: str
-    """Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`)"""
     rules: StrPath
     """The authored rule document to publish"""
     _: KW_ONLY
+    identifier: str | None = None
+    """Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`)"""
     cascade: bool = False
     """Update rolling tags derived from the version tag"""
     sign: bool = False
@@ -2299,10 +2271,20 @@ class PatchPushArgs:
     `--rekor-upload`. `False` passes `--no-rekor-upload`. Skip the Rekor entry [config:
     sigstore.{name}.rekor_upload]. `None` passes neither flag and leaves the choice to ocx.
     """
+    legacy: bool = False
+    """(deprecated) Publish the older JSON descriptor, not a rule document"""
+    global_: bool = False
+    """Publish the descriptor that applies to every base"""
+    base: str | None = None
+    """Publish the descriptor that applies to this base"""
+    registry: str | None = None
+    """Patch registry the descriptor goes to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config:
+    patches.registry]
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
-        argv.flag("identifier", [self.identifier], Presence.REQUIRED)
+        argv.flag("identifier", () if self.identifier is None else (self.identifier,), Presence.OPTIONAL)
         argv.switch("cascade", self.cascade)
         argv.switch("sign", self.sign)
         argv.flag("fulcio-url", () if self.fulcio_url is None else (self.fulcio_url,), Presence.OPTIONAL)
@@ -2323,6 +2305,10 @@ class PatchPushArgs:
         argv.flag("key", () if self.key is None else (self.key,), Presence.OPTIONAL)
         argv.switch("rekor-upload", self.rekor_upload is True)
         argv.switch("no-rekor-upload", self.rekor_upload is False)
+        argv.switch("legacy", self.legacy)
+        argv.switch("global", self.global_)
+        argv.flag("base", () if self.base is None else (self.base,), Presence.OPTIONAL)
+        argv.flag("registry", () if self.registry is None else (self.registry,), Presence.OPTIONAL)
         argv.positional("rules", [self.rules], Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -2343,12 +2329,12 @@ class PatchTestArgs:
     """The arguments of `ocx patch test`."""
 
     base: str
-    """Base identifier to compose the descriptor onto"""
+    """Base identifier to try the file on"""
+    rules: StrPath
+    """The authored rule document to evaluate"""
     _: KW_ONLY
-    descriptor: StrPath | None = None
-    """Path to the version 1 patch descriptor JSON file to compose"""
-    rules: StrPath | None = None
-    """Path to the authored rule document (version 2) to evaluate"""
+    legacy: bool = False
+    """(deprecated) Test the older JSON descriptor, not a rule document"""
     facts: Sequence[str] = ()
     """Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable"""
     platform: str | None = None
@@ -2357,7 +2343,7 @@ class PatchTestArgs:
     """Use the base's own surface, the one its launchers see, instead of its consumers'"""
     companion_archives: Sequence[StrPath] = ()
     """Path to a local archive for a companion package, read without a registry round-trip; needs a
-    `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor lists. Repeatable
+    `<archive-stem>-metadata.json` sidecar whose identifier names a companion the file lists. Repeatable
     """
     registry: str | None = None
     """Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config:
@@ -2378,18 +2364,18 @@ class PatchTestArgs:
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
-        argv.flag("descriptor", () if self.descriptor is None else (self.descriptor,), Presence.OPTIONAL)
-        argv.flag("rules", () if self.rules is None else (self.rules,), Presence.OPTIONAL)
+        argv.flag("base", [self.base], Presence.REQUIRED)
+        argv.switch("legacy", self.legacy)
         argv.flag("fact", self.facts, Presence.OPTIONAL)
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
         argv.switch("self", self.self_view)
         argv.flag("companion-archive", self.companion_archives, Presence.OPTIONAL)
-        argv.positional("base", [self.base], Presence.REQUIRED, Hyphen.REFUSE)
         argv.flag("registry", () if self.registry is None else (self.registry,), Presence.OPTIONAL)
         argv.flag("script", () if self.script is None else (self.script,), Presence.OPTIONAL)
         argv.switch("isolate", self.isolate)
         argv.switch("clean", self.clean)
         argv.flag("env", self.env, Presence.OPTIONAL)
+        argv.positional("rules", [self.rules], Presence.REQUIRED, Hyphen.REFUSE)
         argv.operand("command", self.command, Presence.OPTIONAL)
 
 
@@ -3354,15 +3340,6 @@ class Ocx(Client):
         """
         argv = self._argv("patch", "freeze")
         return self._call("patch freeze", "PatchFreezeReport", types.PatchFreezeReport, argv)
-
-    def patch_publish(self, args: PatchPublishArgs, /) -> types.PatchPublishReport:
-        """Publish a patch descriptor to the patch registry.
-
-        Runs `ocx patch publish`.
-        """
-        argv = self._argv("patch", "publish")
-        args.push(argv)
-        return self._call("patch publish", "PatchPublishReport", types.PatchPublishReport, argv)
 
     def patch_push(self, args: PatchPushArgs, /) -> types.PushReport:
         """Push a patch rule document to the patch registry.

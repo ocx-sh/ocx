@@ -11,109 +11,88 @@ import org.jspecify.annotations.Nullable;
  */
 @Generated
 public final class PatchTestArgs {
-    private final java.nio.file.@Nullable Path descriptor;
-    private final java.nio.file.@Nullable Path rules;
+    private final String base;
+    private final boolean legacy;
     private final java.util.List<String> facts;
     private final @Nullable String platform;
     private final boolean selfView;
     private final java.util.List<java.nio.file.Path> companionArchives;
-    private final String base;
     private final @Nullable String registry;
     private final java.nio.file.@Nullable Path script;
     private final boolean isolate;
     private final boolean clean;
     private final java.util.List<String> env;
+    private final java.nio.file.Path rules;
     private final java.util.List<String> command;
 
     /**
      * The required arguments, every other one unset.
      */
-    public PatchTestArgs(String base) {
+    public PatchTestArgs(String base, java.nio.file.Path rules) {
         this(
-                null,
-                null,
-                java.util.List.of(),
-                null,
-                false,
-                java.util.List.of(),
                 base,
+                false,
+                java.util.List.of(),
+                null,
+                false,
+                java.util.List.of(),
                 null,
                 null,
                 false,
                 false,
                 java.util.List.of(),
+                rules,
                 java.util.List.of()
         );
     }
 
     private PatchTestArgs(
-            java.nio.file.@Nullable Path descriptor,
-            java.nio.file.@Nullable Path rules,
+            String base,
+            boolean legacy,
             java.util.List<String> facts,
             @Nullable String platform,
             boolean selfView,
             java.util.List<java.nio.file.Path> companionArchives,
-            String base,
             @Nullable String registry,
             java.nio.file.@Nullable Path script,
             boolean isolate,
             boolean clean,
             java.util.List<String> env,
+            java.nio.file.Path rules,
             java.util.List<String> command
     ) {
-        this.descriptor = descriptor;
-        this.rules = rules;
+        this.base = base;
+        this.legacy = legacy;
         this.facts = facts;
         this.platform = platform;
         this.selfView = selfView;
         this.companionArchives = companionArchives;
-        this.base = base;
         this.registry = registry;
         this.script = script;
         this.isolate = isolate;
         this.clean = clean;
         this.env = env;
+        this.rules = rules;
         this.command = command;
     }
 
     /**
-     * Path to the version 1 patch descriptor JSON file to compose
+     * (deprecated) Test the older JSON descriptor, not a rule document
      */
-    public PatchTestArgs withDescriptor(java.nio.file.Path value) {
+    public PatchTestArgs withLegacy(boolean value) {
         return new PatchTestArgs(
+                this.base,
                 value,
+                this.facts,
+                this.platform,
+                this.selfView,
+                this.companionArchives,
+                this.registry,
+                this.script,
+                this.isolate,
+                this.clean,
+                this.env,
                 this.rules,
-                this.facts,
-                this.platform,
-                this.selfView,
-                this.companionArchives,
-                this.base,
-                this.registry,
-                this.script,
-                this.isolate,
-                this.clean,
-                this.env,
-                this.command
-        );
-    }
-
-    /**
-     * Path to the authored rule document (version 2) to evaluate
-     */
-    public PatchTestArgs withRules(java.nio.file.Path value) {
-        return new PatchTestArgs(
-                this.descriptor,
-                value,
-                this.facts,
-                this.platform,
-                this.selfView,
-                this.companionArchives,
-                this.base,
-                this.registry,
-                this.script,
-                this.isolate,
-                this.clean,
-                this.env,
                 this.command
         );
     }
@@ -123,18 +102,18 @@ public final class PatchTestArgs {
      */
     public PatchTestArgs withFacts(java.util.List<String> value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 java.util.List.copyOf(value),
                 this.platform,
                 this.selfView,
                 this.companionArchives,
-                this.base,
                 this.registry,
                 this.script,
                 this.isolate,
                 this.clean,
                 this.env,
+                this.rules,
                 this.command
         );
     }
@@ -144,18 +123,18 @@ public final class PatchTestArgs {
      */
     public PatchTestArgs withPlatform(String value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 this.facts,
                 value,
                 this.selfView,
                 this.companionArchives,
-                this.base,
                 this.registry,
                 this.script,
                 this.isolate,
                 this.clean,
                 this.env,
+                this.rules,
                 this.command
         );
     }
@@ -165,18 +144,18 @@ public final class PatchTestArgs {
      */
     public PatchTestArgs withSelfView(boolean value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 this.facts,
                 this.platform,
                 value,
                 this.companionArchives,
-                this.base,
                 this.registry,
                 this.script,
                 this.isolate,
                 this.clean,
                 this.env,
+                this.rules,
                 this.command
         );
     }
@@ -184,22 +163,22 @@ public final class PatchTestArgs {
     /**
      * Path to a local archive for a companion package, read without a registry round-trip; needs a
      * <code>&lt;archive-stem&gt;-metadata.json</code> sidecar whose identifier names a companion
-     * the descriptor lists. Repeatable
+     * the file lists. Repeatable
      */
     public PatchTestArgs withCompanionArchives(java.util.List<java.nio.file.Path> value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 this.facts,
                 this.platform,
                 this.selfView,
                 java.util.List.copyOf(value),
-                this.base,
                 this.registry,
                 this.script,
                 this.isolate,
                 this.clean,
                 this.env,
+                this.rules,
                 this.command
         );
     }
@@ -210,18 +189,18 @@ public final class PatchTestArgs {
      */
     public PatchTestArgs withRegistry(String value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 this.facts,
                 this.platform,
                 this.selfView,
                 this.companionArchives,
-                this.base,
                 value,
                 this.script,
                 this.isolate,
                 this.clean,
                 this.env,
+                this.rules,
                 this.command
         );
     }
@@ -232,18 +211,18 @@ public final class PatchTestArgs {
      */
     public PatchTestArgs withScript(java.nio.file.Path value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 this.facts,
                 this.platform,
                 this.selfView,
                 this.companionArchives,
-                this.base,
                 this.registry,
                 value,
                 this.isolate,
                 this.clean,
                 this.env,
+                this.rules,
                 this.command
         );
     }
@@ -253,18 +232,18 @@ public final class PatchTestArgs {
      */
     public PatchTestArgs withIsolate(boolean value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 this.facts,
                 this.platform,
                 this.selfView,
                 this.companionArchives,
-                this.base,
                 this.registry,
                 this.script,
                 value,
                 this.clean,
                 this.env,
+                this.rules,
                 this.command
         );
     }
@@ -275,18 +254,18 @@ public final class PatchTestArgs {
      */
     public PatchTestArgs withClean(boolean value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 this.facts,
                 this.platform,
                 this.selfView,
                 this.companionArchives,
-                this.base,
                 this.registry,
                 this.script,
                 this.isolate,
                 value,
                 this.env,
+                this.rules,
                 this.command
         );
     }
@@ -297,18 +276,18 @@ public final class PatchTestArgs {
      */
     public PatchTestArgs withEnv(java.util.List<String> value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 this.facts,
                 this.platform,
                 this.selfView,
                 this.companionArchives,
-                this.base,
                 this.registry,
                 this.script,
                 this.isolate,
                 this.clean,
                 java.util.List.copyOf(value),
+                this.rules,
                 this.command
         );
     }
@@ -319,35 +298,30 @@ public final class PatchTestArgs {
      */
     public PatchTestArgs withCommand(java.util.List<String> value) {
         return new PatchTestArgs(
-                this.descriptor,
-                this.rules,
+                this.base,
+                this.legacy,
                 this.facts,
                 this.platform,
                 this.selfView,
                 this.companionArchives,
-                this.base,
                 this.registry,
                 this.script,
                 this.isolate,
                 this.clean,
                 this.env,
+                this.rules,
                 java.util.List.copyOf(value)
         );
     }
 
     void push(Argv argv) {
         argv.flag(
-                "descriptor",
-                this.descriptor == null ? java.util.List.of() : java.util.List.of(this.descriptor.toString()),
-                Argv.Presence.OPTIONAL,
+                "base",
+                java.util.List.of(this.base),
+                Argv.Presence.REQUIRED,
                 java.util.List.of()
         );
-        argv.flag(
-                "rules",
-                this.rules == null ? java.util.List.of() : java.util.List.of(this.rules.toString()),
-                Argv.Presence.OPTIONAL,
-                java.util.List.of()
-        );
+        argv.switchFlag("legacy", this.legacy);
         argv.flag("fact", this.facts, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.flag(
                 "platform",
@@ -361,12 +335,6 @@ public final class PatchTestArgs {
                 this.companionArchives.stream().map(java.nio.file.Path::toString).toList(),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
-        );
-        argv.positional(
-                "base",
-                java.util.List.of(this.base),
-                Argv.Presence.REQUIRED,
-                Argv.Hyphen.REFUSE
         );
         argv.flag(
                 "registry",
@@ -383,6 +351,12 @@ public final class PatchTestArgs {
         argv.switchFlag("isolate", this.isolate);
         argv.switchFlag("clean", this.clean);
         argv.flag("env", this.env, Argv.Presence.OPTIONAL, java.util.List.of());
+        argv.positional(
+                "rules",
+                java.util.List.of(this.rules.toString()),
+                Argv.Presence.REQUIRED,
+                Argv.Hyphen.REFUSE
+        );
         argv.operand("command", this.command, Argv.Presence.OPTIONAL);
     }
 

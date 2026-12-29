@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  */
 @Generated
 public final class PatchPushArgs {
-    private final String identifier;
+    private final @Nullable String identifier;
     private final boolean cascade;
     private final boolean sign;
     private final @Nullable String fulcioUrl;
@@ -22,17 +22,38 @@ public final class PatchPushArgs {
     private final @Nullable SignatureFormatChoice signatureFormat;
     private final @Nullable String key;
     private final @Nullable Boolean rekorUpload;
+    private final boolean legacy;
+    private final boolean global;
+    private final @Nullable String base;
+    private final @Nullable String registry;
     private final java.nio.file.Path rules;
 
     /**
      * The required arguments, every other one unset.
      */
-    public PatchPushArgs(String identifier, java.nio.file.Path rules) {
-        this(identifier, false, false, null, null, null, null, false, null, null, null, rules);
+    public PatchPushArgs(java.nio.file.Path rules) {
+        this(
+                null,
+                false,
+                false,
+                null,
+                null,
+                null,
+                null,
+                false,
+                null,
+                null,
+                null,
+                false,
+                false,
+                null,
+                null,
+                rules
+        );
     }
 
     private PatchPushArgs(
-            String identifier,
+            @Nullable String identifier,
             boolean cascade,
             boolean sign,
             @Nullable String fulcioUrl,
@@ -43,6 +64,10 @@ public final class PatchPushArgs {
             @Nullable SignatureFormatChoice signatureFormat,
             @Nullable String key,
             @Nullable Boolean rekorUpload,
+            boolean legacy,
+            boolean global,
+            @Nullable String base,
+            @Nullable String registry,
             java.nio.file.Path rules
     ) {
         this.identifier = identifier;
@@ -56,7 +81,36 @@ public final class PatchPushArgs {
         this.signatureFormat = signatureFormat;
         this.key = key;
         this.rekorUpload = rekorUpload;
+        this.legacy = legacy;
+        this.global = global;
+        this.base = base;
+        this.registry = registry;
         this.rules = rules;
+    }
+
+    /**
+     * Identifier under which the rule document is published (e.g.
+     * <code>corp/patches/java:1.2.0</code>)
+     */
+    public PatchPushArgs withIdentifier(String value) {
+        return new PatchPushArgs(
+                value,
+                this.cascade,
+                this.sign,
+                this.fulcioUrl,
+                this.rekorUrl,
+                this.identityTokenFile,
+                this.identityTokenStdin,
+                this.noTty,
+                this.signatureFormat,
+                this.key,
+                this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
+                this.rules
+        );
     }
 
     /**
@@ -75,6 +129,10 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
                 this.rules
         );
     }
@@ -95,6 +153,10 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
                 this.rules
         );
     }
@@ -115,6 +177,10 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
                 this.rules
         );
     }
@@ -135,6 +201,10 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
                 this.rules
         );
     }
@@ -155,6 +225,10 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
                 this.rules
         );
     }
@@ -175,6 +249,10 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
                 this.rules
         );
     }
@@ -195,6 +273,10 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
                 this.rules
         );
     }
@@ -216,6 +298,10 @@ public final class PatchPushArgs {
                 value,
                 this.key,
                 this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
                 this.rules
         );
     }
@@ -236,6 +322,10 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 value,
                 this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
                 this.rules
         );
     }
@@ -259,6 +349,107 @@ public final class PatchPushArgs {
                 this.signatureFormat,
                 this.key,
                 value,
+                this.legacy,
+                this.global,
+                this.base,
+                this.registry,
+                this.rules
+        );
+    }
+
+    /**
+     * (deprecated) Publish the older JSON descriptor, not a rule document
+     */
+    public PatchPushArgs withLegacy(boolean value) {
+        return new PatchPushArgs(
+                this.identifier,
+                this.cascade,
+                this.sign,
+                this.fulcioUrl,
+                this.rekorUrl,
+                this.identityTokenFile,
+                this.identityTokenStdin,
+                this.noTty,
+                this.signatureFormat,
+                this.key,
+                this.rekorUpload,
+                value,
+                this.global,
+                this.base,
+                this.registry,
+                this.rules
+        );
+    }
+
+    /**
+     * Publish the descriptor that applies to every base
+     */
+    public PatchPushArgs withGlobal(boolean value) {
+        return new PatchPushArgs(
+                this.identifier,
+                this.cascade,
+                this.sign,
+                this.fulcioUrl,
+                this.rekorUrl,
+                this.identityTokenFile,
+                this.identityTokenStdin,
+                this.noTty,
+                this.signatureFormat,
+                this.key,
+                this.rekorUpload,
+                this.legacy,
+                value,
+                this.base,
+                this.registry,
+                this.rules
+        );
+    }
+
+    /**
+     * Publish the descriptor that applies to this base
+     */
+    public PatchPushArgs withBase(String value) {
+        return new PatchPushArgs(
+                this.identifier,
+                this.cascade,
+                this.sign,
+                this.fulcioUrl,
+                this.rekorUrl,
+                this.identityTokenFile,
+                this.identityTokenStdin,
+                this.noTty,
+                this.signatureFormat,
+                this.key,
+                this.rekorUpload,
+                this.legacy,
+                this.global,
+                value,
+                this.registry,
+                this.rules
+        );
+    }
+
+    /**
+     * Patch registry the descriptor goes to, as <code>HOST/PATH</code> (e.g.
+     * registry.corp.example/ocx-patches) [config: patches.registry]
+     */
+    public PatchPushArgs withRegistry(String value) {
+        return new PatchPushArgs(
+                this.identifier,
+                this.cascade,
+                this.sign,
+                this.fulcioUrl,
+                this.rekorUrl,
+                this.identityTokenFile,
+                this.identityTokenStdin,
+                this.noTty,
+                this.signatureFormat,
+                this.key,
+                this.rekorUpload,
+                this.legacy,
+                this.global,
+                this.base,
+                value,
                 this.rules
         );
     }
@@ -266,8 +457,8 @@ public final class PatchPushArgs {
     void push(Argv argv) {
         argv.flag(
                 "identifier",
-                java.util.List.of(this.identifier),
-                Argv.Presence.REQUIRED,
+                this.identifier == null ? java.util.List.of() : java.util.List.of(this.identifier),
+                Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
         argv.switchFlag("cascade", this.cascade);
@@ -306,6 +497,20 @@ public final class PatchPushArgs {
         );
         argv.switchFlag("rekor-upload", this.rekorUpload != null && this.rekorUpload);
         argv.switchFlag("no-rekor-upload", this.rekorUpload != null && !this.rekorUpload);
+        argv.switchFlag("legacy", this.legacy);
+        argv.switchFlag("global", this.global);
+        argv.flag(
+                "base",
+                this.base == null ? java.util.List.of() : java.util.List.of(this.base),
+                Argv.Presence.OPTIONAL,
+                java.util.List.of()
+        );
+        argv.flag(
+                "registry",
+                this.registry == null ? java.util.List.of() : java.util.List.of(this.registry),
+                Argv.Presence.OPTIONAL,
+                java.util.List.of()
+        );
         argv.positional(
                 "rules",
                 java.util.List.of(this.rules.toString()),

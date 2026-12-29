@@ -405,7 +405,7 @@ def _publish_v1_descriptor_world(
             }
         )
     )
-    published = ocx.plain("patch", "publish", "--descriptor", str(descriptor), base.fq)
+    published = ocx.plain("patch", "push", "--legacy", str(descriptor), "--base", base.fq)
     assert published.returncode == 0, published.stderr
     return base
 
@@ -458,7 +458,7 @@ def test_new_binary_ignores_header_keys_in_legacy_payload(
         + '[patches]\nsources = ["example.invalid/rules:1"]\n'
     )
     repo = f"{unique_repo}_flat"
-    # `config push --legacy-package` refuses these keys (65), so the payload goes in by hand.
+    # `config push --legacy` refuses these keys (65), so the payload goes in by hand.
     reg.push_raw_config_package(ocx.registry, repo, "1", payload.encode())
     chains.seed_managed(ocx, _ref(ocx, repo, "1"))
 
@@ -476,8 +476,8 @@ def test_new_binary_ignores_header_keys_in_legacy_payload(
 
     candidate = tmp_path / "candidate.toml"
     candidate.write_text(payload, encoding="utf-8")
-    # `config test --legacy-package` previews `config push --legacy-package`, which refuses the header keys (ADR 7.14).
-    refused = ocx.run("config", "test", "--legacy-package", str(candidate), check=False)
+    # `config test --legacy` previews `config push --legacy`, which refuses the header keys (ADR 7.14).
+    refused = ocx.run("config", "test", "--legacy", str(candidate), check=False)
     assert refused.returncode == 65, f"{refused.stdout}\n{refused.stderr}"
     assert "extends" in refused.stdout + refused.stderr
 

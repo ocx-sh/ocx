@@ -93,7 +93,7 @@ pub struct ConfigTestData {
     /// The bases a `config.v2` candidate extends, bases first, each at the digest it resolves to.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) config_layers: Vec<ConfigTestLayer>,
-    /// Keys a `--legacy-package` candidate sets that older hosts ignore.
+    /// Keys a `--legacy` candidate sets that older hosts ignore.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) ignored_keys: Vec<IgnoredKey>,
 }

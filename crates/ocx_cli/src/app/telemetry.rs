@@ -106,7 +106,6 @@ pub fn class(leaf: Option<Leaf>, diverted: bool) -> Class {
         | Leaf::PackageVerify
         | Leaf::PackageWhich
         | Leaf::PatchFreeze
-        | Leaf::PatchPublish
         | Leaf::PatchPush
         | Leaf::PatchSync
         | Leaf::PatchTest

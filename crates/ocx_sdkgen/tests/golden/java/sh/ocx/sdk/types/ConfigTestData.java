@@ -127,7 +127,7 @@ public final class ConfigTestData extends Model {
     }
 
     /**
-     * Keys a <code>--legacy-package</code> candidate sets that older hosts ignore.
+     * Keys a <code>--legacy</code> candidate sets that older hosts ignore.
      */
     public java.util.@Nullable List<IgnoredKey> getIgnoredKeys() {
         return ignoredKeys;

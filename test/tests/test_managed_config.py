@@ -317,7 +317,7 @@ def test_setup_refresh_syncs_patch_descriptors(
         json.dumps({"version": 1, "rules": [{"match": "*", "packages": [companion_fq], "required": False}]})
     )
     publish = ocx.run(
-        "patch", "publish", "--descriptor", str(descriptor_path), "--global", "--registry", f"{registry}/{unique_repo}_patches",
+        "patch", "push", "--legacy", str(descriptor_path), "--global", "--registry", f"{registry}/{unique_repo}_patches",
         format=None, check=False,
     )
     assert publish.returncode == 0, f"global descriptor publish must succeed: {publish.stderr}"
@@ -361,9 +361,9 @@ def _publish_descriptor(ocx: OcxRunner, tmp_path: Path, base_fq: str, companions
         json.dumps({"version": 1, "rules": [{"match": "*", "packages": companions, "required": False}]})
     )
     report = json.loads(
-        ocx.run("patch", "publish", "--descriptor", str(path), base_fq, env_overrides=env).stdout
+        ocx.run("patch", "push", "--legacy", str(path), "--base", base_fq, env_overrides=env).stdout
     )
-    return report["manifest_digest"]
+    return report["digest"]
 
 
 @pytest.mark.requires_testing_build

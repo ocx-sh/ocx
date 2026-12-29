@@ -1743,20 +1743,6 @@ public final class Ocx {
     }
 
     /**
-     * Publish a patch descriptor to the patch registry
-     *
-     * <p>Runs <code>ocx patch publish</code>.
-     *
-     * @throws OcxException when ocx fails or its output cannot be decoded
-     */
-    @Generated
-    public sh.ocx.sdk.types.PatchPublishReport patchPublish(PatchPublishArgs arguments) {
-        Argv argv = argv("patch", "publish");
-        arguments.push(argv);
-        return call("patch publish", Roots.PATCH_PUBLISH_REPORT, argv);
-    }
-
-    /**
      * Push a patch rule document to the patch registry
      *
      * <p>Runs <code>ocx patch push</code>.

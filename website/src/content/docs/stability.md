@@ -65,6 +65,8 @@ A deprecation ships in a minor or patch release. The old spelling keeps working 
 warning: <old> is deprecated and will be removed in 1.0.0; use <new>
 ```
 
+The `--legacy` flag of `config push`, `config test`, `patch push` and `patch test` is removed in 1.0.0, with the older format it selects. Its warning names the format that replaces it.
+
 At 1.0.0 the spelling is removed. A removed spelling fails with a tombstone, which points at its replacement:
 
 ```text

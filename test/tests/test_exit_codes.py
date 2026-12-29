@@ -86,6 +86,11 @@ class TestExitCodes:
             ("'run'", ["run", "--", "true"], "use 'exec'"),
             ("'package describe'", ["package", "describe", "acme/widget"], "use 'package description push'"),
             ("'package info'", ["package", "info", "acme/widget"], "use 'package description pull'"),
+            (
+                "'patch publish'",
+                ["patch", "publish", "--descriptor", "d.json", "--global"],
+                "use 'patch push --legacy <--global|--base <BASE-ID>> <FILE>'",
+            ),
             ("-c", ["config", "push", "-c", "-i", "r.example/c:1", "config.toml"], "use --cascade"),
             ("-c", ["package", "copy", "-c", "--to", "r.example", "r.example/a:1"], "use --cascade"),
             ("-c", ["package", "push", "-c", "-i", "r.example/a:1", "a.tar.xz"], "use --cascade"),
@@ -106,6 +111,11 @@ class TestExitCodes:
                 "--package",
                 ["package", "announce", "--tags", "1", "--package", "acme/widget"],
                 "use the <PACKAGE> positional",
+            ),
+            (
+                "--descriptor",
+                ["patch", "test", "--descriptor", "d.json", "cmake:1.0"],
+                "use 'patch test --legacy --base <BASE-ID> <FILE>'",
             ),
         ],
         ids=lambda value: " ".join(value) if isinstance(value, list) else value,
@@ -466,7 +476,7 @@ def _describe_readme(ocx: OcxRunner, repo: str, tmp_path: Path) -> tuple[list[st
     )
 
 
-def _patch_publish_descriptor(
+def _patch_push_descriptor(
     ocx: OcxRunner, repo: str, tmp_path: Path
 ) -> tuple[list[str], str]:
     path = _missing(tmp_path)
@@ -474,8 +484,8 @@ def _patch_publish_descriptor(
     # unconfigured patch registry before the descriptor is ever opened.
     return (
         [
-            "patch", "publish",
-            "--descriptor", str(path),
+            "patch", "push", "--legacy",
+            str(path),
             "--registry", f"{ocx.registry}/patches",
             "--global",
         ],
@@ -490,9 +500,9 @@ def _patch_test_descriptor(
     return (
         [
             "patch", "test",
-            "--descriptor", str(path),
+            "--legacy", "--base", f"{repo}:1.0.0",
             "--registry", f"{ocx.registry}/patches",
-            f"{repo}:1.0.0",
+            str(path),
         ],
         str(path),
     )
@@ -751,8 +761,8 @@ def _announce_tags_file_oversized(
         pytest.param(_push_tags_file, 74, id="push--tags-file"),
         pytest.param(_announce_tags_file, 74, id="announce--tags-file"),
         pytest.param(_describe_readme, 74, id="describe--readme"),
-        pytest.param(_patch_publish_descriptor, 74, id="patch-publish--descriptor"),
-        pytest.param(_patch_test_descriptor, 74, id="patch-test--descriptor"),
+        pytest.param(_patch_push_descriptor, 74, id="patch-push--legacy"),
+        pytest.param(_patch_test_descriptor, 74, id="patch-test--legacy"),
         pytest.param(_create_output, 74, id="create--output"),
         pytest.param(_info_save_readme, 74, id="info--save-readme"),
         pytest.param(_cascade_repair_tags_file, 74, id="cascade-repair--tags-file"),

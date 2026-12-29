@@ -1690,8 +1690,8 @@
             ],
             "args": [
               {
-                "id": "legacy_package",
-                "long": "legacy-package",
+                "id": "legacy",
+                "long": "legacy",
                 "value": {
                   "type": "switch"
                 },
@@ -1704,6 +1704,11 @@
                 "global": false,
                 "hidden": false,
                 "stability": "stable",
+                "deprecated": {
+                  "since": "0.7.0",
+                  "replacement": "config test",
+                  "removal": "1.0.0"
+                },
                 "default": [
                   "false"
                 ],
@@ -1715,7 +1720,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Check the file as the older package payload instead of a `config.v2` document"
+                "help": "(deprecated) Check the older config format, not `config.v2`"
               },
               {
                 "id": "config",
@@ -1822,8 +1827,8 @@
                 "help": "Update rolling variant tags derived from the version tag"
               },
               {
-                "id": "legacy_package",
-                "long": "legacy-package",
+                "id": "legacy",
+                "long": "legacy",
                 "value": {
                   "type": "switch"
                 },
@@ -1836,18 +1841,34 @@
                 "global": false,
                 "hidden": false,
                 "stability": "stable",
+                "deprecated": {
+                  "since": "0.7.0",
+                  "replacement": "config push",
+                  "removal": "1.0.0"
+                },
                 "default": [
                   "false"
                 ],
                 "requires": [],
-                "conflicts": [],
+                "conflicts": [
+                  "fulcio_url",
+                  "identity_token_file",
+                  "identity_token_stdin",
+                  "key",
+                  "no_rekor_upload",
+                  "no_tty",
+                  "rekor_upload",
+                  "rekor_url",
+                  "sign",
+                  "signature_format"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Publish the older package form instead of a `config.v2` document"
+                "help": "(deprecated) Publish the older config format, not `config.v2`"
               },
               {
                 "id": "deny_notices",
@@ -1896,7 +1917,9 @@
                   "false"
                 ],
                 "requires": [],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -1926,7 +1949,8 @@
                   "sign"
                 ],
                 "conflicts": [
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -1956,7 +1980,9 @@
                 "requires": [
                   "sign"
                 ],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -1988,7 +2014,8 @@
                 ],
                 "conflicts": [
                   "identity_token_stdin",
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -2021,7 +2048,8 @@
                 ],
                 "conflicts": [
                   "identity_token_file",
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -2053,7 +2081,8 @@
                   "sign"
                 ],
                 "conflicts": [
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -2097,7 +2126,9 @@
                 "requires": [
                   "sign"
                 ],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -2130,6 +2161,7 @@
                   "fulcio_url",
                   "identity_token_file",
                   "identity_token_stdin",
+                  "legacy",
                   "no_tty"
                 ],
                 "overrides": [],
@@ -2161,7 +2193,9 @@
                 "requires": [
                   "sign"
                 ],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [
                   "no_rekor_upload"
                 ],
@@ -2194,7 +2228,9 @@
                 "requires": [
                   "sign"
                 ],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [
                   "rekor_upload"
                 ],
@@ -2225,7 +2261,8 @@
                 "stability": "stable",
                 "default": [],
                 "requires": [
-                  "legacy_package"
+                  "legacy",
+                  "sign"
                 ],
                 "conflicts": [],
                 "overrides": [],
@@ -13482,143 +13519,6 @@
           {
             "path": [
               "patch",
-              "publish"
-            ],
-            "version": 1,
-            "summary": "Publish a patch descriptor to the patch registry",
-            "hidden": false,
-            "stability": "stable",
-            "external_subcommands": false,
-            "output": [
-              {
-                "type": "report",
-                "root": "PatchPublishReport"
-              }
-            ],
-            "args": [
-              {
-                "id": "descriptor",
-                "long": "descriptor",
-                "value": {
-                  "type": "path"
-                },
-                "value_name": "FILE",
-                "required": true,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "stability": "stable",
-                "default": [],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Path to the patch descriptor JSON file to publish"
-              },
-              {
-                "id": "global",
-                "long": "global",
-                "value": {
-                  "type": "switch"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 0,
-                  "max": 0
-                },
-                "global": false,
-                "hidden": false,
-                "stability": "stable",
-                "default": [
-                  "false"
-                ],
-                "requires": [],
-                "conflicts": [
-                  "base"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Publish the descriptor as the global descriptor so it applies to every base. Stored at the reserved `global` repository in the patch registry. Mutually exclusive with a base identifier"
-              },
-              {
-                "id": "base",
-                "position": 1,
-                "value": {
-                  "type": "identifier"
-                },
-                "value_name": "BASE-ID",
-                "required": false,
-                "required_unless": [
-                  "global"
-                ],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "stability": "stable",
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "global"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Base identifier whose package-specific patch path receives the descriptor. Omit with `--global` for the global descriptor"
-              },
-              {
-                "id": "registry",
-                "long": "registry",
-                "value": {
-                  "type": "string"
-                },
-                "value_name": "HOST/PATH",
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "stability": "stable",
-                "default": [],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry]",
-                "config_key": "patches.registry"
-              }
-            ],
-            "groups": [],
-            "commands": []
-          },
-          {
-            "path": [
-              "patch",
               "push"
             ],
             "version": 1,
@@ -13641,8 +13541,10 @@
                   "type": "identifier"
                 },
                 "value_name": "IDENTIFIER",
-                "required": true,
-                "required_unless": [],
+                "required": false,
+                "required_unless": [
+                  "legacy"
+                ],
                 "num_args": {
                   "min": 1,
                   "max": 1
@@ -13652,7 +13554,12 @@
                 "stability": "stable",
                 "default": [],
                 "requires": [],
-                "conflicts": [],
+                "conflicts": [
+                  "base",
+                  "global",
+                  "legacy",
+                  "registry"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -13680,7 +13587,9 @@
                   "false"
                 ],
                 "requires": [],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -13708,7 +13617,9 @@
                   "false"
                 ],
                 "requires": [],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -13738,7 +13649,8 @@
                   "sign"
                 ],
                 "conflicts": [
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -13768,7 +13680,9 @@
                 "requires": [
                   "sign"
                 ],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -13800,7 +13714,8 @@
                 ],
                 "conflicts": [
                   "identity_token_stdin",
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -13833,7 +13748,8 @@
                 ],
                 "conflicts": [
                   "identity_token_file",
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -13865,7 +13781,8 @@
                   "sign"
                 ],
                 "conflicts": [
-                  "key"
+                  "key",
+                  "legacy"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -13909,7 +13826,9 @@
                 "requires": [
                   "sign"
                 ],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -13942,6 +13861,7 @@
                   "fulcio_url",
                   "identity_token_file",
                   "identity_token_stdin",
+                  "legacy",
                   "no_tty"
                 ],
                 "overrides": [],
@@ -13973,7 +13893,9 @@
                 "requires": [
                   "sign"
                 ],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [
                   "no_rekor_upload"
                 ],
@@ -14006,7 +13928,9 @@
                 "requires": [
                   "sign"
                 ],
-                "conflicts": [],
+                "conflicts": [
+                  "legacy"
+                ],
                 "overrides": [
                   "rekor_upload"
                 ],
@@ -14017,6 +13941,143 @@
                 "stdin_secret": false,
                 "help": "Skip the Rekor entry [config: sigstore.{name}.rekor_upload]",
                 "config_key": "sigstore.{name}.rekor_upload"
+              },
+              {
+                "id": "legacy",
+                "long": "legacy",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "stability": "stable",
+                "deprecated": {
+                  "since": "0.7.0",
+                  "replacement": "patch push",
+                  "removal": "1.0.0"
+                },
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [
+                  "cascade",
+                  "fulcio_url",
+                  "identifier",
+                  "identity_token_file",
+                  "identity_token_stdin",
+                  "key",
+                  "no_rekor_upload",
+                  "no_tty",
+                  "rekor_upload",
+                  "rekor_url",
+                  "sign",
+                  "signature_format"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "(deprecated) Publish the older JSON descriptor, not a rule document"
+              },
+              {
+                "id": "global",
+                "long": "global",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "stability": "stable",
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [
+                  "base",
+                  "identifier"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Publish the descriptor that applies to every base"
+              },
+              {
+                "id": "base",
+                "long": "base",
+                "value": {
+                  "type": "identifier"
+                },
+                "value_name": "BASE-ID",
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "stability": "stable",
+                "default": [],
+                "requires": [],
+                "conflicts": [
+                  "global",
+                  "identifier"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Publish the descriptor that applies to this base"
+              },
+              {
+                "id": "registry",
+                "long": "registry",
+                "value": {
+                  "type": "string"
+                },
+                "value_name": "HOST/PATH",
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "stability": "stable",
+                "default": [],
+                "requires": [],
+                "conflicts": [
+                  "identifier"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Patch registry the descriptor goes to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry]",
+                "config_key": "patches.registry"
               },
               {
                 "id": "rules",
@@ -14046,7 +14107,17 @@
                 "help": "The authored rule document to publish"
               }
             ],
-            "groups": [],
+            "groups": [
+              {
+                "id": "legacy_target",
+                "args": [
+                  "global",
+                  "base"
+                ],
+                "required": false,
+                "multiple": false
+              }
+            ],
             "commands": []
           },
           {
@@ -14078,16 +14149,14 @@
             ],
             "args": [
               {
-                "id": "descriptor",
-                "long": "descriptor",
+                "id": "base",
+                "long": "base",
                 "value": {
-                  "type": "path"
+                  "type": "identifier"
                 },
-                "value_name": "FILE",
-                "required": false,
-                "required_unless": [
-                  "rules"
-                ],
+                "value_name": "BASE-ID",
+                "required": true,
+                "required_unless": [],
                 "num_args": {
                   "min": 1,
                   "max": 1
@@ -14097,41 +14166,41 @@
                 "stability": "stable",
                 "default": [],
                 "requires": [],
-                "conflicts": [
-                  "facts",
-                  "rules"
-                ],
+                "conflicts": [],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Path to the version 1 patch descriptor JSON file to compose"
+                "help": "Base identifier to try the file on"
               },
               {
-                "id": "rules",
-                "long": "rules",
+                "id": "legacy",
+                "long": "legacy",
                 "value": {
-                  "type": "path"
+                  "type": "switch"
                 },
-                "value_name": "FILE",
                 "required": false,
-                "required_unless": [
-                  "descriptor"
-                ],
+                "required_unless": [],
                 "num_args": {
-                  "min": 1,
-                  "max": 1
+                  "min": 0,
+                  "max": 0
                 },
                 "global": false,
                 "hidden": false,
                 "stability": "stable",
-                "default": [],
+                "deprecated": {
+                  "since": "0.7.0",
+                  "replacement": "patch test",
+                  "removal": "1.0.0"
+                },
+                "default": [
+                  "false"
+                ],
                 "requires": [],
                 "conflicts": [
-                  "descriptor",
-                  "registry"
+                  "facts"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -14139,7 +14208,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Path to the authored rule document (version 2) to evaluate"
+                "help": "(deprecated) Test the older JSON descriptor, not a rule document"
               },
               {
                 "id": "facts",
@@ -14161,7 +14230,8 @@
                 "default": [],
                 "requires": [],
                 "conflicts": [
-                  "descriptor"
+                  "legacy",
+                  "registry"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -14253,34 +14323,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Path to a local archive for a companion package, read without a registry round-trip; needs a `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor lists. Repeatable"
-              },
-              {
-                "id": "base",
-                "position": 1,
-                "value": {
-                  "type": "identifier"
-                },
-                "value_name": "BASE-ID",
-                "required": true,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "stability": "stable",
-                "default": [],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Base identifier to compose the descriptor onto"
+                "help": "Path to a local archive for a companion package, read without a registry round-trip; needs a `<archive-stem>-metadata.json` sidecar whose identifier names a companion the file lists. Repeatable"
               },
               {
                 "id": "registry",
@@ -14299,9 +14342,11 @@
                 "hidden": false,
                 "stability": "stable",
                 "default": [],
-                "requires": [],
+                "requires": [
+                  "legacy"
+                ],
                 "conflicts": [
-                  "rules"
+                  "facts"
                 ],
                 "overrides": [],
                 "require_equals": false,
@@ -14430,6 +14475,33 @@
                 "help": "Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64"
               },
               {
+                "id": "rules",
+                "position": 1,
+                "value": {
+                  "type": "path"
+                },
+                "value_name": "FILE",
+                "required": true,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "stability": "stable",
+                "default": [],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "The authored rule document to evaluate"
+              },
+              {
                 "id": "command",
                 "position": 2,
                 "value": {
@@ -14459,17 +14531,7 @@
                 "help": "Command to run in the composed environment, after `--`. Mutually exclusive with `--script`. When neither is given, the composed environment is printed"
               }
             ],
-            "groups": [
-              {
-                "id": "patch_input",
-                "args": [
-                  "descriptor",
-                  "rules"
-                ],
-                "required": true,
-                "multiple": false
-              }
-            ],
+            "groups": [],
             "commands": []
           },
           {
@@ -19208,6 +19270,14 @@
     },
     {
       "path": [
+        "patch"
+      ],
+      "spelling": "publish",
+      "release": "0.7.0",
+      "replacement": "patch push --legacy <--global|--base <BASE-ID>> <FILE>"
+    },
+    {
+      "path": [
         "config",
         "push"
       ],
@@ -19286,6 +19356,15 @@
       "spelling": "--package",
       "release": "0.7.0",
       "replacement": "the <PACKAGE> positional"
+    },
+    {
+      "path": [
+        "patch",
+        "test"
+      ],
+      "spelling": "--descriptor",
+      "release": "0.7.0",
+      "replacement": "patch test --legacy --base <BASE-ID> <FILE>"
     }
   ]
 }

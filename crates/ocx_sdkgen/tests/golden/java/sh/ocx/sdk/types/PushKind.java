@@ -23,9 +23,13 @@ public final class PushKind extends Model {
      * A <code>patch.v2</code> rule set.
      */
     public static final PushKind PATCH_V_2 = new PushKind("patch_v2", true);
+    /**
+     * A version 1 patch descriptor.
+     */
+    public static final PushKind PATCH_DESCRIPTOR = new PushKind("patch_descriptor", true);
 
     private static final java.util.Map<String, PushKind> byValue =
-            Wire.index(PACKAGE, CONFIG_V_2, PATCH_V_2);
+            Wire.index(PACKAGE, CONFIG_V_2, PATCH_V_2, PATCH_DESCRIPTOR);
 
     private final String value;
     private final boolean known;

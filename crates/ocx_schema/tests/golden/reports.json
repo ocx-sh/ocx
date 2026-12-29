@@ -104,9 +104,6 @@
     "PatchFreezeReport": {
       "$ref": "#/$defs/PatchFreezeReportRoot"
     },
-    "PatchPublishReport": {
-      "$ref": "#/$defs/PatchPublishReportRoot"
-    },
     "PatchSyncReport": {
       "$ref": "#/$defs/PatchSyncReportRoot"
     },
@@ -1243,7 +1240,7 @@
           "items": {
             "$ref": "#/$defs/IgnoredKey"
           },
-          "description": "Keys a `--legacy-package` candidate sets that older hosts ignore."
+          "description": "Keys a `--legacy` candidate sets that older hosts ignore."
         }
       },
       "required": [
@@ -5057,31 +5054,6 @@
       ],
       "x-extensible-enum": true
     },
-    "PatchPublishReport": {
-      "type": "object",
-      "properties": {
-        "reference": {
-          "type": "string",
-          "description": "Canonical reference the descriptor was published to\n(`registry/repository:__ocx.patch`)."
-        },
-        "manifest_digest": {
-          "$ref": "#/$defs/Digest",
-          "description": "Manifest digest of the pushed `__ocx.patch` artifact."
-        },
-        "rule_count": {
-          "type": "integer",
-          "description": "Number of rules in the published descriptor.",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        }
-      },
-      "required": [
-        "reference",
-        "manifest_digest",
-        "rule_count"
-      ],
-      "description": "Report emitted by `ocx [--global] patch publish`.\n\nPlain format: a single-row table (`Reference | Digest | Rules`) showing the\npublished patch repo reference, the manifest digest, and the descriptor rule\ncount."
-    },
     "PatchSyncReport": {
       "type": "object",
       "properties": {
@@ -5123,14 +5095,14 @@
       "properties": {
         "base": {
           "type": "string",
-          "description": "The base identifier the descriptor was composed onto."
+          "description": "The base identifier the file was tried on."
         },
         "companions": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Companion identifiers that matched the base under the descriptor's rules."
+          "description": "Companion identifiers that matched the base under the file's rules."
         },
         "items": {
           "type": "array",
@@ -5144,7 +5116,7 @@
           "items": {
             "$ref": "#/$defs/RuleOut"
           },
-          "description": "How each rule of `--rules` applied to the base; JSON only, omitted under `--descriptor`."
+          "description": "How each rule of the document applied to the base; JSON only, omitted under `--legacy`."
         },
         "unannotated_bases": {
           "type": "array",
@@ -5159,7 +5131,7 @@
         "companions",
         "items"
       ],
-      "description": "Report emitted by `ocx patch test` (env-inspection mode, no script/command).\n\nShows which companions the descriptor matched for the base identifier and\nthe composed environment that results from overlaying them.\n\nPlain format: a hint line naming the matched companions, followed by a table\nof composed env entries (`Key | Type | Value`, plus a `Source` column naming\nthe rule glob + companion when any overlay entry is present)."
+      "description": "Report emitted by `ocx patch test` (env-inspection mode, no script/command).\n\nShows which companions the file's rules matched for the base identifier and\nthe composed environment that results from overlaying them.\n\nPlain format: a hint line naming the matched companions, followed by a table\nof composed env entries (`Key | Type | Value`, plus a `Source` column naming\nthe rule glob + companion when any overlay entry is present)."
     },
     "PatchTestEntry": {
       "type": "object",
@@ -5984,6 +5956,10 @@
         {
           "value": "patch_v2",
           "description": "A `patch.v2` rule set."
+        },
+        {
+          "value": "patch_descriptor",
+          "description": "A version 1 patch descriptor."
         }
       ],
       "x-extensible-enum": true
@@ -9990,7 +9966,7 @@
           "items": {
             "$ref": "#/$defs/IgnoredKey"
           },
-          "description": "Keys a `--legacy-package` candidate sets that older hosts ignore."
+          "description": "Keys a `--legacy` candidate sets that older hosts ignore."
         }
       },
       "required": [
@@ -10912,37 +10888,6 @@
       ],
       "description": "Report emitted by `ocx [--global] patch freeze`.\n\nPlain format: two-column table (`Kind | Count`) summarising how many\ncompanions and descriptors were frozen, followed by the snapshot path.\n\nJSON format: `{ \"companion_count\": N, \"descriptor_count\": N, \"path\": \"...\" }`."
     },
-    "PatchPublishReportRoot": {
-      "type": "object",
-      "properties": {
-        "schema_version": {
-          "description": "The version of this root's shape; a breaking change increments it.",
-          "type": "integer",
-          "const": 2
-        },
-        "reference": {
-          "type": "string",
-          "description": "Canonical reference the descriptor was published to\n(`registry/repository:__ocx.patch`)."
-        },
-        "manifest_digest": {
-          "$ref": "#/$defs/Digest",
-          "description": "Manifest digest of the pushed `__ocx.patch` artifact."
-        },
-        "rule_count": {
-          "type": "integer",
-          "description": "Number of rules in the published descriptor.",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        }
-      },
-      "required": [
-        "schema_version",
-        "reference",
-        "manifest_digest",
-        "rule_count"
-      ],
-      "description": "Report emitted by `ocx [--global] patch publish`.\n\nPlain format: a single-row table (`Reference | Digest | Rules`) showing the\npublished patch repo reference, the manifest digest, and the descriptor rule\ncount."
-    },
     "PatchSyncReportRoot": {
       "type": "object",
       "properties": {
@@ -10995,14 +10940,14 @@
         },
         "base": {
           "type": "string",
-          "description": "The base identifier the descriptor was composed onto."
+          "description": "The base identifier the file was tried on."
         },
         "companions": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Companion identifiers that matched the base under the descriptor's rules."
+          "description": "Companion identifiers that matched the base under the file's rules."
         },
         "items": {
           "type": "array",
@@ -11016,7 +10961,7 @@
           "items": {
             "$ref": "#/$defs/RuleOut"
           },
-          "description": "How each rule of `--rules` applied to the base; JSON only, omitted under `--descriptor`."
+          "description": "How each rule of the document applied to the base; JSON only, omitted under `--legacy`."
         },
         "unannotated_bases": {
           "type": "array",
@@ -11032,7 +10977,7 @@
         "companions",
         "items"
       ],
-      "description": "Report emitted by `ocx patch test` (env-inspection mode, no script/command).\n\nShows which companions the descriptor matched for the base identifier and\nthe composed environment that results from overlaying them.\n\nPlain format: a hint line naming the matched companions, followed by a table\nof composed env entries (`Key | Type | Value`, plus a `Source` column naming\nthe rule glob + companion when any overlay entry is present)."
+      "description": "Report emitted by `ocx patch test` (env-inspection mode, no script/command).\n\nShows which companions the file's rules matched for the base identifier and\nthe composed environment that results from overlaying them.\n\nPlain format: a hint line naming the matched companions, followed by a table\nof composed env entries (`Key | Type | Value`, plus a `Source` column naming\nthe rule glob + companion when any overlay entry is present)."
     },
     "PatchWhyReportRoot": {
       "type": "object",

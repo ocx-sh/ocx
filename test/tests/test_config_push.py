@@ -68,6 +68,29 @@ def _list_tags(registry: str, repo: str) -> set[str]:
 
 
 # ---------------------------------------------------------------------------
+# Signing
+# ---------------------------------------------------------------------------
+
+
+def test_a_legacy_push_refuses_sign_and_writes_no_tag(
+    ocx: OcxRunner, unique_repo: str, registry: str, tmp_path: Path
+) -> None:
+    """The older format is not signed, so `--sign` must fail instead of publishing an unsigned config."""
+    payload = _write_payload(tmp_path, '[registry]\ndefault = "corp.example"\n')
+    key = Path(__file__).parent / "fixtures" / "golden" / "keys" / "cosign.key"
+
+    result = ocx.run(
+        "config", "push", "--legacy", "-i", f"{registry}/{unique_repo}:1.0.0",
+        "--sign", "--key", str(key), str(payload),
+        format=None, check=False, env_overrides={"OCX_KEY_PASSWORD": "ocxtest"},
+    )
+
+    assert result.returncode == 64, f"got {result.returncode}\nstdout: {result.stdout}\nstderr: {result.stderr}"
+    assert "--sign" in result.stderr and "--legacy" in result.stderr, result.stderr
+    assert _list_tags(registry, unique_repo) == set()
+
+
+# ---------------------------------------------------------------------------
 # Wire shape
 # ---------------------------------------------------------------------------
 
@@ -80,7 +103,7 @@ def test_config_push_produces_ordinary_package_manifest(
     The report surfaces the index digest (operator TOFU signal)."""
     payload = _write_payload(tmp_path, '[registry]\ndefault = "corp.example.com"\n')
 
-    report = ocx.json("config", "push", "-i", f"{unique_repo}:1.0.0", "--legacy-package", str(payload))
+    report = ocx.json("config", "push", "-i", f"{unique_repo}:1.0.0", "--legacy", str(payload))
     assert report["status"] == "pushed"
     assert report["digest"].startswith("sha256:")
     assert report["rolling_tags_written"] == []
@@ -120,7 +143,7 @@ def test_config_push_rejects_managed_section_exit_78(
 
 def test_config_push_rejects_invalid_toml_exit_78(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> None:
     payload = _write_payload(tmp_path, "not = [valid\n")
-    result = ocx.run("config", "push", "--legacy-package", "-i", f"{unique_repo}:1.0.0", str(payload), check=False)
+    result = ocx.run("config", "push", "--legacy", "-i", f"{unique_repo}:1.0.0", str(payload), check=False)
     assert result.returncode == 78, result.stderr
 
 
@@ -145,12 +168,12 @@ _NINE_SUCCESSORS = "".join(f'[[successor]]\nsource = "registry.corp/ocx/config-v
 def test_legacy_package_payload_with_a_malformed_successor_is_refused_65(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, content: str
 ) -> None:
-    """A malformed `[[successor]]` is a usage defect for both `config push --legacy-package` and
-    `config test --legacy-package`, never a silent push."""
+    """A malformed `[[successor]]` is a usage defect for both `config push --legacy` and
+    `config test --legacy`, never a silent push."""
     payload = _write_payload(tmp_path, content)
-    pushed = ocx.run("config", "push", "-i", f"{unique_repo}:1.0.0", "--legacy-package", str(payload), check=False)
+    pushed = ocx.run("config", "push", "-i", f"{unique_repo}:1.0.0", "--legacy", str(payload), check=False)
     assert pushed.returncode == 65, pushed.stderr
-    tested = ocx.run("config", "test", "--legacy-package", str(payload), check=False)
+    tested = ocx.run("config", "test", "--legacy", str(payload), check=False)
     assert tested.returncode == 65, tested.stderr
 
 
