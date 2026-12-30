@@ -12,6 +12,8 @@ pub static CONFIG_KEYS: &[(&str, &str, &[&str])] = &[
     ("--cache-dir", "cache.dir", &[]),
     ("--records-dir", "records.dir", &[]),
     ("--records-name", "records.name", &[]),
+    ("--max-age", "cache.max_age", &["cache prune"]),
+    ("--max-size", "cache.max_size", &["cache prune"]),
     ("--hook", "shell.hook", &[]),
     ("--no-hook", "shell.hook", &[]),
     ("--completion", "shell.completions", &[]),

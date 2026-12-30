@@ -12,6 +12,7 @@ use std::future::Future;
 use std::io::{self, Write as _};
 use std::path::PathBuf;
 
+use ocx_util::detached;
 use ocx_util::tls::ExtraRoots;
 use opentelemetry_http::HttpClient;
 use opentelemetry_otlp::{LogExporter, Protocol, RetryPolicy, WithExportConfig, WithHttpConfig};
@@ -19,7 +20,6 @@ use opentelemetry_sdk::logs::{LogBatch, LogExporter as _};
 
 use crate::client::Client;
 use crate::destination::{self, Destination};
-use crate::detached;
 use crate::failure::Failure;
 use crate::gate::{Decision, Sink};
 use crate::identity;

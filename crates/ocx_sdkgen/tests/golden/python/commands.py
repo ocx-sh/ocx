@@ -27,6 +27,7 @@ from .wire import (
 __all__ = [
     "AddArgs",
     "BuildTimestampChoice",
+    "CachePruneArgs",
     "CiAnnotationsChoice",
     "CiChoice",
     "CleanArgs",
@@ -245,6 +246,24 @@ class AddArgs:
         argv.switch("no-purge", self.purge is False)
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
         argv.positional("identifiers", self.identifiers, Presence.REQUIRED, Hyphen.REFUSE)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CachePruneArgs:
+    """The arguments of `ocx cache prune`."""
+
+    max_age: str | None = None
+    """Remove what was not used for longer than this, for example "30 days" [config: cache.max_age]"""
+    max_size: str | None = None
+    """Remove the longest unused until the rest fits in this size, for example "20 GB" [config: cache.max_size]"""
+    dry_run: bool = False
+    """Report what would be removed; delete nothing and take no lock"""
+
+    def push(self, argv: Argv) -> None:
+        """Appends the arguments to `argv`."""
+        argv.flag("max-age", () if self.max_age is None else (self.max_age,), Presence.OPTIONAL)
+        argv.flag("max-size", () if self.max_size is None else (self.max_size,), Presence.OPTIONAL)
+        argv.switch("dry-run", self.dry_run)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2834,6 +2853,15 @@ class Ocx(Client):
         argv = self._argv("add")
         args.push(argv)
         return self._call("add", "LockReport", types.LockReport, argv)
+
+    def cache_prune(self, args: CachePruneArgs, /) -> Outcome[types.CachePrune]:
+        """(experimental) Remove what the cache limits do not keep.
+
+        Runs `ocx cache prune`.
+        """
+        argv = self._argv("cache", "prune")
+        args.push(argv)
+        return self._call_outcome("cache prune", "CachePrune", types.CachePrune, argv)
 
     def clean(self, args: CleanArgs, /) -> types.Clean:
         """Remove unreferenced objects, stale temp directories and the entry-point directories of other OCX builds.

@@ -886,6 +886,7 @@ async fn setup_owned_impl(
         download: layer_phase.fetched_any.then_some(layer_phase_time).flatten(),
         extract: extract_watch.elapsed(),
     };
+    mgr.installed.store(true, std::sync::atomic::Ordering::Relaxed);
     Ok((install_info, outcome))
 }
 
@@ -1426,7 +1427,8 @@ async fn reset_layer_output(output_dir: &std::path::Path) -> Result<(), PackageE
 
 /// Offers the layer's blob-directory and cache copies in lookup order and extracts the first that verifies.
 ///
-/// A bad directory copy is remembered and the walk goes on; a bad cache entry is removed and is only a miss.
+/// A bad directory copy is remembered and the walk goes on; a bad cache entry is removed and is only a miss, and
+/// one that cannot be read is a miss that stays.
 async fn extract_layer_from_lookup(
     mgr: &PackageManager,
     pinned: &ocx_oci::PinnedPackageRef,
@@ -1470,19 +1472,12 @@ async fn extract_layer_from_lookup(
     loop {
         let origin = stream.origin;
         reset_layer_output(&temp.dir.dir).await?;
-        match client.extract_layer_from_stream(stream, layer, &temp.dir.dir).await {
-            Ok(()) => {
-                log::debug!("Layer {} served from {}", layer_digest, origin_label(origin));
-                super::layer_staging::finish_layer(fs, pinned.registry(), layer_digest, &temp.dir.dir).await?;
-                drop(temp);
-                return Ok(LookupOutcome::Extracted);
-            }
-            // A copy that decompresses past the cap is as unusable as a wrong one: try the next source.
-            Err(
-                ocx_oci::client::error::ClientError::DigestMismatch { .. }
-                | ocx_oci::client::error::ClientError::DecompressionCapExceeded { .. },
-            ) => walk.reject(origin).await,
-            Err(other) => return Err(other.into()),
+        let extraction = client.extract_layer_from_stream(stream, layer, &temp.dir.dir).await;
+        if settle_extraction(&mut walk, origin, extraction).await? {
+            log::debug!("Layer {} served from {}", layer_digest, origin_label(origin));
+            super::layer_staging::finish_layer(fs, pinned.registry(), layer_digest, &temp.dir.dir).await?;
+            drop(temp);
+            return Ok(LookupOutcome::Extracted);
         }
         match walk.next_source().await.map_err(lookup_error)? {
             Some(next) => stream = next,
@@ -1491,6 +1486,25 @@ async fn extract_layer_from_lookup(
     }
     reset_layer_output(&temp.dir.dir).await?;
     Ok(LookupOutcome::Miss(lookup_miss(&walk)))
+}
+
+/// Whether the copy from `origin` was extracted; if not, tells `walk` what that says about the copy.
+async fn settle_extraction(
+    walk: &mut ocx_oci::blob_lookup::LookupWalk<'_>,
+    origin: ocx_oci::blob_lookup::LookupOrigin,
+    extraction: Result<ocx_oci::client::LocalExtraction, ocx_oci::client::error::ClientError>,
+) -> Result<bool, PackageErrorKind> {
+    match extraction {
+        Ok(ocx_oci::client::LocalExtraction::Extracted) => return Ok(true),
+        Ok(ocx_oci::client::LocalExtraction::SourceUnreadable(error)) => walk.unreadable(origin, &error).await,
+        // A copy that decompresses past the cap is as unusable as a wrong one: try the next source.
+        Err(
+            ocx_oci::client::error::ClientError::DigestMismatch { .. }
+            | ocx_oci::client::error::ClientError::DecompressionCapExceeded { .. },
+        ) => walk.reject(origin).await,
+        Err(other) => return Err(other.into()),
+    }
+    Ok(false)
 }
 
 fn lookup_miss(walk: &ocx_oci::blob_lookup::LookupWalk<'_>) -> LookupMiss {
@@ -2511,6 +2525,31 @@ mod tests {
         assert_eq!(store_hits, [false, true]);
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_setup_marks_the_manager_as_installed_and_a_store_hit_does_not() {
+        let (manager, package, _dir) = zero_layer_package(crate::activity::ActivityLog::new()).await;
+        let view = manager.read_only_view();
+        let offline = manager.offline_view(LocalIndex::new(LocalConfig {
+            index_store: IndexStore::machine_local(manager.file_structure()),
+        }));
+        assert!(!manager.take_installed(), "nothing is set up yet");
+
+        for expected in [true, false] {
+            super::setup_impl(
+                &view,
+                &package,
+                ocx_oci::Platform::any(),
+                SetupGroups::new(),
+                None,
+                crate::activity::Role::Root,
+            )
+            .await
+            .expect("the setup succeeds");
+            assert_eq!(offline.take_installed(), expected, "every view shares the answer");
+            assert!(!manager.take_installed(), "reading clears it");
+        }
+    }
+
     /// A root with one dependency: the root is `Root`, the dependency `Dependency`, both `Pulled`.
     #[tokio::test(flavor = "multi_thread")]
     async fn dependency_entries_carry_role_dependency() {
@@ -3427,6 +3466,23 @@ mod tests {
             cause = current.source();
         }
         None
+    }
+
+    #[tokio::test]
+    async fn a_layer_copy_that_cannot_be_read_stays_in_the_cache() {
+        let (bytes, layer) = shared_layer();
+        let cache = tempfile::tempdir().unwrap();
+        plant(cache.path(), &layer, &bytes);
+        let digest = ocx_oci::Digest::try_from(layer.digest.as_str()).unwrap();
+        let lookup = lookup_of(&[], Some(cache.path()));
+        let mut walk = lookup.walk(LOGICAL, &digest);
+        let origin = walk.next_source().await.unwrap().expect("the cached copy").origin;
+        let unreadable = ocx_oci::client::LocalExtraction::SourceUnreadable(std::io::Error::other("stale file handle"));
+
+        let extracted = super::settle_extraction(&mut walk, origin, Ok(unreadable)).await;
+
+        assert!(!extracted.expect("a read failure is a miss"));
+        assert!(ocx_oci::blob_lookup::blob_data_path(cache.path(), LOGICAL, &digest).exists());
     }
 
     #[tokio::test(flavor = "multi_thread")]

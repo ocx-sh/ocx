@@ -2180,7 +2180,7 @@ mod tests {
         let mut args = Vec::new();
         all_args(&cli.root, &mut args);
         let table = ocx::app::config_keys::CONFIG_KEYS;
-        assert_eq!(table.len(), 17, "the flag spellings that bind a config key");
+        assert_eq!(table.len(), 19, "the flag spellings that bind a config key");
         for (flag, key, commands) in table {
             // The reference headings write a user-chosen segment `<name>`; the document writes `{name}`.
             let heading = key.replace('{', "<").replace('}', ">");

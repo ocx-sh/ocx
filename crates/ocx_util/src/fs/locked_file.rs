@@ -54,6 +54,30 @@ fn open_lock_file(path: &Path) -> std::io::Result<std::fs::File> {
         .open(path)
 }
 
+/// Opens the regular file at `path` for reading and writing, creating nothing and following no link.
+///
+/// Writable because NFS grants an exclusive lock only on a handle that may write.
+fn open_existing(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
+    );
+    let file = options.open(path)?;
+    // Windows opens the link itself here, which this refuses.
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
 /// [`open_lock_file`], waiting out a delete-pending name until `deadline`.
 ///
 /// Windows refuses every open of a deleted name with `ERROR_ACCESS_DENIED` until its last handle closes; without the
@@ -225,6 +249,69 @@ impl LockedFile {
                 ));
             }
         }
+    }
+
+    /// An exclusive lock on the file already at `path`, without blocking; `Ok(None)` on contention.
+    ///
+    /// Creates nothing and refuses a link.
+    ///
+    /// # Errors
+    ///
+    /// The file is absent, cannot be opened for writing, or the file system cannot lock it.
+    pub fn try_existing_exclusive_blocking(path: &Path) -> Result<Option<Self>, FileError> {
+        let file = open_existing(path).map_err(|e| FileError::new(path, e))?;
+        let mut lock = match FileLock::try_exclusive(file) {
+            Ok(Some(lock)) => lock,
+            Ok(None) => return Ok(None),
+            // POSIX lets a conflicting record lock, which SMB mounts emulate `flock` with, answer `EACCES`.
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => return Ok(None),
+            Err(error) => return Err(FileError::new(path, error)),
+        };
+        // A file replaced between the open and the lock leaves a lock that nobody else asks for.
+        Ok(lock_matches_path(&mut lock, path).then(|| Self {
+            lock,
+            path: path.to_path_buf(),
+        }))
+    }
+
+    /// Up to `cap` bytes from the start, through the lock-owning handle. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn read_blocking(&mut self, cap: u64) -> Result<Vec<u8>, FileError> {
+        let path = &self.path;
+        let file = self.lock.file_mut();
+        file.seek(SeekFrom::Start(0)).map_err(|e| FileError::new(path, e))?;
+        let mut buffer = Vec::new();
+        file.take(cap)
+            .read_to_end(&mut buffer)
+            .map_err(|e| FileError::new(path, e))?;
+        Ok(buffer)
+    }
+
+    /// The metadata of the locked file itself, whatever its path names by now. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// The handle cannot be stat'd.
+    pub fn metadata_blocking(&mut self) -> Result<std::fs::Metadata, FileError> {
+        let path = &self.path;
+        self.lock.file_mut().metadata().map_err(|e| FileError::new(path, e))
+    }
+
+    /// Writes `bytes` from the start, cuts the file to their length and syncs, through the lock-owning handle. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be written or synced.
+    pub fn overwrite_blocking(&mut self, bytes: &[u8]) -> Result<(), FileError> {
+        let path = &self.path;
+        let file = self.lock.file_mut();
+        file.seek(SeekFrom::Start(0)).map_err(|e| FileError::new(path, e))?;
+        file.write_all(bytes).map_err(|e| FileError::new(path, e))?;
+        file.set_len(bytes.len() as u64).map_err(|e| FileError::new(path, e))?;
+        file.sync_data().map_err(|e| FileError::new(path, e))
     }
 
     /// Synchronous sibling of [`Self::try_exclusive`].
@@ -436,6 +523,50 @@ mod tests {
         let path = dir.path().join("nonexistent.lock");
         let result = LockedFile::open_shared(&path).await.unwrap();
         assert!(result.is_none(), "open_shared on absent file must return None");
+    }
+
+    // ── The file that is already there ────────────────────────────────────────
+
+    #[test]
+    fn an_existing_file_is_locked_and_never_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mark.json");
+        let absent = LockedFile::try_existing_exclusive_blocking(&path).expect_err("nothing to lock");
+        assert_eq!(absent.cause.kind(), std::io::ErrorKind::NotFound);
+        assert!(!path.exists(), "a request for a lock must create nothing");
+        assert!(LockedFile::try_existing_exclusive_blocking(dir.path()).is_err());
+
+        std::fs::write(&path, b"").unwrap();
+        let held = LockedFile::try_existing_exclusive_blocking(&path)
+            .unwrap()
+            .expect("free");
+        assert!(LockedFile::try_existing_exclusive_blocking(&path).unwrap().is_none());
+        drop(held);
+        assert!(LockedFile::try_existing_exclusive_blocking(&path).unwrap().is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        std::fs::write(&target, b"untouched").unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(LockedFile::try_existing_exclusive_blocking(&link).is_err());
+    }
+
+    #[test]
+    fn overwrite_cuts_to_the_new_length_and_read_stops_at_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mark.json");
+        std::fs::write(&path, b"a long first document").unwrap();
+        let mut locked = LockedFile::try_existing_exclusive_blocking(&path)
+            .unwrap()
+            .expect("free");
+        assert_eq!(locked.read_blocking(6).unwrap(), b"a long");
+        locked.overwrite_blocking(b"short").unwrap();
+        assert_eq!(locked.read_blocking(64).unwrap(), b"short");
     }
 
     // ── flock+unlink verify predicate (Codex Finding 6) ───────────────────────

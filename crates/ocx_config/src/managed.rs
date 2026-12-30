@@ -6,7 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::refresh::{IntervalError, RefreshPolicy, parse_interval};
+use crate::refresh::RefreshPolicy;
+use ocx_util::value_format::{DurationValue, ValueFormatError};
 
 // No `deny_unknown_fields`, for the fleet forward-compat reason stated on `crate::Config`.
 /// Configuration for the `[managed]` tier.
@@ -42,7 +43,8 @@ pub struct ManagedConfig {
     #[schemars(extend("default" = "notify"))]
     pub refresh: Option<RefreshPolicy>,
 
-    /// Background refresh throttle interval, `\d+[smhd]?` (bare = seconds).
+    /// Background refresh throttle interval, text such as `"12h"`, `"7 days"` or `"1d 12h"`
+    /// (a number alone is seconds).
     /// Defaults to `"1d"`.
     #[schemars(extend("default" = "1d"))]
     pub interval: Option<String>,
@@ -148,11 +150,11 @@ pub enum ManagedConfigError {
         source: ocx_oci::package_ref::error::IdentifierError,
     },
 
-    /// The `interval` field is not a valid `\d+[smhd]?` duration.
+    /// The `interval` field is not a duration.
     // Interpolated, not `#[source]`: the classifier answers at this variant, and a source would
     // print the interval twice in the `{:#}` chain.
-    #[error("managed config {0}")]
-    InvalidInterval(IntervalError),
+    #[error("managed config interval '{value}' is {0}; see {page}", value = .0.value(), page = .0.page())]
+    InvalidInterval(ValueFormatError),
 
     /// `required = true` (the default) and no snapshot exists whose provenance
     /// matches the effective `source` — identical online and offline.
@@ -395,8 +397,13 @@ fn resolve_target(
 
     let required = managed.required.unwrap_or(ManagedConfig::DEFAULT_REQUIRED);
     let refresh = managed.refresh.unwrap_or(ManagedConfig::DEFAULT_REFRESH);
-    let interval = parse_interval(managed.interval.as_deref().unwrap_or(ManagedConfig::DEFAULT_INTERVAL))
-        .map_err(ManagedConfigError::InvalidInterval)?;
+    let interval = managed
+        .interval
+        .as_deref()
+        .unwrap_or(ManagedConfig::DEFAULT_INTERVAL)
+        .parse::<DurationValue>()
+        .map_err(ManagedConfigError::InvalidInterval)?
+        .get();
 
     Ok(Some(ResolvedManagedConfig {
         source: identifier,
@@ -682,13 +689,13 @@ mod tests {
         assert!(matches!(result, Err(ManagedConfigError::InvalidInterval { .. })));
     }
 
-    /// The managed interval message is a user-visible string; wrapping `IntervalError` keeps it.
     #[test]
-    fn invalid_interval_message_is_unchanged_by_the_wrapped_error() {
-        let error = ManagedConfigError::InvalidInterval(parse_interval("not-a-duration").unwrap_err());
+    fn an_invalid_interval_is_quoted_with_an_example_and_the_page() {
+        let error = ManagedConfigError::InvalidInterval("not-a-duration".parse::<DurationValue>().unwrap_err());
         assert_eq!(
             error.to_string(),
-            "managed config interval 'not-a-duration' is not a valid duration"
+            "managed config interval 'not-a-duration' is not a duration, write for example \"1d 12h\"; \
+             see https://ocx.sh/docs/reference/value-formats/#duration"
         );
         assert!(std::error::Error::source(&error).is_none());
     }

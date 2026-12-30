@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use super::runtime::{Error, Ocx, Outcome, Raw};
 use super::types::{
-    About, AnnounceReport, Catalog, ClaimReport, Clean, ConfigSetupData, ConfigTestData, ConfigUpdateData,
+    About, AnnounceReport, CachePrune, Catalog, ClaimReport, Clean, ConfigSetupData, ConfigTestData, ConfigUpdateData,
     ConfigUpgradeReport, ConfigWhyReport, CopyReport, ExportReport, ImportReport, IndexSignReport, InspectReport,
     Installs, LocatedPaths, LockReport, LoginResult, LogoutResult, PackageCascadeCheck, PackageCascadeRepair,
     PackageDescriptions, PackageReceipt, PatchFreezeReport, PatchSyncReport, PatchWhyReport, Paths, PruneOutcome,
@@ -651,6 +651,57 @@ impl AddArgs {
         argv.switch("no-purge", self.purge == Some(false));
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.positional("identifiers", &self.identifiers, Presence::Required, Hyphen::Refuse);
+    }
+}
+
+/// The arguments of `ocx cache prune`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CachePruneArgs {
+    /// Remove what was not used for longer than this, for example "30 days" \[config:
+    /// `cache.max_age`\]
+    max_age: Option<String>,
+    /// Remove the longest unused until the rest fits in this size, for example "20 GB" \[config:
+    /// `cache.max_size`\]
+    max_size: Option<String>,
+    /// Report what would be removed; delete nothing and take no lock
+    dry_run: bool,
+}
+
+impl CachePruneArgs {
+    /// Every argument unset.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Remove what was not used for longer than this, for example "30 days" \[config:
+    /// `cache.max_age`\]
+    #[must_use]
+    pub fn with_max_age(mut self, value: impl Into<String>) -> Self {
+        self.max_age = Some(value.into());
+        self
+    }
+
+    /// Remove the longest unused until the rest fits in this size, for example "20 GB" \[config:
+    /// `cache.max_size`\]
+    #[must_use]
+    pub fn with_max_size(mut self, value: impl Into<String>) -> Self {
+        self.max_size = Some(value.into());
+        self
+    }
+
+    /// Report what would be removed; delete nothing and take no lock
+    #[must_use]
+    pub fn with_dry_run(mut self, value: bool) -> Self {
+        self.dry_run = value;
+        self
+    }
+
+    /// Appends the arguments to `argv`.
+    pub(crate) fn push(&self, argv: &mut Argv) {
+        argv.flag("max-age", &self.max_age, Presence::Optional, &[]);
+        argv.flag("max-size", &self.max_size, Presence::Optional, &[]);
+        argv.switch("dry-run", self.dry_run);
     }
 }
 
@@ -7164,6 +7215,20 @@ impl Ocx {
         let mut argv = self.argv(&["add"]);
         arguments.push(&mut argv);
         self.call("add", "LockReport", argv)
+    }
+
+    /// (experimental) Remove what the cache limits do not keep
+    ///
+    /// Runs `ocx cache prune`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Ocx`] when `ocx` fails with an error document, [`Error::Exited`] when it fails without one, and the
+    /// errors of running it and decoding what it printed.
+    pub fn cache_prune(&self, arguments: &CachePruneArgs) -> Result<Outcome<CachePrune>, Error> {
+        let mut argv = self.argv(&["cache", "prune"]);
+        arguments.push(&mut argv);
+        self.call_outcome("cache prune", "CachePrune", argv)
     }
 
     /// Remove unreferenced objects, stale temp directories and the entry-point directories of other

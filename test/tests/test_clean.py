@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 
 from src import OcxRunner, PackageInfo, assert_dir_exists, assert_not_exists
+from src.cache_fixtures import configure, set_age, write_entry
 from src.helpers import make_package, make_package_with_entrypoints, write_ocx_toml
 from src.toolchain_fixtures import (
     EXIT_SUCCESS,
@@ -59,7 +60,9 @@ def test_clean_removes_stale_temp_directories(ocx: OcxRunner):
 
 
 @pytest.mark.parametrize(
-    "left", ["abcdef1234567890abcdef1234567890", "test/test-abc123"], ids=["install", "package-test"]
+    "left",
+    ["abcdef1234567890abcdef1234567890", "test/test-abc123"],
+    ids=["install", "package-test"],
 )
 def test_clean_removes_a_protected_tree_of_a_killed_run(ocx: OcxRunner, left: str):
     """A killed install or `ocx package test` leaves its directory already read-only."""
@@ -160,7 +163,9 @@ def test_clean_preserves_config_blob_of_installed_package(
         / "data"
     )
     # Sanity: the blob is on disk after install.
-    assert blob_data.exists(), f"expected config blob on disk after install at {blob_data}"
+    assert blob_data.exists(), (
+        f"expected config blob on disk after install at {blob_data}"
+    )
 
     # Run clean — should be a no-op for reachable objects.
     ocx.plain("clean")
@@ -381,7 +386,10 @@ def test_clean_retires_superseded_toolchain_directories_and_keeps_the_stamped_tw
     project, previous, current = _render_twice(ocx, tmp_path)
     stamp = read_render_stamp(ocx, project.home)
     assert stamp is not None
-    assert (stamp["render_dir_name"], stamp["previous_render_dir_name"]) == (current, previous)
+    assert (stamp["render_dir_name"], stamp["previous_render_dir_name"]) == (
+        current,
+        previous,
+    )
 
     shells = project.home / SHELLS_DIR
     older = _plant_launcher_dir(shells / f"default-{_hex16()}" / "bin").parent
@@ -455,3 +463,26 @@ def test_clean_dry_run_reports_superseded_toolchain_directories_and_removes_noth
     )
     assert_dir_exists(older)
     assert_dir_exists(staging)
+
+
+# -- blob cache --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("flags", [(), ("--dry-run",)], ids=["clean", "dry-run"])
+def test_clean_ignores_the_cache(
+    ocx: OcxRunner, tmp_path: Path, flags: tuple[str, ...]
+) -> None:
+    """Cache limits belong to `ocx cache prune`; `ocx clean` neither applies nor reports them."""
+    cache = tmp_path / "cache"
+    write_entry(cache, "old", 100, age_days=400)
+    abandoned = cache / "blobs" / ".tmp" / ".tmpOld123"
+    abandoned.parent.mkdir()
+    abandoned.write_bytes(b"left")
+    set_age(abandoned, 400)
+    configure(ocx, cache, 'max_age = "1 day"\nmax_size = "1 B"\n')
+    before = snapshot_tree(cache)
+
+    report = ocx.json("clean", *flags)
+
+    assert snapshot_tree(cache) == before
+    assert not [item for item in report["items"] if str(cache) in item["path"]]

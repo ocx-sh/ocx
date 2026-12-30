@@ -37,6 +37,7 @@ COMMANDS: Final[Mapping[str, int]] = MappingProxyType(
     {
         "about": 1,
         "add": 1,
+        "cache prune": 1,
         "clean": 1,
         "config push": 2,
         "config setup": 1,
@@ -131,6 +132,7 @@ PASSTHROUGH: Final[frozenset[str]] = frozenset(
 
 MUTATING: Final[frozenset[str]] = frozenset(
     {
+        "cache prune",
         "clean",
         "config push",
         "config setup",
@@ -178,6 +180,7 @@ REPORTS: Final[Mapping[str, int]] = MappingProxyType(
         "About": 2,
         "AnnounceReport": 2,
         "AttestationReport": 3,
+        "CachePrune": 1,
         "Catalog": 1,
         "CatalogPreview": 1,
         "ClaimReport": 2,
@@ -269,6 +272,7 @@ _ROOTS: Final[Mapping[str, tuple[Callable[[JsonValue], Decoded], int]]] = Mappin
         "AnnounceReport": (types.AnnounceReport.from_json, 2),
         "AttestationReport": (types.AttestationReport.from_json, 3),
         "AttestationReportSweep": (types.AttestationReportSweep.from_json, 3),
+        "CachePrune": (types.CachePrune.from_json, 1),
         "Catalog": (types.Catalog.from_json, 1),
         "CatalogPreview": (types.CatalogPreview.from_json, 1),
         "ClaimReport": (types.ClaimReport.from_json, 2),

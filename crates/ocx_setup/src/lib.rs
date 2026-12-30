@@ -616,8 +616,7 @@ pub async fn apply_managed_config(
         source: identifier,
         required: ManagedConfig::DEFAULT_REQUIRED,
         refresh: ManagedConfig::DEFAULT_REFRESH,
-        interval: ocx_config::refresh::parse_interval(ManagedConfig::DEFAULT_INTERVAL)
-            .expect("DEFAULT_INTERVAL is always a valid interval"),
+        interval: ocx_config::refresh::default_interval(),
         system_required: false,
     };
     // A `config.v2` reference seeds the chain (a leaf, § 7.8); only a package reference takes the legacy fetch.

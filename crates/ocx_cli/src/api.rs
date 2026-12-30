@@ -83,6 +83,7 @@ pub trait RootVisitor {
 /// Hands every published report root to `visitor`, in registry order.
 pub fn visit_report_roots(visitor: &mut impl RootVisitor) {
     visitor.root::<data::about::About>();
+    visitor.root::<data::cache_prune::CachePrune>();
     visitor.root::<data::announce::AnnounceReport>();
     visitor.root::<data::attestation::AttestationReport>();
     visitor.root::<data::catalog::Catalog>();
@@ -217,6 +218,11 @@ impl Api {
         }
     }
 
+    /// Whether `--quiet` suppresses reports.
+    pub fn is_quiet(&self) -> bool {
+        self.quiet
+    }
+
     pub fn is_json(&self) -> bool {
         matches!(self.format, options::FormatMode::Json)
     }
@@ -341,7 +347,7 @@ mod tests {
     #[test]
     fn every_registered_root_has_a_version_of_at_least_one() {
         let versions = report_versions();
-        assert_eq!(versions.len(), 61, "{versions:?}");
+        assert_eq!(versions.len(), 62, "{versions:?}");
         assert!(versions.values().all(|version| *version >= 1), "{versions:?}");
     }
 

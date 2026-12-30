@@ -3,18 +3,33 @@
 
 //! Blocking work on a thread that is never joined.
 
-use crate::failure::Failure;
+/// Why detached work has no result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum DetachedError {
+    /// The thread could not be started.
+    #[error("thread '{name}' could not be started: {kind}")]
+    Thread {
+        name: &'static str,
+        kind: std::io::ErrorKind,
+    },
+    /// The work panicked.
+    #[error("the work on a detached thread panicked")]
+    Panic,
+    /// The deadline passed.
+    #[error("the work on a detached thread passed its deadline")]
+    Timeout,
+}
 
 /// Runs `work` on a plain thread named `name` and waits for its result.
 ///
-/// On the blocking pool a hung call would hold the runtime's shutdown past the export deadline,
+/// On the blocking pool a hung call would hold the runtime's shutdown past the caller's deadline,
 /// since an aborted task cannot cancel the work it is waiting on; a thread is abandoned instead and
 /// dies with the process.
 ///
 /// # Errors
 ///
-/// [`Failure::Thread`] when the thread cannot start, [`Failure::Panic`] when `work` panics.
-pub(crate) async fn run<Work, Output>(name: &'static str, work: Work) -> Result<Output, Failure>
+/// [`DetachedError::Thread`] when the thread cannot start, [`DetachedError::Panic`] when `work` panics.
+pub async fn run<Work, Output>(name: &'static str, work: Work) -> Result<Output, DetachedError>
 where
     Work: FnOnce() -> Output + Send + 'static,
     Output: Send + 'static,
@@ -26,27 +41,29 @@ where
 }
 
 /// [`run`] under a deadline: a thread still working when `deadline` passes is abandoned and the
-/// result is [`Failure::Timeout`].
+/// result is [`DetachedError::Timeout`].
+///
+/// What an abandoned thread returns later is dropped there at once, so a lock it got is released.
 ///
 /// # Errors
 ///
-/// [`Failure::Timeout`] at the deadline, otherwise as [`run`].
-pub(crate) async fn run_within<Work, Output>(
+/// [`DetachedError::Timeout`] at the deadline, otherwise as [`run`].
+pub async fn run_within<Work, Output>(
     name: &'static str,
     deadline: std::time::Duration,
     work: Work,
-) -> Result<Output, Failure>
+) -> Result<Output, DetachedError>
 where
     Work: FnOnce() -> Output + Send + 'static,
     Output: Send + 'static,
 {
     tokio::time::timeout(deadline, run(name, work))
         .await
-        .unwrap_or(Err(Failure::Timeout))
+        .unwrap_or(Err(DetachedError::Timeout))
 }
 
 /// [`run`] with the thread start supplied, so a start that fails can be tested.
-async fn run_with<Work, Output, Spawn>(name: &'static str, work: Work, spawn: Spawn) -> Result<Output, Failure>
+async fn run_with<Work, Output, Spawn>(name: &'static str, work: Work, spawn: Spawn) -> Result<Output, DetachedError>
 where
     Work: FnOnce() -> Output + Send + 'static,
     Output: Send + 'static,
@@ -61,11 +78,13 @@ where
         }),
     );
     if let Err(error) = spawned {
-        tracing::debug!(target: "ocx_telemetry", kind = ?error.kind(), thread = name, "thread not started");
-        return Err(Failure::Thread);
+        return Err(DetachedError::Thread {
+            name,
+            kind: error.kind(),
+        });
     }
     // A panic drops the sender.
-    receiver.await.map_err(|_| Failure::Panic)
+    receiver.await.map_err(|_| DetachedError::Panic)
 }
 
 #[cfg(test)]
@@ -81,10 +100,16 @@ mod tests {
     #[tokio::test]
     async fn a_thread_that_cannot_start_is_not_a_panic() {
         let refused = run_with("ocx-test", || 1, |_, _| Err(io::Error::other("no threads left"))).await;
-        assert_eq!(refused, Err(Failure::Thread));
+        assert_eq!(
+            refused,
+            Err(DetachedError::Thread {
+                name: "ocx-test",
+                kind: io::ErrorKind::Other
+            })
+        );
 
         let panicked = run_with("ocx-test", || -> u8 { panic!("work that breaks") }, real_thread).await;
-        assert_eq!(panicked, Err(Failure::Panic));
+        assert_eq!(panicked, Err(DetachedError::Panic));
 
         assert_eq!(run_with("ocx-test", || 7, real_thread).await, Ok(7));
     }
@@ -96,11 +121,33 @@ mod tests {
             let _ = hold.recv();
         })
         .await;
-        assert_eq!(stuck, Err(Failure::Timeout));
+        assert_eq!(stuck, Err(DetachedError::Timeout));
         drop(release);
 
         let quick = run_within("ocx-test-quick", std::time::Duration::from_secs(5), || 3).await;
         assert_eq!(quick, Ok(3));
+    }
+
+    #[tokio::test]
+    async fn a_result_nobody_waits_for_is_dropped_on_its_thread() {
+        struct Held(std::sync::mpsc::Sender<()>);
+        impl Drop for Held {
+            fn drop(&mut self) {
+                let _ = self.0.send(());
+            }
+        }
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        let (released, dropped) = std::sync::mpsc::channel();
+        let late = run_within("ocx-test-late", std::time::Duration::from_millis(50), move || {
+            let _ = hold.recv();
+            Held(released)
+        })
+        .await;
+        assert!(matches!(late, Err(DetachedError::Timeout)));
+        drop(release);
+        dropped
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the late result is dropped, not kept");
     }
 
     #[tokio::test]

@@ -2223,6 +2223,7 @@ class TestSubsystemCliCommandsTableCoverage:
         "config_upgrade": "config upgrade",
         "config_why": "config why",
         "patch_push": "patch push",
+        "cache_prune": "cache prune",
         # OCI-tier package subcommands (file stem -> "package <verb>").
         "install": "package install",
         "uninstall": "package uninstall",
@@ -2291,6 +2292,7 @@ class TestSubsystemCliCommandsTableCoverage:
     _EXEMPT = {
         # Parent group dispatchers whose subcommands are documented individually
         # (the leaf subcommands live under nested directories, not globbed here):
+        "cache",
         "package",
         "patch",
         "shell",
@@ -2350,7 +2352,7 @@ class TestSubsystemCliCommandsTableCoverage:
             head = first_cell.split(" ")
             # Multi-token command (e.g. "package sign IDENTIFIER") — keep first
             # two tokens if first is a group; else single token.
-            group_heads = {"package", "patch", "shell", "index", "config", "ci", "launcher", "generate", "direnv", "self"}
+            group_heads = {"cache", "package", "patch", "shell", "index", "config", "ci", "launcher", "generate", "direnv", "self"}
             if head and head[0] in group_heads and len(head) >= 2:
                 cells.add(f"{head[0]} {head[1]}")
             elif head:

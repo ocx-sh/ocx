@@ -550,6 +550,8 @@ pub struct PackageManager {
     auto_verify: Option<AutoVerify>,
     /// What this command did to packages; `None` records nothing.
     activity: Option<activity::ActivityLog>,
+    /// Set when a package was set up rather than reused; shared with every clone and view.
+    installed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Blob directories and cache the CLI attached to the client and the index; empty by default.
     blob_lookup: std::sync::Arc<ocx_oci::blob_lookup::BlobLookup>,
     /// The seed, host-local trust view and running version the config-chain refresh runs against; `None` = no
@@ -590,6 +592,7 @@ impl PackageManager {
             index_store: None,
             auto_verify: None,
             activity: None,
+            installed: std::sync::Arc::default(),
             blob_lookup: std::sync::Arc::default(),
             chain_host: None,
             document_auto_verify: None,
@@ -723,6 +726,11 @@ impl PackageManager {
     /// The attached activity log, if any.
     pub fn activity_log(&self) -> Option<&activity::ActivityLog> {
         self.activity.as_ref()
+    }
+
+    /// Whether a package was set up, not merely found, since the last call; clears the answer.
+    pub fn take_installed(&self) -> bool {
+        self.installed.swap(false, std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Inject the resolved patch configuration into this manager.
@@ -1038,6 +1046,7 @@ impl PackageManager {
             // reached; carry the config through unchanged for parity.
             auto_verify: self.auto_verify.clone(),
             activity: self.activity.clone(),
+            installed: self.installed.clone(),
             blob_lookup: self.blob_lookup.clone(),
             chain_host: self.chain_host.clone(),
             document_auto_verify: self.document_auto_verify.clone(),

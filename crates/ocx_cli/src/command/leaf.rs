@@ -8,6 +8,7 @@
 //! exhaustively, so a command without a row does not compile.
 
 use super::Command;
+use super::cache::Cache;
 use super::contract::OutputMode::{self, Empty, Passthrough, RawDocument, ShellStream};
 use crate::api::data;
 
@@ -30,6 +31,7 @@ macro_rules! leaves {
 leaves! {
     About,
     Add,
+    CachePrune,
     Clean,
     ConfigPush,
     ConfigSetup,
@@ -113,6 +115,7 @@ impl Leaf {
         match self {
             Self::About => &["about"],
             Self::Add => &["add"],
+            Self::CachePrune => &["cache", "prune"],
             Self::Clean => &["clean"],
             Self::ConfigPush => &["config", "push"],
             Self::ConfigSetup => &["config", "setup"],
@@ -196,6 +199,15 @@ impl Leaf {
         match self {
             Self::About => (1, const { &[OutputMode::report::<data::about::About>()] }),
             Self::Add => (1, const { &[OutputMode::report::<data::lock::LockReport>()] }),
+            Self::CachePrune => (
+                1,
+                const {
+                    &[
+                        OutputMode::report::<data::cache_prune::CachePrune>(),
+                        OutputMode::report_then_fail::<data::cache_prune::CachePrune>(),
+                    ]
+                },
+            ),
             Self::Clean => (1, const { &[OutputMode::report::<data::clean::Clean>()] }),
             Self::ConfigPush => (2, const { &[OutputMode::report::<data::push::PushReport>()] }),
             Self::ConfigSetup => (
@@ -510,6 +522,7 @@ impl Command {
         Some(match self {
             Command::Env(_) => Leaf::Env,
             Command::Add(_) => Leaf::Add,
+            Command::Cache(Cache::Prune(_)) => Leaf::CachePrune,
             Command::Clean(_) => Leaf::Clean,
             Command::Config(group) => match group {
                 ConfigGroup::Setup(_) => Leaf::ConfigSetup,

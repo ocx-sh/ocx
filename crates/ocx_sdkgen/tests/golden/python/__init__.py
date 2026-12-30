@@ -9,6 +9,7 @@ The generated layer: the client, the result and error types and the call limits.
 from .commands import (
     AddArgs,
     BuildTimestampChoice,
+    CachePruneArgs,
     CiAnnotationsChoice,
     CiChoice,
     CleanArgs,
@@ -147,6 +148,7 @@ __all__ = [
     "AuthError",
     "BinaryNotFoundError",
     "BuildTimestampChoice",
+    "CachePruneArgs",
     "CallCancelledError",
     "CancelToken",
     "CiAnnotationsChoice",

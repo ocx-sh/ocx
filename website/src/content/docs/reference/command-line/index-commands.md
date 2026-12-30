@@ -100,7 +100,7 @@ ocx index sign [OPTIONS] --registry <REGISTRY> <INDEX_DIR>
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--expires-in` | `DURATION` | Time from now until the signed catalog stops being trusted |
+| `--expires-in` | [`DURATION`](../value-formats.md#duration) | Time from now until the signed catalog stops being trusted |
 | `--fulcio-url` | `URL` | Fulcio CA endpoint (the keyless certificate issuer) |
 | `--identity-token-file` | `PATH` | Read the OIDC identity token from this file (highest precedence) |
 | `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |

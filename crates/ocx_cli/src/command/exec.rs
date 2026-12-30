@@ -210,6 +210,8 @@ impl Exec {
         )?;
 
         if !self.rm {
+            // Before the launch, which on Unix replaces this process.
+            Box::pin(crate::app::cache_limits::AfterInstall::of(&context).prune()).await;
             return Err(anyhow::Error::from(launch::exec(launch).await));
         }
 

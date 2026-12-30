@@ -30,7 +30,8 @@ impl Leaf {
     /// The level is a label (help prefix, `cli.json`); no runtime gate reads it.
     pub const fn stability(self) -> Stability {
         match self {
-            Self::Vendor
+            Self::CachePrune
+            | Self::Vendor
             | Self::Export
             | Self::Import
             | Self::PackageVendor
@@ -54,8 +55,9 @@ mod tests {
     }
 
     #[test]
-    fn the_levels_are_six_experimental_three_internal_rest_stable() {
-        const EXPERIMENTAL: [Leaf; 6] = [
+    fn the_levels_are_seven_experimental_three_internal_rest_stable() {
+        const EXPERIMENTAL: [Leaf; 7] = [
+            Leaf::CachePrune,
             Leaf::Vendor,
             Leaf::Export,
             Leaf::Import,

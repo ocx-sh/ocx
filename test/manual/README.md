@@ -31,6 +31,10 @@ test/manual/
 │   ├── show-integrations.sh      ← nine-section guided output tour (asserts, not just prints)
 │   ├── teardown-integrations.sh  ← remove integrations rig state
 │   └── show-shims.sh         ← lazy-loading tour in a throwaway OCX_HOME (asserts each contract)
+├── network-drive/            ← two clients on one NFS or SMB drive, in a throwaway machine
+│   ├── README.md             ← how to run it, what it proves
+│   ├── vm.sh                 ← start the machine in a container, run run.py in it
+│   └── run.py, drives.py     ← the runner and the server/client set-up
 ├── announce-e2e/             ← Track D announce gate against the REAL index
 │   ├── README.md             ← runbook, prerequisites, per-driver walkthrough
 │   ├── PLAYBOOKS.md          ← three failure playbooks

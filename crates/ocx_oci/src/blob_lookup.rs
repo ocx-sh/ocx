@@ -8,6 +8,7 @@
 
 pub mod export_marker;
 pub mod markers;
+pub mod prune;
 pub mod stream;
 pub mod transport;
 pub mod writer;
@@ -29,6 +30,25 @@ pub const MAX_REFERRERS_PER_SUBJECT: usize = 256;
 
 /// Ceiling on marker names read per root; a larger listing is truncated with one warning.
 pub const MAX_MARKER_NAMES_PER_ROOT: usize = 4096;
+
+/// The clock of this machine as the cache reads it.
+pub(crate) fn local_now() -> std::time::SystemTime {
+    let now = std::time::SystemTime::now();
+    #[cfg(any(test, feature = "__testing"))]
+    if let Some(offset) = ocx_env::__OCX_TESTING_CACHE_CLOCK_OFFSET
+        .get()
+        .and_then(|seconds| seconds.parse::<i64>().ok())
+    {
+        let distance = std::time::Duration::from_secs(offset.unsigned_abs());
+        let moved = if offset < 0 {
+            now.checked_sub(distance)
+        } else {
+            now.checked_add(distance)
+        };
+        return moved.unwrap_or(now);
+    }
+    now
+}
 
 /// Why a lookup read or write failed.
 #[derive(Debug, thiserror::Error, ocx_exit::Classify)]
@@ -541,14 +561,43 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let digest = put_blob(cache.path(), REG, b"payload");
         let lookup = lookup(&[], Some(cache.path()));
+        let data = blob_data_path(cache.path(), REG, &digest);
+        let file = std::fs::File::options().write(true).open(&data).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60))
+            .unwrap();
+        let stamp = std::fs::metadata(&data).unwrap().modified().unwrap();
 
         let mut walk = lookup.walk(REG, &digest).at_most(6);
         assert!(walk.next_source().await.unwrap().is_none());
         assert_eq!(walk.exhausted().unwrap().discarded_cache_entries, 0);
-        assert!(blob_data_path(cache.path(), REG, &digest).is_file(), "the entry stays");
+        assert_eq!(
+            std::fs::metadata(&data).unwrap().modified().unwrap(),
+            stamp,
+            "the entry stays and ages on"
+        );
 
         let mut walk = lookup.walk(REG, &digest).at_most(7);
         assert!(walk.next_source().await.unwrap().is_some());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reject_removes_a_bad_copy_whose_size_and_time_changed_since_the_open() {
+        let cache = tempfile::tempdir().unwrap();
+        let digest = sha256(b"payload");
+        put_blob_as(cache.path(), REG, &digest, b"corrupt");
+        let data = blob_data_path(cache.path(), REG, &digest);
+        let lookup = BlobLookup::new(Vec::new(), Some(BlobCacheDir::at(cache.path().to_path_buf())));
+        let mut walk = lookup.walk(REG, &digest);
+        let stream = walk.next_source().await.unwrap().expect("the bad copy is offered");
+        let file = std::fs::File::options().write(true).open(&data).unwrap();
+        file.set_len(3).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+            .unwrap();
+
+        walk.reject(stream.origin).await;
+
+        assert!(!data.exists(), "the same file is still the bad copy");
     }
 
     #[tokio::test]

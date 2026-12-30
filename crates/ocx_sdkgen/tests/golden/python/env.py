@@ -470,7 +470,7 @@ PUBLIC: Final[tuple[EnvVar, ...]] = (
     EnvVar(
         name="OCX_UPDATE_CHECK_INTERVAL",
         value="string",
-        summary="Throttle interval of the background update checks, `\\d+[smhd]?` (bare digits = seconds).",
+        summary="Throttle interval of the background update checks, such as `12h`, `7 days` or `1d 12h`.",
         secret=False,
     ),
     EnvVar(

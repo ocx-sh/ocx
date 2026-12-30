@@ -23,6 +23,25 @@ impl FileLock {
         &mut self._lock_file
     }
 
+    /// Whether a lock failed because the file system has no locks.
+    pub fn is_unsupported(error: &std::io::Error) -> bool {
+        #[cfg(unix)]
+        let no_locks = error.raw_os_error() == Some(libc::ENOLCK);
+        // `ERROR_INVALID_FUNCTION` and `ERROR_NOT_SUPPORTED`, as network redirectors answer.
+        #[cfg(windows)]
+        let no_locks = matches!(error.raw_os_error(), Some(1 | 50));
+        no_locks || error.kind() == std::io::ErrorKind::Unsupported
+    }
+
+    /// Whether a read of an open file failed on the lock of another process, as SMB and Windows enforce it.
+    pub fn blocks_read(error: &std::io::Error) -> bool {
+        // `ERROR_LOCK_VIOLATION`.
+        #[cfg(windows)]
+        return error.raw_os_error() == Some(33);
+        #[cfg(not(windows))]
+        return error.kind() == std::io::ErrorKind::PermissionDenied;
+    }
+
     /// Try to acquire an exclusive lock without blocking; `Ok(None)` means another holder has it.
     pub fn try_exclusive(file: std::fs::File) -> std::io::Result<Option<Self>> {
         match acquired(<std::fs::File as fs4::FileExt>::try_lock(&file)) {
@@ -133,6 +152,21 @@ mod tests {
     use futures::FutureExt;
 
     use super::*;
+
+    #[test]
+    fn lock_errors_are_told_apart() {
+        use std::io::{Error, ErrorKind};
+        assert!(FileLock::is_unsupported(&Error::from(ErrorKind::Unsupported)));
+        assert!(!FileLock::is_unsupported(&Error::from(ErrorKind::PermissionDenied)));
+        #[cfg(unix)]
+        {
+            assert!(FileLock::is_unsupported(&Error::from_raw_os_error(libc::ENOLCK)));
+            assert!(FileLock::blocks_read(&Error::from_raw_os_error(libc::EACCES)));
+            assert!(!FileLock::blocks_read(&Error::from_raw_os_error(libc::EIO)));
+        }
+        #[cfg(windows)]
+        assert!(FileLock::blocks_read(&Error::from_raw_os_error(33)));
+    }
 
     #[tokio::test]
     async fn test_file_lock() -> Result<(), Box<dyn std::error::Error>> {

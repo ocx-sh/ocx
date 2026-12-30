@@ -16,11 +16,12 @@
 # exit codes / error categories
 ocx_exit = ["tests/test_error_document.py", "tests/test_exit_codes.py"]
 ocx_exit_derive = ["tests/test_error_document.py", "tests/test_exit_codes.py"]
-# fs, archive extraction, TLS roots
+# fs, archive extraction, TLS roots, duration and size formats
 ocx_util = [
     "tests/test_archive_containment.py",
     "tests/test_extra_ca_certs.py",
     "tests/test_package_create_extract.py",
+    "tests/test_value_formats.py",
 ]
 # rendering, progress, colour, completion output
 ocx_console = [

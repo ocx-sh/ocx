@@ -43,6 +43,15 @@ bot_identity	UsageError	The acting identity is a bot account
 build_receipt_not_found	NotFound	No build receipt exists beside the bundle
 builder_mismatch	DataError	The provenance builder does not match the pinned builder
 bundle_parse_failed	DataError	The signature bundle could not be parsed
+cache_dir_refused	ConfigError	The directory is not a cache that may be pruned
+cache_entry_denied	PermissionDenied	No permission to remove or list a cache entry
+cache_entry_io	IoError	A cache entry could not be removed or listed
+cache_limit_invalid	ConfigError	A [cache] limit in a config file cannot be used
+cache_lock_denied	PermissionDenied	No permission to lock the cache
+cache_lock_io	IoError	The cache could not be locked
+cache_not_configured	ConfigError	No cache directory is set; set [cache] dir, OCX_CACHE_DIR or --cache-dir
+cache_prune_locked	TempFail	Another prune holds the lock of the cache
+cache_read_only	PolicyBlocked	The cache is not pruned because [cache] read_only is set
 candidate_limit_exhausted	DataError	The examination cap was reached with candidates unexamined and none passing
 catalog_document_absent	Unavailable	The index source serves no catalog document
 cert_chain_invalid	DataError	The certificate chain does not verify against the trust root

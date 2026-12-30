@@ -681,6 +681,47 @@ fn config_path_keys_reference_one_shared_definition() {
     }
 }
 
+/// The cache limit keys sit directly in `[cache]`; they and `update.interval` refer to the one definition of their format.
+#[test]
+fn cache_limit_keys_reference_one_definition_per_format() {
+    for kind in ["config", "config-v2"] {
+        let schema = parse(kind);
+        let properties_of = |holder: &str| {
+            schema
+                .pointer(&format!("/$defs/{holder}/properties"))
+                .and_then(Value::as_object)
+                .unwrap_or_else(|| panic!("`$defs.{holder}.properties`"))
+        };
+        let properties = properties_of("CacheConfig");
+        assert!(properties.contains_key("read_only"), "{kind}: read_only");
+        assert!(!properties.contains_key("retention"), "{kind}: the keys are not nested");
+        for (holder, key, definition) in [
+            ("CacheConfig", "max_age", "Duration"),
+            ("CacheConfig", "max_size", "Size"),
+            ("CacheConfig", "prune_interval", "PruneInterval"),
+            ("UpdateConfig", "interval", "Duration"),
+        ] {
+            let node = properties_of(holder)
+                .get(key)
+                .unwrap_or_else(|| panic!("{kind}: `{holder}.{key}` must exist"));
+            let reference = format!("#/$defs/{definition}");
+            let refers = |node: &Value| node.get("$ref").and_then(Value::as_str) == Some(&reference);
+            assert!(
+                refers(node)
+                    || node
+                        .get("anyOf")
+                        .and_then(Value::as_array)
+                        .is_some_and(|arms| arms.iter().any(refers)),
+                "{kind}: `{holder}.{key}` must reference {reference}, got {node}"
+            );
+            assert!(
+                schema.pointer(&format!("/$defs/{definition}")).is_some(),
+                "{kind}: {definition}"
+            );
+        }
+    }
+}
+
 /// Every schema kind the binary prints is valid JSON carrying its canonical
 /// published `$id` — the URL `taplo`, Schema Store and `#:schema` bindings
 /// resolve. Runs the binary rather than `schema_for` so the stdout path

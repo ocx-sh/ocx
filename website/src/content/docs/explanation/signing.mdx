@@ -129,7 +129,7 @@ The signer list is `index_publishers` when set, and it replaces the built-in lis
 
 `expires_at` sits inside the signed bytes. A signed catalog with no `expires_at` counts as expired, so a replayed catalog is never valid forever. A catalog whose `expires_at` is more than 400 days ahead is refused. The client also keeps the highest `expires_at` it has verified per source and refuses a lower one.
 
-Each failure maps to a slug: `index_catalog_expired` exits 81, `index_signature_invalid` and `index_catalog_rollback` exit 65. `index_expiry = "ignore"` lets an expired catalog pass, and it does not lift the 400-day bound. `ocx index sign` defaults to 30 days, and `--expires-in` takes a suffixed duration (`s`, `m`, `h` or `d`) of at most `366d`.
+Each failure maps to a slug: `index_catalog_expired` exits 81, `index_signature_invalid` and `index_catalog_rollback` exit 65. `index_expiry = "ignore"` lets an expired catalog pass, and it does not lift the 400-day bound. `ocx index sign` defaults to 30 days, and `--expires-in` takes a [duration][value-duration] with a unit, such as `90d` or `2 weeks`, of at most `366d`.
 
 ### The built-in `ocx.sh` signer \{#index-signatures-ocx-sh\}
 
@@ -540,3 +540,4 @@ That gate has its own scope limitations, distinct from the cryptographic ones ab
 [guide-verify-offline]: ../guides/verify-installs.mdx#supply-chain-offline
 [guide-sign-ci]: ../publishing/sign-a-release.mdx#ci
 [guide-trust-policy-documents]: ../guides/pin-signer-identity.mdx#supply-chain-sign-documents
+[value-duration]: ../reference/value-formats.md#duration

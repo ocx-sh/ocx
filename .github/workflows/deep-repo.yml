@@ -366,6 +366,40 @@ jobs:
             --reference-base launcher=6.41 --reference-base reconcile=6.96 \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # Two clients on one NFS or SMB drive (`test/manual/network-drive/`), with the `__testing` binary `cross`
+  # built. The runner installs NFS and Samba servers on the machine, which a hosted runner throws away.
+  network-drives:
+    name: Network Drives
+    needs: cross
+    # The release the runner is written for.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the candidate binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-bin-x86_64-unknown-linux-gnu
+          path: test/bin
+      - name: Run the cases on all drives
+        shell: bash
+        run: |
+          # An artifact round trip drops every executable bit.
+          chmod -R +x test/bin
+          sudo python3 -u test/manual/network-drive/run.py --throwaway-machine --ocx test/bin/ocx \
+            | tee "$RUNNER_TEMP/network-drives.log"
+      - name: Put the result table into the job summary
+        if: always()
+        shell: bash
+        run: |
+          grep '^|' "$RUNNER_TEMP/network-drives.log" >>"$GITHUB_STEP_SUMMARY" \
+            || echo 'network drives: no result table, the run stopped before printing it' >>"$GITHUB_STEP_SUMMARY"
+
   # The compat proof for the patch system v2 and config.v2: released ocx 0.6.x binaries driven against
   # the candidate on one registry. Each leg pins one release, fetched from its GitHub release asset
   # (never ocx.sh) and checksum-verified, then runs the compat modules. A node id that matches nothing

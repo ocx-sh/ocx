@@ -26,6 +26,7 @@ pub mod patch;
 pub mod records;
 pub mod refresh;
 pub mod registry;
+pub mod retention;
 pub mod shell;
 pub mod telemetry;
 pub mod terminal;

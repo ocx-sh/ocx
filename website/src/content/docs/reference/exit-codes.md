@@ -388,6 +388,8 @@ A filesystem read or write failed.
 | --- | --- |
 | `archive_io` | Reading or writing an archive entry failed |
 | `blob_dir_io` | Reading or writing a blob directory failed |
+| `cache_entry_io` | A cache entry could not be removed or listed |
+| `cache_lock_io` | The cache could not be locked |
 | `ci_export_write` | Writing the CI export stream failed |
 | `ci_output_file_write` | Writing a CI output file failed |
 | `client_io` | Reading or writing a local file during a registry operation failed |
@@ -434,6 +436,7 @@ A transient failure; the same command may succeed on retry.
 
 | Slug | Meaning |
 | --- | --- |
+| `cache_prune_locked` | Another prune holds the lock of the cache |
 | `config_edit_locked` | Another process holds the lock on the config file being edited |
 | `credential_helper_timeout` | The credential helper did not answer in time |
 | `credential_lookup_aborted` | The registry credential lookup was cancelled before it finished |
@@ -469,6 +472,8 @@ The operation was refused for lack of permission.
 
 | Slug | Meaning |
 | --- | --- |
+| `cache_entry_denied` | No permission to remove or list a cache entry |
+| `cache_lock_denied` | No permission to lock the cache |
 | `forge_publisher_not_allowlisted` | The publishing project is not on the index project's job-token allowlist |
 | `forge_push_refused` | The forge refused the push |
 | `identity_mismatch` | The certificate identity does not match the required signer |
@@ -494,6 +499,9 @@ Configuration is invalid or incomplete.
 | `binding_from_invalid` | A group binding's from reference is malformed or has no target |
 | `binding_value_invalid` | A binding's value is not a valid identifier |
 | `binding_value_missing_registry` | A binding's identifier names no registry |
+| `cache_dir_refused` | The directory is not a cache that may be pruned |
+| `cache_limit_invalid` | A [cache] limit in a config file cannot be used |
+| `cache_not_configured` | No cache directory is set; set [cache] dir, OCX_CACHE_DIR or --cache-dir |
 | `ci_missing_env` | A CI environment variable the export needs is not set |
 | `config_edit_too_large` | The config file being edited exceeds the allowed size |
 | `config_file_too_large` | A config file exceeds the allowed size |
@@ -672,6 +680,7 @@ A local policy or safeguard refused the operation; loosen the flag or pass --for
 
 | Slug | Meaning |
 | --- | --- |
+| `cache_read_only` | The cache is not pruned because [cache] read_only is set |
 | `config_push_notice_denied` | The config carries a notice and --deny-notices is set; remove the notice or the flag |
 | `credential_helper_not_installed` | The credential helper is not installed, and an OCX started by a credential helper never downloads |
 | `document_push_tag_kind_conflict` | A document tag already holds another kind of artifact; push to a new tag |

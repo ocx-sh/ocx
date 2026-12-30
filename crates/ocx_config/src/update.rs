@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Deserializer};
 
-use crate::refresh::{DEFAULT_INTERVAL, RefreshPolicy, parse_interval};
+use crate::refresh::{RefreshPolicy, default_interval};
+use ocx_util::value_format::DurationValue;
 
 /// A `[update]` value this ocx cannot use, kept as written so the resolver can warn about it.
 ///
@@ -26,7 +27,7 @@ pub struct Rejected {
 }
 
 impl Rejected {
-    fn new(value: &toml::Value) -> Self {
+    pub(crate) fn new(value: &toml::Value) -> Self {
         Self {
             value: value.to_string(),
             origin: None,
@@ -59,10 +60,10 @@ pub struct UpdateConfig {
     #[schemars(schema_with = "toolchain_policy_schema", extend("default" = "notify"))]
     pub toolchain: Option<Setting<RefreshPolicy>>,
 
-    /// Minimum time between two checks, `\d+[smhd]?` (bare digits = seconds); `"0"` checks on
-    /// every command. Defaults to `"1d"`. Overridden by the `OCX_UPDATE_CHECK_INTERVAL`
-    /// environment variable.
-    #[schemars(with = "Option<String>", extend("default" = "1d"))]
+    /// Minimum time between two checks: seconds, or text such as `"12h"`, `"7 days"` or
+    /// `"1d 12h"`; `"0"` checks on every command. Defaults to `"1d"`. Overridden by the
+    /// `OCX_UPDATE_CHECK_INTERVAL` environment variable.
+    #[schemars(with = "Option<DurationValue>", extend("default" = "1d"))]
     pub interval: Option<Setting<Duration>>,
 
     /// Set when `update` was written as something other than a table.
@@ -161,7 +162,7 @@ fn policy_setting(value: &toml::Value) -> Setting<RefreshPolicy> {
 /// The string grammar, or a non-negative integer read as seconds like bare digits are.
 fn interval_setting(value: &toml::Value) -> Setting<Duration> {
     let parsed = match value {
-        toml::Value::String(text) => parse_interval(text).ok(),
+        toml::Value::String(text) => text.parse().ok().map(DurationValue::get),
         toml::Value::Integer(seconds) => u64::try_from(*seconds).ok().map(Duration::from_secs),
         _ => None,
     };
@@ -217,7 +218,7 @@ impl ResolvedUpdatePolicy {
         };
 
         let interval = env_interval()
-            .or_else(|| file_value("[update] interval", file.interval, "a duration such as \"6h\""))
+            .or_else(|| file_value("[update] interval", file.interval, INTERVAL_VALUES))
             .unwrap_or_else(default_interval);
 
         Self {
@@ -238,12 +239,6 @@ impl Default for ResolvedUpdatePolicy {
     }
 }
 
-fn default_interval() -> Duration {
-    // `DEFAULT_INTERVAL` is a literal `parse_interval` accepts (pinned by its own test); the
-    // fallback only keeps this path panic-free.
-    parse_interval(DEFAULT_INTERVAL).unwrap_or(Duration::from_secs(86_400))
-}
-
 fn env_policy(var: &'static ocx_env::EnvVar) -> Option<RefreshPolicy> {
     let value = var.get()?;
     let parsed = RefreshPolicy::parse(&value);
@@ -257,10 +252,10 @@ fn env_policy(var: &'static ocx_env::EnvVar) -> Option<RefreshPolicy> {
 ///
 /// # Errors
 ///
-/// [`ocx_env::InvalidEnv`] when the variable is set and `parse_interval` rejects it.
+/// [`ocx_env::InvalidEnv`] when the variable is set and is not a duration.
 pub fn check_env() -> Result<(), ocx_env::InvalidEnv> {
     match ocx_env::OCX_UPDATE_CHECK_INTERVAL.get() {
-        Some(value) if parse_interval(value.trim()).is_err() => Err(ocx_env::InvalidEnv {
+        Some(value) if value.trim().parse::<DurationValue>().is_err() => Err(ocx_env::InvalidEnv {
             key: ocx_env::OCX_UPDATE_CHECK_INTERVAL.name.to_string(),
         }),
         _ => Ok(()),
@@ -269,8 +264,8 @@ pub fn check_env() -> Result<(), ocx_env::InvalidEnv> {
 
 fn env_interval() -> Option<Duration> {
     let value = ocx_env::OCX_UPDATE_CHECK_INTERVAL.get()?;
-    match parse_interval(value.trim()) {
-        Ok(interval) => Some(interval),
+    match value.trim().parse::<DurationValue>() {
+        Ok(interval) => Some(interval.get()),
         Err(error) => {
             log::debug!("ignoring {}: {error}", ocx_env::OCX_UPDATE_CHECK_INTERVAL.name);
             None
@@ -279,6 +274,8 @@ fn env_interval() -> Option<Duration> {
 }
 
 const POLICY_VALUES: &str = "one of apply, notify or manual";
+const INTERVAL_VALUES: &str =
+    "a duration such as \"1d 12h\" (see https://ocx.sh/docs/reference/value-formats/#duration)";
 
 /// The usable value of a `config.toml` key; a rejected one warns once and yields `None`.
 fn file_value<T>(key: &str, setting: Option<Setting<T>>, expected: &str) -> Option<T> {

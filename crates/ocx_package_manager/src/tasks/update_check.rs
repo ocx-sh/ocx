@@ -9,11 +9,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Default auto-check throttle interval, the shared refresh default.
-fn default_throttle() -> Duration {
-    ocx_config::refresh::parse_interval(ocx_config::refresh::DEFAULT_INTERVAL).unwrap_or(Duration::from_secs(86_400))
-}
-
 use super::super::PackageManager;
 
 /// The reason an update check could not answer.
@@ -200,7 +195,7 @@ impl PackageManager {
         probe: TagProbe,
     ) -> Result<UpdateCheckResult, crate::error::PackageErrorKind> {
         let state_path = self.file_structure().state.update_check_file(identifier);
-        let interval = throttle.unwrap_or_else(default_throttle);
+        let interval = throttle.unwrap_or_else(ocx_config::refresh::default_interval);
 
         // A panicked blocking task reads as not throttled, or update-check wedges into permanent skip.
         let state_path_check = state_path.clone();
@@ -836,7 +831,7 @@ mod tests {
     #[test]
     fn default_throttle_value_is_86400_seconds() {
         assert_eq!(
-            super::default_throttle(),
+            ocx_config::refresh::default_interval(),
             Duration::from_secs(24 * 60 * 60),
             "default throttle must be exactly 24 hours"
         );

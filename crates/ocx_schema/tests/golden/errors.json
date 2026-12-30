@@ -456,6 +456,51 @@
           "exit_code": 65
         },
         {
+          "value": "cache_dir_refused",
+          "description": "The directory is not a cache that may be pruned",
+          "exit_code": 78
+        },
+        {
+          "value": "cache_entry_denied",
+          "description": "No permission to remove or list a cache entry",
+          "exit_code": 77
+        },
+        {
+          "value": "cache_entry_io",
+          "description": "A cache entry could not be removed or listed",
+          "exit_code": 74
+        },
+        {
+          "value": "cache_limit_invalid",
+          "description": "A [cache] limit in a config file cannot be used",
+          "exit_code": 78
+        },
+        {
+          "value": "cache_lock_denied",
+          "description": "No permission to lock the cache",
+          "exit_code": 77
+        },
+        {
+          "value": "cache_lock_io",
+          "description": "The cache could not be locked",
+          "exit_code": 74
+        },
+        {
+          "value": "cache_not_configured",
+          "description": "No cache directory is set; set [cache] dir, OCX_CACHE_DIR or --cache-dir",
+          "exit_code": 78
+        },
+        {
+          "value": "cache_prune_locked",
+          "description": "Another prune holds the lock of the cache",
+          "exit_code": 75
+        },
+        {
+          "value": "cache_read_only",
+          "description": "The cache is not pruned because [cache] read_only is set",
+          "exit_code": 81
+        },
+        {
           "value": "candidate_limit_exhausted",
           "description": "The examination cap was reached with candidates unexamined and none passing",
           "exit_code": 65

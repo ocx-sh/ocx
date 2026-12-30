@@ -177,7 +177,7 @@ The `[managed]` table in `$OCX_HOME/config.toml` carries four keys. `ocx config 
 - **`source` pinned by digest.** The pin binds the tier to that exact content. The `required` gate then accepts only a snapshot carrying that digest, so a drifted registry fails closed until the pin is updated.
 - **`required`** (default `true`) is the fail posture from [Offline and `required`](#managed-offline). Under `false` the tier contributes nothing until synced, and a throttle-gated stderr hint replaces the failure.
 - **`refresh`** (`apply`, `notify` or `manual`, default `notify`) is the background posture from [Why refresh never blocks a command](#managed-refresh). An unknown value is ignored with one warning and `notify` applies, in the local seed and in a payload alike. The `[update]` keys read the same three values with the same leniency.
-- **`interval`** (`\d+[smhd]?`, default `1d`) is the minimum spacing between background probes. `"0"` or `"0s"` disables the throttle, so every eligible invocation probes. `ocx config update` always bypasses it. Bare digits are seconds. The `[update]` table has its own separate `interval` with the same grammar.
+- **`interval`** (a [duration][value-duration] written as text, default `1d`) is the minimum spacing between background probes. `"0"` or `"0s"` disables the throttle, so every eligible invocation probes. `ocx config update` always bypasses it. Bare digits are seconds. The `[update]` table has its own separate `interval`, also a duration. Older releases read the same file and accept only one whole number with at most one of `s`, `m`, `h` or `d`, so keep the short form such as `1d` here.
 
 ## One hop only {#managed-one-hop}
 
@@ -259,6 +259,7 @@ The client that fetches the snapshot trusts only the local tiers: system, user, 
 [config-managed]: ../reference/configuration.md#keys-managed
 [config-managed-required]: ../reference/configuration.md#keys-managed-required
 [config-managed-refresh]: ../reference/configuration.md#keys-managed-refresh
+[value-duration]: ../reference/value-formats.md#duration
 [config-managed-interval]: ../reference/configuration.md#keys-managed-interval
 [config-update]: ../reference/configuration.md#keys-update
 

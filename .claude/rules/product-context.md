@@ -130,6 +130,7 @@ ocx package verify acme/mytool:1.0.0 \        # Keyless verify (self-hosted stac
   --certificate-identity you@example.com \
   --certificate-oidc-issuer https://github.com/login/oauth
 ocx clean                           # GC all unreferenced objects
+ocx cache prune --max-size 2GB      # Trim the blob cache, least recently used first
 ocx index catalog                   # List known repositories
 ocx index sign --registry ocx.sh ./site  # Sign the catalog c/index.json (keyless, or --key)
 ```

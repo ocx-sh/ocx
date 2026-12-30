@@ -737,8 +737,108 @@ def test_a_cache_that_cannot_be_written_warns_once(
         if line.startswith("warning:") and "cache" in line
     ]
     assert len(warnings) == 1, result.stderr
+    effect = {
+        "read_only": "new blobs are not kept",
+        "registry_is_a_link": "neither read nor kept",
+    }[kind]
+    assert effect in warnings[0], result.stderr
+    if kind == "read_only":
+        assert "ermission denied" in warnings[0], "no reason given"
     assert _package_root(result, ref).is_dir()
     assert list(outside.iterdir()) == []
+
+
+def _snapshot(root: Path) -> dict[Path, tuple[bytes | None, int]]:
+    """Every path below `root`, `root` included, with its bytes and modification time."""
+    return {
+        p: (p.read_bytes() if p.is_file() else None, p.stat().st_mtime_ns)
+        for p in [root, *root.rglob("*")]
+    }
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+def test_a_hit_in_a_cache_that_cannot_be_written_is_silent(
+    ocx: OcxRunner,
+    ocx_binary: Path,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """Every blob is in the cache: a pull that may not write it prints no warning."""
+    cache = tmp_path / "cache"
+    ref, _ = _warm(ocx, second_home, published_package, cache)
+    directories = [cache, *(p for p in cache.rglob("*") if p.is_dir())]
+    (third_home,) = _homes(ocx_binary, ocx.registry, tmp_path, 1)
+
+    try:
+        for directory in directories:
+            directory.chmod(0o555)
+        _skip_as_root(cache)
+        result = _pull(third_home, "--cache-dir", str(cache), "package", "pull", ref)
+    finally:
+        for directory in directories:
+            directory.chmod(0o755)
+
+    assert result.returncode == 0, result.stderr
+    assert "warning:" not in result.stderr, result.stderr
+
+
+def test_a_read_only_cache_is_used_and_never_changed(
+    ocx: OcxRunner,
+    ocx_binary: Path,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """`read_only = true`: a damaged entry warns and stays, a miss is silent, no byte and no time changes."""
+    cache = tmp_path / "cache"
+    ref, layer = _warm(ocx, second_home, published_package, cache)
+    damaged = _recorded_digest(layer)
+    flip_byte(layer)
+    missing = next(p for p in blob_data_files(cache) if p != layer)
+    missing.unlink()
+    # Old enough that a use would be recorded.
+    for data in blob_data_files(cache):
+        os.utime(data, (0, 0))
+    before = _snapshot(cache)
+    (third_home,) = _homes(ocx_binary, ocx.registry, tmp_path, 1)
+    (third_home.ocx_home / "config.toml").write_text(
+        "[cache]\nread_only = true\n", encoding="utf-8"
+    )
+
+    result = _pull(third_home, "--cache-dir", str(cache), "package", "pull", ref)
+
+    assert result.returncode == 0, result.stderr
+    warnings = [
+        line for line in result.stderr.splitlines() if line.startswith("warning:")
+    ]
+    assert len(warnings) == 1 and damaged in warnings[0], result.stderr
+    assert "discard" not in warnings[0], result.stderr
+    assert _package_root(result, ref).is_dir()
+    assert _snapshot(cache) == before
+
+
+def test_a_read_only_cache_without_blobs_is_one_warning(
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    published_package: PackageInfo,
+    tmp_path: Path,
+) -> None:
+    """A missing mount or a wrong path: one warning names `<dir>/blobs`, and nothing is created."""
+    ref = _digest_ref(published_package, ocx.registry)
+    cache = tmp_path / "not-mounted"
+    (second_home.ocx_home / "config.toml").write_text(
+        "[cache]\nread_only = true\n", encoding="utf-8"
+    )
+
+    result = _pull(second_home, "--cache-dir", str(cache), "package", "pull", ref)
+
+    assert result.returncode == 0, result.stderr
+    warnings = [
+        line for line in result.stderr.splitlines() if line.startswith("warning:")
+    ]
+    assert len(warnings) == 1 and str(cache / "blobs") in warnings[0], result.stderr
+    assert not cache.exists()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX links")

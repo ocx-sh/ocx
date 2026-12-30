@@ -186,6 +186,7 @@ Every command is documented on the page of its group.
 
 | Page | Commands |
 | --- | --- |
+| [`ocx cache`](./cache.md) | `ocx cache`, `ocx cache prune` |
 | [Top-level commands](./commands.md) | `ocx about`, `ocx add`, `ocx clean`, `ocx env`, `ocx exec`, `ocx export`, `ocx import`, `ocx init`, `ocx inspect`, `ocx lock`, `ocx login`, `ocx logout`, `ocx pull`, `ocx remove`, `ocx status`, `ocx update`, `ocx upgrade`, `ocx vendor`, `ocx version` |
 | [`ocx config`](./config.md) | `ocx config`, `ocx config push`, `ocx config setup`, `ocx config test`, `ocx config update`, `ocx config upgrade`, `ocx config why` |
 | [`ocx direnv`](./direnv.md) | `ocx direnv`, `ocx direnv export`, `ocx direnv init` |
@@ -202,6 +203,7 @@ Every other command this reference documents is stable. See [Stability](../../st
 
 | Command | Level |
 | --- | --- |
+| `ocx cache prune` | experimental |
 | `ocx vendor` | experimental |
 | `ocx package export` | experimental |
 | `ocx package import` | experimental |
@@ -218,6 +220,8 @@ These anchors resolve on the page listed.
 | --- | --- |
 | `about` | [commands.md#about](./commands.md#about) |
 | `add` | [commands.md#add](./commands.md#add) |
+| `cache` | [cache.md#cache](./cache.md#cache) |
+| `cache-prune` | [cache.md#cache-prune](./cache.md#cache-prune) |
 | `clean` | [commands.md#clean](./commands.md#clean) |
 | `config` | [config.md#config](./config.md#config) |
 | `config-push` | [config.md#config-push](./config.md#config-push) |

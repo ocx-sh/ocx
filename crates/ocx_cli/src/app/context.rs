@@ -24,9 +24,32 @@ use crate::command::package_sign_common::resolve_public_rekor;
 use super::ContextOptions;
 use super::index_check::{IndexCheckPosture, index_suppressed_by_local_mirror};
 
+/// One invocation's resolved state, behind a box so that passing it by value moves one pointer.
+///
+/// A debug build keeps several copies of a by-value `Context` in every dispatcher arm and caller
+/// frame, so an inline struct overflows a 2 MiB test thread. Keep its fields in `ContextState`.
 #[derive(Clone)]
-pub struct Context {
+pub struct Context(Box<ContextState>);
+
+impl std::ops::Deref for Context {
+    type Target = ContextState;
+
+    fn deref(&self) -> &ContextState {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Context {
+    fn deref_mut(&mut self) -> &mut ContextState {
+        &mut self.0
+    }
+}
+
+#[derive(Clone)]
+pub struct ContextState {
     blob_lookup: std::sync::Arc<ocx_oci::blob_lookup::BlobLookup>,
+    cache_location: Option<ocx_oci::blob_lookup::CacheLocation>,
+    retention: ocx_config::retention::RetentionConfig,
     offline: bool,
     project_path: Option<PathBuf>,
     remote_client: Option<ocx_oci::Client>,
@@ -413,8 +436,9 @@ impl Context {
         let sigstore_view = extra_roots_sigstore.clone();
         ocx_util::tls::install_sigstore_roots(extra_roots_sigstore);
 
-        let blob_lookup =
-            std::sync::Arc::new(build_blob_lookup(options, &env_slot, &config, &cwd, &file_structure).await?);
+        let (blob_lookup, cache_location) =
+            build_blob_lookup(options, &env_slot, &config, &cwd, &file_structure).await?;
+        let blob_lookup = std::sync::Arc::new(blob_lookup);
 
         // A plain-HTTP mirror needs its own host declared insecure; the scheme alone opts nothing
         // out (`adr_oci_registry_mirror.md`).
@@ -765,8 +789,16 @@ impl Context {
         let toolchain_root = ocx_config::ToolchainRoot::resolve(&config).map_err(ocx_config::error::Error::from)?;
         let concurrency = resolve_concurrency(options.jobs);
 
-        Ok(Context {
+        let retention = config
+            .cache
+            .as_ref()
+            .map(|cache| cache.retention.clone())
+            .unwrap_or_default();
+
+        Ok(Context(Box::new(ContextState {
             blob_lookup,
+            cache_location,
+            retention,
             remote_client,
             oci_index,
             index_sources,
@@ -816,7 +848,7 @@ impl Context {
             written_policy: Default::default(),
             env_slot: std::sync::OnceLock::new(),
             binary_pin,
-        })
+        })))
     }
 
     /// Fold this invocation's `[records]` tiers with `args` (the command's `--records-dir` /
@@ -845,6 +877,16 @@ impl Context {
     /// The blob directories and cache every digest-addressed read consults; empty when none is configured.
     pub fn blob_lookup(&self) -> &std::sync::Arc<ocx_oci::blob_lookup::BlobLookup> {
         &self.blob_lookup
+    }
+
+    /// The cache directory in use, from whichever source named it; `None` when none is set.
+    pub fn cache_location(&self) -> Option<&ocx_oci::blob_lookup::CacheLocation> {
+        self.cache_location.as_ref()
+    }
+
+    /// The `[cache]` limit keys of the merged config, invalid values included.
+    pub fn retention(&self) -> &ocx_config::retention::RetentionConfig {
+        &self.retention
     }
 
     /// The explicit `--project` / `OCX_PROJECT` path, if any; pass it to `ProjectConfig::resolve`
@@ -1471,7 +1513,8 @@ fn package_protection(
     )
 }
 
-/// Resolves the blob settings of this invocation into the one lookup every reader shares.
+/// Resolves the blob settings of this invocation into the one lookup every reader shares, and names the
+/// cache directory a prune would work on.
 ///
 /// # Errors
 ///
@@ -1482,21 +1525,23 @@ async fn build_blob_lookup(
     config: &ocx_config::Config,
     cwd: &Path,
     file_structure: &file_structure::FileStructure,
-) -> anyhow::Result<ocx_oci::blob_lookup::BlobLookup> {
+) -> anyhow::Result<(
+    ocx_oci::blob_lookup::BlobLookup,
+    Option<ocx_oci::blob_lookup::CacheLocation>,
+)> {
     let settings = super::blob_settings::resolve(options, policy, config, cwd)?;
     let dirs: Vec<_> = settings.dirs.into_iter().map(|dir| dir.path).collect();
-    let cache = match settings.cache_dir {
-        Some(dir) => {
-            let location = ocx_oci::blob_lookup::CacheLocation {
-                dir,
-                home: file_structure.root().to_path_buf(),
-                blob_dirs: dirs.clone(),
-            };
-            ocx_oci::blob_lookup::BlobCacheDir::open(location, file_structure.locks.clone()).await
-        }
+    let location = settings.cache_dir.map(|dir| ocx_oci::blob_lookup::CacheLocation {
+        dir,
+        home: file_structure.root().to_path_buf(),
+        blob_dirs: dirs.clone(),
+        read_only: settings.cache_read_only,
+    });
+    let cache = match location.clone() {
+        Some(location) => ocx_oci::blob_lookup::BlobCacheDir::open(location, file_structure.locks.clone()).await,
         None => None,
     };
-    Ok(ocx_oci::blob_lookup::BlobLookup::new(dirs, cache))
+    Ok((ocx_oci::blob_lookup::BlobLookup::new(dirs, cache), location))
 }
 
 /// `client` reading `lookup` first and teeing network layer pulls into its cache; an empty lookup changes nothing.

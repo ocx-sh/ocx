@@ -18,6 +18,7 @@ mod same_filesystem;
 mod scoped_lock;
 pub mod symlink;
 mod symlink_walk;
+mod touch;
 mod user_file;
 
 pub use bounded_read::{BoundedReadError, read_bounded, read_bounded_async, read_bounded_no_follow_async};
@@ -27,13 +28,13 @@ pub use empty_or_absent::{EmptyOrAbsentError, ensure_empty_or_absent};
 pub use file_lock::FileLock;
 pub use link_count::link_count;
 pub use locked_file::{LockedFile, LockedJsonFile, LockedTomlFile};
-pub use open_regular::open_regular;
-pub(crate) use open_regular::open_regular_no_follow;
+pub use open_regular::{open_regular, open_regular_no_follow};
 pub use publish::{Published, Retired, publish_dir, retarget_link, retire_dir};
 pub use same_dir::same_dir;
 pub use same_filesystem::{SameFilesystemError, same_filesystem};
 pub use scoped_lock::{lock_scoped, lock_scoped_blocking};
 pub use symlink_walk::{SymlinkWalkError, refuse_if_symlink_in_path, refuse_if_symlink_in_path_sync};
+pub use touch::touch_now;
 pub(crate) use user_file::parent_dir;
 pub use user_file::{NewFileMode, UserFileRefusal, replace_user_file, resolve_user_file, stage, user_file_refusal};
 

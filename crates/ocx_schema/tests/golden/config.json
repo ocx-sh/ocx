@@ -250,7 +250,7 @@
           "$ref": "#/$defs/RefreshPolicy"
         },
         "interval": {
-          "description": "Background refresh throttle interval, `\\d+[smhd]?` (bare = seconds).\nDefaults to `\"1d\"`.",
+          "description": "Background refresh throttle interval, text such as `\"12h\"`, `\"7 days\"` or `\"1d 12h\"`\n(a number alone is seconds).\nDefaults to `\"1d\"`.",
           "type": "string",
           "default": "1d"
         }
@@ -307,11 +307,20 @@
           ]
         },
         "interval": {
-          "description": "Minimum time between two checks, `\\d+[smhd]?` (bare digits = seconds); `\"0\"` checks on\nevery command. Defaults to `\"1d\"`. Overridden by the `OCX_UPDATE_CHECK_INTERVAL`\nenvironment variable.",
-          "type": "string",
-          "default": "1d"
+          "description": "Minimum time between two checks: seconds, or text such as `\"12h\"`, `\"7 days\"` or\n`\"1d 12h\"`; `\"0\"` checks on every command. Defaults to `\"1d\"`. Overridden by the\n`OCX_UPDATE_CHECK_INTERVAL` environment variable.",
+          "default": "1d",
+          "$ref": "#/$defs/Duration"
         }
       }
+    },
+    "Duration": {
+      "description": "A duration: an integer of seconds, or text such as `90`, `30 days`, `1.5 days` or `1d 12h`. Units run from seconds to years, parts may be joined with `,`, `and`, `with` or `plus`. See https://ocx.sh/docs/reference/value-formats/#duration",
+      "type": [
+        "string",
+        "integer"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
     },
     "TrustConfig": {
       "description": "Container for the `[trust]` config section (`[[trust.policy]]` entries).",
@@ -697,8 +706,42 @@
         "dir": {
           "description": "Directory where blobs fetched from a registry are kept for later runs. Absent → no blob cache.\n\nA leading `~` expands to the home directory, and a relative path resolves against the directory of the\n`config.toml` that declares it.\nA `[managed]` payload expands `~` too but refuses a relative value, which has no declaring file.\nOverridden by the `OCX_CACHE_DIR` environment variable and the `--cache-dir` flag.",
           "$ref": "#/$defs/ConfigPath"
+        },
+        "read_only": {
+          "description": "Use the cache without writing to it: no new blobs, no removals, no change of file times. Defaults to `false`.",
+          "type": "boolean"
+        },
+        "max_age": {
+          "description": "Longest time since the last use before an entry may be pruned. Must be more than zero. Absent → no limit.",
+          "$ref": "#/$defs/Duration"
+        },
+        "max_size": {
+          "description": "Most bytes the cache may take before a prune removes entries. Must be more than zero. Absent → no limit.",
+          "$ref": "#/$defs/Size"
+        },
+        "prune_interval": {
+          "description": "How often an install prunes the cache; it prunes only when `max_age` or `max_size` is set. Defaults to `1 day`.",
+          "$ref": "#/$defs/PruneInterval"
         }
       }
+    },
+    "Size": {
+      "description": "A size: an integer of bytes, or text such as `1024`, `20 GB` or `1.5 GiB`. `kB` to `EB` count in 1000, `KiB` to `EiB` in 1024. See https://ocx.sh/docs/reference/value-formats/#size",
+      "type": [
+        "string",
+        "integer"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "PruneInterval": {
+      "description": "`always`, `never`, or a duration: an integer of seconds or text such as `1 day`; zero means `always`. See https://ocx.sh/docs/reference/value-formats/#prune-interval",
+      "type": [
+        "string",
+        "integer"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
     },
     "PackagesConfig": {
       "description": "How ocx installs packages.",

@@ -368,6 +368,9 @@ impl ToolchainExec {
             &records,
         )?;
 
+        // Before the launch, which on Unix replaces this process.
+        Box::pin(crate::app::cache_limits::AfterInstall::of(&context).prune()).await;
+
         // Diverges on success (`execvp` on Unix, spawn+wait+exit on Windows); only start-up failures return.
         Err(anyhow::Error::from(launch::exec(launch).await))
     }

@@ -43,6 +43,8 @@ pub struct BlobDir {
 pub struct BlobSettings {
     pub dirs: Vec<BlobDir>,
     pub cache_dir: Option<PathBuf>,
+    /// `[cache] read_only`, whichever source named the directory.
+    pub cache_read_only: bool,
 }
 
 /// Why the blob settings cannot be used.
@@ -127,7 +129,12 @@ pub fn resolve(
     } else {
         None
     };
-    Ok(BlobSettings { dirs, cache_dir })
+    let cache_read_only = config.cache.as_ref().and_then(|cache| cache.read_only) == Some(true);
+    Ok(BlobSettings {
+        dirs,
+        cache_dir,
+        cache_read_only,
+    })
 }
 
 fn absolute_config_path(key: &str, path: &Path) -> Result<PathBuf, BlobSettingsError> {
@@ -333,11 +340,26 @@ mod tests {
         let config = Config {
             cache: Some(CacheConfig {
                 dir: Some(PathBuf::from("relative/cache")),
+                ..CacheConfig::default()
             }),
             ..Config::default()
         };
         let key = refused_key(resolve(&options(&[]), &PolicyLayer::default(), &config, Path::new("/")));
         assert_eq!(key, "cache.dir");
+    }
+
+    #[test]
+    fn read_only_counts_for_a_cache_directory_from_the_flag() {
+        let config = Config {
+            cache: Some(CacheConfig {
+                read_only: Some(true),
+                ..CacheConfig::default()
+            }),
+            ..Config::default()
+        };
+        let flags = options(&["--cache-dir", "/c"]);
+        let settings = resolve(&flags, &PolicyLayer::default(), &config, Path::new("/")).expect("resolves");
+        assert!(settings.cache_read_only);
     }
 
     #[test]

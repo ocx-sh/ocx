@@ -4,6 +4,7 @@
 pub mod about;
 pub mod announce;
 pub mod attestation;
+pub mod cache_prune;
 pub mod catalog;
 pub mod claim;
 pub mod clean;

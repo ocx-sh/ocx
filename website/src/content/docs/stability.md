@@ -53,7 +53,7 @@ Every command has one of three levels.
 
 An experimental command opens its help with `(experimental)`. The level is also published in the command-line schema and in the [stability table][command-line-stability]. Opt-in switches do not exist: the level is a label, not a gate.
 
-At 0.7.0 the experimental commands are `vendor`, `export`, `import` and their `package` variants. The internal commands are `launcher exec`, `launcher shim` and `shell state`, together with the `__OCX_*` variables.
+At 0.7.0 the experimental commands are `vendor`, `export`, `import`, their `package` variants and `cache prune`. The internal commands are `launcher exec`, `launcher shim` and `shell state`, together with the `__OCX_*` variables.
 
 `ocx-sdkgen --lang json` writes the machine interface as JSON files. The layout of its `cli.json` is experimental at 0.7.0.
 

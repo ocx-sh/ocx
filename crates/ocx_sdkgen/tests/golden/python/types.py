@@ -63,6 +63,10 @@ __all__ = [
     "BuildInfo",
     "BundleMetadataVersion",
     "ByteSize",
+    "CachePrune",
+    "CachePruneEntry",
+    "CachePruneKind",
+    "CachePruneStatus",
     "CandidateCounts",
     "CandidateOut",
     "Capability",
@@ -1903,6 +1907,169 @@ def _decode_BundleMetadataVersion(value: JsonValue) -> BundleMetadataVersion | U
 
 type ByteSize = int
 """Size in bytes."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CachePrune:
+    """What a prune removed, or would remove in a dry run, and what the cache holds afterwards."""
+
+    items: "Sequence[CachePruneEntry]"
+    """The selected entries, in removal order."""
+    remaining_count: int
+    """Cache entries left: those that could not be removed count, those that could not be listed do not."""
+    remaining_bytes: ByteSize
+    """Size of the entries left."""
+
+    @classmethod
+    def from_json(cls, value: JsonValue) -> "CachePrune":
+        """Decodes `value` as a `CachePrune` document.
+
+        Raises:
+            DecodeError: `value` is not one, or a field of it is malformed.
+        """
+        return _decoded(_decode_CachePrune, value)
+
+    def unknowns(self) -> list[str]:
+        """The sorted JSON pointers of every value that landed in an `Unknown` arm."""
+        return unknown_pointers(self)
+
+    def collect_unknowns(self, pointer: str, out: list[str]) -> None:
+        """Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`."""
+        field(pointer, out, "items", self.items)
+
+    def to_json(self) -> JsonValue:
+        """The document, by wire names; an unset optional is absent."""
+        out: dict[str, JsonValue] = {}
+        out["items"] = _dump(self.items)
+        out["remaining_count"] = _dump(self.remaining_count)
+        out["remaining_bytes"] = _dump(self.remaining_bytes)
+        return out
+
+
+def _decode_CachePrune(value: JsonValue) -> CachePrune:
+    obj = expect_object(value)
+    return CachePrune(
+        items=get(obj, "items", lambda value: items(value, _decode_CachePruneEntry)),
+        remaining_count=get(obj, "remaining_count", expect_int),
+        remaining_bytes=get(obj, "remaining_bytes", expect_int),
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CachePruneEntry:
+    """One entry a prune selected."""
+
+    kind: "CachePruneKind | Unknown[str]"
+    """What the entry is."""
+    status: "CachePruneStatus | Unknown[str]"
+    """What happened to it."""
+    path: str
+    """Where the entry is, or was."""
+    size_bytes: ByteSize
+    """Size of the entry."""
+    last_used_at: "Timestamp"
+    """When the entry was last used."""
+
+    @classmethod
+    def from_json(cls, value: JsonValue) -> "CachePruneEntry":
+        """Decodes `value` as a `CachePruneEntry` document.
+
+        Raises:
+            DecodeError: `value` is not one, or a field of it is malformed.
+        """
+        return _decoded(_decode_CachePruneEntry, value)
+
+    def unknowns(self) -> list[str]:
+        """The sorted JSON pointers of every value that landed in an `Unknown` arm."""
+        return unknown_pointers(self)
+
+    def collect_unknowns(self, pointer: str, out: list[str]) -> None:
+        """Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`."""
+        field(pointer, out, "kind", self.kind)
+        field(pointer, out, "status", self.status)
+
+    def to_json(self) -> JsonValue:
+        """The document, by wire names; an unset optional is absent."""
+        out: dict[str, JsonValue] = {}
+        out["kind"] = _dump(self.kind)
+        out["status"] = _dump(self.status)
+        out["path"] = _dump(self.path)
+        out["size_bytes"] = _dump(self.size_bytes)
+        out["last_used_at"] = _dump(self.last_used_at)
+        return out
+
+
+def _decode_CachePruneEntry(value: JsonValue) -> CachePruneEntry:
+    obj = expect_object(value)
+    return CachePruneEntry(
+        kind=get(obj, "kind", _decode_CachePruneKind),
+        status=get(obj, "status", _decode_CachePruneStatus),
+        path=get(obj, "path", expect_str),
+        size_bytes=get(obj, "size_bytes", expect_int),
+        last_used_at=get(obj, "last_used_at", expect_str),
+    )
+
+
+class CachePruneKind(Enum):
+    """What a removal was of."""
+
+    BLOB = "blob"
+    """A cache entry."""
+    TEMP = "temp"
+    """An abandoned temporary file."""
+
+    @classmethod
+    def from_value(cls, value: str) -> "CachePruneKind | Unknown[str]":
+        """The entry for a wire value; one the SDK does not know becomes `Unknown`."""
+        try:
+            return cls(value)
+        except ValueError:
+            return Unknown(value=value)
+
+    @classmethod
+    def from_json(cls, value: JsonValue) -> "CachePruneKind | Unknown[str]":
+        """Decodes `value` as a `CachePruneKind`; a value the SDK does not know becomes `Unknown`.
+
+        Raises:
+            DecodeError: `value` is not a string.
+        """
+        return _decoded(_decode_CachePruneKind, value)
+
+
+def _decode_CachePruneKind(value: JsonValue) -> CachePruneKind | Unknown[str]:
+    return CachePruneKind.from_value(expect_str(value))
+
+
+class CachePruneStatus(Enum):
+    """What happened to one selected entry."""
+
+    DELETED = "deleted"
+    """The entry was removed."""
+    WOULD_DELETE = "would_delete"
+    """A dry run: the entry would be removed."""
+    FAILED = "failed"
+    """The entry could not be removed or listed."""
+
+    @classmethod
+    def from_value(cls, value: str) -> "CachePruneStatus | Unknown[str]":
+        """The entry for a wire value; one the SDK does not know becomes `Unknown`."""
+        try:
+            return cls(value)
+        except ValueError:
+            return Unknown(value=value)
+
+    @classmethod
+    def from_json(cls, value: JsonValue) -> "CachePruneStatus | Unknown[str]":
+        """Decodes `value` as a `CachePruneStatus`; a value the SDK does not know becomes `Unknown`.
+
+        Raises:
+            DecodeError: `value` is not a string.
+        """
+        return _decoded(_decode_CachePruneStatus, value)
+
+
+def _decode_CachePruneStatus(value: JsonValue) -> CachePruneStatus | Unknown[str]:
+    return CachePruneStatus.from_value(expect_str(value))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -5323,6 +5490,24 @@ class ErrorDetail(Enum):
     """The provenance builder does not match the pinned builder"""
     BUNDLE_PARSE_FAILED = "bundle_parse_failed"
     """The signature bundle could not be parsed"""
+    CACHE_DIR_REFUSED = "cache_dir_refused"
+    """The directory is not a cache that may be pruned"""
+    CACHE_ENTRY_DENIED = "cache_entry_denied"
+    """No permission to remove or list a cache entry"""
+    CACHE_ENTRY_IO = "cache_entry_io"
+    """A cache entry could not be removed or listed"""
+    CACHE_LIMIT_INVALID = "cache_limit_invalid"
+    """A [cache] limit in a config file cannot be used"""
+    CACHE_LOCK_DENIED = "cache_lock_denied"
+    """No permission to lock the cache"""
+    CACHE_LOCK_IO = "cache_lock_io"
+    """The cache could not be locked"""
+    CACHE_NOT_CONFIGURED = "cache_not_configured"
+    """No cache directory is set; set [cache] dir, OCX_CACHE_DIR or --cache-dir"""
+    CACHE_PRUNE_LOCKED = "cache_prune_locked"
+    """Another prune holds the lock of the cache"""
+    CACHE_READ_ONLY = "cache_read_only"
+    """The cache is not pruned because [cache] read_only is set"""
     CANDIDATE_LIMIT_EXHAUSTED = "candidate_limit_exhausted"
     """The examination cap was reached with candidates unexamined and none passing"""
     CATALOG_DOCUMENT_ABSENT = "catalog_document_absent"

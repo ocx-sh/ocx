@@ -672,14 +672,24 @@ def test_old_cache_names_have_no_effect(
     assert not [p for p in (old_flag, old_variable, old_key) if p.exists()]
 
 
-@pytest.mark.parametrize("section", ["cache", "packages"])
+@pytest.mark.parametrize(
+    ("section", "key"),
+    [
+        ("cache", ""),
+        ("cache", "read_only = true"),
+        ("cache", 'max_age = "30 days"'),
+        ("cache", 'max_size = "20 GB"'),
+        ("cache", 'prune_interval = "1 day"'),
+        ("packages", ""),
+    ],
+)
 def test_project_file_with_a_machine_section_is_refused(
-    ocx: OcxRunner, tmp_path: Path, section: str
+    ocx: OcxRunner, tmp_path: Path, section: str, key: str
 ) -> None:
     """``[cache]`` and ``[packages]`` are unknown sections in a project ``ocx.toml`` (78)."""
     project = tmp_path / "proj"
     project.mkdir()
-    (project / "ocx.toml").write_text(f"[tools]\n\n[{section}]\n")
+    (project / "ocx.toml").write_text(f"[tools]\n\n[{section}]\n{key}\n")
 
     refused = _run(ocx, "--project", str(project), "lock", "--no-pull")
 

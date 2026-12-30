@@ -21,6 +21,8 @@ Installed packages are read-only, and both commands remove them anyway. To delet
 
 The sweep also retires launcher directories that a newer launcher generation superseded. These are `launchers/<generation>/` inside a package, the matching `deferred/<generation>/` subtrees, and older render directories under `<home>/toolchain/shells/`. Each retired directory is reported as kind `launcher`. A directory of the current generation stays, and so does a render directory the render marker names.
 
+`ocx clean` cleans the OCX home only. For a shared cache directory, use [`ocx cache prune`][cmd-cache-prune], as [Limit the size of a cache][guide-cache-limits] describes.
+
 Projects that share one `OCX_HOME` also share the store. `ocx clean` keeps every package referenced by any registered project's `ocx.lock`, not just the active one. A project is registered whenever `ocx add`, `ocx remove`, `ocx lock`, `ocx update` or `ocx upgrade` writes its lock file. Browse `$OCX_HOME/projects/` to see which projects are registered.
 
 Deleting a project's directory makes its packages collectable at the next clean, with no warning. Pass `--force` to bypass the project registry. Live install symlinks are always honoured.
@@ -65,6 +67,8 @@ The consent sweep runs on every `ocx clean`, including `--dry-run` and `--force`
 
 Each swept stamp is reported as a `consent` entry, and `--dry-run` names the stamps a live run would sweep.
 
+[cmd-cache-prune]: ../reference/command-line/cache.md#cache-prune
+[guide-cache-limits]: ./cache-on-ci-runners.mdx#limits
 [cmd-run]: ../reference/command-line/commands.md#exec
 [cmd-clean]: ../reference/command-line/commands.md#clean
 [cmd-package-uninstall]: ../reference/command-line/package-consuming.md#package-uninstall

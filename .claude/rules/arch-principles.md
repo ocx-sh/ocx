@@ -236,6 +236,10 @@ No dedicated subsystem rule; serve multiple subsystems. Each row names its crate
 | Per-pull singleflight dedup of concurrent same-digest blob writes | `package_manager::tasks::pull_local::PullCoordinator` (wraps `singleflight::Group<oci::Digest, ()>`) | `crates/ocx_package_manager/src/tasks/pull_local.rs` |
 | RAII delete-path-on-drop guard | `ocx_util::fs::DropFile` | `ocx_util/src/fs/drop_file.rs` |
 | Watch-based async singleflight | `ocx_util::singleflight` | `ocx_util/src/singleflight.rs` |
+| Blocking work that may never return (network drive): a thread that is never joined, optional deadline | `ocx_util::detached::{run, run_within}` | `ocx_util/src/detached.rs` |
+| Duration, size and prune-interval spellings of config keys, flags and variables | `ocx_util::value_format::{DurationValue, SizeValue, PruneInterval}` | `ocx_util/src/value_format.rs` |
+| Which entries an age and a size limit do not keep, oldest first (no file access) | `ocx_util::retention::select` (`RetentionPolicy`, `Candidate`) | `ocx_util/src/retention.rs` |
+| Set a file's times to "now" as its file system sees it | `ocx_util::fs::touch_now` | `ocx_util/src/fs/touch.rs` |
 | Parallel directory walk with pruning | `ocx_util::fs::{DirWalker, WalkDecision}` | `ocx_util/src/fs/dir_walker.rs` |
 | Lexical path normalize / containment check (no FS I/O) | `ocx_util::fs::path::{lexical_normalize, escapes_root, validate_symlinks_in_dir}` | `ocx_util/src/fs/path.rs` |
 | Join an untrusted relative path under a containment root (lexical, host-independent Windows drive/UNC/verbatim rejection); bounded non-escaping relative-path newtype for untrusted annotation input | `ocx_util::fs::path::join_under_root` + `RelativePath` | `ocx_util/src/fs/path.rs` |

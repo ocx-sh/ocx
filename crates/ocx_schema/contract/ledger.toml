@@ -332,7 +332,7 @@ reason = "the operand is now the file under test; the base package it is tried o
 document = "cli"
 subjects = ["patch test"]
 rule = "G04"
-pointer = "/root/commands/16/commands/3/args/11"
+pointer = "/root/commands/17/commands/3/args/11"
 reason = "the operand FILE names the file under test, which `--descriptor` did"
 
 [[break]]
@@ -1788,7 +1788,7 @@ reason = "the command to run is now a trailing positional after --, so an option
 document = "cli"
 subjects = ["launcher exec", "package announce"]
 rule = "G04"
-pointer = "/root/commands/14/commands/0/args/0"
+pointer = "/root/commands/15/commands/0/args/0"
 reason = "the package root positional is required and named package_root; the launcher record always supplies it"
 
 [[break]]

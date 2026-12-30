@@ -181,6 +181,42 @@ public final class ErrorDetail extends Model {
      */
     public static final ErrorDetail BUNDLE_PARSE_FAILED = new ErrorDetail("bundle_parse_failed", ExitCode.DATA_ERROR, true);
     /**
+     * The directory is not a cache that may be pruned
+     */
+    public static final ErrorDetail CACHE_DIR_REFUSED = new ErrorDetail("cache_dir_refused", ExitCode.CONFIG_ERROR, true);
+    /**
+     * No permission to remove or list a cache entry
+     */
+    public static final ErrorDetail CACHE_ENTRY_DENIED = new ErrorDetail("cache_entry_denied", ExitCode.PERMISSION_DENIED, true);
+    /**
+     * A cache entry could not be removed or listed
+     */
+    public static final ErrorDetail CACHE_ENTRY_IO = new ErrorDetail("cache_entry_io", ExitCode.IO_ERROR, true);
+    /**
+     * A [cache] limit in a config file cannot be used
+     */
+    public static final ErrorDetail CACHE_LIMIT_INVALID = new ErrorDetail("cache_limit_invalid", ExitCode.CONFIG_ERROR, true);
+    /**
+     * No permission to lock the cache
+     */
+    public static final ErrorDetail CACHE_LOCK_DENIED = new ErrorDetail("cache_lock_denied", ExitCode.PERMISSION_DENIED, true);
+    /**
+     * The cache could not be locked
+     */
+    public static final ErrorDetail CACHE_LOCK_IO = new ErrorDetail("cache_lock_io", ExitCode.IO_ERROR, true);
+    /**
+     * No cache directory is set; set [cache] dir, OCX_CACHE_DIR or --cache-dir
+     */
+    public static final ErrorDetail CACHE_NOT_CONFIGURED = new ErrorDetail("cache_not_configured", ExitCode.CONFIG_ERROR, true);
+    /**
+     * Another prune holds the lock of the cache
+     */
+    public static final ErrorDetail CACHE_PRUNE_LOCKED = new ErrorDetail("cache_prune_locked", ExitCode.TEMP_FAIL, true);
+    /**
+     * The cache is not pruned because [cache] read_only is set
+     */
+    public static final ErrorDetail CACHE_READ_ONLY = new ErrorDetail("cache_read_only", ExitCode.POLICY_BLOCKED, true);
+    /**
      * The examination cap was reached with candidates unexamined and none passing
      */
     public static final ErrorDetail CANDIDATE_LIMIT_EXHAUSTED = new ErrorDetail("candidate_limit_exhausted", ExitCode.DATA_ERROR, true);
@@ -2394,31 +2430,33 @@ public final class ErrorDetail extends Model {
                     BINDING_NOT_SELECTED, BINDING_VALUE_INVALID, BINDING_VALUE_MISSING_REGISTRY,
                     BLOB_DIR_IO, BLOB_DIR_NOT_FOUND, BLOB_NOT_FOUND, BOT_IDENTITY,
                     BUILD_RECEIPT_NOT_FOUND, BUILDER_MISMATCH, BUNDLE_PARSE_FAILED,
-                    CANDIDATE_LIMIT_EXHAUSTED, CATALOG_DOCUMENT_ABSENT, CERT_CHAIN_INVALID,
-                    CERTIFICATE_VALIDITY_WINDOW, CI_EXPORT_WRITE, CI_MISSING_ENV,
-                    CI_OUTPUT_FILE_WRITE, CLIENT_INTERNAL, CLIENT_IO, CLIENT_SERIALIZATION,
-                    COMMAND_NOT_EXECUTABLE, COMMAND_NOT_FOUND, COMMAND_TRAMPOLINE_REFUSED,
-                    COMMITTED_TAGS_DROPPED, COMPRESSION_CREATE, COMPRESSION_DECODE_ONLY,
-                    COMPRESSION_ENGINE_INIT, COMPRESSION_IO, COMPRESSION_OPEN,
-                    COMPRESSION_UNKNOWN_FORMAT, CONFIG_CHAIN_CONFLICT, CONFIG_DOCUMENT_INVALID,
-                    CONFIG_EDIT_IO, CONFIG_EDIT_LOCKED, CONFIG_EDIT_MALFORMED, CONFIG_EDIT_PARSE,
-                    CONFIG_EDIT_TOO_LARGE, CONFIG_FILE_NOT_FOUND, CONFIG_FILE_TOO_LARGE, CONFIG_IO,
-                    CONFIG_LIST_TOO_LONG, CONFIG_PARSE, CONFIG_PATH_CONTAINS_SEPARATOR,
-                    CONFIG_PATH_UNEXPANDABLE, CONFIG_PUSH_NOTICE_DENIED,
-                    CONFIG_PUSH_PLATFORM_REQUIRES_LEGACY, CONFIG_REQUIRES_NEWER_OCX,
-                    CREDENTIAL_HELPER_FAILED, CREDENTIAL_HELPER_INVALID_JSON,
-                    CREDENTIAL_HELPER_NOT_INSTALLED, CREDENTIAL_HELPER_NOT_ON_PATH,
-                    CREDENTIAL_HELPER_TIMEOUT, CREDENTIAL_HELPER_UNSAFE_PATH,
-                    CREDENTIAL_LOOKUP_ABORTED, CREDENTIAL_STORE_WRITE,
-                    DECLARED_BINARY_NOT_EXECUTABLE, DECOMPRESSION_CAP_EXCEEDED, DELETE_NEEDS_TAG,
-                    DEPENDENCY_AMBIGUOUS_PLATFORM, DEPENDENCY_CONFLICT,
-                    DEPENDENCY_DECLARATION_INVALID, DEPENDENCY_MANIFEST_NOT_FOUND,
-                    DEPENDENCY_NO_COMPATIBLE_PLATFORM, DEPENDENCY_NOT_FOUND,
-                    DEPENDENCY_PIN_RESOLUTION_FAILED, DEPENDENCY_PIN_VERIFICATION_FAILED,
-                    DEPENDENCY_PINNED_TO_IMAGE_INDEX, DEPENDENCY_ROUTING_FAILED,
-                    DEPENDENCY_SETUP_FAILED, DESC_DISAPPEARED, DESTINATION_CHECK_IO,
-                    DESTINATION_NOT_A_DIRECTORY, DESTINATION_NOT_EMPTY, DESTINATION_THROUGH_SYMLINK,
-                    DIGEST_MISMATCH, DIRECT_DIGEST_PIN_IN_ANY_TARGET,
+                    CACHE_DIR_REFUSED, CACHE_ENTRY_DENIED, CACHE_ENTRY_IO, CACHE_LIMIT_INVALID,
+                    CACHE_LOCK_DENIED, CACHE_LOCK_IO, CACHE_NOT_CONFIGURED, CACHE_PRUNE_LOCKED,
+                    CACHE_READ_ONLY, CANDIDATE_LIMIT_EXHAUSTED, CATALOG_DOCUMENT_ABSENT,
+                    CERT_CHAIN_INVALID, CERTIFICATE_VALIDITY_WINDOW, CI_EXPORT_WRITE,
+                    CI_MISSING_ENV, CI_OUTPUT_FILE_WRITE, CLIENT_INTERNAL, CLIENT_IO,
+                    CLIENT_SERIALIZATION, COMMAND_NOT_EXECUTABLE, COMMAND_NOT_FOUND,
+                    COMMAND_TRAMPOLINE_REFUSED, COMMITTED_TAGS_DROPPED, COMPRESSION_CREATE,
+                    COMPRESSION_DECODE_ONLY, COMPRESSION_ENGINE_INIT, COMPRESSION_IO,
+                    COMPRESSION_OPEN, COMPRESSION_UNKNOWN_FORMAT, CONFIG_CHAIN_CONFLICT,
+                    CONFIG_DOCUMENT_INVALID, CONFIG_EDIT_IO, CONFIG_EDIT_LOCKED,
+                    CONFIG_EDIT_MALFORMED, CONFIG_EDIT_PARSE, CONFIG_EDIT_TOO_LARGE,
+                    CONFIG_FILE_NOT_FOUND, CONFIG_FILE_TOO_LARGE, CONFIG_IO, CONFIG_LIST_TOO_LONG,
+                    CONFIG_PARSE, CONFIG_PATH_CONTAINS_SEPARATOR, CONFIG_PATH_UNEXPANDABLE,
+                    CONFIG_PUSH_NOTICE_DENIED, CONFIG_PUSH_PLATFORM_REQUIRES_LEGACY,
+                    CONFIG_REQUIRES_NEWER_OCX, CREDENTIAL_HELPER_FAILED,
+                    CREDENTIAL_HELPER_INVALID_JSON, CREDENTIAL_HELPER_NOT_INSTALLED,
+                    CREDENTIAL_HELPER_NOT_ON_PATH, CREDENTIAL_HELPER_TIMEOUT,
+                    CREDENTIAL_HELPER_UNSAFE_PATH, CREDENTIAL_LOOKUP_ABORTED,
+                    CREDENTIAL_STORE_WRITE, DECLARED_BINARY_NOT_EXECUTABLE,
+                    DECOMPRESSION_CAP_EXCEEDED, DELETE_NEEDS_TAG, DEPENDENCY_AMBIGUOUS_PLATFORM,
+                    DEPENDENCY_CONFLICT, DEPENDENCY_DECLARATION_INVALID,
+                    DEPENDENCY_MANIFEST_NOT_FOUND, DEPENDENCY_NO_COMPATIBLE_PLATFORM,
+                    DEPENDENCY_NOT_FOUND, DEPENDENCY_PIN_RESOLUTION_FAILED,
+                    DEPENDENCY_PIN_VERIFICATION_FAILED, DEPENDENCY_PINNED_TO_IMAGE_INDEX,
+                    DEPENDENCY_ROUTING_FAILED, DEPENDENCY_SETUP_FAILED, DESC_DISAPPEARED,
+                    DESTINATION_CHECK_IO, DESTINATION_NOT_A_DIRECTORY, DESTINATION_NOT_EMPTY,
+                    DESTINATION_THROUGH_SYMLINK, DIGEST_MISMATCH, DIRECT_DIGEST_PIN_IN_ANY_TARGET,
                     DISPATCH_OBJECT_DIGEST_MISMATCH, DOCKER_CREDENTIAL_RETRIEVAL,
                     DOCUMENT_ARTIFACT_UNEXPECTED, DOCUMENT_NOT_FOUND, DOCUMENT_PUSH_TAG_INVALID,
                     DOCUMENT_PUSH_TAG_KIND_CONFLICT, DOCUMENT_PUSH_TAG_OVERWRITE_REFUSED,
