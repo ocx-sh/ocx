@@ -158,6 +158,34 @@ const CONFIG_SEE: &[(&str, &str, &str)] = &[
     ("update", "Update or uninstall OCX", "../guides/update-ocx.mdx"),
 ];
 
+/// `(key, anchor)`: the keys that take a value of `reference/value-formats.md`.
+const VALUE_FORMAT_KEYS: &[(&str, &str)] = &[
+    ("cache.max_age", "duration"),
+    ("cache.max_size", "size"),
+    ("cache.prune_interval", "prune-interval"),
+    ("managed.interval", "duration"),
+    ("update.interval", "duration"),
+];
+/// `(variable, anchor)`: the same for variables.
+const VALUE_FORMAT_VARIABLES: &[(&str, &str)] = &[("OCX_UPDATE_CHECK_INTERVAL", "duration")];
+
+/// A flag's value placeholder as code, linked when `reference/value-formats.md` describes it.
+fn flag_value(value: &str) -> String {
+    match value {
+        "DURATION" => format!("[`{value}`](../value-formats.md#duration)"),
+        "SIZE" => format!("[`{value}`](../value-formats.md#size)"),
+        _ => format!("`{value}`"),
+    }
+}
+
+/// The fact line that links the format of a key or variable, if `formats` lists `name`.
+fn format_fact(formats: &[(&str, &str)], name: &str) -> Option<String> {
+    formats
+        .iter()
+        .find(|(listed, _)| *listed == name)
+        .map(|(_, anchor)| format!("- Format: [{anchor}](./value-formats.md#{anchor})"))
+}
+
 /// `(key, default)`: the default a key has when its schema states none, as the page prints it.
 const CONFIG_EFFECTIVE_DEFAULTS: &[(&str, &str)] = &[
     ("shell.completions", "unset (follows session interactivity)"),
@@ -570,13 +598,7 @@ fn command_entry(command: &CommandEntry, id: &str) -> String {
                 format!(
                     "| {} | {} | {} |",
                     flag_name(flag),
-                    pipe_safe(
-                        &flag
-                            .value
-                            .as_ref()
-                            .map(|value| format!("`{value}`"))
-                            .unwrap_or_default()
-                    ),
+                    pipe_safe(&flag.value.as_ref().map(|value| flag_value(value)).unwrap_or_default()),
                     cell(&flag.help)
                 )
             })
@@ -593,7 +615,7 @@ fn global_flag_entry(flag: &FlagEntry, id: &str) -> String {
         facts.push(format!("- Short: `-{short}`"));
     }
     if let Some(value) = &flag.value {
-        facts.push(format!("- Value: `{value}`"));
+        facts.push(format!("- Value: {}", flag_value(value)));
     }
     if let Some(var) = &flag.env {
         facts.push(format!("- Environment: [`{var}`](../environment.md#{})", env_slug(var)));
@@ -960,6 +982,7 @@ fn env_page(vars: &[EnvVarEntry]) -> Page {
                 format!("- Audience: {}", var.visibility),
                 format!("- Value: `{}`", var.value),
             ];
+            facts.extend(format_fact(VALUE_FORMAT_VARIABLES, &var.name));
             if var.accepts_reference {
                 facts.push(
                     "- Value forms: literal, `file://<path>`, `env://<NAME>`, `plain://<text>`; see [Secret references](#secret-references)"
@@ -1029,6 +1052,7 @@ fn keys_page(spec: &KeysPage, keys: &[KeyEntry], leading: Vec<String>) -> Page {
             if !key.type_name.is_empty() {
                 facts.push(format!("- Type: `{}`", key.type_name));
             }
+            facts.extend(format_fact(VALUE_FORMAT_KEYS, &key.key));
             if !key.values.is_empty() {
                 facts.push(values_fact(&key.values));
             }
@@ -1432,6 +1456,61 @@ fn pipe_safe(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_duration_and_size_links_its_format() {
+        // The key names come from the published schema, so a new key of these types is found without this list.
+        fn typed(node: &serde_json::Value, found: &mut BTreeSet<String>) {
+            if let Some(properties) = node.get("properties").and_then(|value| value.as_object()) {
+                for (name, property) in properties {
+                    let text = property.to_string();
+                    if ["Duration", "Size", "PruneInterval"]
+                        .iter()
+                        .any(|kind| text.contains(&format!("\"#/$defs/{kind}\"")))
+                    {
+                        found.insert(name.clone());
+                    }
+                }
+            }
+            match node {
+                serde_json::Value::Object(map) => map.values().for_each(|value| typed(value, found)),
+                serde_json::Value::Array(items) => items.iter().for_each(|value| typed(value, found)),
+                _ => {}
+            }
+        }
+        let schema = crate::schema_for("config").expect("the config schema");
+        let mut names = BTreeSet::new();
+        typed(&serde_json::from_str(&schema).expect("JSON"), &mut names);
+        assert!(names.contains("max_size"), "{names:?}");
+
+        let pages = pages(&crate::docs::read::model()).expect("the pages render");
+        let (mut keys, mut flags, mut variables) = (0, 0, 0);
+        for page in &pages {
+            for line in page.body.lines() {
+                if line.contains("`DURATION`") || line.contains("`SIZE`") {
+                    assert!(line.contains("value-formats.md#"), "{}: {line}", page.path.display());
+                    flags += 1;
+                }
+            }
+            for section in page.body.split("\n## `") {
+                let heading = section.split('`').next().unwrap_or_default();
+                let is_key = page.path.ends_with("configuration.md")
+                    && heading.rsplit('.').next().is_some_and(|last| names.contains(last));
+                let is_variable = VALUE_FORMAT_VARIABLES.iter().any(|(name, _)| *name == heading);
+                if is_key || is_variable {
+                    assert!(
+                        section.contains("value-formats.md#"),
+                        "{}: {heading}",
+                        page.path.display()
+                    );
+                    keys += usize::from(is_key);
+                    variables += usize::from(is_variable);
+                }
+            }
+        }
+        // Floors, so a reader that found nothing does not pass.
+        assert!(keys >= 4 && flags >= 4 && variables >= 1, "{keys} {flags} {variables}");
+    }
 
     #[test]
     fn only_a_reference_capable_variable_renders_the_value_forms_line() {

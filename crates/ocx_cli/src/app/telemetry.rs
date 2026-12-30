@@ -58,6 +58,7 @@ pub fn class(leaf: Option<Leaf>, diverted: bool) -> Class {
         | Leaf::PackageEnv
         | Leaf::About
         | Leaf::Add
+        | Leaf::CachePrune
         | Leaf::Clean
         | Leaf::ConfigPush
         | Leaf::ConfigSetup

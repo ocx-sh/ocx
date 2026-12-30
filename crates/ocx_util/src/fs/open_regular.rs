@@ -26,7 +26,7 @@ pub fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, std::
 /// # Errors
 ///
 /// Any I/O failure other than "not found" or "is a symlink".
-pub(crate) fn open_regular_no_follow(path: &Path) -> std::io::Result<Option<(std::fs::File, std::fs::Metadata)>> {
+pub fn open_regular_no_follow(path: &Path) -> std::io::Result<Option<(std::fs::File, std::fs::Metadata)>> {
     open_regular_with(path, false)
 }
 

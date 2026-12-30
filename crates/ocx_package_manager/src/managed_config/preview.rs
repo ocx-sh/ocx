@@ -174,6 +174,13 @@ mod tests {
         );
     }
 
+    /// Guards against `serde(flatten)` on `[cache]`, which would hide a typing mistake there.
+    #[test]
+    fn an_unknown_key_under_cache_is_reported_beside_the_limits() {
+        let result = preview("[cache]\nmax_age = \"1d\"\nmax_sise = \"1 GB\"\n");
+        assert_eq!(result.unknown_keys, ["cache.max_sise"]);
+    }
+
     /// An unknown key is advisory, not a rejection: the payload still previews
     /// and everything the schema does recognize takes effect.
     #[test]

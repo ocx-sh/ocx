@@ -13,6 +13,8 @@ mod background_check;
 
 pub mod blob_settings;
 
+pub mod cache_limits;
+
 mod boundary;
 pub use boundary::finish;
 
@@ -258,9 +260,14 @@ impl App {
             // `execute` consumes the context; the log is shared with every manager clone, so it also
             // collects what `apply_pending` installs.
             activity = context.manager().activity_log().cloned();
+            let may_prune = command.leaf().is_some_and(leaf_may_prune);
+            let after_install = may_prune.then(|| cache_limits::AfterInstall::of(&context));
             let executed = command.execute(context).await;
-            // Stops before `apply_pending`, so a slow self update never counts as the command's time.
+            // Stops before the prune and `apply_pending`, so neither counts as the command's time.
             elapsed = Some(started.elapsed());
+            if let Some(after_install) = after_install {
+                Box::pin(after_install.prune()).await;
+            }
             // After the command, on success and failure alike, and never changing its result.
             if let Some((manager, identifier, handoff)) = pending_update {
                 update_check::apply_pending(&manager, &identifier, &handoff).await;
@@ -471,6 +478,7 @@ fn should_check_toolchain_drift(command: &command::Command) -> bool {
         | Command::Add(_)
         | Command::Remove(_)
         | Command::Init(_)
+        | Command::Cache(_)
         | Command::External(_) => false,
         Command::Clean(_)
         | Command::Index(_)
@@ -551,6 +559,7 @@ fn leaf_evaluates_environment(leaf: command::leaf::Leaf) -> bool {
         | Leaf::ShellState => true,
         Leaf::About
         | Leaf::Add
+        | Leaf::CachePrune
         | Leaf::Clean
         | Leaf::ConfigPush
         | Leaf::ConfigSetup
@@ -619,6 +628,91 @@ fn leaf_evaluates_environment(leaf: command::leaf::Leaf) -> bool {
     }
 }
 
+/// Whether the command may prune the cache once it installed something. Launchers, `shell state`,
+/// `self activate` and completion never do; `direnv export` may, because it pulls a missing tool.
+/// Listed exhaustively, like [`leaf_evaluates_environment`].
+fn leaf_may_prune(leaf: command::leaf::Leaf) -> bool {
+    use command::leaf::Leaf;
+    match leaf {
+        Leaf::LauncherExec | Leaf::LauncherShim | Leaf::SelfActivate | Leaf::ShellCompletion | Leaf::ShellState => {
+            false
+        }
+        Leaf::About
+        | Leaf::Add
+        | Leaf::CachePrune
+        | Leaf::Clean
+        | Leaf::ConfigPush
+        | Leaf::ConfigSetup
+        | Leaf::ConfigTest
+        | Leaf::ConfigUpdate
+        | Leaf::ConfigUpgrade
+        | Leaf::ConfigWhy
+        | Leaf::DirenvExport
+        | Leaf::DirenvInit
+        | Leaf::Env
+        | Leaf::Exec
+        | Leaf::Export
+        | Leaf::Import
+        | Leaf::IndexCatalog
+        | Leaf::IndexList
+        | Leaf::IndexRegenerate
+        | Leaf::IndexSign
+        | Leaf::IndexSync
+        | Leaf::IndexUpdate
+        | Leaf::Init
+        | Leaf::Inspect
+        | Leaf::Lock
+        | Leaf::Login
+        | Leaf::Logout
+        | Leaf::PackageAnnounce
+        | Leaf::PackageAttest
+        | Leaf::PackageCascadeCheck
+        | Leaf::PackageCascadeRepair
+        | Leaf::PackageClaim
+        | Leaf::PackageCopy
+        | Leaf::PackageCreate
+        | Leaf::PackageDeps
+        | Leaf::PackageDescriptionPull
+        | Leaf::PackageDescriptionPush
+        | Leaf::PackageDeselect
+        | Leaf::PackageEnv
+        | Leaf::PackageExec
+        | Leaf::PackageExport
+        | Leaf::PackageImport
+        | Leaf::PackageInspect
+        | Leaf::PackageInstall
+        | Leaf::PackagePrune
+        | Leaf::PackagePull
+        | Leaf::PackagePush
+        | Leaf::PackageReceipt
+        | Leaf::PackageSbom
+        | Leaf::PackageSelect
+        | Leaf::PackageSign
+        | Leaf::PackageTest
+        | Leaf::PackageUninstall
+        | Leaf::PackageVendor
+        | Leaf::PackageVerify
+        | Leaf::PackageWhich
+        | Leaf::PatchFreeze
+        | Leaf::PatchPush
+        | Leaf::PatchSync
+        | Leaf::PatchTest
+        | Leaf::PatchWhy
+        | Leaf::Pull
+        | Leaf::Remove
+        | Leaf::SelfSetup
+        | Leaf::SelfUpdate
+        | Leaf::Shell
+        | Leaf::ShellAllow
+        | Leaf::ShellRevoke
+        | Leaf::Status
+        | Leaf::Update
+        | Leaf::Upgrade
+        | Leaf::Vendor
+        | Leaf::Version => true,
+    }
+}
+
 fn is_shell_state_command(command: &Option<command::Command>) -> bool {
     matches!(
         command,
@@ -684,6 +778,26 @@ mod tests {
         should_check_managed_config_refresh, should_check_toolchain_drift, should_enforce_managed_config_required,
     };
     use crate::command::{self, self_group, version};
+
+    #[test]
+    fn launchers_and_prompt_commands_never_prune() {
+        use crate::command::leaf::Leaf;
+        let never: Vec<String> = Leaf::ALL
+            .iter()
+            .filter(|leaf| !super::leaf_may_prune(**leaf))
+            .map(|leaf| leaf.path().join(" "))
+            .collect();
+        assert_eq!(
+            never,
+            [
+                "launcher exec",
+                "launcher shim",
+                "self activate",
+                "shell completion",
+                "shell state"
+            ]
+        );
+    }
 
     // ── Env-evaluation set ───────────────────────────────────────────────────
 

@@ -9,8 +9,8 @@ use serde_json::Value;
 
 use super::runtime::{Error, check_version};
 use super::types::{
-    About, AnnounceReport, AttestationReport, AttestationReportSweep, Catalog, CatalogPreview, ClaimReport, Clean,
-    ConfigSetupData, ConfigTestData, ConfigUpdateData, ConfigUpgradeReport, ConfigWhyReport, CopyReport,
+    About, AnnounceReport, AttestationReport, AttestationReportSweep, CachePrune, Catalog, CatalogPreview, ClaimReport,
+    Clean, ConfigSetupData, ConfigTestData, ConfigUpdateData, ConfigUpgradeReport, ConfigWhyReport, CopyReport,
     DependenciesTrace, DependencyTree, EnvVars, ErrorDocument, ExportReport, FlatDependencies, ImportReport,
     IndexSignReport, InspectReport, Installs, LocatedPaths, LockReport, LoginResult, LogoutResult, PackageCascadeCheck,
     PackageCascadeRepair, PackageDescriptions, PackageReceipt, PatchFreezeReport, PatchSyncReport, PatchTestReport,
@@ -31,6 +31,7 @@ pub const ERRORS: u32 = 2;
 pub const COMMANDS: &[(&str, u32)] = &[
     ("about", 1),
     ("add", 1),
+    ("cache prune", 1),
     ("clean", 1),
     ("config push", 2),
     ("config setup", 1),
@@ -121,6 +122,7 @@ pub const PASSTHROUGH: &[&str] = &[
 
 /// The commands for which a blind retry is unsafe: a repeat can leave another state or a second external effect.
 pub const MUTATING: &[&str] = &[
+    "cache prune",
     "clean",
     "config push",
     "config setup",
@@ -166,6 +168,7 @@ pub const REPORTS: &[(&str, u32)] = &[
     ("About", 2),
     ("AnnounceReport", 2),
     ("AttestationReport", 3),
+    ("CachePrune", 1),
     ("Catalog", 1),
     ("CatalogPreview", 1),
     ("ClaimReport", 2),
@@ -281,6 +284,7 @@ pub fn decode_root(root: &str, document: &Value) -> Option<Result<Box<dyn Decode
         "About" => decode::<About>(root, document),
         "AnnounceReport" => decode::<AnnounceReport>(root, document),
         "AttestationReport" => decode::<AttestationReport>(root, document),
+        "CachePrune" => decode::<CachePrune>(root, document),
         "Catalog" => decode::<Catalog>(root, document),
         "CatalogPreview" => decode::<CatalogPreview>(root, document),
         "ClaimReport" => decode::<ClaimReport>(root, document),

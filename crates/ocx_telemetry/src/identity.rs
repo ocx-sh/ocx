@@ -33,12 +33,12 @@ pub(crate) async fn installation_id(path: &Path) -> Option<String> {
     detached(move || read_or_create(&path)).await
 }
 
-/// [`crate::detached::run`] for the id read; `None` for a panic as well as a failed read.
+/// [`ocx_util::detached::run`] for the id read; `None` for a panic as well as a failed read.
 async fn detached<Work>(work: Work) -> Option<String>
 where
     Work: FnOnce() -> Option<String> + Send + 'static,
 {
-    crate::detached::run("ocx-telemetry-id", work).await.ok().flatten()
+    ocx_util::detached::run("ocx-telemetry-id", work).await.ok().flatten()
 }
 
 fn read_or_create(path: &Path) -> Option<String> {

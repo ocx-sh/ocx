@@ -2862,15 +2862,6 @@ const UNARMED_AT_THE_BOUNDARY: &[(&str, &str, &str)] = &[
          loader as `ConfigError::Parse`. It never fails on a value, only on a deserializer that yields none",
     ),
     (
-        "ocx_config/src/refresh.rs",
-        "IntervalError",
-        "`parse_interval`'s error. Every production caller turns it into text: `[update]` and \
-         `OCX_UPDATE_CHECK_INTERVAL` drop an unusable value with a warning or a debug line, \
-         `[managed]` wraps it as `ManagedConfigError::InvalidInterval` (an armed type), and \
-         `config update --pause` renders it into a clap value-parser message (exit 64). No caller \
-         propagates the bare value to the exit-code walk",
-    ),
-    (
         "ocx_config/src/shell.rs",
         "ConsentPatternError",
         "WP-26: `validate_consent_pattern` and `normalize_consent_pattern` have no caller outside this \
@@ -3269,6 +3260,12 @@ const UNARMED_AT_THE_BOUNDARY: &[(&str, &str, &str)] = &[
         "SpecError",
         "callers format it into `RuleSetError::Invalid` or a `GateRefusal`, or into a no-match \
          verdict; the value itself never propagates",
+    ),
+    (
+        "ocx_util/src/detached.rs",
+        "DetachedError",
+        "Callers map it: telemetry turns it into its `Failure` word and a cache prune into a warning or its own \
+         lock error. No caller propagates the bare value to the exit-code walk",
     ),
 ];
 
@@ -7006,7 +7003,7 @@ mod config_path_guard {
     type SourceText = (String, String);
 
     /// Fields found at the last measurement: a smaller count means the reader lost text.
-    const CONFIG_FOUND: usize = 7;
+    const CONFIG_FOUND: usize = 8;
     const TRUST_FOUND: usize = 1;
 
     /// File under `src/`, owning struct, field, reason.

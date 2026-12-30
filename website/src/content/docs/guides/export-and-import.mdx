@@ -180,7 +180,7 @@ Choose it with [`--cache-dir`][arg-cache-dir], [`OCX_CACHE_DIR`][env-cache-dir] 
 
 Its `blobs/` directory is a valid blob directory, so `--blob-dir /var/cache/ocx/blobs` reads it. A hit in a blob directory is not copied into the cache.
 
-Nothing removes old entries yet, and [`ocx clean`][cmd-clean] never walks the directory. You can delete it at any time.
+Entries stay unless you [set a limit][guide-cache-limits]; then an install or [`ocx cache prune`][cmd-cache-prune] removes them. [`ocx clean`][cmd-clean] never walks the directory. You can delete it at any time.
 
 [Cache packages on CI runners][guide-cache] covers the setup per kind of runner and what jobs may share.
 
@@ -222,6 +222,8 @@ For machines that share one registry mirror, [Use a corporate mirror][guide-mirr
 [cmd-export]: ../reference/command-line/commands.md#export
 [cmd-import]: ../reference/command-line/commands.md#import
 [cmd-pull]: ../reference/command-line/commands.md#pull
+[guide-cache-limits]: ./cache-on-ci-runners.mdx#limits
+[cmd-cache-prune]: ../reference/command-line/cache.md#cache-prune
 [cmd-clean]: ../reference/command-line/commands.md#clean
 [cmd-shell-allow]: ../reference/command-line/shell.md#shell-allow
 [arg-offline]: ../reference/command-line/index.md#arg-offline

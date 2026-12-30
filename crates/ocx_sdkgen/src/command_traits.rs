@@ -12,6 +12,7 @@
 
 /// Commands whose repeat is unsafe, by their words below `ocx`, sorted.
 pub const MUTATING: &[&str] = &[
+    "cache prune",
     "clean",
     "config push",
     "config setup",

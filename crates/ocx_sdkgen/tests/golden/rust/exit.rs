@@ -306,6 +306,9 @@ impl ErrorDetail {
             | Self::BindingFromInvalid
             | Self::BindingValueInvalid
             | Self::BindingValueMissingRegistry
+            | Self::CacheDirRefused
+            | Self::CacheLimitInvalid
+            | Self::CacheNotConfigured
             | Self::CiMissingEnv
             | Self::ConfigEditTooLarge
             | Self::ConfigFileTooLarge
@@ -412,6 +415,8 @@ impl ErrorDetail {
             | Self::WritablePackageInvalid => Some(ExitCode::ConfigError),
             Self::ArchiveIo
             | Self::BlobDirIo
+            | Self::CacheEntryIo
+            | Self::CacheLockIo
             | Self::CiExportWrite
             | Self::CiOutputFileWrite
             | Self::ClientIo
@@ -544,17 +549,20 @@ impl ErrorDetail {
             | Self::Usage
             | Self::UsersApiUnavailable
             | Self::VendorOutputNotEmpty => Some(ExitCode::UsageError),
-            Self::CatalogDocumentAbsent
-            | Self::ForgeTransportFailed
-            | Self::ForgeUnavailable
-            | Self::GitUnavailable
-            | Self::IndexHttpFailed
-            | Self::RegistryUnavailable
-            | Self::RegistryUnreachable
-            | Self::SetupProfileSubprocess
-            | Self::TransparencyLogKeyUnavailable
-            | Self::TransparencyLogUnreachable => Some(ExitCode::Unavailable),
-            Self::ConfigEditLocked
+            Self::CacheEntryDenied
+            | Self::CacheLockDenied
+            | Self::ForgePublisherNotAllowlisted
+            | Self::ForgePushRefused
+            | Self::IdentityMismatch
+            | Self::IdentityTokenFilePermissive
+            | Self::IndexPublisherMismatch
+            | Self::IssuerMismatch
+            | Self::OidcPreCheckFailed
+            | Self::PermissionDenied
+            | Self::PublisherMismatch
+            | Self::UnsignedRejectedByPolicy => Some(ExitCode::PermissionDenied),
+            Self::CachePruneLocked
+            | Self::ConfigEditLocked
             | Self::CredentialHelperTimeout
             | Self::CredentialLookupAborted
             | Self::EndpointUnresolvable
@@ -580,7 +588,8 @@ impl ErrorDetail {
             | Self::SingleflightTimeout
             | Self::TransparencyLogUnavailable
             | Self::TrustRootFetchFailed => Some(ExitCode::TempFail),
-            Self::ConfigPushNoticeDenied
+            Self::CacheReadOnly
+            | Self::ConfigPushNoticeDenied
             | Self::CredentialHelperNotInstalled
             | Self::DocumentPushTagKindConflict
             | Self::DocumentPushTagOverwriteRefused
@@ -599,6 +608,16 @@ impl ErrorDetail {
             | Self::PruneRefusedDurable
             | Self::PruneSharedVersion
             | Self::PublishersRequired => Some(ExitCode::PolicyBlocked),
+            Self::CatalogDocumentAbsent
+            | Self::ForgeTransportFailed
+            | Self::ForgeUnavailable
+            | Self::GitUnavailable
+            | Self::IndexHttpFailed
+            | Self::RegistryUnavailable
+            | Self::RegistryUnreachable
+            | Self::SetupProfileSubprocess
+            | Self::TransparencyLogKeyUnavailable
+            | Self::TransparencyLogUnreachable => Some(ExitCode::Unavailable),
             Self::ConfigRequiresNewerOcx
             | Self::ForgeCapabilityUnavailable
             | Self::IndexPublishersUnrecognized
@@ -619,16 +638,6 @@ impl ErrorDetail {
             | Self::RegistryAuthFailed
             | Self::RegistryProxyAuthFailed
             | Self::SigstoreProxyAuthFailed => Some(ExitCode::AuthError),
-            Self::ForgePublisherNotAllowlisted
-            | Self::ForgePushRefused
-            | Self::IdentityMismatch
-            | Self::IdentityTokenFilePermissive
-            | Self::IndexPublisherMismatch
-            | Self::IssuerMismatch
-            | Self::OidcPreCheckFailed
-            | Self::PermissionDenied
-            | Self::PublisherMismatch
-            | Self::UnsignedRejectedByPolicy => Some(ExitCode::PermissionDenied),
             _ => None,
         }
     }

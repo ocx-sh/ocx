@@ -320,8 +320,8 @@ public final class PublicEnv {
     public static final EnvName OCX_TOOLCHAIN_UPDATE = new EnvName("OCX_TOOLCHAIN_UPDATE", false);
 
     /**
-     * Throttle interval of the background update checks, <code>&#92;d+[smhd]?</code> (bare digits =
-     * seconds).
+     * Throttle interval of the background update checks, such as <code>12h</code>, <code>7
+     * days</code> or <code>1d 12h</code>.
      */
     public static final EnvName OCX_UPDATE_CHECK_INTERVAL = new EnvName("OCX_UPDATE_CHECK_INTERVAL", false);
 
@@ -388,7 +388,7 @@ public final class PublicEnv {
             new EnvVar("OCX_TOOLCHAIN_DIR", "path", "Root under which project toolchain homes render \u2014 the env tier of `toolchain_dir`.", false),
             new EnvVar("OCX_TOOLCHAIN_PINNED", "tri_bool", "Boolean \u2014 composed paths pin to digest roots; the weakest tier of the `pinned` ladder.", false),
             new EnvVar("OCX_TOOLCHAIN_UPDATE", "choice", "`RefreshPolicy` wire value for the toolchain drift check; beats `[update] toolchain`. Not forwarded.", false),
-            new EnvVar("OCX_UPDATE_CHECK_INTERVAL", "string", "Throttle interval of the background update checks, `\\d+[smhd]?` (bare digits = seconds).", false),
+            new EnvVar("OCX_UPDATE_CHECK_INTERVAL", "string", "Throttle interval of the background update checks, such as `12h`, `7 days` or `1d 12h`.", false),
             new EnvVar("OCX_VENDOR_PATCHES", "bool", "Boolean \u2014 `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors `--vendor-patches`.", false));
 
     private PublicEnv() {}

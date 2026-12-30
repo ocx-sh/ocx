@@ -697,6 +697,32 @@ public final class Ocx {
     }
 
     /**
+     * (experimental) Remove what the cache limits do not keep
+     *
+     * <p>Runs <code>ocx cache prune</code>.
+     *
+     * @throws OcxException when ocx fails or its output cannot be decoded
+     */
+    @Generated
+    public Outcome<sh.ocx.sdk.types.CachePrune> cachePrune(CachePruneArgs arguments) {
+        Argv argv = argv("cache", "prune");
+        arguments.push(argv);
+        return callOutcome("cache prune", Roots.CACHE_PRUNE, argv);
+    }
+
+    /**
+     * (experimental) Remove what the cache limits do not keep
+     *
+     * <p>Runs <code>ocx cache prune</code>.
+     *
+     * @throws OcxException when ocx fails or its output cannot be decoded
+     */
+    @Generated
+    public Outcome<sh.ocx.sdk.types.CachePrune> cachePrune() {
+        return cachePrune(new CachePruneArgs());
+    }
+
+    /**
      * Remove unreferenced objects, stale temp directories and the entry-point directories of other
      * OCX builds
      *

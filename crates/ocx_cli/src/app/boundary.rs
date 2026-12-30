@@ -16,6 +16,9 @@ pub fn finish(result: anyhow::Result<ExitCode>) -> ExitCode {
         Err(error) => {
             // `tracing`, not `log`: the test seam installs no `log` bridge, so a `log` event misses its stderr.
             tracing::error!("{}", api::data::sanitize_for_terminal(&format!("{error:#}")));
+            if let Some(help) = crate::app::cache_limits::help_line(error.as_ref()) {
+                eprintln!("help: {}", api::data::sanitize_for_terminal(&help));
+            }
             classify_error(error.as_ref()).into()
         }
     }
@@ -60,9 +63,14 @@ mod tests {
             "the cause chain is interpolated exactly once, at that log"
         );
         assert_eq!(
-            boundary.matches("sanitize_for_terminal").count(),
+            boundary.matches("eprintln!").count(),
             1,
-            "and it is neutralized — an unsanitized boundary log nullifies every print-site \
+            "the one other line printed is the `help:` line"
+        );
+        assert_eq!(
+            boundary.matches("sanitize_for_terminal").count(),
+            2,
+            "and both are neutralized — an unsanitized boundary log nullifies every print-site \
              sanitizer downstream of it"
         );
     }

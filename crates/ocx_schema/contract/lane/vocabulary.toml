@@ -316,6 +316,20 @@ type = "reserved"
 meaning = "no family meaning; a tool that ships it states its meaning in its own row"
 scope = "command"
 
+[[flag]]
+name = "--max-age"
+type = "string"
+meaning = "remove what was not used for longer than this; a duration"
+scope = "command"
+value_name = "DURATION"
+
+[[flag]]
+name = "--max-size"
+type = "string"
+meaning = "most bytes to keep; a number with a unit"
+scope = "command"
+value_name = "SIZE"
+
 # Flags of check scripts (FAM-GATE-23, FAM-VOC-11).
 
 [[flag]]

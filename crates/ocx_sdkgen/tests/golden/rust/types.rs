@@ -1159,6 +1159,185 @@ impl Unknowns for BundleMetadataVersion {
 /// Size in bytes.
 pub type ByteSize = i64;
 
+/// What a prune removed, or would remove in a dry run, and what the cache holds afterwards.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct CachePrune {
+    /// The selected entries, in removal order.
+    pub items: Vec<CachePruneEntry>,
+    /// Cache entries left: those that could not be removed count, those that could not be listed do
+    /// not.
+    pub remaining_count: i64,
+    /// Size of the entries left.
+    pub remaining_bytes: ByteSize,
+}
+
+impl Sealed for CachePrune {}
+
+impl Unknowns for CachePrune {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "items", &self.items);
+        field(pointer, out, "remaining_count", &self.remaining_count);
+        field(pointer, out, "remaining_bytes", &self.remaining_bytes);
+    }
+}
+
+/// One entry a prune selected.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct CachePruneEntry {
+    /// What the entry is.
+    pub kind: CachePruneKind,
+    /// What happened to it.
+    pub status: CachePruneStatus,
+    /// Where the entry is, or was.
+    pub path: String,
+    /// Size of the entry.
+    pub size_bytes: ByteSize,
+    /// When the entry was last used.
+    pub last_used_at: Timestamp,
+}
+
+impl Sealed for CachePruneEntry {}
+
+impl Unknowns for CachePruneEntry {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "kind", &self.kind);
+        field(pointer, out, "status", &self.status);
+        field(pointer, out, "path", &self.path);
+        field(pointer, out, "size_bytes", &self.size_bytes);
+        field(pointer, out, "last_used_at", &self.last_used_at);
+    }
+}
+
+/// What a removal was of.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CachePruneKind {
+    /// A cache entry.
+    Blob,
+    /// An abandoned temporary file.
+    Temp,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl CachePruneKind {
+    /// The wire value.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Blob => "blob",
+            Self::Temp => "temp",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "blob" => Self::Blob,
+            "temp" => Self::Temp,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for CachePruneKind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for CachePruneKind {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for CachePruneKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Sealed for CachePruneKind {}
+
+impl Unknowns for CachePruneKind {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
+/// What happened to one selected entry.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CachePruneStatus {
+    /// The entry was removed.
+    Deleted,
+    /// A dry run: the entry would be removed.
+    WouldDelete,
+    /// The entry could not be removed or listed.
+    Failed,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl CachePruneStatus {
+    /// The wire value.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Deleted => "deleted",
+            Self::WouldDelete => "would_delete",
+            Self::Failed => "failed",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "deleted" => Self::Deleted,
+            "would_delete" => Self::WouldDelete,
+            "failed" => Self::Failed,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for CachePruneStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for CachePruneStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for CachePruneStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Sealed for CachePruneStatus {}
+
+impl Unknowns for CachePruneStatus {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
 /// The counts a script branches on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -3803,6 +3982,24 @@ pub enum ErrorDetail {
     BuilderMismatch,
     /// The signature bundle could not be parsed
     BundleParseFailed,
+    /// The directory is not a cache that may be pruned
+    CacheDirRefused,
+    /// No permission to remove or list a cache entry
+    CacheEntryDenied,
+    /// A cache entry could not be removed or listed
+    CacheEntryIo,
+    /// A \[cache\] limit in a config file cannot be used
+    CacheLimitInvalid,
+    /// No permission to lock the cache
+    CacheLockDenied,
+    /// The cache could not be locked
+    CacheLockIo,
+    /// No cache directory is set; set \[cache\] dir, `OCX_CACHE_DIR` or --cache-dir
+    CacheNotConfigured,
+    /// Another prune holds the lock of the cache
+    CachePruneLocked,
+    /// The cache is not pruned because \[cache\] `read_only` is set
+    CacheReadOnly,
     /// The examination cap was reached with candidates unexamined and none passing
     CandidateLimitExhausted,
     /// The index source serves no catalog document
@@ -4960,6 +5157,15 @@ impl ErrorDetail {
             Self::BuildReceiptNotFound => "build_receipt_not_found",
             Self::BuilderMismatch => "builder_mismatch",
             Self::BundleParseFailed => "bundle_parse_failed",
+            Self::CacheDirRefused => "cache_dir_refused",
+            Self::CacheEntryDenied => "cache_entry_denied",
+            Self::CacheEntryIo => "cache_entry_io",
+            Self::CacheLimitInvalid => "cache_limit_invalid",
+            Self::CacheLockDenied => "cache_lock_denied",
+            Self::CacheLockIo => "cache_lock_io",
+            Self::CacheNotConfigured => "cache_not_configured",
+            Self::CachePruneLocked => "cache_prune_locked",
+            Self::CacheReadOnly => "cache_read_only",
             Self::CandidateLimitExhausted => "candidate_limit_exhausted",
             Self::CatalogDocumentAbsent => "catalog_document_absent",
             Self::CertChainInvalid => "cert_chain_invalid",
@@ -5557,6 +5763,15 @@ impl ErrorDetail {
             "build_receipt_not_found" => Self::BuildReceiptNotFound,
             "builder_mismatch" => Self::BuilderMismatch,
             "bundle_parse_failed" => Self::BundleParseFailed,
+            "cache_dir_refused" => Self::CacheDirRefused,
+            "cache_entry_denied" => Self::CacheEntryDenied,
+            "cache_entry_io" => Self::CacheEntryIo,
+            "cache_limit_invalid" => Self::CacheLimitInvalid,
+            "cache_lock_denied" => Self::CacheLockDenied,
+            "cache_lock_io" => Self::CacheLockIo,
+            "cache_not_configured" => Self::CacheNotConfigured,
+            "cache_prune_locked" => Self::CachePruneLocked,
+            "cache_read_only" => Self::CacheReadOnly,
             "candidate_limit_exhausted" => Self::CandidateLimitExhausted,
             "catalog_document_absent" => Self::CatalogDocumentAbsent,
             "cert_chain_invalid" => Self::CertChainInvalid,

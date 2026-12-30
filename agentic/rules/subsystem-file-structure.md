@@ -104,6 +104,10 @@ Key methods: `path(registry, digest)`, `data(registry, digest)`, `digest_file(re
 
 The blob cache (`--cache-dir`, `OCX_CACHE_DIR`, `[cache] dir`) is outside the home: `<dir>/ocx-cache.json` marks it, blobs sit under `<dir>/blobs/` in the layout above.
 
+Config keys: `[cache] max_age`, `max_size`, `prune_interval`, `read_only` (`read_only = true`: nothing below `<dir>` is written, no prune).
+
+`ocx-cache.json` is also the prune lock and holds the time of the last prune (`last_pruned_at`). It is locked in place, not under `locks/` (machines sharing a cache have only this directory in common): opened for writing (NFS grants the lock only then), never created by a prune, read and written through the locking handle, never replaced by a rename. A prune refuses a directory with `blobs/` but no such file.
+
 ### LayerStore — Extracted layers
 
 Layout: `{root}/layers/{registry_slug}/{algorithm}/{2hex}/{30hex}/content/`

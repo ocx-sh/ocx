@@ -154,6 +154,29 @@ const SINGLEFLIGHT_MAX_KEYS: usize = 1024;
 /// Matches the blob-store write timeout, so a stuck leader surfaces instead of stalling the CLI.
 const SINGLEFLIGHT_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The bytes of one lookup source when they verify against `digest`; `None` sends the walk to the next source.
+async fn read_document(
+    walk: &mut ocx_oci::blob_lookup::LookupWalk<'_>,
+    origin: ocx_oci::blob_lookup::LookupOrigin,
+    reader: impl tokio::io::AsyncRead + Unpin,
+    digest: &ocx_oci::Digest,
+    cap: u64,
+) -> Option<Vec<u8>> {
+    use tokio::io::AsyncReadExt as _;
+    let mut bytes = Vec::new();
+    // `take(cap + 1)`, not the size alone: a file can grow between stat and read.
+    if let Err(source) = reader.take(cap + 1).read_to_end(&mut bytes).await {
+        walk.unreadable(origin, &source).await;
+        return None;
+    }
+    if bytes.len() as u64 <= cap && digest_matches(&bytes, digest) {
+        log::debug!("blob {digest} served from {origin:?}");
+        return Some(bytes);
+    }
+    walk.reject(origin).await;
+    None
+}
+
 impl ChainedIndex {
     pub fn new(local_index: LocalIndex, sources: Vec<Index>, mode: ChainMode) -> Self {
         Self {
@@ -359,29 +382,19 @@ impl ChainedIndex {
 
     /// The first verified copy of a blob in the lookup order (blob directories, then the cache), with its origin.
     ///
-    /// A bad cache entry is removed and skipped; a bad directory copy is a digest mismatch when nothing clean follows.
+    /// A bad cache entry is removed and skipped, an unreadable one is skipped and kept; a bad directory copy is a digest mismatch when nothing clean follows.
     async fn read_lookup(
         &self,
         registry: &str,
         digest: &ocx_oci::Digest,
     ) -> Result<Option<(Vec<u8>, ocx_oci::blob_lookup::LookupOrigin)>> {
-        use tokio::io::AsyncReadExt;
         let cap = ocx_oci::client::MAX_INDEX_DOCUMENT_BYTES as u64;
         let mut walk = self.blob_lookup.walk(registry, digest).at_most(cap);
         while let Some(stream) = walk.next_source().await? {
             let origin = stream.origin;
-            let mut bytes = Vec::new();
-            // `take(cap + 1)`, not the size alone: a file can grow between stat and read.
-            if let Err(source) = stream.reader.take(cap + 1).read_to_end(&mut bytes).await {
-                log::warn!("could not read blob {digest} from {origin:?}: {source}");
-                walk.reject(origin).await;
-                continue;
-            }
-            if bytes.len() as u64 <= cap && digest_matches(&bytes, digest) {
-                log::debug!("blob {digest} served from {origin:?}");
+            if let Some(bytes) = read_document(&mut walk, origin, stream.reader, digest, cap).await {
                 return Ok(Some((bytes, origin)));
             }
-            walk.reject(origin).await;
         }
         walk.exhausted()?;
         Ok(None)
@@ -7020,5 +7033,36 @@ mod tests {
             calls_after_first,
             "no second source read"
         );
+    }
+
+    #[tokio::test]
+    async fn a_read_error_keeps_the_cached_manifest() {
+        use ocx_oci::blob_lookup::{BlobCacheDir, BlobLookup, blob_data_path};
+
+        struct Failing;
+        impl tokio::io::AsyncRead for Failing {
+            fn poll_read(
+                self: std::pin::Pin<&mut Self>,
+                _: &mut std::task::Context<'_>,
+                _: &mut tokio::io::ReadBuf<'_>,
+            ) -> std::task::Poll<std::io::Result<()>> {
+                std::task::Poll::Ready(Err(std::io::Error::other("stale file handle")))
+            }
+        }
+
+        let cache = tempfile::tempdir().unwrap();
+        let manifest = br#"{"schemaVersion":2}"#;
+        let digest = ocx_oci::Algorithm::Sha256.hash(manifest);
+        let data = blob_data_path(cache.path(), "registry.test", &digest);
+        std::fs::create_dir_all(data.parent().unwrap()).unwrap();
+        std::fs::write(&data, manifest).unwrap();
+        let lookup = BlobLookup::new(Vec::new(), Some(BlobCacheDir::at(cache.path().to_path_buf())));
+        let mut walk = lookup.walk("registry.test", &digest);
+        let stream = walk.next_source().await.unwrap().expect("the cached copy is offered");
+
+        let read = super::read_document(&mut walk, stream.origin, Failing, &digest, 1024).await;
+
+        assert!(read.is_none(), "a failed read is a miss");
+        assert_eq!(std::fs::read(&data).unwrap(), manifest, "the good entry stays");
     }
 }

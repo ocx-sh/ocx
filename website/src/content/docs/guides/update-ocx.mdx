@@ -92,7 +92,7 @@ interval = "1d"
 |-----|---------------------------|----------------------|
 | `self` | `notify` prints a notice naming `ocx self update`. `apply` installs the later OCX after the command has finished, on success and failure alike, without changing its exit code. `manual` never checks and never touches the throttle state file | [`OCX_SELF_UPDATE`][env-ocx-self-update] |
 | `toolchain` | `notify` prints one stderr line per toolchain file with drift, naming `ocx update` (`ocx --global update` for the global toolchain). `manual` never checks. `apply` behaves as `notify` with one warning, so a value written for `self` does not break the file, because only [`ocx update`][cmd-update] moves a pin | [`OCX_TOOLCHAIN_UPDATE`][env-ocx-toolchain-update] |
-| `interval` | `\d+[smhd]?` (bare digits are seconds, default `1d`). `0` or `0s` checks on every eligible command. Both checks share it | [`OCX_UPDATE_CHECK_INTERVAL`][env-ocx-update-check-interval] |
+| `interval` | A [duration][value-duration] such as `12h` or `7 days` (bare digits are seconds, default `1d`). `0` or `0s` checks on every eligible command. Both checks share it | [`OCX_UPDATE_CHECK_INTERVAL`][env-ocx-update-check-interval] |
 
 The [`[update]` reference][config-update] lists the keys. Set [`OCX_NO_UPDATE_CHECK=1`][env-ocx-no-update-check] to disable both checks. OCX also suppresses them in CI environments and when stderr is not a TTY.
 
@@ -114,7 +114,7 @@ The toolchain check compares the platform digests recorded in the lock with what
 
 Tiers merge field by field and the nearest wins. Each key's environment variable **beats** the file, unlike the [weakest-rung variables](../explanation/toolchain-activation.mdx#ladders). The checks never run for OCX version, `ocx about` or `ocx shell completion`. The toolchain notice also skips the commands that move a lock.
 
-The throttle state lives under `$OCX_HOME/state/update-check/`. It holds one zero-byte file for the OCX check (`ocx_sh_ocx_cli`) and one marker per toolchain under `toolchain/`, where the file's modification time is the data. An `interval` of `6h` or `90s` is valid, while `1w` and `bogus` are not, and OCX trims surrounding whitespace. Values are lowercase and case-sensitive, and an empty variable reads as unset.
+The throttle state lives under `$OCX_HOME/state/update-check/`. It holds one zero-byte file for the OCX check (`ocx_sh_ocx_cli`) and one marker per toolchain under `toolchain/`, where the file's modification time is the data. An `interval` of `6h`, `90s` or `1w` is valid, while `bogus` is not, and OCX trims surrounding whitespace. Policy values are lowercase and case-sensitive, the interval ignores letter case, and an empty variable reads as unset.
 
 The two update variables and the interval are not forwarded to child `ocx` processes. A package's `env` or an `ocx.toml` `[env]` table cannot set them either, because OCX refuses them as reserved `OCX_*` keys. [`OCX_NO_UPDATE_CHECK`][env-ocx-no-update-check] is forwarded, so a `--clean` child keeps the checks off instead of probing a registry the parent was told not to contact.
 
@@ -185,6 +185,7 @@ This removes all installed packages, the local index and OCX itself. To remove o
 [env-ocx-update-check-interval]: ../reference/environment.md#ocx-update-check-interval
 [env-ocx-self-update]: ../reference/environment.md#ocx-self-update
 [env-ocx-toolchain-update]: ../reference/environment.md#ocx-toolchain-update
+[value-duration]: ../reference/value-formats.md#duration
 [config-update]: ../reference/configuration.md#keys-update
 [arg-frozen]: ../reference/command-line/index.md#arg-frozen
 [arg-remote]: ../reference/command-line/index.md#arg-remote

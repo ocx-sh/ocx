@@ -19,6 +19,11 @@ type = "usage"
 argv = ["--format", "json", "--offline", "add", "--not-a-flag"]
 
 [[case]]
+command = "cache prune"
+type = "usage"
+argv = ["--format", "json", "--offline", "cache", "prune", "--not-a-flag"]
+
+[[case]]
 command = "clean"
 type = "usage"
 argv = ["--format", "json", "--offline", "clean", "--not-a-flag"]
@@ -339,6 +344,11 @@ type = "usage"
 argv = ["--format", "json", "--offline", "version", "--not-a-flag"]
 
 [[case]]
+command = "cache prune"
+type = "success"
+argv = ["--format", "json", "--offline", "--cache-dir", "no-such-cache", "cache", "prune"]
+
+[[case]]
 command = "clean"
 type = "success"
 argv = ["--format", "json", "--offline", "clean"]
@@ -433,6 +443,11 @@ command = "remove"
 type = "not_found"
 argv = ["--format", "json", "--offline", "remove", "nosuch/pkg:1"]
 cwd = "cases/project"
+
+[[case]]
+command = "cache prune"
+type = "empty"
+argv = ["--format", "json", "--offline", "--cache-dir", "no-such-cache", "cache", "prune"]
 
 [[case]]
 command = "clean"

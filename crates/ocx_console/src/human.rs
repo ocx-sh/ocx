@@ -8,6 +8,13 @@ pub fn human_bytes(size: u64) -> String {
     indicatif::HumanBytes(size).to_string()
 }
 
+impl crate::DataInterface {
+    /// Formats a byte count in units of 1000 (e.g. `4.21 MB`), as the size limits count.
+    pub fn decimal_bytes(size: u64) -> String {
+        indicatif::DecimalBytes(size).to_string()
+    }
+}
+
 /// Formats an instant as its distance from now (e.g. `11 hours ago`, `in 3 days`).
 ///
 /// Pair it with [`human_instant`] wherever the exact value is itself evidence.

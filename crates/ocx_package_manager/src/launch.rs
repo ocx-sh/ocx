@@ -783,6 +783,10 @@ mod firewall_tests {
             "ocx_oci/src/host_capabilities.rs",
             "libc detection runs a discovered loader",
         ),
+        (
+            "ocx_oci/src/blob_lookup/prune/mark.rs",
+            "test-only re-run of the test binary as a second process holding or asking for the cache lock",
+        ),
         ("ocx_package/src/bin_scan.rs", "test-only `cc` building ELF fixtures"),
         (
             "ocx_package_manager/src/tasks/pull_local.rs",

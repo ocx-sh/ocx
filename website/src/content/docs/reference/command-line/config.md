@@ -140,7 +140,7 @@ ocx config update [OPTIONS] [VERSION]
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--check` |  | Report the managed-config tier's status and write nothing |
-| `--pause` | `DURATION` | Pause the background refresh for a duration (default: none) |
+| `--pause` | [`DURATION`](../value-formats.md#duration) | Pause the background refresh for a duration (default: none) |
 | `--resume` |  | Clear an active pause and refresh immediately |
 
 ## `ocx config upgrade` {#config-upgrade}

@@ -34,6 +34,7 @@ includes:
   contract: ./taskfiles/contract.taskfile.yml
   git: ./taskfiles/git.taskfile.yml
   infra: ./taskfiles/infra.taskfile.yml
+  network-drive: ./taskfiles/network-drive.taskfile.yml
   rust: ./taskfiles/rust.taskfile.yml
   shell: ./taskfiles/shell.taskfile.yml
   ci: ./taskfiles/ci.taskfile.yml

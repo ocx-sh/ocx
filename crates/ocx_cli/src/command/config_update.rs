@@ -12,6 +12,7 @@ use ocx_package_manager::tasks::config_chain::{
 use ocx_package_manager::tasks::config_graph::{document_error, identifier_of};
 use ocx_package_manager::tasks::patch_sync::SyncRequest;
 use ocx_setup::VersionSpec;
+use ocx_util::value_format::{DurationValue, ValueFormatError};
 
 use crate::api::data::config_update::{
     ConfigUpdateStatus, LayerDrift, LegacyRefreshOut, LegacyRefreshStatus, SuccessorOut, SuccessorStatus,
@@ -55,7 +56,7 @@ pub struct ConfigUpdateArgs {
 
     /// Pause the background refresh for a duration (default: none)
     ///
-    /// Examples are `4h` and `3d`; the longest pause is `7d`. An update without `--pause` clears it.
+    /// Examples are `4h`, `3 days` and `1d 12h`; the longest pause is `7d`. An update without `--pause` clears it.
     /// Without a VERSION, freezes the on-disk state as-is (no fetch). With a
     /// VERSION, syncs the pin first and records the pause only on success.
     /// A pause is a temporary hold - for a permanent opt-out set
@@ -68,10 +69,16 @@ pub struct ConfigUpdateArgs {
     resume: bool,
 }
 
-/// Clap value parser for `--pause`: the interval grammar, capped at `MAX_PAUSE_INTERVAL`.
+/// Clap value parser body for a value format: clap quotes the value, this adds the example and the page.
+pub(crate) fn parse_value<T: FromStr<Err = ValueFormatError>>(value: &str) -> Result<T, String> {
+    value
+        .parse()
+        .map_err(|error: ValueFormatError| format!("{error}\nhelp: {}", error.page()))
+}
+
+/// Clap value parser for `--pause`: a duration, capped at `MAX_PAUSE_INTERVAL`.
 fn parse_pause_duration(value: &str) -> Result<std::time::Duration, String> {
-    let duration = ocx_config::refresh::parse_interval(value)
-        .map_err(|error| ocx_config::managed::ManagedConfigError::InvalidInterval(error).to_string())?;
+    let duration = parse_value::<DurationValue>(value)?.get();
     if duration > ocx_config::managed_config::MAX_PAUSE_INTERVAL {
         return Err(format!(
             "pause duration '{value}' exceeds the maximum of 7d; use `refresh = \"manual\"` for a permanent hold"
@@ -1021,6 +1028,24 @@ mod tests {
             parse_pause_duration("7d").unwrap(),
             ocx_config::managed_config::MAX_PAUSE_INTERVAL,
             "the cap itself is accepted (inclusive ceiling)"
+        );
+    }
+
+    #[test]
+    fn parse_pause_takes_the_spelled_forms() {
+        for (text, seconds) in [("2 days", 172_800), ("1d 12h", 129_600), ("2.5 hrs", 9_000)] {
+            assert_eq!(
+                parse_pause_duration(text).unwrap(),
+                std::time::Duration::from_secs(seconds)
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_pause_names_an_example_and_the_page() {
+        assert_eq!(
+            parse_pause_duration("soon").unwrap_err(),
+            "not a duration, write for example \"1d 12h\"\nhelp: https://ocx.sh/docs/reference/value-formats/#duration"
         );
     }
 

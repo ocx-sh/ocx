@@ -1061,7 +1061,9 @@ fn an_invalid_value_refusal_names_the_accepted_values_and_never_the_value() {
         "environment variable 'OCX_QUIET' has an invalid value; accepted: 1, y, yes, true, 0, n, no, false"
     );
     assert!(refusal("OCX_JOBS").contains("non-negative integer"));
-    assert!(refusal("OCX_UPDATE_CHECK_INTERVAL").contains("30s, 5m, 1h, 1d"));
+    let interval = refusal("OCX_UPDATE_CHECK_INTERVAL");
+    assert!(interval.contains("30s, 5m, 1h, 1d, 1d 12h or 7 days"), "{interval}");
+    assert!(interval.contains("value-formats/#duration"), "{interval}");
     // A key no declaration holds keeps the bare sentence.
     assert_eq!(
         refusal("OCX_NOT_DECLARED"),

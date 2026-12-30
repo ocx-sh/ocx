@@ -29,7 +29,7 @@ module per file listed below; the Java SDK is a tree of classes, described under
 |---|---|
 | `rust` | `commands.rs` `contract.rs` `env.rs` `exit.rs` `lib.rs` `runtime.rs` `spawn.rs` `types.rs` `wire.rs` |
 | `python` | `__init__.py` `commands.py` `contract.py` `env.py` `exit.py` `runtime.py` `spawn.py` `types.py` `wire.py` |
-| `java` | 431 files under `sh/ocx/sdk/`, `sh/ocx/sdk/json/` and `sh/ocx/sdk/types/` |
+| `java` | 434 files under `sh/ocx/sdk/`, `sh/ocx/sdk/json/` and `sh/ocx/sdk/types/` |
 | `json` | `reports.json` `errors.json` `cli.json`, byte for byte the documents in `crates/ocx_schema/tests/golden/` |
 
 The `json` output is what `--contract` reads. The layout of `cli.json` is experimental: it may change in any 0.7.x

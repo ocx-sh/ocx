@@ -60,6 +60,37 @@ Overridden by the `OCX_CACHE_DIR` environment variable and the `--cache-dir` fla
 
 - Type: `string`
 
+## `cache.max_age` {#keys-cache-max-age}
+
+Longest time since the last use before an entry may be pruned. Must be more than zero.
+
+Absent → no limit.
+
+- Type: `string or integer`
+- Format: [duration](./value-formats.md#duration)
+
+## `cache.max_size` {#keys-cache-max-size}
+
+Most bytes the cache may take before a prune removes entries. Must be more than zero.
+
+Absent → no limit.
+
+- Type: `string or integer`
+- Format: [size](./value-formats.md#size)
+
+## `cache.prune_interval` {#keys-cache-prune-interval}
+
+How often an install prunes the cache; it prunes only when `max_age` or `max_size` is set. Defaults to `1 day`.
+
+- Type: `string or integer`
+- Format: [prune-interval](./value-formats.md#prune-interval)
+
+## `cache.read_only` {#keys-cache-read-only}
+
+Use the cache without writing to it: no new blobs, no removals, no change of file times. Defaults to `false`.
+
+- Type: `boolean`
+
 ## `extra_ca_certs` {#keys-extra_ca_certs}
 
 Path to a PEM file of extra CA certificate(s), trusted for OCI registry, index and forge
@@ -108,10 +139,12 @@ Absent → no managed tier configured (opt-in, seeded by
 
 ## `managed.interval` {#keys-managed-interval}
 
-Background refresh throttle interval, `\d+[smhd]?` (bare = seconds).
+Background refresh throttle interval, text such as `"12h"`, `"7 days"` or `"1d 12h"`
+(a number alone is seconds).
 Defaults to `"1d"`.
 
 - Type: `string`
+- Format: [duration](./value-formats.md#duration)
 - Default: `"1d"`
 - See: [Manage configuration for a fleet](../guides/manage-config-centrally.mdx)
 
@@ -864,11 +897,12 @@ ignored and an `ocx.toml` refuses it. An unknown value never fails a command.
 
 ## `update.interval` {#keys-update-interval}
 
-Minimum time between two checks, `\d+[smhd]?` (bare digits = seconds); `"0"` checks on every command. Defaults to `"1d"`.
+Minimum time between two checks: seconds, or text such as `"12h"`, `"7 days"` or `"1d 12h"`; `"0"` checks on every command. Defaults to `"1d"`.
 
 Overridden by the `OCX_UPDATE_CHECK_INTERVAL` environment variable.
 
-- Type: `string`
+- Type: `string or integer`
+- Format: [duration](./value-formats.md#duration)
 - Default: `"1d"`
 - See: [Update or uninstall OCX](../guides/update-ocx.mdx)
 

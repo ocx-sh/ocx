@@ -16,8 +16,10 @@ use ocx_sign::sign::{DispatchingTokenProvider, SignError, SignErrorKind, Signer,
 use ocx_trust::key_ref::KeyBackendKind;
 use ocx_util::fs::BoundedReadError;
 use ocx_util::fs::path::AbsolutePath;
+use ocx_util::value_format::{DURATION_PAGE, DurationValue};
 
 use crate::api::data::index_sign::IndexSignReport;
+use crate::command::config_update::parse_value;
 use crate::command::package_sign_common;
 use crate::options::key::KeyOpt;
 use crate::options::rekor_upload::RekorUploadOpt;
@@ -28,20 +30,20 @@ const SUBJECT_NAME: &str = CATALOG_PATH;
 
 const EXPIRES_HELP: &str = "\
 Time from now until the signed catalog stops being trusted.\n\n\
-A whole number with a required suffix: `s`, `m`, `h` or `d`, for example `90m` or `30d`. \
+A duration with a unit, for example `90m`, `30d`, `7 days` or `1d 12h`. \
 At most `366d`. `0d` expires the catalog immediately.";
 
 const MAX_EXPIRES_IN_SECONDS: u64 = 366 * 86_400;
 
 fn parse_expires_in(value: &str) -> Result<Duration, String> {
-    if !value.chars().last().is_some_and(|last| last.is_ascii_alphabetic()) {
-        return Err(format!("'{value}' needs a suffix: s, m, h or d, for example 30d"));
+    let parsed = parse_value::<DurationValue>(value)?.get();
+    let refusal = |reason: &str| format!("{reason}, write for example \"30d\"\nhelp: {DURATION_PAGE}");
+    // Every unit ends in a letter, so a digit at the end is a number without one.
+    if value.trim_ascii_end().ends_with(|last: char| last.is_ascii_digit()) {
+        return Err(refusal("needs a unit"));
     }
-    let parsed = ocx_config::refresh::parse_interval(value).map_err(|_| {
-        format!("'{value}' is not a duration: a whole number and a suffix s, m, h or d, for example 30d")
-    })?;
     if parsed.as_secs() > MAX_EXPIRES_IN_SECONDS {
-        return Err(format!("'{value}' is more than the 366 day maximum"));
+        return Err(refusal("more than the 366 day maximum"));
     }
     Ok(Duration::seconds(parsed.as_secs() as i64))
 }
@@ -717,7 +719,13 @@ mod tests {
         assert!(parse(&["--registry", "r", "--expires-in", "366d", "dir"]).is_ok());
         assert!(parse(&["--registry", "r", "--expires-in", "0d", "dir"]).is_ok());
         assert!(parse(&["--registry", "r", "--expires-in", "90m", "dir"]).is_ok());
-        for refused in ["30", "367d", "8800h", "d", "5x"] {
+        for spelled in ["7 days", "1d 12h", "2.5 hrs", " 30D "] {
+            assert!(
+                parse(&["--registry", "r", "--expires-in", spelled, "dir"]).is_ok(),
+                "{spelled}"
+            );
+        }
+        for refused in ["30", " 30 ", "367d", "1 year 2 days", "8800h", "d", "5x"] {
             assert_eq!(
                 parse(&["--registry", "r", "--expires-in", refused, "dir"]).err(),
                 Some(clap::error::ErrorKind::ValueValidation),

@@ -684,7 +684,7 @@ Diagrams, contracts, scenarios, data model and threats are in the [system design
 |---|---|
 | Value formats | C-001 to C-009 |
 | Cache layout, precedence, tiers, trust | C-010 to C-017 |
-| Pruning | C-020 to C-034 |
+| Pruning | C-020 to C-034, see the [amendment of 2026-12-29](#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives) |
 | Compiled Python files | C-052 |
 | Links, the home of a child, what jobs may share | C-054, C-056, C-058, section 7.1 |
 | Read-only packages, removal, switch | C-060 to C-079 |
@@ -808,3 +808,259 @@ directory? The owner accepted answer 1 on 2026-12-23.
 | 2026-12-23 | architect worker | Four reviews applied: data directory later by default, one open question, protection claims narrowed, machine switch and removal command added, conversion of installed packages dropped |
 | 2026-12-23 | owner | Accepted, with answer 1: compiled files shipped, data directory later |
 | 2026-12-23 | owner | Check of installed files comes later, as issue 885 |
+| 2026-12-29 | orchestrator | Amendment proposed: cache limits, read-only caches and network drives. Reviewed once against design and code |
+| 2026-12-29 | owner | Amendment accepted: own key, no default limit. C-037 added at the owner's request, not reviewed |
+
+---
+
+## Amendment 2026-12-29: Cache limits, read-only caches and network drives
+
+**Status of this amendment:** Accepted on 2026-12-29. Where it differs from the text above, it is in force.
+
+It changes the contracts C-012, C-021, C-022, C-024, C-026, C-027, C-028, C-030 and C-033 of the
+[design][design]. It adds C-035 to C-037. Decision A stays: limits by file time. The draft plan for
+phase 5 follows it. No code of phase 5 exists. Prior art is in the
+[research of 2026-12-29](../../.agents/research/cache-limits-interface-prior-art.md).
+
+**Why.** Four things came up while phase 5 was planned:
+
+1. A machine that may only read the cache gets a warning that says the cache "cannot be used". That is
+   wrong, and a wanted setup looks the same as a mistake.
+2. The report of a prune does not say how large the cache is.
+3. A lock on a network drive can hang, also when the caller asked not to wait. Cargo skips its locks
+   on NFS for this reason.
+4. A cached layer that cannot be read to its end counts as damaged. OCX then removes the good entry
+   for everybody (from reading the code, not from a run).
+
+### Questions for the owner
+
+Answered on 2026-12-29: the own key, and no limit.
+
+::::choice[How does a machine say that it only reads the cache?]{#cache-read-only}
+:::option[Own key]{#o-read-only-key value=read-only-key recommended=true effort=S door=one-way}
+Recommended because a wanted read-only cache becomes silent, and without the key an unwritable cache still warns.
+
+- Effect: with the key, a blob that is not in the cache is downloaded without a warning.
+- Pro: ccache, sccache, GitLab and pnpm have such a setting too.
+- Con: one more stable key that stays until 1.0. A job that should fill the cache and has the key by mistake says nothing.
+- Cost: one boolean, its schema and its page.
+
+```toml {title="config.toml"}
+[cache]
+dir       = "/mnt/ocx-cache"
+read_only = true
+```
+:::
+
+:::option[Better warning only]{#o-read-only-warning value=read-only-warning effort=S door=two-way}
+The warning says what happens, and there is no setting.
+
+- Effect: each job that misses a blob prints one line about the read-only cache.
+- Pro: nothing new is frozen. The key can still come in a later 0.7.x, but 0.7.0 would ignore it and write.
+- Con: every such job warns although nothing is wrong.
+- Cost: one message.
+
+```toml {title="config.toml"}
+[cache]
+dir = "/mnt/ocx-cache"
+# read_only does not exist
+```
+:::
+::::
+
+The key says what this machine does. `[packages] read_only` says how installed files are protected.
+Naming the directory under `[blobs] dirs` is silent already. It is not a replacement: OCX believes the
+list of signatures it finds there, and does not believe the one in a cache (C-017).
+
+::::choice[Does a cache have a limit when nobody sets one?]{#cache-default-limit}
+:::option[No limit]{#o-no-default value=no-default recommended=true effort=S door=one-way}
+Recommended because the directory is shared, and one machine without settings must not delete what the others need.
+
+- Effect: as accepted on 2026-12-23. The cache grows until somebody sets a limit.
+- Pro: nothing disappears without a line in a config file. uv, npm and pnpm do the same.
+- Con: a persistent runner fills its disk when its owner skips the guide. A default cannot be added before 1.0, because it would delete entries on existing machines.
+- Cost: none.
+
+```toml {title="config.toml"}
+[cache]
+dir = "/var/cache/ocx"
+# keeps everything
+```
+:::
+
+:::option[90 days unused]{#o-default-age value=default-age effort=S door=one-way}
+OCX removes what nobody used for 90 days, unless told otherwise.
+
+- Effect: a cache cleans itself without a setting.
+- Pro: common elsewhere. Unused entries go after 5 days in Go, 30 in mise, 7 to 30 in Gradle and 3 months in Cargo. ccache (5 GiB) and sccache (10 GB) limit the size.
+- Con: entries that only read-only machines use go after 90 days, and an offline job then fails.
+- Cost: one more value to turn the limit off.
+
+```toml {title="config.toml"}
+[cache]
+dir = "/var/cache/ocx"
+# max_age is "90 days"
+```
+:::
+::::
+
+### Changed contracts
+
+**C-012, addition.** What happens to an entry of the cache that cannot be used. Each case is one warning
+and a miss, and the pull goes on with the registry.
+
+| Problem | The entry |
+|---|---|
+| The bytes do not match the digest, a file that is too short included | is removed, as today |
+| A read error, also in the middle of a layer, or a stale file handle on a network drive | stays. Today a layer is removed |
+| A link, or a file longer than expected | stays, as today |
+
+Nothing changes for `[blobs] dirs`.
+
+**C-021, addition.** The age counts from the last use, not from the download. Help text and page say
+so for `max_age` and `--max-age`. A machine that cannot write to the cache cannot record a use. So an
+entry that only such machines use goes when `max_age` has passed since its download. The guide says to
+use `max_size` alone when most machines only read. Where `--dry-run` cannot write, it takes the time
+from the clock of this machine and says so on stderr.
+
+**C-022, addition.** Directly before it removes an entry, a prune opens the file again and reads its
+time from the open file. An entry that was used since the listing stays. Test: a second client uses an
+entry after the listing and before the removal.
+
+**C-024, change.** The lock stays on `ocx-cache.json`. The file is opened for writing, because NFS
+grants the lock only then, and opening it never creates it. It is read and written through the handle
+that holds the lock, and is never replaced by a rename.
+
+| Situation | Prune after a pull | `ocx cache prune` |
+|---|---|---|
+| The request for the lock does not return within 5 s | skips with one warning | goes on waiting, exit 75 after 60 s |
+| The file is there, but the lock of another process blocks reading it (SMB, Windows) | as a held lock, without the warning for an overdue prune | as a held lock |
+
+A request that hangs never keeps the process alive. It runs on a thread of its own, outside the async
+runtime, because the runtime waits for its own threads at the end. Test: the lock request hangs, and
+`ocx` exits.
+
+**C-026, change.** The report has two more fields at its root. They describe the entries of C-020 after
+the run, or for `--dry-run` as they would be. Entries that could not be removed count, temporary files
+do not. Without a directory both are 0. They are there without a limit too, so
+`ocx cache prune --dry-run` answers how large the cache is.
+
+```json
+{
+  "schema_version": 1,
+  "items": [],
+  "remaining_count": 1204,
+  "remaining_bytes": 19600000000
+}
+```
+
+The plain output prints the same as one line on stderr after the table. What was freed is the sum of
+the rows with the status `deleted`.
+
+**C-027, change.** One more row, and an order. The first match decides:
+
+| Order | Situation | Code |
+|---|---|---|
+| 1 | Invalid flag value | 64 |
+| 2 | No cache directory set | 78 |
+| 3 | `read_only = true`, not for `--dry-run` | 81 |
+| 4 | Invalid limit in config | 78 |
+| 5 | The directory or its `blobs/` does not exist | 0 |
+| 6 | Refused directory (C-034), also for `--dry-run` | 78 |
+| 7 | `ocx-cache.json` cannot be opened for writing, not for `--dry-run` | 77 without permission, else 74 |
+| 8 | Lock held for 60 s | 75 |
+
+**C-028, change.** The row for Linux and macOS holds for local disks. New row:
+
+| Moment | What the other job sees |
+|---|---|
+| While it reads, on a network drive | the right bytes, or a read error that counts as a miss (C-012). Online exit 0, with `--offline` as in the last row |
+
+**C-030, replaced.** A cache that cannot be written, without `read_only`:
+
+| Command | Result |
+|---|---|
+| Pull, blob is in the cache | used, no message |
+| Pull, blob is not in the cache | downloaded, one warning, exit 0 |
+| Prune after a pull | skips silently |
+| `ocx cache prune` | exit 77 without permission, 74 on a read-only mount. No report, nothing removed |
+| `ocx cache prune --dry-run` | works |
+
+The warning says that new blobs are not kept, and names the reason. It no longer says that the cache
+cannot be used.
+
+**C-033, addition.** Three slugs: `cache_read_only` (81), `cache_lock_denied` (77) and `cache_lock_io`
+(74). The last two are row 7 of C-027.
+
+**C-035 `[cache] read_only`, new.** A boolean, `false` by default. The higher config file wins, and a
+project file with it is refused, like the other keys of the section (C-013). With `true`:
+
+- OCX writes nothing below the directory: no blob, no mark, no time of use, no removal of a bad entry.
+- A blob that is not in the cache is downloaded without a warning. A damaged entry still warns.
+- When `<dir>/blobs` does not exist, one warning names it. So a missing mount or a wrong path shows.
+- No prune runs after a pull. `ocx cache prune` exits 81, and `--dry-run` works.
+- It counts for the directory in use, also when that comes from `--cache-dir` or `OCX_CACHE_DIR`. The
+  limits do the same.
+- It is not a protection against a job that writes the files itself. The permissions of the directory
+  or a read-only mount are.
+
+**C-036 One directory, several machines, new.** Limits belong to the machine that prunes, not to the
+directory. So the smallest limit of all machines wins. The guide says to set limits on one machine and
+to leave them out on the others.
+
+**Network drives.** The guide promises only what a test shows. Expected after the tests: NFS 4, NFS 3
+and SMB on Linux. When two machines do not see each other's locks (NFS with `nolock`), pulls stay
+correct and two prunes may run at once (C-024). OCX bounds only the wait for the lock. A server that
+does not answer can still make a pull or a prune wait without an end, and the guide says so.
+
+**C-037 Shared parts for a later `ocx clean`, new.** The owner asked for them, so that the home can get
+the same limits later ([ocx-sh/ocx#50](https://github.com/ocx-sh/ocx/issues/50)). Names are proposals.
+
+```rust
+// ocx_util: no knowledge of a cache or a home, no file access
+struct RetentionPolicy { max_age: Option<Duration>, max_size: Option<u64> }
+fn select(candidates, policy, now) -> what goes, in the order of C-022
+
+// ocx_config: flattened into [cache], later into the table of the home
+struct RetentionConfig { max_age, max_size, prune_interval }
+
+// ocx_cli: flattened into `ocx cache prune`, later into `ocx clean`
+struct RetentionArgs { --max-age, --max-size }
+```
+
+- The caller decides what may go. The cache passes every entry. The home may pass only what no install
+  and no registered project needs.
+- Not shared: the lock, recording the last use, and the deletion itself. The home has its own.
+- Without a limit `select` returns nothing. `ocx clean` without a limit keeps its meaning of today.
+- The flattening is not visible. The config schema shows the keys in `[cache]`, with the
+  definitions of C-009, and a wrong value still names file, key and value (C-032). Both are tested,
+  because no config table is flattened today.
+- The name of the table for the home is open. It is decided with issue 50 and only adds to 0.7.0.
+
+### Not taken
+
+| Idea | Why not |
+|---|---|
+| `min_free`, keep an amount of disk free | Other programs change the free space, so the cache could empty itself for their files. Can be added later |
+| Another name for `max_age` | Bazel uses the same name with the same meaning. The help text says "since last use" |
+| A variable or flag for `read_only` | Nobody asked for it. Can be added later |
+| `ocx cache size` | `ocx cache prune --dry-run` answers it |
+| A second file for the lock | The mark file is enough when it is never replaced |
+
+### Interface of this amendment
+
+Proposed output, nothing was run. The first two lines need the key of the first question.
+
+```console
+$ ocx pull                    # read_only = true, one blob is missing in the cache: no message
+$ ocx cache prune             # read_only = true, exit 81
+error: /mnt/ocx-cache is not pruned, [cache] read_only is set
+$ ocx cache prune --dry-run --max-size 2GB
+Type  Status        Size     Last Used             Path
+blob  would_delete  412 MB   2026-11-02T08:14:00Z  /var/cache/ocx/blobs/ghcr.io/sha256/ab/<hex>
+1.9 GB in 310 entries would remain
+```
+
+Nothing in this amendment was run. The hang of a lock on NFS and the prior art are cited, not tested.
+
+**Accepted by:** the owner, 2026-12-29, with the own key `read_only`, no default limit, and the shared parts of C-037.

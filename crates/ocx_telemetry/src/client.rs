@@ -13,13 +13,13 @@ use async_trait::async_trait;
 use http::header::{CONTENT_ENCODING, CONTENT_TYPE, USER_AGENT};
 use http::{HeaderName, HeaderValue};
 use ocx_oci::ssrf::{DialScheme, GuardedResolver, ProxyChoice, ProxyRules, Route, proxy_rules};
+use ocx_util::detached;
 use ocx_util::tls::{ExtraRoots, USER_AGENT as USER_AGENT_VALUE};
 use opentelemetry_http::{Bytes, HttpClient, HttpError, Request, Response};
 use secrecy::{ExposeSecret as _, SecretString};
 use url::Host;
 
 use crate::destination::{Destination, is_refused_address};
-use crate::detached;
 use crate::failure::{Failure, FailureSlot};
 
 /// The client for one destination: embedded roots plus the extra roots, no redirects, a deadline

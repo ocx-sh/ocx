@@ -973,11 +973,13 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | — | reference/telemetry-settings.md | reference | — | misc | reference |
 | — | reference/vendor-manifest.md | reference | — | misc | reference |
 | — | reference/media-types.md | reference | — | misc | reference |
+| — | reference/value-formats.md | reference | — | misc | reference |
 | reference/script-host-api.md | reference/script-host-api.md | reference | — | misc | reference |
 | reference/platforms.md | reference/platforms.md | reference | — | misc | reference |
 | reference/machine-interface.md | reference/machine-interface.md | reference | — | misc | reference |
 | reference/command-line.md | reference/command-line/index.md | reference | — | generated | reference |
 | reference/command-line.md | reference/command-line/commands.md | reference | — | generated | reference |
+| — | reference/command-line/cache.md | reference | — | generated | reference |
 | reference/command-line.md | reference/command-line/config.md | reference | — | generated | reference |
 | reference/command-line.md | reference/command-line/direnv.md | reference | — | generated | reference |
 | reference/command-line.md | reference/command-line/index-commands.md | reference | — | generated | reference |
@@ -1350,7 +1352,7 @@ Order inside each group is the order in the lists below (the inventory table is 
 
 **Concepts** (`concepts`): `explanation/storage.md`, `explanation/toolchain-tree.md`, `explanation/versioning.md`, `explanation/dependencies.md`, `explanation/indices.md`, `explanation/local-index.md`, `explanation/public-index.md`, `explanation/project-toolchain.md`, `explanation/configuration.md`, `explanation/environments.md`, `explanation/toolchain-activation.mdx`, `explanation/shell-integration.md`, `explanation/entry-points.mdx`, `explanation/deferred-packages.md`, `explanation/patches.md`, `explanation/integrations.md`, `explanation/execution-records.mdx`, `explanation/signing.md`, `explanation/cosign-parity.md`.
 
-**Reference** (`reference`): `reference/command-line/index.md`, `reference/command-line/commands.md`, `reference/command-line/config.md`, `reference/command-line/direnv.md`, `reference/command-line/index-commands.md`, `reference/command-line/package-publishing.md`, `reference/command-line/package-consuming.md`, `reference/command-line/patch.md`, `reference/command-line/self.md`, `reference/command-line/shell.md`, `reference/environment.md`, `reference/configuration.md`, `reference/project-file.md`, `reference/exit-codes.md`, `reference/metadata/index.md`, `reference/metadata/env.md`, `reference/metadata/dependencies.md`, `reference/metadata/entry-points.md`, `reference/metadata/integrations.md`, `reference/env-composition.md`, `reference/execution-records.md`, `reference/script-host-api.md`, `reference/platforms.md`, `reference/machine-interface.md`, `reference/dependencies.md`; external link `mirror.yml` to the ocx-mirror docs.
+**Reference** (`reference`): `reference/command-line/index.md`, `reference/command-line/commands.md`, `reference/command-line/cache.md`, `reference/command-line/config.md`, `reference/command-line/direnv.md`, `reference/command-line/index-commands.md`, `reference/command-line/package-publishing.md`, `reference/command-line/package-consuming.md`, `reference/command-line/patch.md`, `reference/command-line/self.md`, `reference/command-line/shell.md`, `reference/environment.md`, `reference/configuration.md`, `reference/project-file.md`, `reference/exit-codes.md`, `reference/value-formats.md`, `reference/metadata/index.md`, `reference/metadata/env.md`, `reference/metadata/dependencies.md`, `reference/metadata/entry-points.md`, `reference/metadata/integrations.md`, `reference/env-composition.md`, `reference/execution-records.md`, `reference/script-host-api.md`, `reference/platforms.md`, `reference/machine-interface.md`, `reference/dependencies.md`; external link `mirror.yml` to the ocx-mirror docs.
 
 **Project** (`project`): `roadmap.md`, `changelog.md`, `security.md`, `stability.md`.
 

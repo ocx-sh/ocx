@@ -6,6 +6,8 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use ocx_util::detached::DetachedError;
+
 /// Why an export failed, as the one word the debug line carries.
 ///
 /// A failure never carries `reqwest::Error` or a URL: both `Display` the endpoint, which may hold a
@@ -44,6 +46,19 @@ impl fmt::Display for Failure {
             Self::Panic => formatter.write_str("panic"),
             Self::Thread => formatter.write_str("thread"),
             Self::Write => formatter.write_str("write"),
+        }
+    }
+}
+
+impl From<DetachedError> for Failure {
+    fn from(error: DetachedError) -> Self {
+        match error {
+            DetachedError::Thread { name, kind } => {
+                tracing::debug!(target: "ocx_telemetry", ?kind, thread = name, "thread not started");
+                Self::Thread
+            }
+            DetachedError::Panic => Self::Panic,
+            DetachedError::Timeout => Self::Timeout,
         }
     }
 }

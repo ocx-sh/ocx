@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+#
+# Two clients on one NFS or SMB drive (test/manual/network-drive/). Not part of `task verify`: it needs Docker
+# and an emulated machine that takes many minutes.
+
+version: '3'
+
+tasks:
+  vm:
+    desc: Run the network-drive runner in a throwaway virtual machine (needs Docker; emulated, so slow)
+    dir: '{{.ROOT_DIR}}'
+    cmd: test/manual/network-drive/vm.sh {{.CLI_ARGS}}

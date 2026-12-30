@@ -189,6 +189,7 @@ export default defineConfig({
             group('Command line', true, [
               page('Command line', '/reference/command-line/'),
               page('Top-level commands', '/reference/command-line/commands/'),
+              page('ocx cache', '/reference/command-line/cache/'),
               page('ocx config', '/reference/command-line/config/'),
               page('ocx direnv', '/reference/command-line/direnv/'),
               page('ocx index', '/reference/command-line/index-commands/'),
@@ -204,6 +205,7 @@ export default defineConfig({
             page('Rule document', '/reference/rule-document/'),
             page('Project file', '/reference/project-file/'),
             page('Exit codes', '/reference/exit-codes/'),
+            page('Value formats', '/reference/value-formats/'),
             group('Metadata', true, [
               page('Metadata', '/reference/metadata/'),
               page('Environment variables', '/reference/metadata/env/'),

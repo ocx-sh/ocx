@@ -382,11 +382,11 @@ crate::env_vars! {
     ///
     /// Distinct from `OCX_NO_CONFIG_REFRESH`, which silences only the managed-config tick.
     pub OCX_NO_UPDATE_CHECK: Bool, Public, on_invalid = Error, propagation = UserInput;
-    /// Throttle interval of the background update checks, `\d+[smhd]?` (bare digits = seconds).
+    /// Throttle interval of the background update checks, such as `12h`, `7 days` or `1d 12h`.
     ///
     /// Beats `[update] interval`. Not forwarded: a personal preference, like `OCX_LAZY_MODE`.
     ///
-    /// Unset means `1d`; `0` checks on every eligible invocation; units are `s`, `m`, `h`, `d`.
+    /// Unset means `1d`; `0` checks on every eligible invocation; a number alone is seconds.
     /// Surrounding whitespace is trimmed. An invalid value exits 78.
     ///
     /// The check waits for a registry round trip and never fails the command. It is also suppressed
@@ -555,6 +555,13 @@ crate::env_vars! {
     pub __OCX_TESTING_FAULT_RELEASE_FILE: Path, Testing, propagation = UserInput;
     /// Fixed clock for the announce pipeline.
     pub __OCX_TESTING_ANNOUNCE_CLOCK: String, Testing, propagation = UserInput;
+    /// `hang`: the request for the cache lock never returns. `unsupported`: the file system has no locks.
+    pub __OCX_TESTING_CACHE_LOCK: String, Testing, propagation = UserInput;
+    /// A path: the cache prune appends a line to `<path>.reached` after the listing and after the first removal,
+    /// and each time waits for `<path>.go-listed` or `<path>.go-removed`.
+    pub __OCX_TESTING_CACHE_PRUNE_PAUSE: Path, Testing, propagation = UserInput;
+    /// Seconds added to the clock of this machine as the cache reads it.
+    pub __OCX_TESTING_CACHE_CLOCK_OFFSET: Integer, Testing, propagation = UserInput;
     /// Milliseconds a config edit holds its lock.
     pub __OCX_TESTING_CONFIG_EDIT_HOLD_MS: Integer, Testing, propagation = UserInput;
     /// Base URL replacing the forge API host.

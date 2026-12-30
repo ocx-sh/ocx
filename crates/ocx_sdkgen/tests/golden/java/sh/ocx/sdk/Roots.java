@@ -31,6 +31,12 @@ public final class Roots {
             new Root<>("AttestationReport", sh.ocx.sdk.types.AttestationReport::fromJson);
 
     /**
+     * The report root <code>CachePrune</code>.
+     */
+    public static final Root<sh.ocx.sdk.types.CachePrune> CACHE_PRUNE =
+            new Root<>("CachePrune", sh.ocx.sdk.types.CachePrune::fromJson);
+
+    /**
      * The report root <code>Catalog</code>.
      */
     public static final Root<sh.ocx.sdk.types.Catalog> CATALOG =
@@ -392,6 +398,7 @@ public final class Roots {
             case "About" -> ABOUT;
             case "AnnounceReport" -> ANNOUNCE_REPORT;
             case "AttestationReport" -> ATTESTATION_REPORT;
+            case "CachePrune" -> CACHE_PRUNE;
             case "Catalog" -> CATALOG;
             case "CatalogPreview" -> CATALOG_PREVIEW;
             case "ClaimReport" -> CLAIM_REPORT;

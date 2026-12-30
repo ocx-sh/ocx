@@ -3,7 +3,9 @@
 
 //! The ordered walk over every source of one blob, driven by a caller that verifies what it is handed.
 
-use std::path::PathBuf;
+use std::fs::{File, Metadata};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::Digest;
 
@@ -27,12 +29,15 @@ pub struct LookupStream {
 }
 
 /// Who a `data` file was when it was opened: a replacement published since has another identity.
+///
+/// Unix goes by the file number alone: a replacement is a new file, and a reused number costs one more download. Size
+/// and time are no help on SMB, where the first open of a file another machine changed can still report the old ones.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct FileIdentity {
-    len: u64,
-    modified: Option<std::time::SystemTime>,
     #[cfg(unix)]
     inode: (u64, u64),
+    #[cfg(not(unix))]
+    size_and_time: (u64, Option<std::time::SystemTime>),
 }
 
 impl FileIdentity {
@@ -40,10 +45,51 @@ impl FileIdentity {
         #[cfg(unix)]
         use std::os::unix::fs::MetadataExt as _;
         Self {
-            len: metadata.len(),
-            modified: metadata.modified().ok(),
             #[cfg(unix)]
             inode: (metadata.dev(), metadata.ino()),
+            #[cfg(not(unix))]
+            size_and_time: (metadata.len(), metadata.modified().ok()),
+        }
+    }
+}
+
+/// How far an entry's time may be from this machine's clock, either way, before a hit sets it again.
+const USE_RECORDED_WITHIN: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Marks the cache entry at `path`, open as `file`, as just used; returns the metadata it has afterwards.
+///
+/// A failure is silent: the entry then only looks older than it is.
+fn record_use(file: &File, path: &Path, metadata: Metadata) -> Metadata {
+    let Ok(modified) = metadata.modified() else {
+        return metadata;
+    };
+    let distance = super::local_now()
+        .duration_since(modified)
+        .unwrap_or_else(|ahead| ahead.duration());
+    if distance <= USE_RECORDED_WITHIN {
+        return metadata;
+    }
+    // A Windows handle opened for reading may not set times.
+    #[cfg(windows)]
+    let writable = {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        std::fs::OpenOptions::new()
+            .access_mode(FILE_WRITE_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    };
+    #[cfg(windows)]
+    let touched = writable.and_then(|writable| ocx_util::fs::touch_now(&writable));
+    #[cfg(not(windows))]
+    let touched = ocx_util::fs::touch_now(file);
+    match touched {
+        // Read again: where a file is known by its time, a later removal compares against the new one.
+        Ok(()) => file.metadata().unwrap_or(metadata),
+        Err(error) => {
+            log::debug!("could not record the use of '{}': {error}", path.display());
+            metadata
         }
     }
 }
@@ -129,9 +175,33 @@ impl<'a> LookupWalk<'a> {
                     continue;
                 }
             }
+            #[cfg(test)]
+            if let Some(act) = BEFORE_OPEN.get() {
+                act(&path);
+            }
             let opened = {
                 let path = path.clone();
-                tokio::task::spawn_blocking(move || ocx_util::fs::open_regular(&path)).await
+                let record = cache.is_some_and(|cache| !cache.read_only);
+                let limit = self.limit;
+                let shared = cache.is_some();
+                tokio::task::spawn_blocking(move || {
+                    // A link swapped into the cache after the walk above must not pass its target's time on.
+                    let opened = if shared {
+                        ocx_util::fs::open_regular_no_follow(&path)?
+                    } else {
+                        ocx_util::fs::open_regular(&path)?
+                    };
+                    Ok(opened.map(|(file, metadata)| {
+                        // An entry too long to be offered is not used.
+                        let metadata = if record && metadata.len() <= limit {
+                            record_use(&file, &path, metadata)
+                        } else {
+                            metadata
+                        };
+                        (file, metadata)
+                    }))
+                })
+                .await
             };
             let opened = opened.map_err(|join| LookupError::Io {
                 path: path.clone(),
@@ -190,7 +260,8 @@ impl<'a> LookupWalk<'a> {
 
     /// Records that the stream from `origin` failed verification or ended short.
     ///
-    /// A directory copy is remembered; a cache entry is removed (one warning when removal fails) and counted.
+    /// A directory copy is remembered; a cache entry is removed (one warning) and counted, or only warned about
+    /// when the cache is read-only.
     pub async fn reject(&mut self, origin: LookupOrigin) {
         match origin {
             LookupOrigin::Dir(position) => {
@@ -202,8 +273,19 @@ impl<'a> LookupWalk<'a> {
                 }
             }
             LookupOrigin::Cache => {
-                self.discarded_cache_entries += 1;
                 if let Some(cache) = self.lookup.cache() {
+                    if cache.read_only {
+                        cache.warn_entry(
+                            &self.digest,
+                            &format_args!(
+                                "cached blob {} in '{}' failed verification; it stays there",
+                                self.digest,
+                                cache.root().display()
+                            ),
+                        );
+                        return;
+                    }
+                    self.discarded_cache_entries += 1;
                     cache.warn_entry(
                         &self.digest,
                         &format_args!(
@@ -219,6 +301,22 @@ impl<'a> LookupWalk<'a> {
                         log::debug!("could not remove the bad cache entry: {error}");
                     }
                 }
+            }
+        }
+    }
+
+    /// Records that the stream from `origin` failed with `error` before its end, which says nothing about its bytes.
+    ///
+    /// A cache entry stays, with one warning; a directory copy counts as [`reject`](Self::reject) does.
+    pub async fn unreadable(&mut self, origin: LookupOrigin, error: &std::io::Error) {
+        match (origin, self.lookup.cache()) {
+            (LookupOrigin::Cache, Some(cache)) => cache.warn_entry(
+                &self.digest,
+                &format_args!("skipping cached blob {}: {error}", self.digest),
+            ),
+            _ => {
+                log::warn!("could not read blob {} from {origin:?}: {error}", self.digest);
+                self.reject(origin).await;
             }
         }
     }
@@ -239,5 +337,144 @@ impl<'a> LookupWalk<'a> {
         Ok(WalkEnd {
             discarded_cache_entries: self.discarded_cache_entries,
         })
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What a test on this thread does between the look at the path and the open.
+    static BEFORE_OPEN: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::time::{Duration, SystemTime};
+
+    use super::super::test_support::{put_blob, put_blob_as, sha256};
+    use super::super::{BlobLookup, blob_data_path};
+    use super::{BlobCacheDir, LookupOrigin};
+
+    const REG: &str = "registry.test";
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+    fn set_modified(path: &Path, time: SystemTime) {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(time).unwrap();
+    }
+
+    fn modified(path: &Path) -> SystemTime {
+        std::fs::metadata(path).unwrap().modified().unwrap()
+    }
+
+    /// Whether a hit on a cache entry stamped `stamp` moves its time to the present.
+    async fn hit_refreshes(stamp: SystemTime) -> bool {
+        let cache = tempfile::tempdir().unwrap();
+        let digest = put_blob(cache.path(), REG, b"payload");
+        let data = blob_data_path(cache.path(), REG, &digest);
+        set_modified(&data, stamp);
+        let stamp = modified(&data);
+        let lookup = BlobLookup::new(Vec::new(), Some(BlobCacheDir::at(cache.path().to_path_buf())));
+        lookup.open_stream(REG, &digest).await.unwrap().expect("a hit");
+        let after = modified(&data);
+        if after == stamp {
+            return false;
+        }
+        let off = SystemTime::now().duration_since(after).unwrap_or_else(|e| e.duration());
+        assert!(off < HOUR, "refreshed to the present, not {off:?} away");
+        true
+    }
+
+    #[tokio::test]
+    async fn a_hit_refreshes_an_entry_older_than_a_day() {
+        let _env = ocx_env::overrides::lock();
+        assert!(hit_refreshes(SystemTime::now() - 2 * DAY).await);
+    }
+
+    #[tokio::test]
+    async fn a_hit_leaves_an_hour_old_entry() {
+        let _env = ocx_env::overrides::lock();
+        assert!(!hit_refreshes(SystemTime::now() - HOUR).await);
+    }
+
+    #[tokio::test]
+    async fn a_hit_refreshes_an_entry_dated_in_the_future() {
+        let _env = ocx_env::overrides::lock();
+        assert!(hit_refreshes(SystemTime::now() + 10 * DAY).await);
+    }
+
+    #[tokio::test]
+    async fn a_hit_under_a_clock_30_days_behind_refreshes_a_fresh_entry() {
+        let env = ocx_env::overrides::lock();
+        env.set(&ocx_env::__OCX_TESTING_CACHE_CLOCK_OFFSET, "-2592000");
+        assert!(hit_refreshes(SystemTime::now() - HOUR).await);
+    }
+
+    #[tokio::test]
+    async fn a_bad_entry_that_was_refreshed_is_still_removed() {
+        let _env = ocx_env::overrides::lock();
+        let cache = tempfile::tempdir().unwrap();
+        let digest = sha256(b"payload");
+        put_blob_as(cache.path(), REG, &digest, b"tampered");
+        let data = blob_data_path(cache.path(), REG, &digest);
+        set_modified(&data, SystemTime::now() - 2 * DAY);
+        let lookup = BlobLookup::new(Vec::new(), Some(BlobCacheDir::at(cache.path().to_path_buf())));
+
+        assert!(lookup.read_metadata(REG, &digest, 1024).await.unwrap().is_none());
+        assert!(!data.exists(), "the refresh must not look like a replacement");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_swapped_into_the_cache_keeps_its_target_s_time() {
+        let _env = ocx_env::overrides::lock();
+        let cache = tempfile::tempdir().unwrap();
+        let digest = put_blob(cache.path(), REG, b"payload");
+        let target = blob_data_path(cache.path(), REG, &digest).with_file_name("target");
+        std::fs::write(&target, b"payload").unwrap();
+        set_modified(&target, SystemTime::now() - 2 * DAY);
+        let stamp = modified(&target);
+        let lookup = BlobLookup::new(Vec::new(), Some(BlobCacheDir::at(cache.path().to_path_buf())));
+        super::BEFORE_OPEN.set(Some(|data| {
+            std::fs::remove_file(data).unwrap();
+            std::os::unix::fs::symlink(data.with_file_name("target"), data).unwrap();
+        }));
+
+        let stream = lookup.open_stream(REG, &digest).await;
+        super::BEFORE_OPEN.set(None);
+
+        assert!(stream.unwrap().is_none(), "a link is not offered");
+        assert_eq!(modified(&target), stamp);
+    }
+
+    #[tokio::test]
+    async fn a_blob_directory_copy_that_cannot_be_read_is_a_bad_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let digest = put_blob(dir.path(), REG, b"payload");
+        let lookup = BlobLookup::new(vec![dir.path().to_path_buf()], None);
+        let mut walk = lookup.walk(REG, &digest);
+        let stream = walk.next_source().await.unwrap().expect("a hit");
+
+        walk.unreadable(stream.origin, &std::io::Error::other("stale file handle"))
+            .await;
+
+        assert!(walk.next_source().await.unwrap().is_none());
+        assert!(walk.exhausted().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_blob_directory_keeps_its_times() {
+        let _env = ocx_env::overrides::lock();
+        let dir = tempfile::tempdir().unwrap();
+        let digest = put_blob(dir.path(), REG, b"payload");
+        let data = blob_data_path(dir.path(), REG, &digest);
+        set_modified(&data, SystemTime::now() - 2 * DAY);
+        let stamp = modified(&data);
+        let lookup = BlobLookup::new(vec![dir.path().to_path_buf()], None);
+
+        let stream = lookup.open_stream(REG, &digest).await.unwrap().expect("a hit");
+        assert_eq!(stream.origin, LookupOrigin::Dir(0));
+        assert_eq!(modified(&data), stamp);
     }
 }

@@ -14,6 +14,7 @@ public final class Contract {
     private static final java.util.Map<String, Integer> commandVersions = java.util.Map.ofEntries(
             java.util.Map.entry("about", 1),
             java.util.Map.entry("add", 1),
+            java.util.Map.entry("cache prune", 1),
             java.util.Map.entry("clean", 1),
             java.util.Map.entry("config push", 2),
             java.util.Map.entry("config setup", 1),
@@ -94,6 +95,7 @@ public final class Contract {
             java.util.Map.entry("About", 2),
             java.util.Map.entry("AnnounceReport", 2),
             java.util.Map.entry("AttestationReport", 3),
+            java.util.Map.entry("CachePrune", 1),
             java.util.Map.entry("Catalog", 1),
             java.util.Map.entry("CatalogPreview", 1),
             java.util.Map.entry("ClaimReport", 2),
@@ -154,6 +156,7 @@ public final class Contract {
             java.util.Map.entry("WarmedPaths", 2));
 
     private static final java.util.Set<String> mutating = java.util.Set.of(
+            "cache prune",
             "clean",
             "config push",
             "config setup",

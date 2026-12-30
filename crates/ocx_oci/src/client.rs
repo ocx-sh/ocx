@@ -18,6 +18,9 @@ use crate::{
 pub type Result<T> = std::result::Result<T, error::ClientError>;
 
 use std::collections::BTreeMap;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 
 use futures::stream::{self, StreamExt, TryStreamExt};
 
@@ -395,18 +398,31 @@ impl Client {
 
     /// Runs one layer through the pull pipeline from a lookup hit instead of the network.
     ///
-    /// Same caps and pipeline as [`pull_layer`](Self::pull_layer); a short read is a digest mismatch (65), never
-    /// a retryable short read.
+    /// Same caps and pipeline as [`pull_layer`](Self::pull_layer). A source that ends early is a digest mismatch
+    /// (65), never a retryable short read; a source whose read fails is [`LocalExtraction::SourceUnreadable`].
     ///
     /// # Errors
     ///
-    /// As `pull_layer`, with the short-read difference above.
+    /// As `pull_layer`, with the differences above.
     pub async fn extract_layer_from_stream(
         &self,
         stream: crate::blob_lookup::LookupStream,
         layer: &crate::Descriptor,
         output_dir: &std::path::Path,
-    ) -> std::result::Result<(), ClientError> {
+    ) -> std::result::Result<LocalExtraction, ClientError> {
+        self.extract_local_layer(stream.reader, layer, output_dir).await
+    }
+
+    /// [`extract_layer_from_stream`](Self::extract_layer_from_stream) over any reader, so a test can make a read fail.
+    async fn extract_local_layer<S>(
+        &self,
+        source: S,
+        layer: &crate::Descriptor,
+        output_dir: &std::path::Path,
+    ) -> std::result::Result<LocalExtraction, ClientError>
+    where
+        S: tokio::io::AsyncRead + Unpin + Send + 'static,
+    {
         let (blob_total_size, decompressed_cap) = layer_caps(layer)?;
         let label = layer.digest.clone();
         let job = LayerJob::new(
@@ -421,7 +437,19 @@ impl Client {
             job.layer_digest.to_short_string(),
             output_dir.display()
         );
-        extract_layer_from_reader(stream.reader, job, output_dir, transport::no_progress()).await
+        let first_error = Arc::default();
+        let source = ErrorKeepingReader {
+            inner: source,
+            first_error: Arc::clone(&first_error),
+        };
+        let result = extract_layer_from_reader(source, job, output_dir, transport::no_progress()).await;
+        let read_error = first_error.lock().unwrap_or_else(PoisonError::into_inner).take();
+        // A failed read cuts the bytes short, so it comes before whatever the pipeline made of them.
+        match (result, read_error) {
+            (Ok(()), _) => Ok(LocalExtraction::Extracted),
+            (Err(_), Some(error)) => Ok(LocalExtraction::SourceUnreadable(error)),
+            (Err(error), None) => Err(error),
+        }
     }
 
     /// Streams one raw blob into `writer` under the blob caps, verifying its digest.
@@ -1784,6 +1812,42 @@ impl Client {
             .await?;
         let manifest = parse_registry_manifest(&data)?;
         Ok((manifest, digest))
+    }
+}
+
+/// What [`Client::extract_layer_from_stream`] made of a local copy of a layer.
+#[derive(Debug)]
+pub enum LocalExtraction {
+    /// The copy verified and was extracted.
+    Extracted,
+    /// A read failed, so nothing is known about the copy's bytes; the output directory may hold part of the layer.
+    SourceUnreadable(std::io::Error),
+}
+
+/// Keeps the first error of a local source, which the pipeline would otherwise report as wrong bytes.
+struct ErrorKeepingReader<R> {
+    inner: R,
+    first_error: Arc<Mutex<Option<std::io::Error>>>,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for ErrorKeepingReader<R> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match Pin::new(&mut self.inner).poll_read(context, buffer) {
+            // `Interrupted` is retried by every reader above, so it ends nothing.
+            Poll::Ready(Err(error)) if error.kind() != std::io::ErrorKind::Interrupted => {
+                let passed_on = std::io::Error::new(error.kind(), error.to_string());
+                self.first_error
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(error);
+                Poll::Ready(Err(passed_on))
+            }
+            other => other,
+        }
     }
 }
 
@@ -3540,6 +3604,46 @@ mod tests {
             Err(ClientError::DigestMismatch { expected, .. }) => assert_eq!(expected, layer.digest),
             other => panic!("a short local file must be a digest mismatch, got {other:?}"),
         }
+    }
+
+    /// Delivers `prefix`, then fails like a stale handle on a network drive.
+    fn failing_after(prefix: &[u8]) -> impl tokio::io::AsyncRead + Unpin + Send + 'static {
+        use tokio::io::AsyncReadExt as _;
+        struct Failing;
+        impl tokio::io::AsyncRead for Failing {
+            fn poll_read(
+                self: std::pin::Pin<&mut Self>,
+                _: &mut std::task::Context<'_>,
+                _: &mut tokio::io::ReadBuf<'_>,
+            ) -> std::task::Poll<std::io::Result<()>> {
+                std::task::Poll::Ready(Err(std::io::Error::other("stale file handle")))
+            }
+        }
+        std::io::Cursor::new(prefix.to_vec()).chain(Failing)
+    }
+
+    async fn assert_unreadable_after(cut: impl FnOnce(usize) -> usize) {
+        let (layer, bytes) = tool_layer();
+        let client = stub(&StubTransportData::new());
+        let output = tempfile::tempdir().unwrap();
+        let result = client
+            .extract_local_layer(failing_after(&bytes[..cut(bytes.len())]), &layer, output.path())
+            .await;
+        match result {
+            Ok(LocalExtraction::SourceUnreadable(error)) => assert_eq!(error.to_string(), "stale file handle"),
+            other => panic!("a failed read says nothing about the bytes, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn read_error_in_the_middle_of_a_layer_is_not_a_digest_mismatch() {
+        assert_unreadable_after(|len| len / 2).await;
+    }
+
+    /// All members are extracted and only the gzip trailer is left when the read fails.
+    #[tokio::test]
+    async fn read_error_after_the_last_archive_member_is_not_a_digest_mismatch() {
+        assert_unreadable_after(|len| len - 4).await;
     }
 
     #[tokio::test]

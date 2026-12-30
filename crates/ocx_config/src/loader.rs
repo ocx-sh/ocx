@@ -933,6 +933,11 @@ impl ConfigLoader {
                 telemetry.stamp_origin(format!("config layer {}", layer.reference));
             }
             parsed.update = None;
+            if let Some(cache) = parsed.cache.as_mut() {
+                cache
+                    .retention
+                    .set_origin(Path::new(&format!("config layer {}", layer.reference)));
+            }
             Self::guard_managed_sigstore_trust(&mut parsed, &source);
             // After the guard: a value it drops with a warning must not fail the layer.
             Self::resolve_payload_paths(
@@ -1093,6 +1098,11 @@ impl ConfigLoader {
 
         // Reached only if `strip_managed_update` could not re-serialize; a payload never sets `[update]`.
         parsed.update = None;
+        if let Some(cache) = parsed.cache.as_mut() {
+            cache
+                .retention
+                .set_origin(Path::new(&format!("managed config {}", resolved.source)));
+        }
         Self::guard_managed_sigstore_trust(&mut parsed, &resolved.source);
         // After the guard: a value it drops with a warning must not fail the payload.
         Self::resolve_payload_paths(
@@ -1665,6 +1675,9 @@ impl ConfigLoader {
                 })?;
             if let Some(update) = parsed.update.as_mut() {
                 update.set_origin(path);
+            }
+            if let Some(cache) = parsed.cache.as_mut() {
+                cache.retention.set_origin(path);
             }
             if let Some(telemetry) = parsed.telemetry.as_mut() {
                 telemetry.stamp_origin(path.display().to_string());
@@ -4962,6 +4975,61 @@ mod tests {
         assert_eq!(
             update.interval, None,
             "no payload [update] key may reach the merged config"
+        );
+    }
+
+    /// A rejected cache limit names where it was written: the config file, or the managed payload.
+    #[tokio::test]
+    async fn a_rejected_cache_limit_records_the_file_or_the_managed_source() {
+        let env = ocx_env::overrides::lock();
+        let dir = TempDir::new().unwrap();
+        env.set(&ocx_env::OCX_HOME, dir.path().to_str().unwrap());
+        env.remove(&ocx_env::OCX_CONFIG);
+        env.remove(&ocx_env::OCX_NO_CONFIG);
+        env.remove(&ocx_env::OCX_MANAGED_CONFIG);
+
+        let local = dir.path().join("config.toml");
+        std::fs::write(
+            &local,
+            "[managed]\nsource = \"registry.test/managed-config:v1\"\nrequired = false\n[cache]\nmax_age = 0\n",
+        )
+        .unwrap();
+        write_managed_snapshot(
+            dir.path(),
+            "registry.test/managed-config:v1",
+            "[cache]\nmax_size = true\n",
+        );
+
+        let inputs = ConfigInputs {
+            explicit_path: None,
+            explicit_project_path: None,
+            received_config_list: None,
+            requires_gate: &AdmitAll,
+            cwd: None,
+        };
+        let loaded = ConfigLoader::load_with_local_view(inputs)
+            .await
+            .expect("load must succeed");
+        let limits = loaded.merged.cache.expect("[cache]").retention;
+
+        let age = limits
+            .max_age
+            .and_then(std::result::Result::err)
+            .expect("max_age is rejected");
+        assert_eq!((age.value.as_str(), age.origin), ("0", Some(local)));
+        let size = limits
+            .max_size
+            .and_then(std::result::Result::err)
+            .expect("max_size is rejected");
+        assert_eq!(size.value, "true");
+        let origin = size
+            .origin
+            .expect("a payload value has an origin")
+            .display()
+            .to_string();
+        assert!(
+            origin.starts_with("managed config registry.test/managed-config"),
+            "{origin}"
         );
     }
 

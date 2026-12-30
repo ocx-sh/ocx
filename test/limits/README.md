@@ -11,8 +11,8 @@ ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
-| `macos` | 583 | 4 | `verify-deep.yml` run 50976546788, `Acceptance (macOS) / merged`: 581 skipped, plus two cases added since |
-| `windows` | 2276 | 2 | `verify-deep.yml` run 51502789827, `Acceptance (Windows) / merged`: 2271 skipped, plus five cases added since |
+| `macos` | 594 | 4 | `verify-deep.yml` run 50976546788, `Acceptance (macOS) / merged`: 581 skipped, plus 13 cases added since |
+| `windows` | 2303 | 2 | `verify-deep.yml` run 51502789827, `Acceptance (Windows) / merged`: 2271 skipped, plus 32 cases added since |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -93,3 +93,13 @@ The `windows` and `windows-release` ceilings each rose by four.
 
 `test_a_signal_sent_to_ocx_reaches_the_plugin` checks a POSIX signal and skips on `win32`. The `windows` and
 `windows-release` ceilings each rose by one.
+
+The cache limits branch adds 71 cases, one of them a smoke case, so the smoke floors rose by one. 26 of the 71 skip
+on `win32`, because they check POSIX permissions, run a Linux container, read `/proc` or name a file with control
+characters. 11 skip on macOS: ten in `test_cache_read_only.py` run a container and one in `test_cache_processes.py`
+reads `/proc`. The `windows` ceiling rose by 26 and the `macos` ceiling by 11. Release bytes also skip the 10 cases
+of `test_cache_processes.py` that drive a testing seam. The `linux-release` ceiling rose by 10, the
+`macos-release` ceiling by 21 and the `windows-release` ceiling by 36. None of these is measured by a run.
+
+`test_a_directory_that_cannot_be_listed_does_not_stop_the_prune` checks a POSIX mode and skips on `win32`. The
+`windows` and `windows-release` ceilings each rose by one.

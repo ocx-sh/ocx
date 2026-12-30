@@ -103,6 +103,7 @@ ocx_exit::families!(
     ::ocx_oci::ssrf::SsrfError,
     ::ocx_oci::blob_lookup::LookupError,
     ::ocx_oci::blob_lookup::export_marker::ExportMarkerError,
+    ::ocx_oci::blob_lookup::prune::PruneError,
     ::ocx_oci::client::error::ClientError,
     ::ocx_oci::digest::error::DigestError,
     ::ocx_oci::platform::error::PlatformError,
@@ -145,6 +146,7 @@ ocx_exit::families!(
     ProjectContextError: rows_only,
     CliRefusal: rows_only,
     crate::app::blob_settings::BlobSettingsError,
+    crate::app::cache_limits::CacheLimitsError,
 );
 
 /// One cause's verdict: the exit code and the `error.detail` slug of the same error.

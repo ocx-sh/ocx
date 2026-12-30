@@ -318,7 +318,7 @@ current home or a `[blobs] dirs` entry. After a prune it also holds the time of 
 An empty file is valid and means "never pruned". Other kinds of entries can later become siblings of
 `blobs/`. `ocx --blob-dir /c/blobs …` reads the same directory as a read-only source.
 
-**C-012 Lookup.** Home, then each `[blobs] dirs` entry in order, then the cache, then the registry.
+**C-012 Lookup.** [Amended on 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives). Home, then each `[blobs] dirs` entry in order, then the cache, then the registry.
 The bytes of a blob are checked against its digest on every read. Nothing else in the cache is
 checked (C-017). Any problem with one entry is one warning and a miss: wrong bytes, no permission to
 read `data`, more bytes than the reader accepts, a link, or a file where a directory should be. The
@@ -366,7 +366,7 @@ of all files in it. Anything else is not counted and not deleted: a file beside 
 with another name, a link. A real directory means that no level from `blobs` down to it is a link
 (C-054).
 
-**C-021 Last use.** The modification time of `data`, or of the newest file when there is no `data`.
+**C-021 Last use.** [Amended on 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives). The modification time of `data`, or of the newest file when there is no `data`.
 
 - Writing the entry sets it.
 - A hit sets it to now, but only when it is older than one day.
@@ -381,7 +381,7 @@ go. A restore that drops file times makes every entry look new. The runner guide
 Consequence: an entry used daily can look up to one day older than it is. With `max_age` of one day
 or less, a used entry may be downloaded again.
 
-**C-022 Order.** First remove every entry older than `max_age`. Then, while the sum is above
+**C-022 Order.** [Amended on 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives). First remove every entry older than `max_age`. Then, while the sum is above
 `max_size`, remove the entry with the oldest last use. Equal times are ordered by path. Given the
 same directory and time, the result is always the same.
 
@@ -395,7 +395,7 @@ passed since the last prune. `"never"` turns it off. Starting an installed tool 
 - So the limits hold after a finished prune, not at every moment. A user who needs them after every
   pull sets `"always"`.
 
-**C-024 One at a time.** A prune holds an exclusive lock on `ocx-cache.json`. It writes
+**C-024 One at a time.** [Amended on 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives). A prune holds an exclusive lock on `ocx-cache.json`. It writes
 `last_pruned_at` only when it finishes or stops in the way of C-023. A killed prune leaves the old
 time, so the next pull tries again.
 
@@ -423,7 +423,7 @@ blob  deleted  412 MB   2026-11-02T08:14:00Z  /var/cache/ocx/blobs/ghcr.io/sha25
 temp  deleted  3 MB     2026-12-01T10:00:00Z  /var/cache/ocx/blobs/.tmp/…
 ```
 
-**C-026 Report** (`--format json`, proposed; stability level `experimental`):
+**C-026 Report** [Amended on 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives). (`--format json`, proposed; stability level `experimental`):
 
 ```json
 {
@@ -443,7 +443,7 @@ temp  deleted  3 MB     2026-12-01T10:00:00Z  /var/cache/ocx/blobs/.tmp/…
 `kind` is `blob` or `temp`. `status` is `deleted`, `would_delete` or `failed`. Items are in removal
 order.
 
-**C-027 Exit codes of `ocx cache prune`.**
+**C-027 Exit codes of `ocx cache prune`.** [Amended on 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives).
 
 | Situation | Code |
 |---|---|
@@ -459,7 +459,7 @@ error: no cache directory is set
 help: set [cache] dir in config.toml, OCX_CACHE_DIR or --cache-dir
 ```
 
-**C-028 Entry removed while another job needs it.**
+**C-028 Entry removed while another job needs it.** [Amended on 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives).
 
 | Moment | What the other job sees |
 |---|---|
@@ -477,7 +477,7 @@ and deletes it there. A reader never finds `data` without `digest`. A prune that
 only files below `.tmp/`. A job writing the same entry at that moment gets at worst the existing
 warning that the cache was not written, and exit 0.
 
-**C-030 Read-only cache directory.** Reading works. Writing gives the one warning of today. The
+**C-030 Read-only cache directory.** [Amended on 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives). Reading works. Writing gives the one warning of today. The
 prune after a pull skips silently.
 
 **C-031 Abandoned files.** Every prune removes, directly below `<cache>/blobs/.tmp/`, what is more
@@ -489,7 +489,7 @@ files stay. A download in progress keeps changing its file, so it is safe.
 the file, the key and the value, and does not prune. `ocx cache prune` exits 78. Commands that do
 not install print nothing. The config file as a whole still loads.
 
-**C-033 Error identifiers.** New `error.detail` values, all proposed names. No new exit code.
+**C-033 Error identifiers.** [Amended on 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives). New `error.detail` values, all proposed names. No new exit code.
 
 | Slug | Code | Raised by |
 |---|---|---|
@@ -499,6 +499,8 @@ not install print nothing. The config file as a whole still loads.
 | `cache_prune_locked` | 75 | lock held for 60 s |
 | `cache_entry_denied`, `cache_entry_io` | 77, 74 | an entry that could not be removed |
 | `writable_package_invalid` | 78 | a bad entry in `packages.writable` (C-066) |
+
+**C-035 to C-037** are in the [amendment of 2026-12-29](./adr_runner_cache_and_package_data.md#amendment-2026-12-29-cache-limits-read-only-caches-and-network-drives): `[cache] read_only`, several machines, shared parts.
 
 **C-034 What a prune refuses.** A home and an export hold blobs in the same layout as a cache. So a
 prune deletes nothing unless both hold:
@@ -950,6 +952,8 @@ runs C-060 and C-079.
 |---|---|
 | `bytesize` | New, for `Size`. Version 2.9.0 passed all 29 inputs. It caps an overflow and accepts `.5 GB` (`src/parse.rs` of that crate), so OCX checks C-004 before it. Needs the license, advisory and notice steps of `subsystem-deps.md` |
 | Duration parser | Own code, about 25 lines in the prototype. `jiff` refuses decimal days, joining words, capitals and free order |
+
+The `bytesize` row no longer holds: OCX parses sizes itself and adds no library, see key decision 1 of [`plan_cache_limits_and_prune.md`](./plan_cache_limits_and_prune.md).
 
 ---
 

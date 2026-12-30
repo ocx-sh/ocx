@@ -827,11 +827,11 @@ It stays silent on a missing or stale lock, a registry error or a 5-second timeo
 
 ## `OCX_UPDATE_CHECK_INTERVAL` {#ocx-update-check-interval}
 
-Throttle interval of the background update checks, `\d+[smhd]?` (bare digits = seconds).
+Throttle interval of the background update checks, such as `12h`, `7 days` or `1d 12h`.
 
 Beats `[update] interval`. Not forwarded: a personal preference, like `OCX_LAZY_MODE`.
 
-Unset means `1d`; `0` checks on every eligible invocation; units are `s`, `m`, `h`, `d`. Surrounding whitespace is trimmed.
+Unset means `1d`; `0` checks on every eligible invocation; a number alone is seconds. Surrounding whitespace is trimmed.
 
 An invalid value exits 78.
 
@@ -841,6 +841,7 @@ always bypasses it.
 
 - Audience: public
 - Value: `string`
+- Format: [duration](./value-formats.md#duration)
 - See: [Update or uninstall OCX](../guides/update-ocx.mdx)
 
 ## `OCX_VENDOR_PATCHES` {#ocx-vendor-patches}

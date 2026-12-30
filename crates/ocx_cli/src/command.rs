@@ -10,6 +10,8 @@ use clap::Subcommand;
 
 pub mod about;
 pub mod add;
+pub mod cache;
+pub mod cache_prune;
 pub mod clean;
 pub mod config;
 pub mod config_push;
@@ -174,6 +176,9 @@ pub enum Command {
         Do not run `clean` while other OCX commands are running: a concurrent install may \
         reference an object that `clean` is about to remove.")]
     Clean(clean::Clean),
+    /// Manage the blob cache.
+    #[command(subcommand)]
+    Cache(cache::Cache),
     /// Manage the corporate managed-configuration tier.
     #[command(subcommand)]
     Config(config::ConfigGroup),
@@ -524,6 +529,7 @@ impl Command {
             Command::Env(env) => boxed(move || env.execute(context)).await,
             Command::Add(add) => boxed(move || add.execute(context)).await,
             Command::Clean(clean) => boxed(move || clean.execute(context)).await,
+            Command::Cache(group) => boxed(move || group.execute(context)).await,
             Command::Config(config_group) => boxed(move || config_group.execute(context)).await,
             Command::Direnv(direnv) => boxed(move || direnv.execute(context)).await,
             Command::Index(index) => boxed(move || index.execute(context)).await,
@@ -744,19 +750,24 @@ mod tests {
 
     /// A dispatcher whose arms are all boxed holds its `Context` and one box across the await, so its
     /// future stays within `SLACK` bytes of a `Context`. An arm built in place holds its whole command
-    /// future instead, which carries a `Context` of its own (every command future is over twice a
-    /// `Context` in a debug build), and the debug poll frame sums those futures across arms (1.4 MiB
-    /// at the top level, past a 2 MiB test thread).
+    /// future instead, and the debug poll frame sums those futures across arms, past a 2 MiB test
+    /// thread.
     ///
-    /// Red state: drop the `boxed` call from any arm of any dispatcher below, or add a command group
-    /// without a row.
+    /// Red state: drop the `boxed` call from an arm with a sizeable future (`Env`), add a command
+    /// group without a row, or give `Context` a second field.
     #[test]
     fn execute_future_stays_boxed() {
         use super::*;
         const SLACK: usize = 256;
+        assert_eq!(
+            std::mem::size_of::<crate::app::Context>(),
+            std::mem::size_of::<usize>(),
+            "`Context` stays one box: every dispatcher arm and caller frame holds copies of it"
+        );
         let bound = std::mem::size_of::<crate::app::Context>() + SLACK;
         let dispatchers = [
             ("ocx", "Command", future_size(Command::execute)),
+            ("ocx cache", "Cache", future_size(cache::Cache::execute)),
             ("ocx config", "ConfigGroup", future_size(config::ConfigGroup::execute)),
             ("ocx direnv", "Direnv", future_size(direnv::Direnv::execute)),
             ("ocx index", "Index", future_size(index::Index::execute)),

@@ -10,7 +10,6 @@
 mod ci;
 mod client;
 mod destination;
-mod detached;
 mod export;
 mod failure;
 mod gate;

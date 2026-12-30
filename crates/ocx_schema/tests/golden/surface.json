@@ -924,6 +924,91 @@
       },
       {
         "path": [
+          "cache"
+        ],
+        "summary": "Manage the blob cache",
+        "args": [],
+        "commands": [
+          {
+            "path": [
+              "cache",
+              "prune"
+            ],
+            "summary": "(experimental) Remove what the cache limits do not keep",
+            "stability": "experimental",
+            "output_mode": "report_then_fail",
+            "args": [
+              {
+                "id": "max_age",
+                "long": "--max-age",
+                "value_name": "DURATION",
+                "value_type": "string",
+                "arity": {
+                  "min": 1,
+                  "max": 1
+                },
+                "config_key": "cache.max_age",
+                "help": "Remove what was not used for longer than this, for example \"30 days\" [config: cache.max_age]",
+                "provenance": {
+                  "long": "native",
+                  "value_name": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "config_key": "native",
+                  "help": "native"
+                }
+              },
+              {
+                "id": "max_size",
+                "long": "--max-size",
+                "value_name": "SIZE",
+                "value_type": "string",
+                "arity": {
+                  "min": 1,
+                  "max": 1
+                },
+                "config_key": "cache.max_size",
+                "help": "Remove the longest unused until the rest fits in this size, for example \"20 GB\" [config: cache.max_size]",
+                "provenance": {
+                  "long": "native",
+                  "value_name": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "config_key": "native",
+                  "help": "native"
+                }
+              },
+              {
+                "id": "dry_run",
+                "long": "--dry-run",
+                "value_type": "bool",
+                "arity": {
+                  "min": 0,
+                  "max": 0
+                },
+                "help": "Report what would be removed; delete nothing and take no lock",
+                "provenance": {
+                  "long": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "help": "native"
+                }
+              }
+            ],
+            "commands": [],
+            "provenance": {
+              "summary": "native",
+              "stability": "native",
+              "output_mode": "native"
+            }
+          }
+        ],
+        "provenance": {
+          "summary": "native"
+        }
+      },
+      {
+        "path": [
           "config"
         ],
         "summary": "Manage the corporate managed-configuration tier",

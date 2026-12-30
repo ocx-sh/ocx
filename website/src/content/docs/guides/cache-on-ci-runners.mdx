@@ -30,9 +30,7 @@ dir = "/var/cache/ocx"
 
 Without one of these there is no cache. The section belongs in `config.toml`. A project `ocx.toml` refuses it with exit code 78. Put the cache outside the OCX home.
 
-:::note[Old entries stay]
-Nothing removes old cache entries yet, so the directory grows. You can delete it at any time. The next job downloads what it needs again.
-:::
+A cache has no limit unless you [set one](#limits). You can delete the directory at any time. The next job downloads what it needs again.
 
 ## Persistent runners \{#persistent-runners\}
 
@@ -53,7 +51,7 @@ The first job downloads. A later job that pulls the same locked digests reads th
 
 The home needs cleanup. OCX makes package directories read-only, so a plain `rm -rf` of the home fails, including the runner's own cleanup. Choose one:
 
-- Set [`read_only = false`][ts-turn-off] in the `config.toml` of the machine. No later job uses this home, so protection buys little.
+- Set [`[packages] read_only = false`][ts-turn-off] in the `config.toml` of the machine. No later job uses this home, so protection buys little.
 - Keep the default and [remove the home][ts-remove-a-home] in the last step of the job.
 
 :::caution[A home inside a checkout]
@@ -81,6 +79,16 @@ The cache receives only what a command downloads. A package already in the home 
 
 A restore that falls back to a previous key brings old entries along. Delete the directory, or change the key, to start small again.
 
+To keep the saved archive small, prune after the pull and before the save step:
+
+<ShellSession>
+
+```sh
+ocx cache prune --max-size 2GB
+```
+
+</ShellSession>
+
 [Use OCX in GitHub Actions][p-github-cache] and [Use OCX in GitLab CI][p-gitlab-cache] show the full job files.
 
 ## Share one directory \{#shared-directory\}
@@ -89,9 +97,113 @@ Several jobs may use one cache at the same time. No setup is needed, because eve
 
 A problem with the cache never fails a pull. A damaged, oversized or unreadable entry is one warning, and OCX downloads it again. A cache directory that cannot be used is one warning too.
 
-Cache files get their permissions from the [umask][umask] of the process that wrote them. Jobs that run as different users need a umask and a group that let them read and write. This setup is not tested.
+Cache files get their permissions from the [umask][umask] of the process that wrote them. Jobs that run as different users need a umask and a group that let them read and write.
 
-Network file systems are not tested either.
+## Limit the size \{#limits\}
+
+A cache only grows until something removes entries. On a runner that keeps its disk, old toolchains fill it. A prune removes the entries that are too old or too many, and a later job downloads them again if it needs them.
+
+There is no limit unless you set one. Set an age, a size or both in a `config.toml` of the machine:
+
+```toml title="config.toml"
+[cache]
+dir = "/var/cache/ocx"
+max_age = "30d"
+max_size = "20GB"
+```
+
+[`max_age`][cfg-cache-max-age] takes a [duration][fmt-duration], and [`max_size`][cfg-cache-max-size] takes a [size][fmt-size]. A prune first removes every entry older than `max_age`. While the cache is above `max_size`, it then removes the entry unused for longest.
+
+The age counts from the last use, not from the download. OCX refreshes the time of a used entry at most once a day, so keep `max_age` well above one day.
+
+### When a prune runs \{#limits-when\}
+
+With a limit set, a prune runs after a command that installed something. It runs at most once per [`prune_interval`][cfg-cache-prune-interval]. The default is `1d`, and the key takes a [prune interval][fmt-prune-interval].
+
+That prune takes at most 10 seconds in total and never changes the exit code of the command. [`ocx exec`][cmd-exec] starts the tool after it.
+
+If listing the cache alone takes about that long, nothing is removed, and OCX tries again after the interval. [`ocx cache prune`][cmd-cache-prune] has no time limit.
+
+The size limit is checked against the entries found at the start of a prune. What a job uses or adds meanwhile stays until the next prune.
+
+[`ocx cache prune`][cmd-cache-prune] reports an entry that another user made unreadable as failed and exits with code 77. It removes the rest. The prune after an install only warns about it.
+
+On a drive without locks, the prune after an install only warns. Run [`ocx cache prune`][cmd-cache-prune] on one machine instead.
+
+To see what would go and how large the cache would be afterwards, run a dry run. It removes nothing:
+
+<ShellSession>
+
+```sh
+ocx cache prune --dry-run
+```
+
+</ShellSession>
+
+The `--max-age` and `--max-size` flags replace the configured limits for one run.
+
+OCX prunes only a directory that holds its `ocx-cache.json` file. An older cache without one gets it when you create an empty file of that name in the cache directory.
+
+### Shared and restored caches \{#limits-shared\}
+
+Limits belong to the machine that prunes, not to the directory. An automatic prune by a machine with looser limits also counts as the last prune. A stricter machine may then skip its own. Set the limits on one machine and leave them out on the others.
+
+An [offline job](#offline-jobs) cannot download an entry that a prune removed. Every machine that shares a directory with offline jobs should set `prune_interval = "never"`.
+
+Keep the clocks of those machines in step. An entry dated more than a day in the future counts as the oldest. A Windows machine takes the time from its own clock, not from the drive.
+
+A restore that drops file times makes every entry look new, so `max_age` removes nothing. Use an archive tool that keeps file times.
+
+:::danger[Never prune as root]
+Prune as the user that owns the cache. Another user who can write to it can swap a directory for a link during a prune. The user who prunes can then lose files of their own. As root, that is every file on the machine.
+
+With a limit in the config, installs by a root job prune too. Set `prune_interval = "never"` there, or do not share a writable cache.
+:::
+
+## Read a cache without writing \{#read-only-cache\}
+
+Some machines should use a cache and leave it as it is, for example behind a read-only mount. Without a setting, a command that cannot keep a download warns once. [`read_only`][cfg-cache-read-only] says that this is wanted:
+
+```toml title="config.toml"
+[cache]
+dir = "/mnt/ocx-cache"
+read_only = true
+```
+
+OCX then writes nothing below the directory and refreshes no time. The file system may still update access times, unless it is mounted read-only or `noatime`.
+
+A blob that is not in the cache is downloaded without a warning. A damaged entry still warns, and so does a directory with no `blobs/` in it, such as an unmounted drive. Launchers, the shell hook, and commands that run a tool or print its environment, such as `ocx exec`, do not show the warning about the missing `blobs/`.
+
+Such a machine never prunes, and `ocx cache prune` exits with code 81. The dry run still works.
+
+The key is not a protection against a job that writes the files itself. Use file permissions or a read-only mount for that.
+
+An entry that only such machines use therefore ages from its download. When most machines only read, set `max_size` alone.
+
+## Network drives \{#network-drives\}
+
+Several machines can share one cache over a network drive. OCX is tested with two Linux clients, emulated on one host, with default SMB options and NFS mounted `hard`:
+
+| Drive | Pulls | Two prunes at once |
+| --- | --- | --- |
+| NFS 4.2 | work | the second waits up to 60 seconds, then exits with code 75 |
+| NFS 3 | work | the same |
+| SMB 3.1.1 | work | the same |
+| NFS 3 mounted with `nolock` | work | both run and remove the same entries |
+
+Clients on Windows and macOS are not tested.
+
+Every read is checked against its digest. A problem with the drive costs a download and never installs wrong bytes. An [offline job](#offline-jobs) has no download to fall back on and fails instead.
+
+A prune can meet a job that uses the same entry:
+
+- On NFS 3, a job on another machine may lose the entry while it reads. It downloads the blob again.
+- On NFS and SMB, a machine can see the changes of another one late, with default NFS options by up to a minute. A prune can then miss a new entry, and a later prune removes it.
+- On SMB, an entry that a job on the pruning machine reads stays. [`ocx cache prune`][cmd-cache-prune] then exits with code 77, or rarely 74, and the next prune removes the entry.
+
+A server that stops and comes back costs no good entry. A pull waits while the server is away.
+
+Set a time limit for every job that uses a network drive. In our tests, an SMB server under load sometimes never answered a request, also without OCX. The job then hung, and the drive could not be unmounted.
 
 ## Jobs of different trust \{#jobs-of-different-trust\}
 
@@ -142,12 +254,23 @@ The cache directory needs no special step. Delete it like any other directory.
 {/* arguments */}
 [arg-cache-dir]: ../reference/command-line/index.md#arg-cache-dir
 
+{/* commands */}
+[cmd-cache-prune]: ../reference/command-line/cache.md#cache-prune
+[cmd-exec]: ../reference/command-line/commands.md#exec
+
 {/* environment */}
 [env-ocx-home]: ../reference/environment.md#ocx-home
 [env-cache-dir]: ../reference/environment.md#ocx-cache-dir
 
 {/* reference */}
 [cfg-cache-dir]: ../reference/configuration.md#keys-cache-dir
+[cfg-cache-max-age]: ../reference/configuration.md#keys-cache-max-age
+[cfg-cache-max-size]: ../reference/configuration.md#keys-cache-max-size
+[cfg-cache-prune-interval]: ../reference/configuration.md#keys-cache-prune-interval
+[cfg-cache-read-only]: ../reference/configuration.md#keys-cache-read-only
+[fmt-duration]: ../reference/value-formats.md#duration
+[fmt-size]: ../reference/value-formats.md#size
+[fmt-prune-interval]: ../reference/value-formats.md#prune-interval
 
 {/* pages */}
 [p-github-cache]: ../integration/github-actions.mdx#ci-github-actions-cache

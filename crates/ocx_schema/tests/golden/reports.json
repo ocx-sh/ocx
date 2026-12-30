@@ -11,6 +11,9 @@
     "About": {
       "$ref": "#/$defs/AboutRoot"
     },
+    "CachePrune": {
+      "$ref": "#/$defs/CachePruneRoot"
+    },
     "AnnounceReport": {
       "$ref": "#/$defs/AnnounceReportRoot"
     },
@@ -401,6 +404,107 @@
         "run_url"
       ],
       "description": "GitHub Actions context. Present only when built under a GitHub\nworkflow that exported the standard `GITHUB_*` env vars."
+    },
+    "CachePrune": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CachePruneEntry"
+          },
+          "description": "The selected entries, in removal order."
+        },
+        "remaining_count": {
+          "type": "integer",
+          "description": "Cache entries left: those that could not be removed count, those that could not be listed do not.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "remaining_bytes": {
+          "$ref": "#/$defs/ByteSize",
+          "description": "Size of the entries left."
+        }
+      },
+      "required": [
+        "items",
+        "remaining_count",
+        "remaining_bytes"
+      ],
+      "description": "What a prune removed, or would remove in a dry run, and what the cache holds afterwards."
+    },
+    "CachePruneEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/CachePruneKind",
+          "description": "What the entry is."
+        },
+        "status": {
+          "$ref": "#/$defs/CachePruneStatus",
+          "description": "What happened to it."
+        },
+        "path": {
+          "type": "string",
+          "description": "Where the entry is, or was."
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/ByteSize",
+          "description": "Size of the entry."
+        },
+        "last_used_at": {
+          "$ref": "#/$defs/Timestamp",
+          "description": "When the entry was last used."
+        }
+      },
+      "required": [
+        "kind",
+        "status",
+        "path",
+        "size_bytes",
+        "last_used_at"
+      ],
+      "description": "One entry a prune selected."
+    },
+    "CachePruneKind": {
+      "description": "What a removal was of.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "blob",
+          "description": "A cache entry."
+        },
+        {
+          "value": "temp",
+          "description": "An abandoned temporary file."
+        }
+      ],
+      "x-extensible-enum": true
+    },
+    "CachePruneStatus": {
+      "description": "What happened to one selected entry.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "deleted",
+          "description": "The entry was removed."
+        },
+        {
+          "value": "would_delete",
+          "description": "A dry run: the entry would be removed."
+        },
+        {
+          "value": "failed",
+          "description": "The entry could not be removed or listed."
+        }
+      ],
+      "x-extensible-enum": true
+    },
+    "ByteSize": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Size in bytes."
     },
     "AnnounceReport": {
       "type": "object",
@@ -2628,12 +2732,6 @@
         }
       ],
       "x-extensible-enum": true
-    },
-    "ByteSize": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991,
-      "description": "Size in bytes."
     },
     "ImportReport": {
       "type": "object",
@@ -9527,6 +9625,40 @@
         "ocx_home"
       ],
       "description": "System information about the ocx installation.\n\nThe build-provenance blocks are absent on a local `cargo build` without\ngit, as in `ocx --format json version`."
+    },
+    "CachePruneRoot": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "description": "The version of this root's shape; a breaking change increments it.",
+          "type": "integer",
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CachePruneEntry"
+          },
+          "description": "The selected entries, in removal order."
+        },
+        "remaining_count": {
+          "type": "integer",
+          "description": "Cache entries left: those that could not be removed count, those that could not be listed do not.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "remaining_bytes": {
+          "$ref": "#/$defs/ByteSize",
+          "description": "Size of the entries left."
+        }
+      },
+      "required": [
+        "schema_version",
+        "items",
+        "remaining_count",
+        "remaining_bytes"
+      ],
+      "description": "What a prune removed, or would remove in a dry run, and what the cache holds afterwards."
     },
     "AnnounceReportRoot": {
       "type": "object",

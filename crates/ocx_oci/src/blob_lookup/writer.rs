@@ -48,7 +48,7 @@ enum Occupant {
 enum State {
     /// A verified copy exists; the bytes written are discarded.
     Present,
-    /// A cache that cannot be written: the bytes are dropped.
+    /// A cache that is not written: the bytes are dropped.
     Discard,
     Staging {
         temp: tempfile::NamedTempFile,
@@ -296,8 +296,8 @@ impl BlobWriter {
         let size = temp.as_file().metadata().map_err(io_error(&data))?.len();
         refuse_symlinks(&self.root, &dir)?;
         std::fs::create_dir_all(&dir).map_err(io_error(&dir))?;
-        // The recovery file lands before `data`, so a reader that sees `data` always sees its `digest`, and a
-        // failure here leaves nothing published.
+        // The recovery file lands before `data`, so a failure here leaves nothing published. Only the collision
+        // check reads it and accepts a missing one; a prune between the two steps can leave `data` without it.
         refuse_foreign_shard(&dir, &self.digest)?;
         write_digest_file(&self.root, &dir, &self.digest)?;
 
@@ -375,10 +375,10 @@ fn write_digest_file(root: &Path, dir: &Path, digest: &Digest) -> Result<(), Loo
 }
 
 /// The level below a cache directory that holds its blobs, and so is what a blob directory reads.
-const BLOBS_DIR: &str = "blobs";
+pub(super) const BLOBS_DIR: &str = "blobs";
 
 /// The file that marks a directory as a cache of OCX.
-const CACHE_MARK_FILE: &str = "ocx-cache.json";
+pub(super) const CACHE_MARK_FILE: &str = "ocx-cache.json";
 
 #[derive(serde::Serialize)]
 struct CacheMark {
@@ -410,13 +410,21 @@ fn real_path(path: &Path) -> PathBuf {
     real
 }
 
-/// True when `dir` is equal to, inside or around the home or a blob directory. Blocking.
-fn overlaps(location: &CacheLocation) -> bool {
+/// Why the cache is equal to, inside or around the home or a blob directory, or `None` when it is apart. Blocking.
+pub(super) fn overlap(location: &CacheLocation) -> Option<String> {
     let dir = real_path(&location.dir);
-    std::iter::once(&location.home)
-        .chain(&location.blob_dirs)
-        .map(|other| real_path(other))
-        .any(|other| dir.starts_with(&other) || other.starts_with(&dir))
+    let meets = |other: &Path| {
+        let other = real_path(other);
+        dir.starts_with(&other) || other.starts_with(&dir)
+    };
+    if meets(&location.home) {
+        return Some("it overlaps the OCX home".to_owned());
+    }
+    location
+        .blob_dirs
+        .iter()
+        .find(|blob_dir| meets(blob_dir))
+        .map(|blob_dir| format!("it overlaps the blob directory '{}'", blob_dir.display()))
 }
 
 /// Publishes the mark in `dir` before `blobs/` first appears; an existing mark is never rewritten. Blocking.
@@ -446,12 +454,16 @@ pub struct CacheLocation {
     pub home: PathBuf,
     /// The read-only blob directories of this invocation.
     pub blob_dirs: Vec<PathBuf>,
+    /// Whether this machine only reads the cache.
+    pub read_only: bool,
 }
 
 /// A shared blob cache root: a blob directory this process also writes.
 #[derive(Debug, Clone)]
 pub struct BlobCacheDir {
     root: PathBuf,
+    /// Whether nothing below the cache directory may be written, touched or removed.
+    pub(super) read_only: bool,
     /// The cache directory to mark before `root` first appears; `None` where no mark belongs.
     mark_dir: Option<PathBuf>,
     /// The home's central lock root; the marker lock lives there, never in the cache, which holds only blobs.
@@ -498,6 +510,7 @@ impl BlobCacheDir {
     pub fn at(root: PathBuf) -> Self {
         Self {
             root,
+            read_only: false,
             mark_dir: None,
             locks: None,
             marker: Arc::default(),
@@ -522,6 +535,7 @@ impl BlobCacheDir {
     /// one warning and `None`.
     pub async fn open(location: CacheLocation, locks: PathBuf) -> Option<Self> {
         let dir = location.dir.clone();
+        let read_only = location.read_only;
         let blobs = dir.join(BLOBS_DIR);
         let checked = async {
             // A link at `dir` itself is the operator's choice and is followed; below it every link is refused.
@@ -530,13 +544,23 @@ impl BlobCacheDir {
                 .await
                 .map_err(std::io::Error::other)?;
             Self::check_is_dir(&blobs).await?;
-            tokio::task::spawn_blocking(move || overlaps(&location))
+            tokio::task::spawn_blocking(move || overlap(&location).is_some())
                 .await
                 .map_err(std::io::Error::other)
         };
         match checked.await {
             Ok(overlapping) => {
+                // A missing mount or a wrong path would otherwise show as nothing but misses.
+                if read_only
+                    && matches!(tokio::fs::metadata(&blobs).await, Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+                {
+                    ocx_util::diagnostic_warn!(
+                        "blob cache '{}' does not exist; nothing is read from it",
+                        blobs.display()
+                    );
+                }
                 let mut cache = Self::at(blobs).with_locks(locks);
+                cache.read_only = read_only;
                 cache.mark_dir = (!overlapping).then_some(dir);
                 Some(cache)
             }
@@ -560,15 +584,19 @@ impl BlobCacheDir {
     }
 
     /// One warning for the cache as a whole, shared by every clone; later ones are debug lines.
-    fn warn_unusable(&self, problem: &dyn std::fmt::Display) {
+    fn warn_unusable(&self, registry: &str, error: &LookupError) {
+        let root = self.root.display();
         if self.unusable_warned.swap(true, Ordering::Relaxed) {
-            log::debug!("blob cache '{}': {problem}", self.root.display());
-        } else {
-            log::warn!(
-                "blob cache '{}' cannot be used: {problem}; further such problems are logged at debug level",
-                self.root.display()
-            );
+            log::debug!("blob cache '{root}': {error}");
+            return;
         }
+        // Behind a linked registry directory nothing is read either.
+        let effect = if self.slug_is_link(registry) {
+            format!("blobs of '{registry}' are neither read nor kept")
+        } else {
+            "new blobs are not kept".to_owned()
+        };
+        log::warn!("blob cache '{root}': {effect}: {error}; further such problems are logged at debug level");
     }
 
     /// One warning per bad entry.
@@ -588,7 +616,7 @@ impl BlobCacheDir {
     /// An entry that could not be looked at; a link at `<registry slug>` hides every entry, so it warns once.
     pub(super) fn warn_unreadable(&self, registry: &str, digest: &Digest, error: &LookupError) {
         if self.slug_is_link(registry) {
-            self.warn_unusable(error);
+            self.warn_unusable(registry, error);
         } else {
             self.warn_entry(digest, &format_args!("skipping cached blob {digest}: {error}"));
         }
@@ -614,13 +642,14 @@ impl BlobCacheDir {
         if own || reported {
             self.warn_entry(digest, &format_args!("blob {digest} not written to the cache: {error}"));
         } else {
-            self.warn_unusable(error);
+            self.warn_unusable(registry, error);
         }
     }
 
     /// A writer for `digest` under the logical `registry`.
     ///
-    /// A cache that cannot be written is one warning and a writer that drops the bytes.
+    /// A cache that cannot be written is one warning and a writer that drops the bytes; a read-only one drops them
+    /// without a warning.
     ///
     /// # Errors
     ///
@@ -628,6 +657,9 @@ impl BlobCacheDir {
     pub fn writer(&self, registry: &str, digest: &Digest, size: Option<u64>) -> Result<BlobWriter, LookupError> {
         if !Self::holds_registry(registry) {
             return Err(unusable_registry(&self.root, registry));
+        }
+        if self.read_only {
+            return Ok(BlobWriter::new(&self.root, registry, digest, State::Discard));
         }
         let staged = self
             .mark_dir
@@ -754,7 +786,7 @@ impl BlobCacheDir {
         digest: &Digest,
         expected: Option<&FileIdentity>,
     ) -> Result<(), LookupError> {
-        if !Self::holds_registry(registry) {
+        if self.read_only || !Self::holds_registry(registry) {
             return Ok(());
         }
         let dir = blob_dir_path(&self.root, registry, digest);
@@ -786,7 +818,7 @@ impl BlobCacheDir {
 mod tests {
     use super::*;
     use crate::blob_lookup::test_support::{put_blob_as, sha256};
-    use crate::blob_lookup::{blob_data_path, blob_dir_path};
+    use crate::blob_lookup::{BlobLookup, blob_data_path, blob_dir_path};
 
     const REG: &str = "registry.test";
 
@@ -1127,6 +1159,189 @@ mod tests {
         assert!(tmp_is_empty(root.path()));
     }
 
+    /// Warnings of the current thread; the async tests here run on one thread.
+    struct Capture;
+
+    thread_local! {
+        static WARNINGS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    impl log::Log for Capture {
+        fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+            metadata.level() <= log::Level::Warn
+        }
+
+        fn log(&self, record: &log::Record<'_>) {
+            if self.enabled(record.metadata()) {
+                WARNINGS.with_borrow_mut(|warnings| warnings.push(record.args().to_string()));
+            }
+        }
+
+        fn flush(&self) {}
+    }
+
+    fn capture_warnings() {
+        static INSTALL: std::sync::Once = std::sync::Once::new();
+        INSTALL.call_once(|| {
+            log::set_logger(&Capture).expect("no other test installs a logger");
+            log::set_max_level(log::LevelFilter::Warn);
+        });
+        WARNINGS.with_borrow_mut(Vec::clear);
+    }
+
+    fn warnings() -> Vec<String> {
+        WARNINGS.with_borrow(Clone::clone)
+    }
+
+    async fn open_at(outer: &Path, read_only: bool) -> BlobCacheDir {
+        let location = CacheLocation {
+            dir: outer.join("cache"),
+            home: outer.join("home"),
+            blob_dirs: Vec::new(),
+            read_only,
+        };
+        BlobCacheDir::open(location, outer.join("locks"))
+            .await
+            .expect("a usable cache")
+    }
+
+    /// Every path below `root` with its bytes and modification time.
+    fn snapshot(root: &Path) -> std::collections::BTreeMap<PathBuf, (Option<Vec<u8>>, std::time::SystemTime)> {
+        let mut found = std::collections::BTreeMap::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(path) = stack.pop() {
+            let metadata = std::fs::symlink_metadata(&path).unwrap();
+            if metadata.is_dir() {
+                stack.extend(std::fs::read_dir(&path).unwrap().map(|entry| entry.unwrap().path()));
+            }
+            let bytes = metadata.is_file().then(|| std::fs::read(&path).unwrap());
+            found.insert(path, (bytes, metadata.modified().unwrap()));
+        }
+        found
+    }
+
+    #[tokio::test]
+    async fn a_read_only_cache_is_used_and_never_changed() {
+        let _env = ocx_env::overrides::lock();
+        let outer = tempfile::tempdir().unwrap();
+        let blobs = outer.path().join("cache").join(BLOBS_DIR);
+        let good = sha256(b"good");
+        put_blob_as(&blobs, REG, &good, b"good");
+        let bad = sha256(b"bad");
+        put_blob_as(&blobs, REG, &bad, b"tampered");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 60 * 60);
+        for digest in [&good, &bad] {
+            let data = blob_data_path(&blobs, REG, digest);
+            let file = std::fs::File::options().write(true).open(data).unwrap();
+            file.set_modified(old).unwrap();
+        }
+        let before = snapshot(&outer.path().join("cache"));
+        capture_warnings();
+        let cache = open_at(outer.path(), true).await;
+        let lookup = BlobLookup::new(Vec::new(), Some(cache.clone()));
+
+        assert!(lookup.read_metadata(REG, &good, 1024).await.unwrap().is_some());
+        let absent = sha256(b"absent");
+        assert!(lookup.read_metadata(REG, &absent, 1024).await.unwrap().is_none());
+        let mut writer = cache.writer(REG, &absent, None).unwrap();
+        writer.write(b"absent").unwrap();
+        assert_eq!(writer.finish().unwrap(), WriteOutcome::Skipped);
+        assert_eq!(warnings(), Vec::<String>::new(), "a hit and a miss are silent");
+
+        let mut walk = lookup.walk(REG, &bad);
+        let stream = walk.next_source().await.unwrap().expect("offered");
+        walk.reject(stream.origin).await;
+        assert_eq!(walk.exhausted().unwrap().discarded_cache_entries, 0);
+        cache.remove(REG, &good).await.unwrap();
+
+        let warned = warnings();
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains(&bad.to_string()), "{warned:?}");
+        assert!(
+            !warned[0].contains("discard") && !warned[0].contains("remov"),
+            "{warned:?}"
+        );
+        assert_eq!(snapshot(&outer.path().join("cache")), before);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_cache_without_blobs_is_one_warning_naming_the_path() {
+        let outer = tempfile::tempdir().unwrap();
+        capture_warnings();
+        let cache = open_at(outer.path(), true).await;
+        cache.writer(REG, &sha256(b"payload"), None).unwrap();
+
+        let warned = warnings();
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        let blobs = outer.path().join("cache").join(BLOBS_DIR);
+        assert!(warned[0].contains(&blobs.display().to_string()), "{warned:?}");
+        assert!(!outer.path().join("cache").exists(), "nothing is created");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_cache_that_cannot_be_written_serves_hits_silently_and_warns_once_on_a_miss() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let _env = ocx_env::overrides::lock();
+        let outer = tempfile::tempdir().unwrap();
+        let dir = outer.path().join("cache");
+        let blobs = dir.join(BLOBS_DIR);
+        let held = sha256(b"held");
+        put_blob_as(&blobs, REG, &held, b"held");
+        let locked = [dir.clone(), blobs.clone()];
+        let mode = |mode| {
+            for path in &locked {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+        };
+        mode(0o555);
+        // Root writes anyway, so there is nothing to prove.
+        if std::fs::create_dir(blobs.join("probe")).is_ok() {
+            mode(0o755);
+            return;
+        }
+        capture_warnings();
+        let cache = open_at(outer.path(), false).await;
+        let lookup = BlobLookup::new(Vec::new(), Some(cache.clone()));
+        let hit = lookup.read_metadata(REG, &held, 1024).await.unwrap();
+        let after_hit = warnings();
+        for bytes in [&b"one"[..], b"two"] {
+            let mut writer = cache.writer(REG, &sha256(bytes), None).unwrap();
+            writer.write(bytes).unwrap();
+            writer.finish().unwrap();
+        }
+        mode(0o755);
+
+        assert!(hit.is_some());
+        assert_eq!(after_hit, Vec::<String>::new());
+        let warned = warnings();
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("new blobs are not kept"), "{warned:?}");
+        assert!(warned[0].contains("ermission denied"), "the reason: {warned:?}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_linked_registry_directory_says_its_blobs_are_neither_read_nor_kept() {
+        let outer = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let blobs = outer.path().join("cache").join(BLOBS_DIR);
+        std::fs::create_dir_all(&blobs).unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), blobs.join(REG)).unwrap();
+        capture_warnings();
+        let cache = open_at(outer.path(), false).await;
+        let lookup = BlobLookup::new(Vec::new(), Some(cache.clone()));
+        let digest = sha256(b"payload");
+
+        assert!(lookup.read_metadata(REG, &digest, 1024).await.unwrap().is_none());
+        cache.writer(REG, &digest, None).unwrap();
+
+        let warned = warnings();
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("neither read nor kept"), "{warned:?}");
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn a_link_at_the_cache_directory_is_followed_and_a_file_is_refused() {
@@ -1139,6 +1354,7 @@ mod tests {
             dir: root.join(dir),
             home: root.join("home"),
             blob_dirs: Vec::new(),
+            read_only: false,
         };
 
         assert!(BlobCacheDir::open(location("file"), root.join("locks")).await.is_none());
@@ -1275,8 +1491,9 @@ mod tests {
                 dir: root.join(spelled),
                 home: root.join("home"),
                 blob_dirs: Vec::new(),
+                read_only: false,
             };
-            assert!(overlaps(&location), "{spelled}");
+            assert!(overlap(&location).is_some(), "{spelled}");
         }
     }
 }

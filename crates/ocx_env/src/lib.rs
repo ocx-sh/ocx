@@ -142,9 +142,11 @@ impl InvalidEnv {
             EnvValue::Choice(choices) => Some(choices.join(", ")),
             EnvValue::Integer => Some("a non-negative integer".to_owned()),
             // The duration grammar lives in `ocx_config`; its one declared `String` row that refuses is this one.
-            EnvValue::String if var.name == "OCX_UPDATE_CHECK_INTERVAL" => {
-                Some("a whole number with an optional unit s, m, h or d, such as 30s, 5m, 1h, 1d".to_owned())
-            }
+            EnvValue::String if var.name == "OCX_UPDATE_CHECK_INTERVAL" => Some(
+                "a duration such as 30s, 5m, 1h, 1d, 1d 12h or 7 days (a number alone is seconds); \
+                     see https://ocx.sh/docs/reference/value-formats/#duration"
+                    .to_owned(),
+            ),
             _ => None,
         }
     }
