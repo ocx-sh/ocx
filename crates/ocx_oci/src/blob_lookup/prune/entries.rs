@@ -263,8 +263,10 @@ impl Plan {
         step("held", &item.path);
         // The time is compared directly before the rename: making the holder can stall on a network drive, also past
         // the point where a prune after an install gave up, and a hit in that time must keep the entry.
-        let moved = read_again(&item.path).and_then(|time| {
-            if time != item.last_used {
+        // Windows refuses the rename while another process has a file of the entry open.
+        let moved = ocx_util::fs::retry_windows_transient_blocking(|| {
+            step("move", &item.path);
+            if read_again(&item.path)? != item.last_used {
                 return Ok(Fate::Kept);
             }
             #[expect(clippy::disallowed_methods, reason = "moves an entry away, publishes nothing")]
@@ -610,6 +612,80 @@ mod tests {
         assert!(outcome.removals.is_empty());
         assert_eq!((outcome.remaining_count, outcome.remaining_bytes), (1, 3));
         assert!(entry(1).join("data").exists());
+    }
+
+    #[cfg(windows)]
+    thread_local! {
+        /// The file another process has open, and how often the entry was about to be moved.
+        static HELD: std::cell::RefCell<Option<std::fs::File>> = const { std::cell::RefCell::new(None) };
+        static MOVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Prunes one entry whose file is open until `at_step` lets go of it; returns the entry and what happened.
+    #[cfg(windows)]
+    fn prune_an_open_entry(temp: &Path, at_step: AtStep) -> (PathBuf, PruneOutcome) {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const FILE_SHARE_READ: u32 = 1;
+
+        let location = CacheLocation {
+            dir: temp.join("cache"),
+            home: temp.join("home"),
+            blob_dirs: Vec::new(),
+            read_only: false,
+        };
+        let entry = location.dir.join(format!("blobs/ghcr.io/sha256/ab/{:030}", 1));
+        std::fs::create_dir_all(&entry).unwrap();
+        std::fs::write(entry.join("data"), b"old").unwrap();
+        set_time(&entry, SystemTime::now() - 10 * ABANDONED_AFTER);
+        let policy = RetentionPolicy {
+            max_age: None,
+            max_size: Some(0),
+        };
+        let plan = Plan::list(&location, &policy, Mode::Remove).unwrap();
+        let mut options = std::fs::OpenOptions::new();
+        let open = options.read(true).share_mode(FILE_SHARE_READ).open(entry.join("data"));
+        HELD.set(Some(open.unwrap()));
+        AT_STEP.set(Some(at_step));
+        let (outcome, _) = plan.carry_out(Mode::Remove, None);
+        AT_STEP.set(None);
+        (entry, outcome)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_entry_goes_once_no_other_process_has_it_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let (entry, outcome) = prune_an_open_entry(temp.path(), |name, _| {
+            if name == "move" {
+                MOVES.set(MOVES.get() + 1);
+                if MOVES.get() == 2 {
+                    HELD.take();
+                }
+            }
+        });
+
+        assert_eq!(MOVES.get(), 2, "the open file refuses the first move");
+        assert!(matches!(outcome.removals[0].result, RemovalResult::Deleted));
+        assert!(!entry.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_entry_used_while_the_move_waits_is_kept() {
+        let temp = tempfile::tempdir().unwrap();
+        let (entry, outcome) = prune_an_open_entry(temp.path(), |name, path| {
+            if name == "move" {
+                MOVES.set(MOVES.get() + 1);
+                if MOVES.get() == 2 {
+                    HELD.take();
+                    set_time(path, SystemTime::now());
+                }
+            }
+        });
+
+        assert_eq!(MOVES.get(), 2, "the open file refuses the first move");
+        assert!(outcome.removals.is_empty());
+        assert!(entry.join("data").exists());
     }
 
     /// A directory that cannot be read stands in for a file a network drive still keeps open.
