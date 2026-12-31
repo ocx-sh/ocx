@@ -397,9 +397,11 @@ pub enum Package {
         The package itself needs no registry round-trip. With a `[patches]` tier configured, though, \
         the command contacts the patch registry and composes the companions matching the \
         identifier, as an install would. The temp directory is deleted on any exit unless \
-        `--keep` or `--output` is given. The one \
-        exception is a script that still runs 5 seconds after a stop signal: OCX then exits and leaves the \
-        directory behind, with the folders of the packages in it still read-only.\n\n\
+        `--keep` or `--output` is given. There are two exceptions: a script that still runs 5 seconds \
+        after a stop signal, and OCX itself being killed with SIGKILL. The directory then stays behind, \
+        with the folders of the packages in it still read-only, until `ocx clean` removes it.\n\n\
+        On Unix, OCX passes SIGINT, SIGTERM and SIGHUP on to a trailing command and waits until it \
+        ends. There is no time limit, so a command that ignores the signal keeps running.\n\n\
         A bare command name is looked up in the package's own directories before the host `PATH`, \
         and the package's copy of a name is never skipped. If the package ships an executable of \
         that name, it runs.\n\n\
@@ -490,7 +492,8 @@ pub enum Package {
         replaces itself with the command, so signals reach it directly and it keeps OCX's process \
         id. On Windows OCX spawns the command, waits, and forwards its exit code.\n\n\
         `--rm` is the exception on Unix: cleanup must run after the command, so OCX stays \
-        resident as its parent.\n\n\
+        resident as its parent. It passes SIGINT, SIGTERM and SIGHUP on and waits until the command \
+        ends. There is no time limit, so a command that ignores the signal keeps running.\n\n\
         The command is looked up once, before it starts. Only the composed packages' own \
         `PATH` contributions are searched, never the ambient `PATH` or the working directory. A match \
         that is itself an OCX launcher is refused. `--rm` runs the same lock-free store \
