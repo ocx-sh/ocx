@@ -446,9 +446,10 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 ### Pin K4
 
 **`ocx.toml` hyphen keys**
-- Kept: `lazy-mode`, `lazy-report`, `no-patches`. Against JDOC-NAME-01, SEAM-03.
-- Why: in the v0.6.8 golden; published keys stay (R11).
-- Lift: not ruled.
+- Kept: `lazy-mode`, `lazy-report`, `no-patches`, `use-version`. Against JDOC-NAME-01, SEAM-03.
+- New keys: a new key of `ocx.toml` uses hyphens too, and is spelled like its flag when it has one. Its values stay snake_case, and so do the keys of a block shared with `config.toml` (`[[trust.policy]]`). `config.toml`, `ocx.lock` and JSON stay snake_case.
+- Why: the first three are in the v0.6.8 golden; published keys stay (R11). `use-version` (added 2026-12-30) follows their spelling. TOML itself prefers neither form, and the project files next to `ocx.toml` mostly use hyphens: Cargo, `pyproject.toml`, uv, Ruff, Poetry, Pixi and cargo-deny do, mise uses underscores (checked 2026-12-31).
+- Lift: no. The owner ruled for hyphens on 2026-12-31, before the freeze of 0.7.0.
 
 ### Pin K5
 
@@ -611,6 +612,14 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 - Lift: not ruled.
 - Status: ruled by the owner on 2026-12-14.
 
+### Pin K18
+
+**`ocx update --self`**
+- Kept: `--self` as a switch that adds the project's OCX. Against FAM-VOC-02, because `ocx exec`, `ocx env` and others use `--self` for the private view of a package.
+- Why: `self` is the word for OCX in `ocx self`, in the managed config and in `ocx.lock`. The value type is the same, so the surface check stays green.
+- Lift: not ruled.
+- Status: taken as decided in [`adr_ocx_version_selection.md`](./adr_ocx_version_selection.md); the owner can choose another name until 0.7.0 is released.
+
 ### Recorded decision: `--json` with `--format`
 
 **C8 dropped (correction 5).** `--json --format plain` keeps last-wins. A wrapper that injects `--json` must stay overridable (`crates/ocx_console/src/options/format.rs:6`). Rule deviated from: SEAM-20. Lift: not ruled. The pin holds across positions: `ocx --json about --format plain` prints plain, and the argument order resolves it.
@@ -644,3 +653,5 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 | 2026-12-14 | Owner rulings | Ruling 39: a project trust key expands a leading `~`, `~user` and a missing home fail naming the key; breaking against 0.6.8 |
 | 2026-12-14 | Integration | The variant and slug `managed_path_relative` replace the unreleased `blob_path_relative` |
 | 2026-12-14 | Integration | The project trust key is resolved by the CLI caller through the public config path rule; slug `config_path_unexpandable` |
+| 2026-12-30 | Integration | `use-version` joins pin K4; new pin K18 (`ocx update --self`), both from [`adr_ocx_version_selection.md`](./adr_ocx_version_selection.md), "Constitution and interface check" |
+| 2026-12-31 | Owner ruling | Pin K4: `ocx.toml` keeps its hyphen keys, and new keys of it use hyphens too |

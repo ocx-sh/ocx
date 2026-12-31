@@ -1537,7 +1537,7 @@ pub(crate) mod tests {
                 );
             }
         }
-        assert_eq!(pairs, 45);
+        assert_eq!(pairs, 46);
     }
 
     #[test]

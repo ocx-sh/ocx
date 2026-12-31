@@ -347,7 +347,13 @@ async fn resolve_global_env(
     let global_lock_path = lock_path_for(&global_config);
 
     // An unreadable global config yields empty env, never a failure of the login exporter.
-    let parsed_config = ocx_project::ProjectConfig::from_path(&global_config).await;
+    let parsed_config = match ocx_project::ProjectConfig::from_path(&global_config).await {
+        Ok(config) => config
+            .refuse_global_use_version(&global_config, home)
+            .await
+            .map(|()| config),
+        Err(error) => Err(error),
+    };
     let (no_patches, mut project_env, pinned) = match &parsed_config {
         Ok(config) => {
             // Against the config's groups, not the lock's: an env-only group has no lock entry.
@@ -577,6 +583,7 @@ mod tests {
                 generated_at: "2026-04-24T00:00:00Z".into(),
             },
             tools,
+            locked_self: None,
         }
     }
 

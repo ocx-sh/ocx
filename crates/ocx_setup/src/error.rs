@@ -54,21 +54,6 @@ pub enum Error {
         summary = "A shell subprocess setup needs could not run"
     )]
     Subprocess(#[source] std::io::Error),
-    /// The VERSION argument could not be parsed as a valid version spec.
-    ///
-    /// Returned from the clap `value_parser`, so it exits 64 as a usage error.
-    #[error("invalid version spec {input:?}: {reason}")]
-    #[exit(
-        UsageError,
-        slug = "invalid_version_spec",
-        summary = "The version argument is not a tag, a digest, or a tag pinned to a digest"
-    )]
-    InvalidVersionSpec {
-        /// The raw input string that was rejected.
-        input: String,
-        /// Human-readable description of why the input was rejected.
-        reason: String,
-    },
     /// A `tag@digest` pin was specified but the tag resolved to a different digest.
     #[error(
         "pin digest mismatch for {tag}: expected {expected} but registry resolved {resolved}{hint}",

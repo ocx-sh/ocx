@@ -72,8 +72,9 @@ pub struct GroupStatus {
 #[derive(Serialize, schemars::JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LockVerdict {
-    /// The lock binds to `ocx.toml`: its stored `declaration_hash` matches and
-    /// every entry names its declared repository.
+    /// The lock binds to `ocx.toml`: its stored `declaration_hash` matches,
+    /// every entry names its declared repository, and its `[self]` table fits
+    /// `use-version`.
     Current,
     /// The lock is present and readable but does not bind to `ocx.toml`: the
     /// lock `ocx pull` and `ocx exec` refuse.
@@ -116,7 +117,8 @@ pub struct LockStatus {
     ///
     /// Both hashes cover `[tools]` and `[group.*]` only — `[env]` and
     /// `[package.*]` are excluded by design, so an edit to either leaves
-    /// `current` unchanged.
+    /// `current` unchanged. Neither covers `use-version`: a `[self]` table that
+    /// does not fit it makes `current` `stale` while the two hashes are equal.
     declaration_hash_expected: String,
     /// The ocx version that wrote the lock.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -614,6 +616,32 @@ mod tests {
             report.lock.declaration_hash.as_deref(),
             Some(report.lock.declaration_hash_expected.as_str()),
             "the fixture's hash matches; only the repository drifts"
+        );
+    }
+
+    /// A `[self]` that does not fit `use-version` is stale although both hashes are equal: neither covers it.
+    #[test]
+    fn a_lock_whose_self_does_not_fit_is_stale_under_equal_hashes() {
+        let config = ProjectConfig::from_toml_str("use-version = \"0.9\"\n[tools]\ncmake = \"ocx.sh/cmake:3.28\"\n")
+            .expect("parse ocx.toml");
+        let lock = ProjectLock::from_toml_str(&format!(
+            "[metadata]\nlock_version = 3\ndeclaration_hash_version = 1\n\
+             declaration_hash = \"{hash}\"\n\
+             generated_by = \"ocx 0.7.0\"\ngenerated_at = \"2026-12-01T00:00:00Z\"\n\n\
+             [self]\ndeclared = \"0.8\"\nversion = \"0.8.3\"\ndigest = \"sha256:{digest}\"\n\n\
+             [[tool]]\nname = \"cmake\"\ngroup = \"default\"\nrepository = \"ocx.sh/cmake\"\n\n\
+             [tool.platforms]\n\"linux/amd64\" = \"sha256:{digest}\"\n",
+            hash = config.declaration_hash_cached(),
+            digest = "1".repeat(64),
+        ))
+        .expect("parse lock");
+
+        let host: Platform = "linux/amd64".parse().expect("platform");
+        let report = StatusReport::new(std::path::Path::new("/project"), &config, Ok(Some(&lock)), &host);
+        assert_eq!(report.lock.current, LockVerdict::Stale);
+        assert_eq!(
+            report.lock.declaration_hash.as_deref(),
+            Some(report.lock.declaration_hash_expected.as_str())
         );
     }
 

@@ -219,6 +219,24 @@ pub enum ProjectErrorKind {
         lock_version: u8,
     },
 
+    /// `use-version` has a value it may not have, or stands in the global `ocx.toml`.
+    #[error("invalid use-version: {reason}")]
+    #[exit(
+        ConfigError,
+        slug = "use_version_invalid",
+        summary = "use-version in ocx.toml has a bad value or stands in the global file"
+    )]
+    UseVersionInvalid { reason: String },
+
+    /// A project file is too damaged to choose the OCX version from.
+    #[error("line {line}: cannot read the OCX version: {reason}")]
+    #[exit(
+        ConfigError,
+        slug = "use_version_unreadable",
+        summary = "A project file is damaged where it names the OCX version"
+    )]
+    UseVersionUnreadable { line: usize, reason: String },
+
     /// A lock entry ships no leaf for the host (nor `"any"`) at the locked
     /// version; decided from lock bytes, before any network.
     #[error(
@@ -470,7 +488,8 @@ pub enum ProjectErrorKind {
     /// A tools value lacks a registry; fully-qualified identifiers keep
     /// resolution independent of `OCX_DEFAULT_REGISTRY`.
     #[error(
-        "binding '{name}': value '{value}' is missing a registry; expected 'registry/repo:tag' (e.g. 'ocx.sh/nodejs/node:24')"
+        "binding '{name}': value '{value}' is missing a registry; expected 'registry/repo:tag' (e.g. 'ocx.sh/nodejs/node:24'){}",
+        misplaced_key_hint(.name)
     )]
     #[exit(
         ConfigError,
@@ -711,6 +730,15 @@ fn registry_unreachable(error: &ProjectErrorKind, [row]: [Row; 1]) -> Pick<'_> {
         return Pick::delegate(client);
     }
     Pick::row(row)
+}
+
+/// The extra sentence for a root key written below a table, where it reads as a tool.
+fn misplaced_key_hint(name: &str) -> &'static str {
+    if name == "use-version" {
+        "; `use-version` belongs above the first table"
+    } else {
+        ""
+    }
 }
 
 #[cfg(test)]

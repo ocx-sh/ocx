@@ -1,0 +1,5 @@
+later-table = {
+    text = "\x41\e",
+    list = [1, 2,],
+}
+use-version = "0.8"

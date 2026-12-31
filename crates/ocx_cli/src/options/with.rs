@@ -153,6 +153,7 @@ mod tests {
                 declared: Some("ocx.sh/hello:1".to_owned()),
                 platforms: Default::default(),
             }],
+            locked_self: None,
         };
         let host: ocx_oci::Platform = "linux/amd64".parse().unwrap();
         let mut selection = select_tool_set(&config, Some(&lock), &["default".to_owned()], &[]).unwrap();

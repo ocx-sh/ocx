@@ -77,6 +77,10 @@ regenerate with \`ocx lock\`` (exit 78). There is no bridged read and no partial
 [`ocx lock`](#lock) to regenerate it against the current registry state. A lock with a version newer than this build reads fails with a message to upgrade OCX instead.
 :::
 
+### The OCX release {#lock-self}
+
+With [`use-version`][guide-ocx-version] in `ocx.toml`, the lock holds one `[self]` table. It stands after `[metadata]` and before the first `[[tool]]`. It records the declared text, the release and the digest of its image index. An edit of `use-version` makes the lock stale, as an edit of a tool does.
+
 ### Adding and dropping platforms {#lock-platforms-lifecycle}
 
 A newly-shipped platform becomes available after an explicit `ocx update <name>`, which re-resolves the tag and adds the new platform key to the map. A dropped platform disappears as a removed key on the next re-lock. Both changes are visible as a plain-text diff to `ocx.lock` in pull-request review. There is no silent pickup at install time — the lock is the contract.
@@ -226,7 +230,7 @@ For managing global packages day-to-day, see how to keep everyday packages avail
 
 ## Multi-project retention {#multi-project-retention}
 
-When multiple projects on the same machine pin different package versions, [`ocx clean`][cmd-clean] retains every package referenced by *any* registered project's lock file — not just the active project. A developer with project A and project B can run `ocx clean` from project B without losing packages that only project A's `ocx.lock` pins.
+When multiple projects on the same machine pin different package versions, [`ocx clean`][cmd-clean] retains every package referenced by *any* registered project's lock file — not just the active project. That includes the [OCX release][guide-ocx-version] that a project's lock names. A developer with project A and project B can run `ocx clean` from project B without losing packages that only project A's `ocx.lock` pins.
 
 OCX tracks registered projects automatically in a flat symlink ledger at `$OCX_HOME/projects/`. It holds one symlink per project, named after the SHA-256 hash of the project's canonical absolute path, pointing at the project directory. The ledger is updated whenever [`ocx lock`][cmd-lock] runs in a project directory. You should not edit it manually. It is browsable with `ls -l $OCX_HOME/projects/`.
 
@@ -265,6 +269,7 @@ Packages can carry signed attestations, attached with [`ocx package attest`][cmd
 [schema-project]: https://ocx.sh/schemas/project/v1.json
 [schema-lock]: https://ocx.sh/schemas/project-lock/v4.json
 [cmd-clean]: ../reference/command-line/commands.md#clean
+[guide-ocx-version]: ../guides/choose-ocx-version.mdx
 [cmd-exec]: ../reference/command-line/package-consuming.md#package-exec
 [cmd-package-env]: ../reference/command-line/package-consuming.md#package-env
 [cmd-global-flag]: ../reference/command-line/index.md#global-flag

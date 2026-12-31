@@ -1,0 +1,57 @@
+{
+  "about": {
+    "variable": "set by an OCX on the OCX it starts",
+    "markers": "value of `variable` and what it says: starter version, state, choice with its digest or null, program path (the rest of the line)",
+    "unreadable": "values a reader may not take as absent: it runs without choosing again",
+    "installed_variable": "path of the installed OCX",
+    "depth": "`variable` counts nested starts; a start that reads `limit` or more is refused",
+    "launcher_lines": "the arguments a launcher passes to OCX, the program name left out; every later OCX parses them"
+  },
+  "variable": "__OCX_HANDOVER",
+  "markers": [
+    {
+      "value": "1 0.7.0 call 0.8.3@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /store/bin/ocx",
+      "starter": "0.7.0",
+      "state": "call",
+      "choice": "0.8.3@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "program": "/store/bin/ocx"
+    },
+    {
+      "value": "1 0.7.0-canary+20261230120000 locked sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /a dir/with spaces/ocx",
+      "starter": "0.7.0-canary+20261230120000",
+      "state": "locked",
+      "choice": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "program": "/a dir/with spaces/ocx"
+    },
+    {
+      "value": "1 0.9.1 resolved 0.8@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa C:\\Users\\a b\\.ocx\\bin\\ocx.exe",
+      "starter": "0.9.1",
+      "state": "resolved",
+      "choice": "0.8@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "program": "C:\\Users\\a b\\.ocx\\bin\\ocx.exe"
+    },
+    {
+      "value": "1 0.7.0 installed - /ocx",
+      "starter": "0.7.0",
+      "state": "installed",
+      "choice": null,
+      "program": "/ocx"
+    }
+  ],
+  "unreadable": [
+    "",
+    "2 0.7.0 installed - /ocx",
+    "1 0.7.0 later - /ocx",
+    "1 latest installed - /ocx",
+    "1 0.7.0 call 0.8.3 /ocx",
+    "1 0.7.0 installed -"
+  ],
+  "installed_variable": "__OCX_INSTALLED",
+  "depth": { "variable": "__OCX_LAUNCHER_DEPTH", "limit": 32 },
+  "launcher_lines": [
+    ["launcher", "exec", "/packages/root", "--", "cmake", "--version"],
+    ["launcher", "shim", "ocx.sh/cmake@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "--", "cmake"],
+    ["--project", "/work/app", "exec", "--", "cmake"],
+    ["--global", "exec", "--", "cmake"]
+  ]
+}

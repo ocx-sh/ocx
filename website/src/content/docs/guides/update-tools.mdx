@@ -49,6 +49,8 @@ Without it, every contributor and CI runner re-resolves advisory tags against wh
 ```text title=".gitattributes"
 ocx.lock merge=union
 ```
+
+When two branches moved OCX itself, the union holds two `[self]` tables, which OCX refuses (exit 78). Keep one table, then run `ocx lock`.
 :::
 
 ## Move versions \{#project-versions\}
@@ -89,6 +91,8 @@ ocx upgrade -g ci --verbose
 
 A scoped `ocx update` and every `ocx upgrade` need an existing `ocx.lock` (exit 78). Both refuse a drifted `ocx.toml` (exit 65), so run `ocx lock` first when either happens.
 
+In a project with [`use-version`][guide-ocx-version], a plain `ocx update` also moves OCX. `ocx update --no-self` keeps it, and `ocx update --self` moves only OCX. Naming a tool or a group leaves OCX alone, unless you add `--self`. `ocx upgrade` never moves it.
+
 ## Keep other pins fixed \{#update-pins\}
 
 Name bindings, pass `-g/--group`, or do both to advance only part of the toolchain. Every other pin is carried forward verbatim. An unknown name or group exits 64.
@@ -125,11 +129,20 @@ python:3.14  ?      →  3.14.8
 
 `Binding` is `name:tag` as declared, or the bare name when digest-pinned. A `Group` column appears only when the moved tools span more than one group. `?` marks a release that could not be named, and `-` marks a pin that did not exist on that side. When a tool's platforms moved to different releases, the row shows the host platform's release. If the host is not among them, it shows the release most platforms share.
 
+In a project with `use-version`, a move of OCX itself is the first row, and the closing line names it:
+
+```text
+Binding  From     To
+OCX      0.8.3 →  0.9.1
+bun:1    1.4.0 →  1.4.2
+OCX and 1 tool would move; run `ocx update` to apply
+```
+
 A trailing hint summarises the tools that held still, such as `2 unchanged tools not shown; re-run with --verbose to list them`. `--verbose` prints one row per platform under `Binding | Group | Platform | From | To`. `From` and `To` are `sha256:` plus the first 12 hex digits, with the release in parentheses when known. It also lists the pins that held still.
 
 A scoped run lists only the bindings it examined as unchanged, because a pin outside the scope was never re-resolved. The closing line goes to stderr. Under `--check` it is the verdict behind exit 88, and no error is logged.
 
-`ocx --format json update` emits `{ "changes": [...], "unchanged": [...], "metadata_changed": bool }`, identical at both verbosities. Release names (`from_version`, `to_version`, `version`) are omitted whenever no release can be named. That happens for a digest-pinned binding, for a run under `--offline` or `--frozen`, and for a pin that no recent release matches. An omitted version never changes the exit code. `--format json update --check` on drift prints the same report and exits 88 with no error document, because the report is the verdict.
+`ocx --format json update` emits `{ "changes": [...], "unchanged": [...], "metadata_changed": bool }`, identical at both verbosities. In a project with `use-version`, an [`ocx` object][guide-ocx-version-update] reports the OCX version when the command can move it or had to write it. Release names (`from_version`, `to_version`, `version`) are omitted whenever no release can be named. That happens for a digest-pinned binding, for a run under `--offline` or `--frozen`, and for a pin that no recent release matches. The `from_` fields are also absent when there was no earlier pin: a new binding or platform, or a lock that held no OCX release. A dropped pin has no `to_` fields. The `ocx` object can lack `to_version` under `--check`. An omitted version never changes the exit code. `--format json update --check` on drift prints the same report and exits 88 with no error document, because the report is the verdict.
 
 ## Read the upgrade report \{#project-upgrade-report\}
 
@@ -148,6 +161,8 @@ A binding that cannot move is a report row, never an error. Each carries one rea
 `ocx --format json upgrade` emits `{ "upgrades": [...], "skipped": [...], "beyond_major": [...], "lock": {...} }`, ordered by group and then name. `--check` prints the same report and exits 88 with no error document.
 
 [gitattributes]: https://git-scm.com/docs/gitattributes
+[guide-ocx-version]: ./choose-ocx-version.mdx
+[guide-ocx-version-update]: ./choose-ocx-version.mdx#choose-ocx-version-update
 [cmd-run]: ../reference/command-line/commands.md#exec
 [cmd-add]: ../reference/command-line/commands.md#add
 [cmd-remove]: ../reference/command-line/commands.md#remove

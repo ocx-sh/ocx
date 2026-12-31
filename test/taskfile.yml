@@ -21,6 +21,12 @@ vars:
   # else: target/release/ can still hold a stale `ocx`.
   SCHEMA_BIN_DIR: "{{.BIN_DIR}}/schema"
   OCX_SCHEMA_BINARY: "{{.SCHEMA_BIN_DIR}}/ocx_schema{{exeExt}}"
+  # The second build of ocx, with a later version, and its schema generator: the
+  # `test_use_version*.py` modules hand commands over to it. The paths are the ones
+  # `second_build()` in `test/src/use_version.py` reads. With `CI` set
+  # the tests do not build them, so a shard needs both in the artifact.
+  OCX_NEXT_BINARY: "{{.BIN_DIR}}/ocx-next{{exeExt}}"
+  OCX_NEXT_SCHEMA_BINARY: "{{.SCHEMA_BIN_DIR}}/ocx_schema_next{{exeExt}}"
   SKIP_BUILD: '{{.SKIP_BUILD | default .CI | default "false"}}'
   # Where pytest puts its per-test arenas. Every installing test materializes a
   # full three-tier CAS (blobs + layers + packages) under `tmp_path`, and the
@@ -152,7 +158,7 @@ tasks:
       # redirect the canonical `ocx.sh/ocx/cli` to localhost:5000). The seams
       # are loopback-only-asserted at runtime and compile-gated; release
       # builds come from the stamped Bazel build and never include them.
-      - ocx exec bazel -- bazel {{.CACHE_RC}} build //crates/ocx_cli:ocx //crates/ocx_shim:ocx_shim //crates/ocx_schema:ocx_schema_bin
+      - ocx exec bazel -- bazel {{.CACHE_RC}} build //crates/ocx_cli:ocx //crates/ocx_shim:ocx_shim //crates/ocx_schema:ocx_schema_bin //crates/ocx_cli:ocx_next //crates/ocx_schema:ocx_schema_bin_next
       - mkdir -p "{{.BIN_DIR}}" "{{.SCHEMA_BIN_DIR}}"
       # Each output's path from `cquery --output=files`, never a spelled
       # `bazel-bin/...` path: that symlink follows whichever configuration
@@ -171,6 +177,8 @@ tasks:
           publish //crates/ocx_cli:ocx '{{.OCX_BINARY}}'
           publish //crates/ocx_shim:ocx_shim '{{.OCX_SHIM_BINARY}}'
           publish //crates/ocx_schema:ocx_schema_bin '{{.OCX_SCHEMA_BINARY}}'
+          publish //crates/ocx_cli:ocx_next '{{.OCX_NEXT_BINARY}}'
+          publish //crates/ocx_schema:ocx_schema_bin_next '{{.OCX_NEXT_SCHEMA_BINARY}}'
     status:
       - '{{eq .SKIP_BUILD "true"}}'
 

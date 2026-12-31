@@ -13,6 +13,7 @@ pub static ENV_FLAGS: &[(&EnvVar, &str)] = &[
     (&ocx_env::OCX_OFFLINE, "--offline"),
     (&ocx_env::OCX_FROZEN, "--frozen"),
     (&ocx_env::OCX_QUIET, "--quiet"),
+    (&ocx_env::OCX_USE_VERSION, "--use-version"),
     (&ocx_env::OCX_JOBS, "--jobs"),
     (&ocx_env::OCX_INDEX, "--index"),
     (&ocx_env::OCX_BLOB_DIR, "--blob-dir"),

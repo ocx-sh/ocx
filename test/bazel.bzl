@@ -440,6 +440,16 @@ if [ -n "${OCX_SCHEMA_BINARY:-}" ]; then
 fi
 export OCX_COMMAND OCX_SHIM_BINARY
 
+# The second build of `ocx` and its schema generator, on the targets whose `env`
+# names them (`test/BUILD.bazel`): runfiles paths made absolute, as above.
+if [ -n "${OCX_NEXT_COMMAND:-}" ]; then
+    OCX_NEXT_COMMAND="$TEST_SRCDIR/$OCX_NEXT_COMMAND"
+    OCX_NEXT_SCHEMA_BINARY="$TEST_SRCDIR/${OCX_NEXT_SCHEMA_BINARY:-}"
+    [ -x "$OCX_NEXT_COMMAND" ] || fail "no executable second ocx build at $OCX_NEXT_COMMAND"
+    [ -x "$OCX_NEXT_SCHEMA_BINARY" ] || fail "no executable second ocx_schema at $OCX_NEXT_SCHEMA_BINARY"
+    export OCX_NEXT_COMMAND OCX_NEXT_SCHEMA_BINARY
+fi
+
 # pytest arenas, and why they are NOT under $TEST_TMPDIR (BZL-TEST-12's usual
 # answer). Measured on 9.2.0: bazel symlinks the workspace's `.git` into
 # `execroot/_main`, and $TEST_TMPDIR lives under it — so `git rev-parse` from a

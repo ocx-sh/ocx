@@ -121,13 +121,25 @@ Without `toolchain_tree` the only route to that directory is re-deriving a 16-he
 
 Its output is never `eval`-able, on purpose: no line is valid shell-assignment syntax in any supported shell, at either detail tier, coloured or not. `ocx self activate` emits text meant to be evaluated. `ocx shell state` emits text meant to be read. A surface where those two are interchangeable is one copy-paste away from evaluating a diagnostic dump into your live shell.
 
-Exit code `0` covers every reportable state. The only non-zero exit is `74`, and only when `$OCX_HOME` itself cannot be read.
+Exit code `0` covers every reportable state. The report itself fails only with `74`, when `$OCX_HOME` cannot be read. In a project that [names an OCX release][guide-ocx-version], the command runs in that release. It can then also exit before there is a report: `65` when the digest or `ocx.lock` does not fit the release, `74` when the release cannot be started, `75` when the index or the registry does not answer, `77` when its publisher check or a file permission refuses it, `78` for a bad `use-version` or `OCX_USE_VERSION`, `79` when the tag or digest is not found, `81` when the release is not installed and may not be fetched.
 
 **A project created where you already stand.** The prompt guard watches a set of files fixed when the hook was last emitted. It adds one live check: an `ocx.toml` in the current directory that was modified after the freshness stamp. So [`ocx init`][cmd-init], or a `git checkout` that brings a project in, reaches the very next prompt, and so does the [`ocx shell allow`][cmd-shell-allow] that consents to it.
 
 Deleting a watched file reverts too. When an `ocx.toml` or `ocx.lock` that existed at the last emission disappears, the next prompt in bash, zsh, fish and PowerShell reconciles and removes what the project applied. Elvish waits for the next `cd` or `ocx` command (see [Elvish](#repair)).
 
 A project file that appears in a *parent* directory waits for the next `cd`. A file that [`OCX_PROJECT`][env-ocx-project] names but that does not exist yet is picked up at the next prompt once it appears. Exporting or re-pointing `OCX_PROJECT` in a running shell takes effect at your next `cd`.
+
+A project can also [name an OCX release][guide-ocx-version]. The prompt then needs that release installed and covered by consent. It prints one line with the command to run: `ocx pull` when the release is missing or has no consent, `ocx lock` for a stale lock, or `ocx env` for other data the release refuses. To keep your installed OCX in every project, export `OCX_USE_VERSION=none` in your shell start file.
+
+**A project's OCX release does not start.** Every command of the project runs in the release that [`use-version`][project-use-version] or [`OCX_USE_VERSION`][env-use-version] names, `ocx shell revoke` and `ocx shell state` included. When it cannot be fetched or started, the error names the way out: `OCX_USE_VERSION=none` runs the installed OCX for one call. [The exit codes of a chosen release][guide-ocx-version-exit] lists the causes.
+
+<ShellSession>
+
+```sh
+OCX_USE_VERSION=none ocx shell revoke
+```
+
+</ShellSession>
 
 ## Warning: direnv or mise is also hooked in this shell \{#coexistence\}
 
@@ -334,6 +346,10 @@ ocx shell completion --shell powershell | Out-String | Invoke-Expression
 [env-ocx-env-state]: ../reference/environment.md#ocx-env-state
 [env-ocx-no-completion]: ../reference/environment.md#ocx-no-completion
 [install-options]: ../guides/install-options.mdx#script-options
+[guide-ocx-version]: ../guides/choose-ocx-version.mdx
+[guide-ocx-version-exit]: ../guides/choose-ocx-version.mdx#choose-ocx-version-exit
+[project-use-version]: ../reference/project-file.md#project-use-version
+[env-use-version]: ../reference/environment.md#ocx-use-version
 [env-ocx-no-hook]: ../reference/environment.md#ocx-no-hook
 [env-ocx-no-config]: ../reference/environment.md#ocx-no-config
 [env-ocx-project]: ../reference/environment.md#ocx-project

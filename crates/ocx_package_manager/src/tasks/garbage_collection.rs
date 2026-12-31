@@ -111,6 +111,16 @@ impl GarbageCollector {
         &self.graph.roots_attribution
     }
 
+    /// Roots the stored package that holds `program` as `content/bin/<name>`; any other program roots nothing.
+    pub(super) fn keep_package_of(&mut self, program: &std::path::Path) {
+        let program = dunce::canonicalize(program).ok();
+        if let Some(package) = program.as_deref().and_then(|program| program.ancestors().nth(3))
+            && self.graph.all_entries.contains_key(package)
+        {
+            self.graph.roots.insert(package.to_path_buf());
+        }
+    }
+
     /// Returns every entry reachable from this collector's roots, as canonical paths.
     pub(crate) fn reachable(&self) -> HashSet<PathBuf> {
         self.graph.reachable()
@@ -243,6 +253,24 @@ mod tests {
     #[test]
     fn empty_graph_nothing_unreachable() {
         assert!(gc(&[], &[], &[]).unreachable_objects().is_empty());
+    }
+
+    /// macOS and Windows give the running file as it was started, so `current` may stand in its path.
+    #[test]
+    fn the_package_of_a_program_started_through_a_link_is_kept() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let package = dunce::canonicalize(home.path()).expect("real path").join("package");
+        let bin = package.join("content").join("bin");
+        std::fs::create_dir_all(&bin).expect("package");
+        std::fs::write(bin.join("ocx"), "").expect("program");
+        let link = home.path().join("current");
+        ocx_util::fs::symlink::create(&package, &link).expect("link");
+        let mut collector = gc(&[], &[], &["X"]);
+        collector.graph.all_entries.insert(package, CasTier::Package);
+
+        collector.keep_package_of(&link.join("content").join("bin").join("ocx"));
+
+        assert_eq!(collector.unreachable_objects(), set(&["X"]));
     }
 
     // ── unreachable (cross-tier) ────────────────────────────────────────

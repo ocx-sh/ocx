@@ -661,7 +661,8 @@ fn env_spec(var: &EnvVar, sources: &Sources) -> EnvSpec {
         .to_owned(),
         on_invalid: match var.on_invalid {
             OnInvalid::Default => "default",
-            OnInvalid::Error => "error",
+            // One word for both: a command refuses either, and only commands are described here.
+            OnInvalid::ErrorAlways | OnInvalid::ErrorInCommand => "error",
         }
         .to_owned(),
         stability: if var.visibility == Visibility::Plumbing {
@@ -1544,7 +1545,7 @@ mod tests {
         reader: Reader::Ocx,
     };
     static STRICT: EnvVar = EnvVar {
-        on_invalid: OnInvalid::Error,
+        on_invalid: OnInvalid::ErrorAlways,
         ..LENIENT
     };
 

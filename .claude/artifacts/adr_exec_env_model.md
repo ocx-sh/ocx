@@ -1145,3 +1145,9 @@ One owner decision, the cross-model findings and the re-validation items.
 - Suggest: classifier — fixed in §C1 (`PASS`, `AUTH`, `APIKEY`, `PRIVATE`, `DSN`, `COOKIE`, URL userinfo; `JWT`, `WEBHOOK`, `_PAT`, `_PWD` added later, see §C1)
 - Suggest: strip set — fixed in §C7 (C0, DEL, C1 including U+009B, bidi controls), §C10
 - Suggest: credential-helper deadlock — owner's call, taken as "keep": §Other decisions and §C5 write `__OCX_CREDENTIAL_HELPER=1` into the exempt helper spawn until 0.7; §C1 HookLocal row, §Consequences
+
+---
+
+## Amendment 2026-12-30: a second public variable in a child
+
+OCX may now write `OCX_USE_VERSION` into a child beside `OCX_BINARY_PIN`, when a call chose the version, and it carries the private `__OCX_INSTALLED`. So D2 above has two exceptions. See [`adr_ocx_version_selection.md`](./adr_ocx_version_selection.md), contract "Environment of the started version and of its children".

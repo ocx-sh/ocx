@@ -1,0 +1,9 @@
+# Written for a later OCX: only what stands above the first table has to be TOML.
+use-version = "1.4"
+future-key = 1
+
+[tools]
+cmake = @later-syntax
+
+[[later]]
+<<<

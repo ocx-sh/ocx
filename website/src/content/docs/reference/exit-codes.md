@@ -147,6 +147,8 @@ The command line is invalid: unknown flag, wrong argument count or bad syntax.
 | `unknown_group` | A group filter names a group ocx.toml does not declare |
 | `unsigned_type_unsupported` | An unsigned attach names a predicate type with no SBOM media type |
 | `usage` | The command was invoked with arguments it cannot act on |
+| `use_version_not_applicable` | A version was chosen for a command that always runs the installed OCX |
+| `use_version_not_declared` | --self was given in a project without use-version |
 | `users_api_unavailable` | The forge offers no users API to resolve owners through |
 | `vendor_output_not_empty` | The vendor output directory exists and is not an empty directory |
 
@@ -353,6 +355,8 @@ Input data is malformed or fails verification.
 | `unsupported_logo_format` | The logo file has an unsupported format |
 | `unsupported_media_type` | A manifest carries an unsupported media type |
 | `unsupported_transparency_log_entry_kind` | The transparency log entry kind is not accepted |
+| `use_version_mismatch` | The version ocx.lock records differs from what that OCX reports |
+| `use_version_single_platform` | An OCX version was named by the digest of one platform, not of the image index |
 | `vendor_path_unrepresentable` | A symbolic link dangles, escapes its package, loops, forms a cycle or exceeds the copy limit, or a name or path breaks the manifest's path rules |
 | `version_invalid` | A package version does not parse; fix the version string |
 | `walked_digest_mismatch` | A source answered a digest request with different content |
@@ -427,6 +431,7 @@ A filesystem read or write failed.
 | `symlink_walk_io` | Inspecting a destination path component failed |
 | `trust_root_unreadable` | A trust root file named by the operator could not be read |
 | `trusted_root_read_failed` | Reading the trusted root the payload names failed |
+| `use_version_start_failed` | The chosen OCX version cannot be started |
 
 ## `75` TempFail {#exit-75}
 
@@ -605,6 +610,11 @@ Configuration is invalid or incomplete.
 | `unsupported_declaration_hash_version` | ocx.lock records a declaration hash version this build does not understand |
 | `unsupported_lock_version` | ocx.lock has a version this build does not understand |
 | `update_section_in_project` | ocx.toml declares an [update] section, which only config.toml may hold |
+| `use_version_invalid` | use-version in ocx.toml has a bad value or stands in the global file |
+| `use_version_loop` | OCX versions started one another past the depth limit |
+| `use_version_no_home` | An OCX version was named, but no home directory is known |
+| `use_version_too_old` | A project names an OCX version older than 0.7.0 |
+| `use_version_unreadable` | A project file is damaged where it names the OCX version |
 | `writable_package_invalid` | A [packages] writable entry is not a plain package name |
 
 ## `79` NotFound {#exit-79}
@@ -650,6 +660,7 @@ A named package, tag, file or resource does not exist.
 | `template_dependency_not_installed` | An interpolation token names a dependency that is not installed |
 | `unclaimed_package` | The package has no index entry to announce into |
 | `unresolved_tag` | A tag to announce does not exist in the registry |
+| `use_version_not_found` | Nothing proves that the digest is a version of ocx.sh/ocx/cli |
 
 ## `80` AuthError {#exit-80}
 
@@ -700,6 +711,7 @@ A local policy or safeguard refused the operation; loosen the flag or pass --for
 | `prune_refused_durable` | The index still lists a tag prune would delete, and the tag is durable |
 | `prune_shared_version` | A version selected for deletion is shared with another tag |
 | `publishers_required` | The registry requires index-declared publishers and the package has none |
+| `use_version_not_installed` | The chosen OCX version is not installed and may not be fetched |
 
 ## `82` Unsupported {#exit-82}
 

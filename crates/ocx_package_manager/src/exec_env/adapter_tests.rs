@@ -76,6 +76,7 @@ fn run(
             replay_env,
             identities: None,
             selection: Selection::FollowCwd,
+            ocx: Default::default(),
         },
     )
 }
@@ -224,6 +225,7 @@ fn an_invocation_default_settled_ahead_of_a_composed_row_keeps_the_invocation_ow
             replay_env: &[],
             identities: None,
             selection: Selection::FollowCwd,
+            ocx: Default::default(),
         },
     );
 

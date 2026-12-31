@@ -61,6 +61,11 @@ Record = wire contract between `ocx` (writer) and launcher (reader). Shape and `
 - One kind type: `ocx_launch::ApplyKind` carries the published `ModifierKind` schema (name and doc text); `ocx_package` re-exports it as `ModifierKind`. Never add a second type with that schema name; the reports golden would gain a second `$def`.
 - Never edit a launcher directory an older `ocx` published. Launcher files are built complete in a staging directory and published with one rename or link switch.
 
+## Depth and recorded `ocx`
+
+- One depth rule, `ocx_launch::depth` (`__OCX_LAUNCHER_DEPTH`, limit 32), for launchers and for OCX handing over to another version. No second limit or parser.
+- A launcher records `current` in `$OCX_HOME`, else the installed OCX, else the running file (`trampoline_ocx_binary`). Never a project's chosen version: an update and a clean remove it, and the launcher stays.
+
 ## Tests
 
 - Lookup table, template table, record round-trip and refusal cases live in `ocx_launch`; run on host.

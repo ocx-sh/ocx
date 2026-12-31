@@ -6,16 +6,21 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use futures::StreamExt;
+use ocx_oci::OcxVersionSpec;
+use ocx_package_manager::tasks::use_version::{ChoiceSource, Lookup, SelectedOcx, refuse_too_old};
 use ocx_project::{
-    ALL_GROUP, DEFAULT_GROUP, ProjectConfig, ResolveLockOptions, expand_touched, resolve_lock, resolve_lock_reconcile,
-    resolve_lock_touched,
+    ALL_GROUP, DEFAULT_GROUP, ProjectConfig, ProjectLock, ResolveLockOptions, expand_touched, resolve_lock,
+    resolve_lock_reconcile, resolve_lock_touched,
 };
 
-use crate::api::data::update::{UpdateReport, VerboseUpdateReport, VersionKey};
+use crate::api::data::lock::pinned_ocx;
+use crate::api::data::update::{OcxChange, UpdateReport, VerboseUpdateReport, VersionKey};
 use crate::app::CliRefusal;
 use crate::app::project_context::{
-    load_project_for_mutate, materialize_lock, purge_unpinned, record_activation_consent, warn_unrendered,
+    load_project_for_mutate, locked_self, materialize_lock, purge_unpinned, record_activation_consent, warn_unrendered,
 };
+use crate::app::use_version::choose::hand_over_resolved;
+use crate::app::use_version::{DecisionError, Running};
 use crate::conventions;
 use crate::options;
 
@@ -27,7 +32,7 @@ pub struct Update {
     /// Re-resolves the selected scope (the default group, or the bindings
     /// named by `-g`/positional names), prints the bindings that
     /// would move, and exits 0 (nothing would move) or 88 (`PendingWork`, a pin
-    /// would change). No writes, no commit. When the predecessor lock is
+    /// or the OCX version would change). No writes, no installs, no commit. When the predecessor lock is
     /// absent, exits 78 (`ConfigError`).
     #[arg(long = "check", default_value_t = false)]
     pub check: bool,
@@ -38,6 +43,17 @@ pub struct Update {
     /// (`ocx --format json update`) carries every field either way.
     #[arg(short, long)]
     pub verbose: bool,
+
+    /// Move only the OCX version that `use-version` names.
+    ///
+    /// No tool moves unless `-g` or a binding name selects it. Needs `use-version`
+    /// (exit 64 without it, and with `--global`) and an existing `ocx.lock` (exit 78).
+    #[arg(long = "self", overrides_with = "no_self")]
+    pub update_self: bool,
+
+    /// Move the tools only; the OCX version stays.
+    #[arg(long = "no-self", overrides_with = "update_self")]
+    pub no_self: bool,
 
     #[clap(flatten)]
     pub pull: options::Pull,
@@ -73,7 +89,33 @@ pub struct Update {
 
 impl Update {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
+        // Before the load: the global file may be missing or broken, and `--self` never applies to it.
+        if self.update_self && context.global() {
+            return Err(DecisionError::UpdateSelfGlobal.into());
+        }
         let guard = load_project_for_mutate(&context).await?;
+        let key = guard.config().use_version.clone();
+        if self.update_self && key.is_none() {
+            let manifest = guard.config_path().to_path_buf();
+            return Err(DecisionError::NotDeclared { manifest }.into());
+        }
+        // A command that names tools or groups leaves the OCX version alone, unless `--self` asks.
+        let unscoped = self.groups.is_empty() && self.names.is_empty();
+        let moves_ocx = key.is_some() && !self.no_self && (self.update_self || unscoped);
+        // Only the OCX the project chose moves on: a resolved one, a call choice and the installed one stay.
+        if moves_ocx
+            && !self.check
+            && matches!(context.running(), Running::Project(None))
+            && let Some(key) = &key
+        {
+            let next = newer_ocx(&context, guard.config_path(), key, guard.previous_lock()).await?;
+            if let Some((choice, selected)) = next {
+                let manifest = guard.config_path().to_path_buf();
+                // Released before the handover: Windows waits for the child, which takes this lock.
+                drop(guard);
+                return Err(hand_over_resolved(&context, &choice, &selected, manifest).await);
+            }
+        }
 
         let staged = guard.stage(|_cfg| Ok(()))?.lock_only();
 
@@ -85,29 +127,40 @@ impl Update {
         let resolve_index = &update_index;
 
         // A bare update on a missing or drifted lock takes the unscoped path: drift reconciles, a missing lock resolves all.
-        let scoped = !self.groups.is_empty()
-            || !self.names.is_empty()
-            || previous.as_ref().is_some_and(|lock| lock.is_current(staged.config()));
+        let scoped = self.update_self
+            || !unscoped
+            || previous
+                .as_ref()
+                .is_some_and(|lock| lock.tools_are_current(staged.config()));
 
         // `examined` narrows the report's `unchanged` list, so a carried-forward pin is never reported as checked.
-        let (new_lock, examined) = if scoped {
+        let (mut new_lock, examined) = if scoped {
             // Checked before any resolve, or a registry failure masks the exit 78.
             let Some(previous) = previous.as_ref() else {
                 return Err(missing_lock(guard.lock_path()).into());
             };
 
-            let touched = select_touched(guard.config(), &self.groups, &self.names)?;
+            let touched = if self.update_self && unscoped {
+                Vec::new()
+            } else {
+                select_touched(guard.config(), &self.groups, &self.names)?
+            };
             // A `{ from = "default" }` follower and its source are one pin, so they move together.
             let touched = expand_touched(staged.config(), Some(previous), &touched);
-            if self.groups.is_empty() && self.names.is_empty() && touched.is_empty() {
+            if unscoped && !self.update_self && touched.is_empty() {
                 context
                     .ui()
                     .warn("the default group is empty; pass -g <group> or -g all");
             }
 
+            let mut anchor = guard.config().clone();
+            // `[self]` is written below, so a stale one is no refusal here.
+            if self.update_self || unscoped {
+                anchor.use_version = previous.locked_self.as_ref().map(|table| table.declared.clone());
+            }
             let lock = resolve_lock_touched(
                 staged.config(),
-                guard.config(),
+                &anchor,
                 previous,
                 resolve_index,
                 &touched,
@@ -150,15 +203,55 @@ impl Update {
             report.fill_versions(&concrete_versions(resolve_index, report.version_lookups()).await);
         }
 
+        let guard_path = guard.config_path().to_path_buf();
         // Reported before the exit-88 diagnostic, so a refusal names what moved.
         if self.check {
-            let verdict = report.summary(true);
+            if let Some(key) = key.as_deref().filter(|_| moves_ocx) {
+                let choice: OcxVersionSpec = key.parse()?;
+                let digest = context
+                    .manager()
+                    .ocx_digest(&choice, Lookup::Live)
+                    .await
+                    .map_err(|error| error.chosen_by(ChoiceSource::File(guard_path.clone())))?;
+                let locked = previous.as_ref().and_then(|lock| lock.locked_self.as_ref());
+                let to_version = match locked.filter(|table| table.digest == digest) {
+                    Some(table) => Some(table.version.clone()),
+                    None if !context.is_offline() && !context.frozen() => {
+                        release_of_ocx(resolve_index, &choice, &digest).await
+                    }
+                    None => None,
+                };
+                report.ocx = Some(OcxChange::new(key, locked, &digest, to_version));
+            }
+            let verdict = report.summary(true).or_else(|| {
+                let stale = previous
+                    .as_ref()
+                    .is_some_and(|lock| !lock.self_is_current(staged.config()));
+                stale.then(|| "ocx.lock would change to match ocx.toml; run `ocx update` to apply".to_owned())
+            });
             self.emit(&context, report)?;
             return Ok(match verdict {
                 Some(line) => print_verdict(&line),
                 None => ExitCode::SUCCESS,
             });
         }
+        new_lock.locked_self = locked_self(
+            &context,
+            guard.config_path(),
+            staged.config(),
+            previous.as_ref(),
+            Lookup::Live,
+            moves_ocx,
+        )
+        .await?;
+        // A command that leaves the version alone still reports a table that `--no-self` had to write.
+        let was = previous.as_ref().and_then(|lock| lock.locked_self.as_ref());
+        report.ocx = new_lock
+            .locked_self
+            .as_ref()
+            .filter(|&table| moves_ocx || (self.no_self && unscoped && Some(table) != was))
+            .map(|table| OcxChange::new(&table.declared, was, &table.digest, Some(table.version.clone())));
+        // After `report.ocx`, or the line leaves OCX out.
         let summary = report.summary(false);
 
         // `-g`/NAME scope only the resolution, never the re-render; `--no-pull` renders from the offline view.
@@ -188,7 +281,7 @@ impl Update {
         let commit = outcome.commit;
 
         // After the commit, so the stamp records the new source set.
-        record_activation_consent(&commit.config_path, &new_lock, None).await;
+        record_activation_consent(&commit.config_path, &new_lock, &commit.lock_digests, None).await;
 
         if self.purge.enabled() {
             purge_unpinned(&context, previous.as_ref(), &new_lock).await;
@@ -211,6 +304,57 @@ impl Update {
             .api()
             .report_verbose_or(self.verbose, report, VerboseUpdateReport)
     }
+}
+
+/// The version that `key` names now, when it is not the one `[self]` holds and this process runs as.
+async fn newer_ocx(
+    context: &crate::app::Context,
+    config_path: &std::path::Path,
+    key: &str,
+    previous: Option<&ProjectLock>,
+) -> anyhow::Result<Option<(OcxVersionSpec, SelectedOcx)>> {
+    let choice: OcxVersionSpec = key.parse()?;
+    let chosen_by = || ChoiceSource::File(config_path.to_path_buf());
+    let selected = context
+        .manager()
+        .ensure_ocx(&choice, Lookup::Live, None)
+        .await
+        .map_err(|error| error.chosen_by(chosen_by()))?;
+    let locked = previous.and_then(|lock| lock.locked_self.as_ref());
+    if locked.is_none_or(|table| table.digest == selected.digest) {
+        return Ok(None);
+    }
+    refuse_too_old(&selected.version).map_err(|error| error.chosen_by(chosen_by()))?;
+    let choice = match choice {
+        OcxVersionSpec::Tag(tag) => OcxVersionSpec::TagAndDigest {
+            tag,
+            digest: selected.digest.clone(),
+        },
+        pinned => pinned,
+    };
+    Ok(Some((choice, selected)))
+}
+
+/// The release that `digest` is, found under the tag of `choice` as for a tool; absent when that does not know it.
+async fn release_of_ocx(index: &ocx_index::Index, choice: &OcxVersionSpec, digest: &ocx_oci::Digest) -> Option<String> {
+    let (OcxVersionSpec::Tag(tag) | OcxVersionSpec::TagAndDigest { tag, .. }) = choice else {
+        return None;
+    };
+    // By tag: the index of an update does not answer for a digest that nothing installed.
+    let tagged = ocx_oci::ocx_cli_identifier().clone_with_tag(tag.as_str());
+    let manifests = index
+        .fetch_candidates(&tagged, ocx_index::IndexOperation::Query)
+        .await
+        .inspect_err(|error| tracing::debug!("platforms of {tagged} are unknown: {error}"))
+        .ok()??;
+    let leaves = manifests
+        .into_iter()
+        .filter_map(|(manifest, platform)| Some((platform.to_string(), manifest.digest()?)))
+        .collect();
+    let key = (pinned_ocx(digest).as_identifier().clone(), tag.clone());
+    concrete_versions(index, BTreeMap::from([(key.clone(), leaves)]))
+        .await
+        .remove(&key)
 }
 
 /// A `--check` that found drift: `line` on stderr, then exit 88.

@@ -12,7 +12,9 @@ use serde_repr::{Deserialize_repr, Serialize_repr};
 
 use super::error::{ProjectError, ProjectErrorKind};
 use super::lazy::LazyMode;
-use ocx_oci::{Digest, PackageRef, PinnedPackageRef, Platform, Repository, Selection};
+use super::use_version::Found;
+use ocx_config::terminal::escape_for_terminal;
+use ocx_oci::{Algorithm, Digest, PackageRef, PinnedPackageRef, Platform, Repository, Selection};
 
 /// The `ocx.lock` beside `config_path`, whatever the config's name.
 ///
@@ -108,7 +110,8 @@ pub struct LockMetadata {
 /// Only `lock_version` `3` and `4` are accepted, every tool's `repository` must
 /// be bare and every platform key canonical.
 // The version check runs before the full parse, so a foreign version never surfaces as a shape error.
-#[derive(Debug, Clone, PartialEq, Eq, schemars::JsonSchema)]
+// No `Eq`: `LockedSelf` keeps TOML values it does not know.
+#[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectLock {
     /// Lock metadata header (version, declaration hash, generator, etc.).
@@ -118,6 +121,56 @@ pub struct ProjectLock {
     /// time for byte-stable output. On disk this is the `[[tool]]` array.
     #[serde(default, rename = "tool")]
     pub tools: Vec<LockedTool>,
+
+    /// The `[self]` table: the OCX version `use-version` resolved to. Present only with that key.
+    #[schemars(rename = "self")]
+    pub locked_self: Option<LockedSelf>,
+}
+
+/// The OCX version a lock names: the `[self]` table. Fields a later version adds are kept.
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[schemars(extend("additionalProperties" = {"description": "A field that a later version adds; kept on a rewrite."}))]
+pub struct LockedSelf {
+    /// The text of `use-version`, byte for byte.
+    pub declared: String,
+    /// What `ocx --format json version` answers.
+    pub version: String,
+    /// Image index digest, never the digest of one platform.
+    pub digest: Digest,
+    /// Fields this version does not know, written back unchanged.
+    #[serde(flatten)]
+    #[schemars(skip)]
+    pub other: toml::Table,
+}
+
+/// What a consent stamp holds of one `ocx.lock`, taken from the bytes it was read or written as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockDigests {
+    /// Hash of the whole file.
+    pub lock: Digest,
+    /// `[self] digest`, when the file names a usable OCX version.
+    pub self_digest: Option<Digest>,
+}
+
+impl LockDigests {
+    /// The digests of the `ocx.lock` that is `bytes`; the file need not parse.
+    pub fn of(bytes: &[u8]) -> Self {
+        let self_digest = match crate::use_version::locked_self(bytes) {
+            Found::Value(locked) => Some(locked.digest),
+            Found::Absent | Found::Malformed | Found::Damaged(_) => None,
+        };
+        Self {
+            lock: Algorithm::Sha256.hash(bytes),
+            self_digest,
+        }
+    }
+}
+
+/// A lock together with the buffer it was parsed from, so nothing reads the file a second time.
+pub struct LoadedLock {
+    pub lock: ProjectLock,
+    pub digests: LockDigests,
+    pub bytes: Vec<u8>,
 }
 
 /// One locked tool entry, identified by the local binding `(group, name)`.
@@ -190,6 +243,9 @@ struct RawProjectLock {
     metadata: LockMetadata,
     #[serde(default, rename = "tool")]
     tools: Vec<RawLockedTool>,
+    /// Only its shape: what makes it usable is the tolerant read's answer, so the two cannot differ.
+    #[serde(default, rename = "self")]
+    locked_self: Option<toml::Table>,
 }
 
 /// On-disk mirror of [`LockedTool`], with `repository` still untyped.
@@ -234,6 +290,8 @@ impl RawProjectLock {
         Ok(ProjectLock {
             metadata: self.metadata,
             tools,
+            // Filled by the caller, which has the text the table is read from.
+            locked_self: None,
         })
     }
 }
@@ -256,6 +314,14 @@ pub enum LockDrift {
         previous_hash: String,
         current_hash: String,
     },
+    /// `[self]` does not fit `use-version`: missing, unusable, written for another text, or left
+    /// over after the key was removed.
+    LockedSelf {
+        /// The text of `use-version`; `None` when `ocx.toml` has no such key.
+        declared: Option<String>,
+        /// The text `[self]` was written for; `None` without a usable table.
+        locked: Option<String>,
+    },
     /// One entry's declaration is gone or names another repository, under an
     /// unchanged hash. `declared` is `None` when `ocx.toml` no longer declares it.
     Entry {
@@ -273,6 +339,20 @@ impl std::fmt::Display for LockDrift {
                 previous_hash,
                 current_hash,
             } => write!(f, "declaration_hash {current_hash} != locked {previous_hash}"),
+            Self::LockedSelf { declared, locked } => {
+                let Some(declared) = declared else {
+                    f.write_str("ocx.toml has no use-version but the lock has a [self] table")?;
+                    return match locked {
+                        Some(locked) => write!(f, " for '{}'", escape_for_terminal(locked)),
+                        None => Ok(()),
+                    };
+                };
+                write!(f, "use-version is '{}' but ", escape_for_terminal(declared))?;
+                match locked {
+                    Some(locked) => write!(f, "[self] was locked for '{}'", escape_for_terminal(locked)),
+                    None => f.write_str("the lock has no usable [self] table"),
+                }
+            }
             Self::Entry {
                 group,
                 name,
@@ -413,8 +493,21 @@ impl ProjectLock {
     /// [`Binding::Current`]. The one currency test; allocation-free, as it runs every prompt.
     #[must_use]
     pub fn is_current(&self, config: &crate::ProjectConfig) -> bool {
+        self.tools_are_current(config) && self.self_is_current(config)
+    }
+
+    /// [`Self::is_current`] without `[self]`: whether any tool has to move.
+    #[must_use]
+    pub fn tools_are_current(&self, config: &crate::ProjectConfig) -> bool {
         self.metadata.declaration_hash == config.declaration_hash_cached()
             && self.tools.iter().all(|tool| declaration_of(config, tool).is_some())
+    }
+
+    /// Whether `[self]` was written for the `use-version` of `config`: without the key, no table.
+    // shortcut: an unusable table is not read, so beside no key it passes; `ocx lock` still drops it.
+    #[must_use]
+    pub fn self_is_current(&self, config: &crate::ProjectConfig) -> bool {
+        self.locked_self.as_ref().map(|locked| &locked.declared) == config.use_version.as_ref()
     }
 
     /// Each entry, in lock order, with its declaration; the first drift otherwise.
@@ -424,6 +517,12 @@ impl ProjectLock {
             return Err(Box::new(LockDrift::DeclarationHash {
                 previous_hash: self.metadata.declaration_hash.clone(),
                 current_hash: current_hash.to_string(),
+            }));
+        }
+        if !self.self_is_current(config) {
+            return Err(Box::new(LockDrift::LockedSelf {
+                declared: config.use_version.clone(),
+                locked: self.locked_self.as_ref().map(|locked| locked.declared.clone()),
             }));
         }
         self.tools
@@ -544,25 +643,43 @@ impl ProjectLock {
 
     /// Load from `path`; a missing file is an error (see [`Self::from_path`]).
     pub async fn load(path: &Path) -> Result<Self, super::Error> {
-        let bytes = super::internal::read_capped(path).await?;
-        let content = String::from_utf8(bytes).map_err(|e| {
-            ProjectError::new(
-                path.to_path_buf(),
-                ProjectErrorKind::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
-            )
-        })?;
-        Self::from_str_with_path(&content, path.to_path_buf())
+        Ok(Self::load_with_bytes(path).await?.0)
     }
 
     /// [`Self::load`], with `Ok(None)` for a missing file.
     pub async fn from_path(path: &Path) -> Result<Option<Self>, super::Error> {
-        match Self::load(path).await {
-            Ok(lock) => Ok(Some(lock)),
+        Ok(Self::find_with_bytes(path).await?.map(|(lock, _)| lock))
+    }
+
+    /// [`Self::from_path`], with the bytes read and their digests.
+    pub async fn from_path_hashed(path: &Path) -> Result<Option<LoadedLock>, super::Error> {
+        Ok(Self::find_with_bytes(path).await?.map(|(lock, bytes)| LoadedLock {
+            lock,
+            digests: LockDigests::of(&bytes),
+            bytes,
+        }))
+    }
+
+    async fn find_with_bytes(path: &Path) -> Result<Option<(Self, Vec<u8>)>, super::Error> {
+        match Self::load_with_bytes(path).await {
+            Ok(found) => Ok(Some(found)),
             Err(super::Error::Project(pe)) if matches!(&pe.kind, ProjectErrorKind::Io(io) if io.kind() == std::io::ErrorKind::NotFound) => {
                 Ok(None)
             }
             Err(other) => Err(other),
         }
+    }
+
+    async fn load_with_bytes(path: &Path) -> Result<(Self, Vec<u8>), super::Error> {
+        let bytes = super::internal::read_capped(path).await?;
+        let content = std::str::from_utf8(&bytes).map_err(|e| {
+            ProjectError::new(
+                path.to_path_buf(),
+                ProjectErrorKind::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
+            )
+        })?;
+        let lock = Self::from_str_with_path(content, path.to_path_buf())?;
+        Ok((lock, bytes))
     }
 
     /// Rejects a `lock_version` outside [`SUPPORTED_LOCK_VERSIONS`] before the
@@ -582,7 +699,12 @@ impl ProjectLock {
 
         let raw: RawProjectLock =
             toml::from_str(s).map_err(|e| ProjectError::new(path.clone(), ProjectErrorKind::TomlParse(e)))?;
-        let lock = raw.into_lock(&path)?;
+        let has_self = raw.locked_self.is_some();
+        let mut lock = raw.into_lock(&path)?;
+        // An unusable table is left out: the lock then reads as drifted beside `use-version`.
+        if has_self && let Found::Value(locked) = crate::use_version::locked_self(s.as_bytes()) {
+            lock.locked_self = Some(locked);
+        }
 
         // `toml::from_str` already rejects duplicate platform keys and malformed digests.
         lock.validate(&path)?;
@@ -633,6 +755,7 @@ impl ProjectLock {
 
         let view = SerializableView {
             metadata: &self.metadata,
+            locked_self: self.locked_self.as_ref(),
             tools: &sorted_refs,
         };
 
@@ -641,17 +764,19 @@ impl ProjectLock {
     }
 
     /// Atomic save, then best-effort GC-ledger registration of `config_path`'s
-    /// project. `generated_at` is kept from `previous` when no tool's content changed.
+    /// project. `generated_at` is kept from `previous` when no tool's content and no `[self]` digest changed.
+    /// Returns the digests of the bytes written.
     pub async fn save(
         &self,
         path: &Path,
         previous: Option<&Self>,
         ocx_home: &Path,
         config_path: &Path,
-    ) -> Result<(), super::Error> {
+    ) -> Result<LockDigests, super::Error> {
         let mut to_write = self.clone();
         if let Some(prev) = previous {
-            if tools_content_equal(&to_write.tools, &prev.tools) {
+            let self_digest = |lock: &Self| lock.locked_self.as_ref().map(|locked| locked.digest.clone());
+            if tools_content_equal(&to_write.tools, &prev.tools) && self_digest(&to_write) == self_digest(prev) {
                 to_write.metadata.generated_at = prev.metadata.generated_at.clone();
             } else if to_write.metadata.generated_at <= prev.metadata.generated_at {
                 // Changed within the same second: bump so diff tools see the change.
@@ -670,11 +795,13 @@ impl ProjectLock {
             serialized = serialized.replace('\n', "\r\n");
         }
 
-        crate::mutate::publish_by_rename_async(path, serialized.into_bytes()).await?;
+        let bytes = serialized.into_bytes();
+        let digests = LockDigests::of(&bytes);
+        crate::mutate::publish_by_rename_async(path, bytes).await?;
 
         super::registry::register_project_dir_best_effort(config_path, ocx_home).await;
 
-        Ok(())
+        Ok(digests)
     }
 }
 
@@ -693,6 +820,8 @@ pub async fn restore_lock_bytes_verbatim(path: &Path, bytes: Vec<u8>) -> Result<
 #[derive(Serialize)]
 struct SerializableView<'a> {
     metadata: &'a LockMetadata,
+    #[serde(rename = "self", skip_serializing_if = "Option::is_none")]
+    locked_self: Option<&'a LockedSelf>,
     #[serde(rename = "tool")]
     tools: &'a [&'a LockedTool],
 }
@@ -1082,6 +1211,156 @@ generated_at = "2026-04-19T00:00:00Z"
         assert_eq!(reparsed.to_toml_string().expect("serializes"), serialized);
     }
 
+    /// A version 4 lock of no tools whose declaration hash is that of an empty `ocx.toml`.
+    fn lock_of_nothing() -> String {
+        format!(
+            "[metadata]\nlock_version = 4\ndeclaration_hash_version = {}\ndeclaration_hash = \"{}\"\n\
+             generated_by = \"ocx test\"\ngenerated_at = \"2026-01-01T00:00:00Z\"\n",
+            crate::hash::DECLARATION_HASH_VERSION,
+            crate::ProjectConfig::default().declaration_hash_cached(),
+        )
+    }
+
+    fn self_table(declared: &str, version: &str, digest: char) -> String {
+        format!(
+            "\n[self]\ndeclared = \"{declared}\"\nversion = \"{version}\"\ndigest = \"sha256:{}\"\n",
+            sha256_of(digest)
+        )
+    }
+
+    fn declaring(text: &str) -> crate::ProjectConfig {
+        crate::ProjectConfig::from_toml_str(text).expect("ocx.toml parses")
+    }
+
+    #[test]
+    fn parse_self_table_is_read() {
+        let lock = ProjectLock::from_toml_str(&format!("{}{}", lock_of_nothing(), self_table("0.8", "0.8.3", 'a')))
+            .expect("the table is read");
+        let locked = lock.locked_self.expect("a usable table");
+        assert_eq!((locked.declared.as_str(), locked.version.as_str()), ("0.8", "0.8.3"));
+        assert_eq!(locked.digest, digest_of('a'));
+        assert!(locked.other.is_empty());
+
+        // An unusable table is drift, not a broken lock.
+        let half = ProjectLock::from_toml_str(&format!("{}\n[self]\ndeclared = \"0.8\"\n", lock_of_nothing()))
+            .expect("the lock still parses");
+        assert!(half.locked_self.is_none());
+        let not_a_table = lock_of_nothing().replace("[metadata]", "self = 1\n\n[metadata]");
+        ProjectLock::from_toml_str(&not_a_table).expect_err("`self` is a table");
+    }
+
+    #[tokio::test]
+    async fn unknown_self_fields_survive_a_rewrite() {
+        let tool = format!(
+            "\n[[tool]]\nname = \"cmake\"\ngroup = \"default\"\nrepository = \"example.com/cmake\"\n\
+             declared = \"example.com/cmake:3\"\n\n[tool.platforms]\n\"linux/amd64\" = \"sha256:{}\"\n",
+            sha256_of('1')
+        );
+        let extra = "future = 1\nstamp = 2026-01-01T00:00:00Z\nrows = [1, 2]\n\n[self.later]\nname = \"x\"\n\n\
+                     [[self.entries]]\nn = 1\n";
+        let text = format!("{}{}{extra}{tool}", lock_of_nothing(), self_table("0.8", "0.8.3", 'a'));
+        let lock = ProjectLock::from_toml_str(&text).expect("lock parses");
+        let other = lock.locked_self.as_ref().expect("usable").other.clone();
+        assert_eq!(other.len(), 5, "{other:?}");
+
+        // What `ocx pull` does: save the loaded lock over itself.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let path = tmp.path().join("ocx.lock");
+        std::fs::write(&path, &text).expect("write lock");
+        let cfg = stage_sibling_ocx_toml(&path);
+        lock.save(&path, Some(&lock), tmp.path(), &cfg).await.expect("save ok");
+        let first = std::fs::read_to_string(&path).expect("read back");
+        let reloaded = ProjectLock::load(&path).await.expect("reload ok");
+        assert_eq!(reloaded, lock, "{first}");
+        let header = first.find("\n[self]\n").expect("the table is written");
+        let entry = first.find("[[tool]]").expect("the tool is written");
+        assert!(
+            first.find("[metadata]").expect("metadata") < header && header < entry,
+            "{first}"
+        );
+        assert_eq!(reloaded.to_toml_string().expect("serializes"), first);
+    }
+
+    #[test]
+    fn a_lock_without_self_is_written_without_it() {
+        let lock = ProjectLock::from_toml_str(&lock_of_nothing()).expect("lock parses");
+        assert!(!lock.to_toml_string().expect("serializes").contains("self"));
+    }
+
+    #[test]
+    fn a_stale_self_is_seen_by_both_tests() {
+        let key = declaring("use-version = \"0.8\"\n");
+        let lock =
+            |table: &str| ProjectLock::from_toml_str(&format!("{}{table}", lock_of_nothing())).expect("lock parses");
+        let rows = [
+            ("no table", String::new(), false),
+            ("of this text", self_table("0.8", "0.8.3", 'a'), true),
+            ("of another text", self_table("0.9", "0.9.1", 'a'), false),
+            ("unusable", "\n[self]\ndeclared = \"0.8\"\n".to_owned(), false),
+        ];
+        for (name, table, current) in rows {
+            let lock = lock(&table);
+            assert_eq!(lock.is_current(&key), current, "{name}: is_current");
+            assert_eq!(matches!(lock.bind(&key), Binding::Current(_)), current, "{name}: bind");
+            // Without the key a table that is left over is drift too.
+            let without = name == "no table" || name == "unusable";
+            assert_eq!(lock.is_current(&declaring("")), without, "{name}: without the key");
+            assert_eq!(
+                matches!(lock.bind(&declaring("")), Binding::Current(_)),
+                without,
+                "{name}"
+            );
+        }
+        let Binding::Stale(drift) = lock(&self_table("0.9", "0.9.1", 'a')).bind(&key) else {
+            panic!("stale");
+        };
+        let message = drift.to_string();
+        assert!(message.contains("0.8") && message.contains("0.9"), "{message}");
+        let Binding::Stale(drift) = lock(&self_table("0.9", "0.9.1", 'a')).bind(&declaring("")) else {
+            panic!("stale");
+        };
+        assert_eq!(
+            drift.to_string(),
+            "ocx.toml has no use-version but the lock has a [self] table for '0.9'"
+        );
+    }
+
+    #[tokio::test]
+    async fn save_bumps_generated_at_only_when_self_names_other_content() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let path = tmp.path().join("ocx.lock");
+        let cfg = stage_sibling_ocx_toml(&path);
+        let lock =
+            |table: &str| ProjectLock::from_toml_str(&format!("{}{table}", lock_of_nothing())).expect("lock parses");
+        let old = "2026-01-01T00:00:00Z";
+        let rows = [
+            ("added", String::new(), self_table("0.8", "0.8.3", 'a'), false),
+            ("removed", self_table("0.8", "0.8.3", 'a'), String::new(), false),
+            (
+                "another digest",
+                self_table("0.8", "0.8.3", 'a'),
+                self_table("0.8", "0.8.4", 'b'),
+                false,
+            ),
+            (
+                "another spelling of the same",
+                self_table("0.8", "0.8.3", 'a'),
+                self_table("0.8.3", "0.8.3", 'a'),
+                true,
+            ),
+        ];
+        for (name, previous, next, kept) in rows {
+            let previous = lock(&previous);
+            let mut next = lock(&next);
+            next.metadata.generated_at = "2099-12-31T23:59:59Z".to_owned();
+            next.save(&path, Some(&previous), tmp.path(), &cfg)
+                .await
+                .expect("save ok");
+            let written = ProjectLock::load(&path).await.expect("reload ok");
+            assert_eq!(written.metadata.generated_at == old, kept, "{name}");
+        }
+    }
+
     #[test]
     fn parse_unknown_top_level_field_rejects() {
         let abc = sha256_of('a');
@@ -1320,6 +1599,7 @@ repository = "ocx.sh/cmake"
         let lock = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", '1')],
+            locked_self: None,
         };
         let first = lock.to_toml_string().expect("first serialization");
         let reparsed = ProjectLock::from_toml_str(&first).expect("first reparse");
@@ -1339,6 +1619,7 @@ repository = "ocx.sh/cmake"
                 locked_tool("cmake", "default", "ocx.sh", "cmake", '1'),
                 locked_tool("ninja", "default", "ocx.sh", "ninja", '2'),
             ],
+            locked_self: None,
         };
         let first = build().to_toml_string().expect("first serialization");
         let second = build().to_toml_string().expect("second serialization");
@@ -1363,6 +1644,7 @@ repository = "ocx.sh/cmake"
                 repository: bare_repo("ocx.sh", "cmake"),
                 platforms,
             }],
+            locked_self: None,
         };
         let err = lock
             .to_toml_string()
@@ -1391,6 +1673,7 @@ repository = "ocx.sh/cmake"
                 repository: bare_repo("ocx.sh", "cmake"),
                 platforms,
             }],
+            locked_self: None,
         };
         let err = lock
             .to_toml_string()
@@ -1432,10 +1715,12 @@ repository = "ocx.sh/cmake"
             ProjectLock {
                 metadata: sample_metadata(),
                 tools: vec![],
+                locked_self: None,
             },
             ProjectLock {
                 metadata: sample_metadata(),
                 tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", '1')],
+                locked_self: None,
             },
             ProjectLock {
                 metadata: sample_metadata(),
@@ -1444,6 +1729,7 @@ repository = "ocx.sh/cmake"
                     locked_tool("cmake", "ci", "ocx.sh", "cmake", '2'),
                     locked_tool("ninja", "default", "ocx.sh", "ninja", '3'),
                 ],
+                locked_self: None,
             },
             ProjectLock {
                 metadata: sample_metadata(),
@@ -1454,6 +1740,7 @@ repository = "ocx.sh/cmake"
                     repository: bare_repo("ocx.sh", "rosetta"),
                     platforms: shared_digest_platforms,
                 }],
+                locked_self: None,
             },
         ];
 
@@ -1481,6 +1768,7 @@ repository = "ocx.sh/cmake"
         let lock = ProjectLock {
             metadata,
             tools: vec![],
+            locked_self: None,
         };
         let err = lock
             .to_toml_string()
@@ -1505,6 +1793,7 @@ repository = "ocx.sh/cmake"
                 locked_tool("cmake", "ci", "ocx.sh", "cmake", '1'),
                 locked_tool("cmake", "default", "ocx.sh", "cmake", '2'),
             ],
+            locked_self: None,
         };
         let out = lock.to_toml_string().expect("serialization");
 
@@ -1546,6 +1835,7 @@ repository = "ocx.sh/cmake"
                 ..sample_metadata()
             },
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
 
         // `self.tools` is content-equal to `prev.tools` (same repository +
@@ -1557,6 +1847,7 @@ repository = "ocx.sh/cmake"
                 ..sample_metadata()
             },
             tools: prev.tools.clone(),
+            locked_self: None,
         };
 
         let cfg = stage_sibling_ocx_toml(&path);
@@ -1579,6 +1870,7 @@ repository = "ocx.sh/cmake"
                 ..sample_metadata()
             },
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
 
         let next = ProjectLock {
@@ -1588,6 +1880,7 @@ repository = "ocx.sh/cmake"
             },
             // Different leaf digest byte ⇒ different content.
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'b')],
+            locked_self: None,
         };
 
         let cfg = stage_sibling_ocx_toml(&path);
@@ -1613,6 +1906,7 @@ repository = "ocx.sh/cmake"
                 ..sample_metadata()
             },
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
         // Rebuilt independently with the same repository + leaf digest.
         let next = ProjectLock {
@@ -1621,6 +1915,7 @@ repository = "ocx.sh/cmake"
                 ..sample_metadata()
             },
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
 
         let cfg = stage_sibling_ocx_toml(&path);
@@ -1650,6 +1945,7 @@ repository = "ocx.sh/cmake"
                 ..sample_metadata()
             },
             tools: vec![tool_a.clone(), tool_b.clone()],
+            locked_self: None,
         };
         let next = ProjectLock {
             metadata: LockMetadata {
@@ -1658,6 +1954,7 @@ repository = "ocx.sh/cmake"
             },
             // Reversed order, same content.
             tools: vec![tool_b, tool_a],
+            locked_self: None,
         };
 
         let cfg = stage_sibling_ocx_toml(&path);
@@ -1707,6 +2004,7 @@ repository = "ocx.sh/cmake"
                 ..sample_metadata()
             },
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
         let cfg = stage_sibling_ocx_toml(&path);
         seed.save(&path, None, tmp.path(), &cfg).await.expect("seed save ok");
@@ -1729,6 +2027,7 @@ repository = "ocx.sh/cmake"
                 ..sample_metadata()
             },
             tools: vec![locked_tool("ninja", "default", "ocx.sh", "ninja", 'b')],
+            locked_self: None,
         };
         let cfg_clobber = stage_sibling_ocx_toml(&path);
         let err = clobber
@@ -1753,6 +2052,7 @@ repository = "ocx.sh/cmake"
         let lock = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
         let cfg = stage_sibling_ocx_toml(&path);
         lock.save(&path, None, tmp.path(), &cfg).await.expect("save ok");
@@ -1791,6 +2091,7 @@ repository = "ocx.sh/cmake"
         let lock = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
         let cfg = stage_sibling_ocx_toml(&path);
         lock.save(&path, None, tmp.path(), &cfg).await.expect("save ok");
@@ -1824,6 +2125,7 @@ repository = "ocx.sh/cmake"
         let seed = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
         let cfg = stage_sibling_ocx_toml(&path);
         seed.save(&path, None, tmp.path(), &cfg).await.expect("seed save ok");
@@ -1837,6 +2139,7 @@ repository = "ocx.sh/cmake"
         let next = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("ninja", "default", "ocx.sh", "ninja", 'b')],
+            locked_self: None,
         };
         let cfg2 = stage_sibling_ocx_toml(&path);
         next.save(&path, None, tmp.path(), &cfg2).await.expect("save ok");
@@ -1897,6 +2200,7 @@ repository = "ocx.sh/cmake"
         let lock = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
 
         let cfg = stage_sibling_ocx_toml(&lock_path);
@@ -2179,6 +2483,7 @@ repository = "ocx.sh/cmake"
         let seed = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
         let cfg = stage_sibling_ocx_toml(&link);
         seed.save(&target, None, tmp.path(), &cfg).await.expect("seed save ok");
@@ -2188,6 +2493,7 @@ repository = "ocx.sh/cmake"
         let next = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("ninja", "default", "ocx.sh", "ninja", 'b')],
+            locked_self: None,
         };
         next.save(&link, None, tmp.path(), &cfg)
             .await
@@ -2211,6 +2517,7 @@ repository = "ocx.sh/cmake"
         let lock = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
         let err = lock
             .save(&link, None, tmp.path(), &cfg)
@@ -2237,6 +2544,7 @@ repository = "ocx.sh/cmake"
         let lock = ProjectLock {
             metadata: sample_metadata(),
             tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+            locked_self: None,
         };
         lock.save(&path, None, tmp.path(), &cfg).await.expect("save ok");
 
@@ -2263,6 +2571,7 @@ repository = "ocx.sh/cmake"
             let seed = ProjectLock {
                 metadata: sample_metadata(),
                 tools: vec![locked_tool("cmake", "default", "ocx.sh", "cmake", 'a')],
+                locked_self: None,
             };
             let cfg = stage_sibling_ocx_toml(&path);
             seed.save(&path, None, tmp.path(), &cfg).await.expect("seed save ok");
@@ -2274,6 +2583,7 @@ repository = "ocx.sh/cmake"
             let next = ProjectLock {
                 metadata: sample_metadata(),
                 tools: vec![locked_tool("ninja", "default", "ocx.sh", "ninja", 'b')],
+                locked_self: None,
             };
             let cfg2 = stage_sibling_ocx_toml(&path);
             next.save(&path, None, tmp.path(), &cfg2).await.expect("save ok");
@@ -2355,7 +2665,14 @@ repository = "ocx.sh/cmake"
         let config = crate::ProjectConfig::from_toml_str(config_toml).expect("parse ocx.toml");
         let mut metadata = sample_metadata();
         metadata.declaration_hash = config.declaration_hash_cached().to_owned();
-        (config, ProjectLock { metadata, tools })
+        (
+            config,
+            ProjectLock {
+                metadata,
+                tools,
+                locked_self: None,
+            },
+        )
     }
 
     fn bound(lock: &ProjectLock, config: &crate::ProjectConfig) -> Vec<BoundTool> {

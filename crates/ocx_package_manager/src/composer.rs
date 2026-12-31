@@ -1187,13 +1187,14 @@ pub fn pinned_for_project(cli: Option<bool>, config: &ProjectConfig) -> bool {
 
 /// Construct the synthetic `PATH ⊳ <shim-root>/bin` entry for a deferred tool.
 // `bin/`, never the shim root, where a `digest` or `refs` claim would shadow the store's own entries.
-fn synth_shim_path_for(shim: &ShimDir) -> Entry {
+fn synth_shim_path_for(package: &ocx_oci::PinnedPackageRef, shim: &ShimDir) -> Entry {
     Entry {
         key: "PATH".to_string(),
         value: shim.bin().to_string_lossy().into_owned(),
         kind: ModifierKind::Path,
         separator: None,
-        package: None,
+        // A row without a package reads as a project variable.
+        package: Some(package.clone()),
     }
 }
 
@@ -1222,7 +1223,7 @@ fn emit_shim_slot(root: &InstallInfo, axes: Visibility, entries: &mut Vec<Entry>
         return;
     }
     if let Some(deferred) = root.deferred() {
-        entries.push(synth_shim_path_for(deferred.shim()));
+        entries.push(synth_shim_path_for(root.identifier(), deferred.shim()));
     }
 }
 
@@ -3255,19 +3256,14 @@ mod tests {
         }
     }
 
-    /// deny_unknown_fields on ResolvedPackage: extra field rejects.
+    /// A field this build does not know is read past and never written back.
     #[test]
-    fn resolved_package_rejects_extra_fields() {
+    fn resolved_package_does_not_carry_an_extra_field() {
         use ocx_package::resolved_package::ResolvedPackage;
 
-        // interface_env / private_env were proposed in an early draft (rejected).
-        // This test confirms the wire format does not accidentally accept them.
         let json = r#"{"dependencies":[],"interface_env":[]}"#;
-        let result = serde_json::from_str::<ResolvedPackage>(json);
-        assert!(
-            result.is_err(),
-            "extra field must be rejected by deny_unknown_fields; shape must be wire-stable"
-        );
+        let package: ResolvedPackage = serde_json::from_str(json).expect("a field of a later ocx is ignored");
+        assert_eq!(serde_json::to_string(&package).unwrap(), r#"{"dependencies":[]}"#);
     }
 
     // ─ Step 3.1 — Entrypoint collision tests (Suite A unit-level) ─────────────
@@ -6172,7 +6168,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let shim = shim_dir_at(dir.path().join("shims").join("tool"));
 
-        let entry = synth_shim_path_for(&shim);
+        let root = install_info_with(
+            dir.path(),
+            "tool",
+            'a',
+            bundle_metadata(Vec::new(), &[]),
+            ResolvedPackage::new(),
+        );
+        let entry = synth_shim_path_for(root.identifier(), &shim);
 
         assert_eq!(entry.key, "PATH", "the shim slot is a PATH contribution");
         assert_eq!(
@@ -6215,6 +6218,11 @@ mod tests {
             path_values(&entries),
             vec![shim.bin().to_string_lossy().into_owned()],
             "a deferred root contributes exactly its shim bin/ directory"
+        );
+        assert_eq!(
+            entries[0].package.as_ref(),
+            Some(root.identifier()),
+            "a row without a package reads as a project variable"
         );
     }
 
@@ -7598,6 +7606,7 @@ mod wp15_following_lane_spec_tests {
                 generated_at: "2026-01-01T00:00:00Z".to_string(),
             },
             tools,
+            locked_self: None,
         }
     }
 

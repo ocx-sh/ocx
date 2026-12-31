@@ -100,6 +100,34 @@
         "help": "Select the global toolchain (`$OCX_HOME/ocx.toml`) as the project file in effect, instead of discovering a project by CWD walk"
       },
       {
+        "id": "use_version",
+        "long": "use-version",
+        "value": {
+          "type": "string"
+        },
+        "value_name": "VERSION",
+        "required": false,
+        "required_unless": [],
+        "num_args": {
+          "min": 1,
+          "max": 1
+        },
+        "global": false,
+        "hidden": false,
+        "stability": "stable",
+        "default": [],
+        "requires": [],
+        "conflicts": [],
+        "overrides": [],
+        "require_equals": false,
+        "allow_hyphen_values": false,
+        "last": false,
+        "trailing_var_arg": false,
+        "stdin_secret": false,
+        "help": "Run this command with another OCX version [env: OCX_USE_VERSION]",
+        "env": "OCX_USE_VERSION"
+      },
+      {
         "id": "remote",
         "long": "remote",
         "short": "r",
@@ -4353,6 +4381,66 @@
             "trailing_var_arg": false,
             "stdin_secret": false,
             "help": "List the bindings that did not move as well as the ones that did"
+          },
+          {
+            "id": "update_self",
+            "long": "self",
+            "value": {
+              "type": "switch"
+            },
+            "required": false,
+            "required_unless": [],
+            "num_args": {
+              "min": 0,
+              "max": 0
+            },
+            "global": false,
+            "hidden": false,
+            "stability": "stable",
+            "default": [
+              "false"
+            ],
+            "requires": [],
+            "conflicts": [],
+            "overrides": [
+              "no_self"
+            ],
+            "require_equals": false,
+            "allow_hyphen_values": false,
+            "last": false,
+            "trailing_var_arg": false,
+            "stdin_secret": false,
+            "help": "Move only the OCX version that `use-version` names"
+          },
+          {
+            "id": "no_self",
+            "long": "no-self",
+            "value": {
+              "type": "switch"
+            },
+            "required": false,
+            "required_unless": [],
+            "num_args": {
+              "min": 0,
+              "max": 0
+            },
+            "global": false,
+            "hidden": false,
+            "stability": "stable",
+            "default": [
+              "false"
+            ],
+            "requires": [],
+            "conflicts": [],
+            "overrides": [
+              "update_self"
+            ],
+            "require_equals": false,
+            "allow_hyphen_values": false,
+            "last": false,
+            "trailing_var_arg": false,
+            "stdin_secret": false,
+            "help": "Move the tools only; the OCX version stays"
           },
           {
             "id": "pull",
@@ -17600,7 +17688,7 @@
       "name": "OCX_BINARY_PIN",
       "value": "path",
       "visibility": "public",
-      "summary": " Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same binary, not whatever `$PATH` resolves.",
+      "summary": " Absolute path to the running `ocx`, set on every spawn so a child OCX starts from that binary, not whatever `$PATH` resolves.",
       "secret": false,
       "accepts_reference": false,
       "propagation": "binary_pin",
@@ -17687,6 +17775,18 @@
       "accepts_reference": false,
       "propagation": "user_input",
       "on_invalid": "default",
+      "stability": "stable"
+    },
+    {
+      "name": "OCX_USE_VERSION",
+      "value": "string",
+      "visibility": "public",
+      "summary": " The OCX version that runs a command: a tag, a `sha256:` digest, both joined with `@`, or `none` for the installed OCX.",
+      "flag": "--use-version",
+      "secret": false,
+      "accepts_reference": false,
+      "propagation": "user_input",
+      "on_invalid": "error",
       "stability": "stable"
     },
     {
@@ -18325,6 +18425,28 @@
       "value": "integer",
       "visibility": "plumbing",
       "summary": " How many launchers have started one another in this process chain; a launcher refuses past the limit.",
+      "secret": false,
+      "accepts_reference": false,
+      "propagation": "user_input",
+      "on_invalid": "default",
+      "stability": "internal"
+    },
+    {
+      "name": "__OCX_HANDOVER",
+      "value": "string",
+      "visibility": "plumbing",
+      "summary": " Tells an OCX that another OCX started exactly its file, so it does not choose a version again.",
+      "secret": false,
+      "accepts_reference": false,
+      "propagation": "hook_local",
+      "on_invalid": "default",
+      "stability": "internal"
+    },
+    {
+      "name": "__OCX_INSTALLED",
+      "value": "path",
+      "visibility": "plumbing",
+      "summary": " Path of the installed OCX, the one your shell started, for a later OCX in the process chain.",
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",

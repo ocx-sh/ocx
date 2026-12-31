@@ -209,7 +209,7 @@ async fn toolchain_state(
         context.global(),
     );
     let home = context.manager().toolchain_home(&scope, context.toolchain_root())?;
-    let (activate, pinned, note) = toolchain_settings(&config_path).await;
+    let (activate, pinned, note) = toolchain_settings(&config_path, context.file_structure().root()).await;
 
     // A relative `$OCX_HOME` leaves the global home relative; the report promises absolute paths.
     let absolute =
@@ -249,8 +249,18 @@ fn scope_and_config_path(
 /// The two effective toolchain settings for one `file` tier, through the calls the per-prompt hook makes.
 ///
 /// An unparseable manifest leaves the tier absent with a note, not an error, keeping exit 0 in every state.
-async fn toolchain_settings(config_path: &Path) -> (ocx_project::activate::ActivateMode, bool, Option<Note>) {
-    let (config, note) = match ocx_project::ProjectConfig::from_path(config_path).await {
+async fn toolchain_settings(
+    config_path: &Path,
+    ocx_home: &Path,
+) -> (ocx_project::activate::ActivateMode, bool, Option<Note>) {
+    let loaded = match ocx_project::ProjectConfig::from_path(config_path).await {
+        Ok(config) => config
+            .refuse_global_use_version(config_path, ocx_home)
+            .await
+            .map(|()| config),
+        Err(error) => Err(error),
+    };
+    let (config, note) = match loaded {
         Ok(config) => (config, None),
         Err(error) if is_absent(&error) => (ocx_project::ProjectConfig::default(), None),
         Err(error) => {
@@ -1282,7 +1292,7 @@ mod tests {
             "and the global tier's own manifest is what answers for it"
         );
 
-        let (activate, pinned, note) = toolchain_settings(&config_path).await;
+        let (activate, pinned, note) = toolchain_settings(&config_path, home.path()).await;
         assert_eq!(
             activate,
             ocx_project::activate::ActivateMode::Bin,
@@ -1317,7 +1327,7 @@ mod tests {
         );
         assert_eq!(config_path, identity.config_path);
         assert_eq!(
-            toolchain_settings(&config_path).await.0,
+            toolchain_settings(&config_path, home.path()).await.0,
             ocx_project::activate::ActivateMode::None,
             "a project in effect answers from its own manifest"
         );
@@ -1333,6 +1343,22 @@ mod tests {
             home.path().join(PROJECT_FILE),
             "--global's file tier is the home's manifest, never the project's"
         );
+    }
+
+    #[tokio::test]
+    async fn a_global_manifest_with_use_version_is_reported() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let manifest = home.path().join(PROJECT_FILE);
+        std::fs::write(&manifest, "use-version = \"0.8\"\n").expect("write");
+
+        let (_, _, note) = toolchain_settings(&manifest, home.path()).await;
+        assert!(
+            matches!(&note, Some(Note::ToolchainManifestUnparsed { message, .. }) if message.contains("ocx self update")),
+            "{note:#?}"
+        );
+
+        let (_, _, note) = toolchain_settings(&manifest, &home.path().join("elsewhere")).await;
+        assert!(note.is_none(), "a project file may have the key; got {note:#?}");
     }
 
     /// A typo'd `activate` fails **open** on the prompt path — the hook must
@@ -1353,13 +1379,13 @@ mod tests {
         env.remove(&ocx_env::OCX_TOOLCHAIN_ACTIVATE);
         let home = tempfile::tempdir().expect("tempdir");
 
-        let (absent, pinned, note) = toolchain_settings(&home.path().join(PROJECT_FILE)).await;
+        let (absent, pinned, note) = toolchain_settings(&home.path().join(PROJECT_FILE), home.path()).await;
         assert_eq!(absent, ocx_project::activate::ActivateMode::Env, "the floor answers");
         assert!(!pinned, "the `pinned` floor answers too");
         assert!(note.is_none(), "an absent manifest is benign; got {note:#?}");
 
         std::fs::write(home.path().join(PROJECT_FILE), "activate = \"nnone\"\n").expect("write");
-        let (activate, _, note) = toolchain_settings(&home.path().join(PROJECT_FILE)).await;
+        let (activate, _, note) = toolchain_settings(&home.path().join(PROJECT_FILE), home.path()).await;
         assert_eq!(
             activate,
             ocx_project::activate::ActivateMode::Env,

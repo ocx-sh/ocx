@@ -5,12 +5,13 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
+use ocx_package_manager::tasks::use_version::Lookup;
 use ocx_project::{ResolveLockOptions, resolve_lock_reconcile};
 
-use crate::api::data::lock::{LockEntry, LockReport};
+use crate::api::data::lock::LockReport;
 use crate::app::project_context::{
-    ProjectContextError, load_project_for_mutate, load_project_with_lock, materialize_lock, purge_unpinned,
-    record_activation_consent, warn_unrendered,
+    ProjectContextError, load_project_for_mutate, load_project_with_lock, locked_self, materialize_lock,
+    purge_unpinned, record_activation_consent, warn_unrendered,
 };
 use crate::conventions;
 use crate::options;
@@ -60,7 +61,7 @@ impl Lock {
         let previous = guard.previous_lock().cloned();
         warn_v3_re_resolve(&context, previous.as_ref(), staged.config());
         // Only bindings whose `ocx.toml` entry changed re-resolve; advancing a moved tag is `ocx update`'s job.
-        let (new_lock, _) = resolve_lock_reconcile(
+        let (mut new_lock, _) = resolve_lock_reconcile(
             staged.config(),
             previous.as_ref(),
             context.default_index(),
@@ -71,6 +72,15 @@ impl Lock {
         // `save` keeps `generated_at` when nothing else changed, so a clean version 4 reconcile is byte-identical.
 
         let config_path = guard.config_path().to_path_buf();
+        new_lock.locked_self = locked_self(
+            &context,
+            &config_path,
+            staged.config(),
+            previous.as_ref(),
+            Lookup::Ordinary,
+            false,
+        )
+        .await?;
         // `--no-pull` promises no downloads and the render's closure walk is one, so render offline; a
         // cold store degrades quietly and `ocx pull` renders later.
         let eager = self.pull.enabled(true);
@@ -99,7 +109,7 @@ impl Lock {
         let commit = outcome.commit;
 
         // After the commit, so the stamp records the requested source set, not the one it replaced.
-        record_activation_consent(&commit.config_path, &new_lock, None).await;
+        record_activation_consent(&commit.config_path, &new_lock, &commit.lock_digests, None).await;
 
         if self.purge.enabled() {
             purge_unpinned(&context, previous.as_ref(), &new_lock).await;
@@ -116,12 +126,7 @@ impl Lock {
         }
 
         let report_platform = platform;
-        let entries: Vec<LockEntry> = new_lock
-            .tools
-            .iter()
-            .map(|t| LockEntry::from_tool(t, &report_platform))
-            .collect();
-        let report = LockReport::new(entries);
+        let report = LockReport::new(&new_lock, &report_platform);
         context.api().report(&report)?;
 
         Ok(ExitCode::SUCCESS)
@@ -135,9 +140,9 @@ pub(crate) fn warn_v3_re_resolve(
     previous: Option<&ocx_project::ProjectLock>,
     config: &ocx_project::ProjectConfig,
 ) {
-    if previous
-        .is_some_and(|lock| lock.metadata.lock_version == ocx_project::LockVersion::V3 && !lock.is_current(config))
-    {
+    if previous.is_some_and(|lock| {
+        lock.metadata.lock_version == ocx_project::LockVersion::V3 && !lock.tools_are_current(config)
+    }) {
         context
             .ui()
             .warn("ocx.lock v3 carries no declared tags; re-resolving every binding");

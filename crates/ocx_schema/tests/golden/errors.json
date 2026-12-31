@@ -3181,6 +3181,66 @@
           "exit_code": 64
         },
         {
+          "value": "use_version_invalid",
+          "description": "use-version in ocx.toml has a bad value or stands in the global file",
+          "exit_code": 78
+        },
+        {
+          "value": "use_version_loop",
+          "description": "OCX versions started one another past the depth limit",
+          "exit_code": 78
+        },
+        {
+          "value": "use_version_mismatch",
+          "description": "The version ocx.lock records differs from what that OCX reports",
+          "exit_code": 65
+        },
+        {
+          "value": "use_version_no_home",
+          "description": "An OCX version was named, but no home directory is known",
+          "exit_code": 78
+        },
+        {
+          "value": "use_version_not_applicable",
+          "description": "A version was chosen for a command that always runs the installed OCX",
+          "exit_code": 64
+        },
+        {
+          "value": "use_version_not_declared",
+          "description": "--self was given in a project without use-version",
+          "exit_code": 64
+        },
+        {
+          "value": "use_version_not_found",
+          "description": "Nothing proves that the digest is a version of ocx.sh/ocx/cli",
+          "exit_code": 79
+        },
+        {
+          "value": "use_version_not_installed",
+          "description": "The chosen OCX version is not installed and may not be fetched",
+          "exit_code": 81
+        },
+        {
+          "value": "use_version_single_platform",
+          "description": "An OCX version was named by the digest of one platform, not of the image index",
+          "exit_code": 65
+        },
+        {
+          "value": "use_version_start_failed",
+          "description": "The chosen OCX version cannot be started",
+          "exit_code": 74
+        },
+        {
+          "value": "use_version_too_old",
+          "description": "A project names an OCX version older than 0.7.0",
+          "exit_code": 78
+        },
+        {
+          "value": "use_version_unreadable",
+          "description": "A project file is damaged where it names the OCX version",
+          "exit_code": 78
+        },
+        {
           "value": "users_api_unavailable",
           "description": "The forge offers no users API to resolve owners through",
           "exit_code": 64

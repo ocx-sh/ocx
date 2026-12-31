@@ -74,6 +74,28 @@ fn project_schema_publishes_at_canonical_id() {
 }
 
 #[test]
+fn the_project_schemas_admit_the_ocx_version() {
+    let project = parse("project");
+    assert!(
+        project.pointer("/properties/use-version").is_some(),
+        "ocx.toml takes use-version"
+    );
+    let lock = parse("project-lock");
+    let table = lock
+        .pointer("/$defs/LockedSelf/properties")
+        .expect("ocx.lock takes [self]");
+    for field in ["declared", "version", "digest"] {
+        assert!(table.get(field).is_some(), "[self] holds {field}: {table}");
+    }
+    assert!(lock.pointer("/properties/self").is_some());
+    assert!(
+        lock.pointer("/$defs/LockedSelf/additionalProperties")
+            .is_some_and(serde_json::Value::is_object),
+        "a later version may add fields to [self]"
+    );
+}
+
+#[test]
 fn project_schema_exposes_tools_and_group_objects() {
     // ported-from: test/tests/test_schema_generation.py::test_project_schema_describes_tools_and_groups
     let schema = parse("project");

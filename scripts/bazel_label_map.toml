@@ -35,6 +35,7 @@
 
 [label]
 "//crates/ocx_cli:ocx_cli" = "ocx"
+"//crates/ocx_cli:ocx_cli_next" = "ocx"
 "@crates//:allocative-0.3.6" = "allocative"
 "@crates//:anyhow-1.0.104" = "anyhow"
 "@crates//:async-compression-0.4.51" = "async-compression"

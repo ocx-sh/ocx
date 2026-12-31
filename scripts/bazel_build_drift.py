@@ -276,7 +276,8 @@ def read_build_output(text: str) -> BuildRead:
             continue
         self_edge = f"//{package}:{package.rsplit('/', 1)[1]}"
         for literal in STRING_LITERAL.findall(attribute.group("value")):
-            if literal.startswith(DEP_LABEL_PREFIX) and literal != self_edge:
+            # `_next` is the same library built a second time, for the acceptance suite.
+            if literal.startswith(DEP_LABEL_PREFIX) and literal not in (self_edge, f"{self_edge}_next"):
                 read.deps[package].add(literal)
     return read
 
@@ -620,6 +621,7 @@ def derive_label_map(
         directory = key.rsplit("/", 1)[1]
         if directory != name:
             derived[f"//{key}:{directory}"] = name
+            derived[f"//{key}:{directory}_next"] = name
     return derived, findings
 
 
@@ -727,7 +729,7 @@ def sample_tree() -> tuple[str, dict]:
         f"pkg{index:02d}" for index in range(5, CRATE_PACKAGES + 1)
     ]
     expect(len(directories) == CRATE_PACKAGES, f"the fixture has {len(directories)} packages")
-    directories[-1] = "ocx_cli"
+    directories[-2:] = ["ocx_schema", "ocx_cli"]
 
     records: list[str] = []
     packages: list[dict] = []
@@ -754,7 +756,7 @@ def sample_tree() -> tuple[str, dict]:
     integration_budget = CRATES_TEST_TARGETS - CRATE_PACKAGES + 1
     # A crate may hold several integration targets: what one per lib cannot
     # spend goes to the first libs as a second one.
-    second_integrations = max(0, integration_budget - CRATES_LIB_TARGETS)
+    second_integrations = max(0, integration_budget - (CRATE_PACKAGES - 2))
     for index, directory in enumerate(directories):
         package = f"crates/{directory}"
         name = "ocx" if directory == "ocx_cli" else directory
@@ -813,6 +815,23 @@ def sample_tree() -> tuple[str, dict]:
                 )
             )
             doc_tests += 1
+            # A second library built for the version-selection tests, with its own doctest target.
+            if directory in ("ocx_cli", "ocx_schema"):
+                records.append(
+                    _rule(package, "rust_library", f"{directory}_next", deps=edges, proc_macro=[ASYNC_TRAIT], extra=features)
+                )
+                libs += 1
+                records.append(
+                    _rule(
+                        package,
+                        "rust_doc_test",
+                        f"{directory}_next_doc_test",
+                        deps=[],
+                        proc_macro=[],
+                        extra=(f'  crate = "//crates/{directory}:{directory}_next",', *features),
+                    )
+                )
+                doc_tests += 1
             suffixes = ["_integration"] if integration_budget > 0 else []
             if second_integrations > 0:
                 suffixes.append("_integration_2")

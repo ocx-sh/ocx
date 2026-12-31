@@ -18,10 +18,32 @@ pub struct ResolvedDependency {
 /// The root identifier is not stored: the package directory is shared across
 /// repositories, so storing it would pin whichever installer won the race.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "Stored")]
 pub struct ResolvedPackage {
     /// Transitive closure, deps before dependents, root excluded.
     pub dependencies: Vec<ResolvedDependency>,
+}
+
+/// What `resolve.json` may hold. A field a later ocx added is ignored, or the ocx installed here could not start a
+/// package that a newer one wrote into the same home.
+#[derive(Deserialize)]
+struct Stored {
+    dependencies: Vec<ResolvedDependency>,
+    identifier: Option<serde::de::IgnoredAny>,
+}
+
+impl TryFrom<Stored> for ResolvedPackage {
+    type Error = &'static str;
+
+    fn try_from(stored: Stored) -> Result<Self, Self::Error> {
+        // The old format named a root, which is stale once another repository shares the package directory.
+        match stored.identifier {
+            Some(_) => Err("unknown field `identifier`"),
+            None => Ok(Self {
+                dependencies: stored.dependencies,
+            }),
+        }
+    }
 }
 
 impl ResolvedPackage {
@@ -225,9 +247,15 @@ mod tests {
     }
 
     #[test]
+    fn deserialize_ignores_a_field_of_a_later_ocx() {
+        let package: ResolvedPackage = serde_json::from_str(r#"{"dependencies":[],"later_field":true}"#).unwrap();
+        assert!(package.dependencies.is_empty());
+    }
+
+    #[test]
     fn deserialize_rejects_old_format_with_identifier_field() {
-        // Old format had a root `identifier` — rejected with deny_unknown_fields
-        // to force a fresh install rather than silently loading stale repo data.
+        // Old format had a root `identifier`: refused, to force a fresh install
+        // rather than silently loading stale repo data.
         let id = make_pinned();
         let json = format!(r#"{{"identifier":"{}","dependencies":[]}}"#, id);
         let result = serde_json::from_str::<ResolvedPackage>(&json);

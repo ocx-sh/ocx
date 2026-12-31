@@ -533,13 +533,13 @@ mod tests {
         assert_eq!(classify(err), ExitCode::Unavailable);
     }
 
-    /// Error taxonomy: `setup::Error::InvalidVersionSpec` → `UsageError` (64).
+    /// Error taxonomy: `OcxVersionSpecError` → `UsageError` (64).
     ///
-    /// Clap's `value_parser` produces this variant when the VERSION positional
+    /// Clap's `value_parser` produces this error when the VERSION positional
     /// fails to parse; it routes to exit 64 so the operator sees a usage error.
     #[test]
     fn setup_invalid_version_spec_maps_to_usage_error() {
-        let err = ocx_setup::error::Error::InvalidVersionSpec {
+        let err = ocx_oci::OcxVersionSpecError {
             input: "1.2.3@".to_string(),
             reason: "trailing '@' with no digest".to_string(),
         };

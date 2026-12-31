@@ -397,6 +397,9 @@ pub struct SessionCache {
     pub ws: String,
     /// Deferred-diagnostics digest.
     pub messages_fp: String,
+    /// The hint of a query of another OCX that got no report; it holds while `fp` does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unanswered: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectScopeHint>,
 }

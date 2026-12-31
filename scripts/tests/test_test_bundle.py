@@ -245,7 +245,13 @@ def test_with_ocx_and_test_bin_the_same_build_also_produces_the_binary_and_the_a
 ) -> None:
     argv, extra = _built_labels(monkeypatch, with_ocx=True, with_test_bin=True)
     # One invocation; `ocx` is in both sets and is built once.
-    assert extra == [tb.OCX, "//crates/ocx_shim:ocx_shim", "//crates/ocx_schema:ocx_schema_bin"]
+    assert extra == [
+        tb.OCX,
+        "//crates/ocx_shim:ocx_shim",
+        "//crates/ocx_schema:ocx_schema_bin",
+        "//crates/ocx_cli:ocx_next",
+        "//crates/ocx_schema:ocx_schema_bin_next",
+    ]
     # The unit-test flags are unchanged by the extra labels (-c opt, the target platform, the test toolchain flag).
     assert [*argv[2:4]] == ["-c", "opt"] and tb.NO_TEST_TOOLCHAIN in argv
 
@@ -261,7 +267,7 @@ def test_stage_copies_each_built_label_executable_to_its_layout_path(
 ) -> None:
     built = tmp_path / "bazel-out" / "bin"
     built.mkdir(parents=True)
-    for name in ("ocx", "ocx_shim", "ocx_schema_bin"):
+    for name in ("ocx", "ocx_shim", "ocx_schema_bin", "ocx_next", "ocx_schema_bin_next"):
         (built / name).write_bytes(name.encode())
         (built / name).chmod(0o444)  # Bazel's outputs are read-only
     monkeypatch.setattr(tb, "cquery", lambda label, _t, *_o, rc="": str(built / label.rsplit(":", 1)[1]) + "\n")

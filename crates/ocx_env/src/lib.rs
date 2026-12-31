@@ -10,6 +10,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 mod boolean;
+mod left_out;
 #[cfg(any(test, feature = "__testing"))]
 pub mod overrides;
 mod reference;
@@ -19,6 +20,7 @@ mod tests;
 mod vars;
 
 pub use boolean::{BooleanString, BooleanStringError};
+pub use left_out::LeftOut;
 pub use reference::{MAX_REFERENCED_SECRET_BYTES, ReferenceError, SecretReference};
 pub use retired::{Change, RETIRED, Release, Replacement, Retired, Status, retired_hits};
 pub use vars::*;
@@ -60,14 +62,33 @@ pub enum EnvValue {
     Json,
 }
 
-/// What a value outside the variable's grammar does.
+/// What a value outside the variable's grammar does. Every row says it: a row that is silent does not compile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnInvalid {
-    /// Falls back to the reader's default.
+    /// Falls back to the reader's default, or no text is outside the grammar (a path, free text). What such a
+    /// text names can still be refused by its reader, with an error of the reader's own.
+    ///
+    /// The download ahead of a handover never leaves it out.
     Default,
     /// Refuses with [`InvalidEnv`] naming the key, never falls open on a typo: at startup for a simple
     /// value, otherwise when the variable is read.
-    Error,
+    ///
+    /// Also in the download ahead of a handover: the value decides whom to trust, whether the network is
+    /// used, what is written, or where files lie.
+    ErrorAlways,
+    /// As [`OnInvalid::ErrorAlways`], except in the download ahead of a handover: there the value counts as
+    /// not set, because the version that is fetched may know it ([`LeftOut`]).
+    ErrorInCommand,
+}
+
+impl OnInvalid {
+    /// Whether a command refuses the value.
+    pub const fn refuses(self) -> bool {
+        match self {
+            Self::Default => false,
+            Self::ErrorAlways | Self::ErrorInCommand => true,
+        }
+    }
 }
 
 /// Who the variable is for.
@@ -141,7 +162,10 @@ impl InvalidEnv {
             EnvValue::Bool | EnvValue::TriBool => Some(boolean::POSSIBLE.to_owned()),
             EnvValue::Choice(choices) => Some(choices.join(", ")),
             EnvValue::Integer => Some("a non-negative integer".to_owned()),
-            // The duration grammar lives in `ocx_config`; its one declared `String` row that refuses is this one.
+            // The version grammar lives in `ocx_oci`, the duration grammar in `ocx_util`.
+            EnvValue::String if var.name == "OCX_USE_VERSION" => {
+                Some("a version tag, a sha256 digest, both joined with @, or none".to_owned())
+            }
             EnvValue::String if var.name == "OCX_UPDATE_CHECK_INTERVAL" => Some(
                 "a duration such as 30s, 5m, 1h, 1d, 1d 12h or 7 days (a number alone is seconds); \
                      see https://ocx.sh/docs/reference/value-formats/#duration"
@@ -157,7 +181,7 @@ impl std::error::Error for InvalidEnv {}
 /// Choice rows whose reader matches the exact lowercase spelling; every other choice folds ASCII case.
 const EXACT_CASE_CHOICES: &[&str] = &["OCX_SELF_UPDATE", "OCX_TOOLCHAIN_UPDATE"];
 
-/// Refuses a public variable declared [`OnInvalid::Error`] whose value is outside its grammar.
+/// Refuses a public variable whose value is outside its grammar, where the declaration [refuses](OnInvalid::refuses).
 ///
 /// Checks `Bool`, `TriBool`, `Choice` and `Integer` rows; an unset or empty value passes, and a
 /// `String` or `Json` row is left to its own reader.
@@ -167,7 +191,7 @@ const EXACT_CASE_CHOICES: &[&str] = &["OCX_SELF_UPDATE", "OCX_TOOLCHAIN_UPDATE"]
 /// [`InvalidEnv`] naming the first offending variable, never its value.
 pub fn check_declared() -> Result<(), InvalidEnv> {
     for var in all() {
-        if var.visibility != Visibility::Public || var.is_pattern() || var.on_invalid != OnInvalid::Error {
+        if var.visibility != Visibility::Public || var.is_pattern() || !var.on_invalid.refuses() {
             continue;
         }
         let Some(value) = var.get_os() else { continue };
@@ -226,7 +250,7 @@ impl EnvVar {
     ///
     /// # Errors
     ///
-    /// [`InvalidEnv`] when the value is not a boolean spelling and the declaration says [`OnInvalid::Error`].
+    /// [`InvalidEnv`] when the value is not a boolean spelling and the declaration [refuses](OnInvalid::refuses) it.
     pub fn bool_or(&'static self, default: bool) -> Result<bool, InvalidEnv> {
         let Some(value) = self.get_os() else {
             return Ok(default);
@@ -235,7 +259,7 @@ impl EnvVar {
             Some(parsed) => Ok(parsed.into()),
             None => match self.on_invalid {
                 OnInvalid::Default => Ok(default),
-                OnInvalid::Error => Err(InvalidEnv {
+                OnInvalid::ErrorAlways | OnInvalid::ErrorInCommand => Err(InvalidEnv {
                     key: self.name.to_owned(),
                 }),
             },
@@ -254,7 +278,7 @@ impl EnvVar {
 
     /// The value regardless of `secret`; a pattern has none.
     fn value(&'static self) -> Option<OsString> {
-        if self.is_pattern() {
+        if self.is_pattern() || left_out::contains(self.name) {
             return None;
         }
         lookup(self, retired::table())
@@ -518,6 +542,31 @@ pub fn dynamic_secret(name: &str) -> Option<Sensitive> {
     read_named(name).map(Sensitive)
 }
 
+/// Reads [`__OCX_HANDOVER`] and removes it from the process environment, so no child inherits it.
+///
+/// Call it once, first thing in `main`: a second call answers `None`.
+///
+/// # Safety
+///
+/// The process must have only one thread. Removing a variable while another thread reads or writes
+/// the environment is undefined behaviour, so call it before any thread or async runtime starts.
+#[expect(clippy::disallowed_methods, reason = "the seam")]
+pub unsafe fn take_handover_marker() -> Option<OsString> {
+    take_handover_marker_with(|name| {
+        // SAFETY: the caller guarantees that this process has one thread.
+        unsafe { std::env::remove_var(name) }
+    })
+}
+
+/// [`take_handover_marker`] with the removal as an argument, which a threaded test runner can replace.
+fn take_handover_marker_with(remove: impl FnOnce(&'static str)) -> Option<OsString> {
+    let value = raw(__OCX_HANDOVER.name);
+    if value.is_some() {
+        remove(__OCX_HANDOVER.name);
+    }
+    value
+}
+
 /// Every variable of the process environment, with the test overrides applied.
 #[expect(clippy::disallowed_methods, reason = "the seam")]
 pub fn snapshot() -> Vec<(OsString, OsString)> {
@@ -620,6 +669,10 @@ pub fn home_dir() -> Option<PathBuf> {
         let key = if cfg!(windows) { USERPROFILE.name } else { HOME.name };
         return raw(key).filter(|home| !home.is_empty()).map(PathBuf::from);
     }
+    #[cfg(any(test, feature = "__testing"))]
+    if overrides::is_homeless() {
+        return None;
+    }
     std::env::home_dir()
 }
 
@@ -650,20 +703,35 @@ pub fn is_reserved_ocx_key(key: &str) -> bool {
 /// ```ignore
 /// env_vars! {
 ///     /// Disables network access when truthy.
-///     pub OCX_OFFLINE: Bool, Public, on_invalid = Error;
+///     pub OCX_OFFLINE: Bool, Public, on_invalid = ErrorAlways, propagation = UserInput;
 ///     /// Registry token for one registry; `{REGISTRY}` is the registry slug.
-///     pub OCX_AUTH_TOKEN = "OCX_AUTH_{REGISTRY}_TOKEN": String, Public, secret;
+///     pub OCX_AUTH_TOKEN = "OCX_AUTH_{REGISTRY}_TOKEN": String, Public, secret, on_invalid = Default, propagation = SecretInput;
 ///     /// Lazy materialisation mode.
-///     pub OCX_LAZY_MODE: Choice["never", "always"], Public;
+///     pub OCX_LAZY_MODE: Choice["never", "always"], Public, on_invalid = ErrorInCommand, propagation = UserInput;
 ///     /// Docker credential-store directory.
-///     pub DOCKER_CONFIG: Path, Foreign, reader = Dependency("docker_credential");
+///     pub DOCKER_CONFIG: Path, Foreign, reader = Dependency("docker_credential"), on_invalid = Default, propagation = UserInput;
 /// }
 /// ```
 ///
 /// Attributes follow the visibility in any order: `secret`, `reference` (a non-secret that accepts a
-/// reference; read through `ReferenceVar`), `on_invalid = Default|Error`,
-/// `propagation = <Class>`, `reader = Ocx|Dependency("crate")`. A `Testing` entry is compiled only under
+/// reference; read through `ReferenceVar`), `on_invalid = Default|ErrorAlways|ErrorInCommand`,
+/// `propagation = <Class>`, `reader = Ocx|Dependency("crate")`. `on_invalid` and `propagation` have no default:
+/// an entry without one does not compile. A `Testing` entry is compiled only under
 /// `cfg(any(test, feature = "__testing"))`, resolved in the invoking crate, which must declare that feature.
+///
+/// ```
+/// ocx_env::env_vars! {
+///     /// Says what an unreadable value does.
+///     pub OCX_EXAMPLE: Bool, Public, on_invalid = ErrorAlways, propagation = UserInput;
+/// }
+/// ```
+///
+/// ```compile_fail,E0599
+/// ocx_env::env_vars! {
+///     /// Silent about an unreadable value.
+///     pub OCX_EXAMPLE: Bool, Public, propagation = UserInput;
+/// }
+/// ```
 #[macro_export]
 macro_rules! env_vars {
     // One entry, its attributes not yet folded into the slots.
@@ -771,7 +839,7 @@ macro_rules! env_vars {
     ) => {
         $(
             $crate::env_vars!(@gate $vis [$($doc)*] $name [$($pattern)?] [$value $((&[$($choice),*]))?] $vis
-                [false] [Default] [Unclassified] [Ocx] | $($key $(= $set $(($dependency))?)?)*);
+                [false] [Undecided] [Unclassified] [Ocx] | $($key $(= $set $(($dependency))?)?)*);
         )*
 
         /// Every declaration of this invocation; `Testing` ones only under `test` or `__testing`.

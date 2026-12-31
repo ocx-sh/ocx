@@ -8,7 +8,7 @@ import ShellSession from '@ocx-sh/theme/components/ShellSession.astro';
 
 A toolchain reaches a shell in one of three ways, and its environment names package content in one of two ways. Two keys in `ocx.toml`, `activate` and `pinned`, choose among them, and each can also be set from an environment variable. This page explains what the keys decide and why the environment variable is the weakest place to decide it.
 
-The two keys are read by both toolchains: a project's own `ocx.toml` decides for that project, `$OCX_HOME/ocx.toml` for the global toolchain. The `activate` × `pinned` matrix and what each cell puts in the shell is in the reference page [Environment composition: toolchain activation][env-composition-activation].
+The two keys are read by both toolchains: a project's own `ocx.toml` decides for that project, `$OCX_HOME/ocx.toml` for the global toolchain. A project that [names an OCX release][guide-ocx-version-shell] gets its part from that release. The `activate` × `pinned` matrix and what each cell puts in the shell is in the reference page [Environment composition: toolchain activation][env-composition-activation].
 
 ## Activate: how a toolchain reaches a shell \{#activate\}
 
@@ -196,6 +196,7 @@ Both keys are resolve-time policy, not bindings, so both are excluded from `decl
 
 {/* internal */}
 [ug-update-ocx]: ../guides/update-ocx.mdx#update-ocx
+[guide-ocx-version-shell]: ../guides/choose-ocx-version.mdx#choose-ocx-version-shell
 [env-strict-isolation]: environments.mdx#strict-isolation
 [env-composition-project-env]: ../reference/env-composition.md#project-env
 [config-pinned]: #pinned

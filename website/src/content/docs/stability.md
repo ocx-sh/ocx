@@ -41,6 +41,26 @@ These may change in any release:
 
 A JSON report carries paths. Read them from the report, not from the layout.
 
+## Choosing the OCX version {#version-choice}
+
+A project can [name an OCX release][guide-ocx-version], and an installed OCX starts it. An installed 0.7.0 must still be able to start every later release. So these stay as they are from 0.7.0 on:
+
+1. `use-version` is a top-level string in `ocx.toml`, above the first table. It takes a tag, a digest or both.
+2. `[self]` in `ocx.lock` holds `declared`, `version` and `digest`, the digest of the image index. It may gain fields. Both files stay below 4 MiB.
+3. How OCX finds the project: `--project`, `OCX_PROJECT`, `OCX_NO_PROJECT`, `OCX_CEILING_PATH`, the walk upwards and the lock beside the file. A child also gets the home, offline and frozen settings.
+4. How OCX reads a command line before the command word. New options that take a value use `--name=value`.
+5. `OCX_USE_VERSION` takes the same values as `--use-version`, and empty counts as unset. The order is flag, variable, lock.
+6. What one release hands to the next, and the command lines that launchers hold.
+7. What one release asks another: the version report, the environment report, and where the program lies in its package.
+8. Every published release can be installed by 0.7.0: the index, one image per platform, package metadata and signatures.
+9. The consent file of a project keeps its place and fields. Removing it takes consent away.
+
+## One home, several versions {#shared-home}
+
+From 0.7.0 on, several releases can use one [`OCX_HOME`][env-home]. Until 1.0, a later release changes the files there only by adding. No release deletes a file that it does not know, [`ocx clean`][cmd-clean] included.
+
+A package launcher that you start in a plain shell runs in the installed OCX. When a package needs a later OCX than that one, update it, or use [`ocx exec`][cmd-exec] in the project. Releases before 0.7.0 are not covered.
+
 ## Stability levels {#levels}
 
 Every command has one of three levels.
@@ -82,6 +102,10 @@ A break to a stable item is announced in the changelog under its release, marked
 
 <!-- internal -->
 [security-versions]: ./security.md#supported-versions
+[guide-ocx-version]: ./guides/choose-ocx-version.mdx
+[env-home]: ./reference/environment.md#ocx-home
+[cmd-clean]: ./reference/command-line/commands.md#clean
+[cmd-exec]: ./reference/command-line/commands.md#exec
 [exit-codes]: ./reference/exit-codes.md
 [machine-interface]: ./reference/machine-interface.md
 [machine-interface-versions]: ./reference/machine-interface.md#machine-interface-versions

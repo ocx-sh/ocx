@@ -11,8 +11,8 @@ ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
-| `macos` | 596 | 4 | `verify-deep.yml` run 50976546788, `Acceptance (macOS) / merged`: 581 skipped, plus 15 cases added since |
-| `windows` | 2305 | 2 | `verify-deep.yml` run 51502789827, `Acceptance (Windows) / merged`: 2271 skipped, plus 34 cases added since |
+| `macos` | 597 | 4 | `verify-deep.yml` run 52916043981, `Acceptance (macOS) / merged`: 584 skipped, plus 13 cases added since |
+| `windows` | 2309 | 2 | `verify-deep.yml` run 51502789827, `Acceptance (Windows) / merged`: 2271 skipped, plus 38 cases added since |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -106,3 +106,11 @@ of `test_cache_processes.py` that drive a testing seam. The `linux-release` ceil
 
 The two cases of `test_a_kill_of_ocx_ends_the_command` need a Linux kernel setting and skip on `win32` and macOS. The
 `macos`, `macos-release`, `windows` and `windows-release` ceilings each rose by two.
+
+The branch that chooses the OCX version per project adds the `test_use_version*.py` modules. One case of
+`test_streams_and_interrupts` checks what only Windows does and carries the smoke marker, so the Linux, `macos` and
+both smoke ceilings each rose by one: its signal case skips on `win32` instead. The `windows` ceiling rose by four, for
+that signal case, `test_a_named_project_counts_in_a_deleted_directory` and two cases that read a terminal:
+`test_the_first_download_shows_progress` and `test_a_terminal_says_ocx_moved`. 607 cases start a second OCX through a
+testing seam, so release bytes skip them, and the three release ceilings each rose by 607. The release numbers are
+counted on Linux with `OCX_TEST_RELEASE_BINARY` set and are not measured by a run.

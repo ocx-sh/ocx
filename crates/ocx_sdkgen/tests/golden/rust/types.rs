@@ -5084,6 +5084,30 @@ pub enum ErrorDetail {
     UpdateSectionInProject,
     /// The command was invoked with arguments it cannot act on
     Usage,
+    /// use-version in ocx.toml has a bad value or stands in the global file
+    UseVersionInvalid,
+    /// OCX versions started one another past the depth limit
+    UseVersionLoop,
+    /// The version ocx.lock records differs from what that OCX reports
+    UseVersionMismatch,
+    /// An OCX version was named, but no home directory is known
+    UseVersionNoHome,
+    /// A version was chosen for a command that always runs the installed OCX
+    UseVersionNotApplicable,
+    /// --self was given in a project without use-version
+    UseVersionNotDeclared,
+    /// Nothing proves that the digest is a version of ocx.sh/ocx/cli
+    UseVersionNotFound,
+    /// The chosen OCX version is not installed and may not be fetched
+    UseVersionNotInstalled,
+    /// An OCX version was named by the digest of one platform, not of the image index
+    UseVersionSinglePlatform,
+    /// The chosen OCX version cannot be started
+    UseVersionStartFailed,
+    /// A project names an OCX version older than 0.7.0
+    UseVersionTooOld,
+    /// A project file is damaged where it names the OCX version
+    UseVersionUnreadable,
     /// The forge offers no users API to resolve owners through
     UsersApiUnavailable,
     /// The vendor output directory exists and is not an empty directory
@@ -5702,6 +5726,18 @@ impl ErrorDetail {
             Self::UnyankTagNotCurated => "unyank_tag_not_curated",
             Self::UpdateSectionInProject => "update_section_in_project",
             Self::Usage => "usage",
+            Self::UseVersionInvalid => "use_version_invalid",
+            Self::UseVersionLoop => "use_version_loop",
+            Self::UseVersionMismatch => "use_version_mismatch",
+            Self::UseVersionNoHome => "use_version_no_home",
+            Self::UseVersionNotApplicable => "use_version_not_applicable",
+            Self::UseVersionNotDeclared => "use_version_not_declared",
+            Self::UseVersionNotFound => "use_version_not_found",
+            Self::UseVersionNotInstalled => "use_version_not_installed",
+            Self::UseVersionSinglePlatform => "use_version_single_platform",
+            Self::UseVersionStartFailed => "use_version_start_failed",
+            Self::UseVersionTooOld => "use_version_too_old",
+            Self::UseVersionUnreadable => "use_version_unreadable",
             Self::UsersApiUnavailable => "users_api_unavailable",
             Self::VendorOutputNotEmpty => "vendor_output_not_empty",
             Self::VendorPathUnrepresentable => "vendor_path_unrepresentable",
@@ -6308,6 +6344,18 @@ impl ErrorDetail {
             "unyank_tag_not_curated" => Self::UnyankTagNotCurated,
             "update_section_in_project" => Self::UpdateSectionInProject,
             "usage" => Self::Usage,
+            "use_version_invalid" => Self::UseVersionInvalid,
+            "use_version_loop" => Self::UseVersionLoop,
+            "use_version_mismatch" => Self::UseVersionMismatch,
+            "use_version_no_home" => Self::UseVersionNoHome,
+            "use_version_not_applicable" => Self::UseVersionNotApplicable,
+            "use_version_not_declared" => Self::UseVersionNotDeclared,
+            "use_version_not_found" => Self::UseVersionNotFound,
+            "use_version_not_installed" => Self::UseVersionNotInstalled,
+            "use_version_single_platform" => Self::UseVersionSinglePlatform,
+            "use_version_start_failed" => Self::UseVersionStartFailed,
+            "use_version_too_old" => Self::UseVersionTooOld,
+            "use_version_unreadable" => Self::UseVersionUnreadable,
             "users_api_unavailable" => Self::UsersApiUnavailable,
             "vendor_output_not_empty" => Self::VendorOutputNotEmpty,
             "vendor_path_unrepresentable" => Self::VendorPathUnrepresentable,
@@ -8353,6 +8401,9 @@ impl Unknowns for LockEntry {
 pub struct LockReport {
     /// The locked bindings, in lock order.
     pub items: Vec<LockEntry>,
+    /// The OCX version of the project; absent without `use-version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocx: Option<LockedOcx>,
 }
 
 impl Sealed for LockReport {}
@@ -8360,6 +8411,7 @@ impl Sealed for LockReport {}
 impl Unknowns for LockReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "items", &self.items);
+        field(pointer, out, "ocx", &self.ocx);
     }
 }
 
@@ -8418,8 +8470,8 @@ impl Unknowns for LockStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum LockVerdict {
-    /// The lock binds to `ocx.toml`: its stored `declaration_hash` matches and every entry names
-    /// its declared repository.
+    /// The lock binds to `ocx.toml`: its stored `declaration_hash` matches, every entry names its
+    /// declared repository, and its `\[self\]` table fits `use-version`.
     Current,
     /// The lock is present and readable but does not bind to `ocx.toml`: the lock `ocx pull` and
     /// `ocx exec` refuse.
@@ -8479,6 +8531,28 @@ impl Unknowns for LockVerdict {
         if matches!(self, Self::Unknown(_)) {
             out.push(pointer.clone());
         }
+    }
+}
+
+/// The OCX version that `ocx.lock` records for the project.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct LockedOcx {
+    /// The text of `use-version` in `ocx.toml`.
+    pub declared: String,
+    /// The OCX package that the lock holds, pinned by digest.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The version that this OCX reports.
+    pub version: String,
+}
+
+impl Sealed for LockedOcx {}
+
+impl Unknowns for LockedOcx {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "declared", &self.declared);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "version", &self.version);
     }
 }
 
@@ -9364,6 +9438,37 @@ impl Unknowns for Observation {
 
 /// OCI registry location in the format 'registry/repository\[:tag\]\[@digest\]'.
 pub type OciIdentifier = String;
+
+/// The OCX version of the project before and after the update; equal when it stays.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OcxChange {
+    /// The text of `use-version` in `ocx.toml`.
+    pub declared: String,
+    /// The OCX package before the update; absent when the lock held none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_pinned_identifier: Option<PinnedPackageRef>,
+    /// The OCX package after the update.
+    pub to_pinned_identifier: PinnedPackageRef,
+    /// The version of the old package; absent when the lock held none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_version: Option<String>,
+    /// The version of the new package; absent when `--check` cannot tell it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_version: Option<String>,
+}
+
+impl Sealed for OcxChange {}
+
+impl Unknowns for OcxChange {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "declared", &self.declared);
+        field(pointer, out, "from_pinned_identifier", &self.from_pinned_identifier);
+        field(pointer, out, "to_pinned_identifier", &self.to_pinned_identifier);
+        field(pointer, out, "from_version", &self.from_version);
+        field(pointer, out, "to_version", &self.to_version);
+    }
+}
 
 /// Publisher-supplied JSON, passed through unchanged.
 pub type OpaqueJson = Value;
@@ -14421,6 +14526,10 @@ impl Unknowns for UpdateLayerOut {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct UpdateReport {
+    /// The OCX version of the project; absent when the command cannot move it, or without
+    /// `use-version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocx: Option<OcxChange>,
     /// Pins whose pull identifier differs between the two locks, ordered by `(group, name,
     /// platform)`.
     pub changes: Vec<BindingChange>,
@@ -14437,6 +14546,7 @@ impl Sealed for UpdateReport {}
 
 impl Unknowns for UpdateReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "ocx", &self.ocx);
         field(pointer, out, "changes", &self.changes);
         field(pointer, out, "unchanged", &self.unchanged);
         field(pointer, out, "metadata_changed", &self.metadata_changed);
@@ -15080,6 +15190,10 @@ impl Unknowns for VerboseShellState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct VerboseUpdateReport {
+    /// The OCX version of the project; absent when the command cannot move it, or without
+    /// `use-version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocx: Option<OcxChange>,
     /// Pins whose pull identifier differs between the two locks, ordered by `(group, name,
     /// platform)`.
     pub changes: Vec<BindingChange>,
@@ -15096,6 +15210,7 @@ impl Sealed for VerboseUpdateReport {}
 
 impl Unknowns for VerboseUpdateReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "ocx", &self.ocx);
         field(pointer, out, "changes", &self.changes);
         field(pointer, out, "unchanged", &self.unchanged);
         field(pointer, out, "metadata_changed", &self.metadata_changed);

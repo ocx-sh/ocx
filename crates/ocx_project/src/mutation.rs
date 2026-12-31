@@ -21,7 +21,7 @@ use ocx_util::fs::LockedFile;
 use super::Error;
 use super::config::ProjectConfig;
 use super::error::{ProjectError, ProjectErrorKind};
-use super::lock::ProjectLock;
+use super::lock::{LockDigests, ProjectLock};
 
 /// The `ocx.toml` a guard was opened on: parsed, plus the verbatim text the
 /// commit edits as a document so comments and order survive.
@@ -65,6 +65,8 @@ pub struct StagedMutation {
 pub struct MutationCommit {
     pub config_path: PathBuf,
     pub lock_path: PathBuf,
+    /// Digests of the `ocx.lock` bytes the commit wrote, for the consent stamp.
+    pub lock_digests: LockDigests,
 }
 
 impl MutationGuard {
@@ -77,6 +79,11 @@ impl MutationGuard {
     /// a full [`crate::resolve_lock`] instead of [`crate::resolve_lock_touched`].
     pub fn previous_lock(&self) -> Option<&ProjectLock> {
         self.previous_lock.as_ref()
+    }
+
+    /// Digests of the predecessor `ocx.lock`, for a command that stamps consent without a commit.
+    pub fn previous_lock_digests(&self) -> Option<LockDigests> {
+        self.previous_lock_bytes.as_deref().map(LockDigests::of)
     }
 
     /// Absolute path to `ocx.toml`.
@@ -117,8 +124,8 @@ impl MutationGuard {
     ///
     /// # Errors
     ///
-    /// [`ProjectErrorKind::LockOutOfSync`] when `new_lock` does not match the
-    /// candidate; [`ProjectLock::save`]'s error; or
+    /// [`ProjectErrorKind::LockOutOfSync`] when the hash or the `[self]` of `new_lock` does
+    /// not match the candidate; [`ProjectLock::save`]'s error; or
     /// [`ProjectErrorKind::ManifestEditParse`] / [`ProjectErrorKind::ManifestEditDiverged`]
     /// after rollback. A rollback failure logs at ERROR and never masks it.
     pub async fn commit(self, staged: StagedMutation, new_lock: ProjectLock) -> Result<MutationCommit, Error> {
@@ -137,13 +144,16 @@ impl MutationGuard {
             .into());
         }
 
+        // The key is not part of the hash, so a `[self]` written for another text passes the check above.
+        crate::resolve::refuse_stale_self(&new_lock, &staged.candidate, self.config_path.clone())?;
+
         // Read once, so production makes no further env probes.
         let fault = read_fault_hook();
 
         maybe_inject_fault(fault.as_deref(), CommitStage::BeforeLockRename).await?;
 
         // Lock first: a failure here leaves `ocx.toml` untouched, so no rollback.
-        new_lock
+        let lock_digests = new_lock
             .save(
                 &self.lock_path,
                 self.previous_lock.as_ref(),
@@ -183,6 +193,7 @@ impl MutationGuard {
         Ok(MutationCommit {
             config_path: self.config_path,
             lock_path: self.lock_path,
+            lock_digests,
         })
     }
 
@@ -378,5 +389,38 @@ mod tests {
         wait_for_release(Some(release.as_os_str()), Duration::from_millis(120))
             .await
             .expect("an existing release file ends the pause");
+    }
+
+    /// The hash does not cover `use-version`, so the commit compares `[self]` on its own.
+    #[tokio::test]
+    async fn a_lock_without_the_self_of_the_key_is_not_committed() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("ocx.toml");
+        std::fs::write(&config_path, "use-version = \"0.9\"\n").unwrap();
+        let home = dir.path().join("home");
+        let lock_path = crate::lock::lock_path_for(&config_path);
+
+        let mutate_lock = crate::acquire_project_lock_for_file(&config_path, &home.join("locks"))
+            .await
+            .unwrap();
+        let manifest = crate::mutate::read_manifest_snapshot(&config_path).await.unwrap();
+        let guard = MutationGuard::from_parts(mutate_lock, config_path, lock_path.clone(), home, manifest, None, None);
+        let staged = guard.stage(|_| Ok(())).unwrap().lock_only();
+        let new_lock = ProjectLock {
+            metadata: crate::lock::LockMetadata {
+                lock_version: crate::lock::LockVersion::V3,
+                declaration_hash_version: crate::DECLARATION_HASH_VERSION,
+                declaration_hash: staged.config().declaration_hash_cached().to_owned(),
+                generated_by: "ocx (test fixture)".to_owned(),
+                generated_at: "2026-01-01T00:00:00Z".to_owned(),
+            },
+            tools: Vec::new(),
+            locked_self: None,
+        };
+
+        let error = guard.commit(staged, new_lock).await.expect_err("the key has no [self]");
+
+        assert!(error.to_string().contains("use-version is '0.9'"), "{error}");
+        assert!(!lock_path.exists(), "nothing is written");
     }
 }

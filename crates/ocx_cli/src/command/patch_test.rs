@@ -339,6 +339,7 @@ async fn run_patch_test(
             replay_env: &env_overrides,
             identities: None,
             selection: Selection::FollowCwd,
+            ocx: context.child_ocx(),
         },
     );
     crate::app::report_projection_warnings(&child.warnings);

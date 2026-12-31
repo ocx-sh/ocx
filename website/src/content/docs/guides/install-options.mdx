@@ -209,7 +209,9 @@ The `musl` builds have no runtime dependency on glibc. Use them in Alpine contai
 
 ### Pinned versions \{#manual-pinned\}
 
-When a job needs the same OCX build on every run, pass a version to [`ocx self setup`][cmd-self-setup]. The version can be a tag, a digest, or both:
+When a job needs the same installed OCX on every run, pass a version to [`ocx self setup`][cmd-self-setup]. A project with [`use-version`][guide-ocx-version] still runs the release it names.
+
+The version can be a tag, a digest, or both:
 
 <ShellSession>
 
@@ -455,3 +457,4 @@ The `channel` field reads `"dev"` for dev builds and is absent for stable releas
 {/* environment */}
 [env-no-modify-path]: ../reference/environment.md#ocx-no-modify-path
 [env-ocx-extra-ca-certs]: ../reference/environment.md#ocx-extra-ca-certs
+[guide-ocx-version]: ./choose-ocx-version.mdx

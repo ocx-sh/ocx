@@ -25,6 +25,7 @@ pub mod registry;
 pub mod resolve;
 pub mod toolchain_home;
 mod trust_keys;
+pub mod use_version;
 
 pub use compose::{
     Origin, PositionalPackage, ResolvedTool, SelectedTool, ToolSource, check_duplicate_selection, compose_tool_set,
@@ -36,8 +37,8 @@ pub use error::{Error, ProjectError, ProjectErrorKind};
 pub use hash::{DECLARATION_HASH_VERSION, declaration_hash};
 pub use hook::{MissingState, ProjectState, load_project_state};
 pub use lock::{
-    Binding, BoundTool, LockCurrency, LockDrift, LockMetadata, LockVersion, LockedTool, ProjectLock, eager_per_content,
-    first_per_content, lazy_pull_set, locked_tool_content_equal,
+    Binding, BoundTool, LockCurrency, LockDrift, LockMetadata, LockVersion, LockedSelf, LockedTool, ProjectLock,
+    eager_per_content, first_per_content, lazy_pull_set, locked_tool_content_equal,
 };
 pub use mutate::{
     add_binding_in_memory, binding_key, init_project, init_project_at_default, remove_binding_in_memory,
@@ -51,6 +52,7 @@ pub use resolve::{
 };
 pub use toolchain_home::resolve_toolchain_home;
 pub use trust_keys::warn_unknown_trust_keys;
+pub use use_version::{DamagedFile, Found};
 
 /// The crate's own `Result`, keyed to the tier's own [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;

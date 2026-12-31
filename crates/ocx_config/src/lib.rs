@@ -348,7 +348,12 @@ impl Config {
             }
         }
         if let Some((name, value)) = unknown {
-            WARNED.call_once(|| ocx_util::diagnostic_warn!("{}", unknown_signatures_warning(name, value)));
+            let warn = || ocx_util::diagnostic_warn!("{}", unknown_signatures_warning(name, value));
+            if ocx_util::diagnostics::is_held() {
+                warn();
+            } else {
+                WARNED.call_once(warn);
+            }
         }
         (winner.unwrap_or(SignatureRequirement::IfDeclared), locked)
     }

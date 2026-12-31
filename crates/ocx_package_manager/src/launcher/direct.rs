@@ -200,7 +200,12 @@ mod tests {
             serde_json::from_slice(&std::fs::read(tmp.path().join("tool.launch")).expect("sidecar")).expect("json");
         assert_eq!(
             written.unset,
-            ["__OCX_ENV_PWD", "__OCX_ENV_STATE", "__OCX_ENV_STOOD_DOWN"]
+            [
+                "__OCX_ENV_PWD",
+                "__OCX_ENV_STATE",
+                "__OCX_ENV_STOOD_DOWN",
+                "__OCX_HANDOVER"
+            ]
         );
     }
 

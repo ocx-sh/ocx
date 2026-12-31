@@ -110,7 +110,7 @@ static VALUE_TYPES: &[(TypeOf, ValueType)] = &[
     (TypeId::of::<(String, String)>, ValueType::String),
     (TypeId::of::<std::time::Duration>, ValueType::String),
     (TypeId::of::<chrono::TimeDelta>, ValueType::String),
-    (TypeId::of::<ocx_setup::VersionSpec>, ValueType::String),
+    (TypeId::of::<ocx_oci::OcxVersionSpec>, ValueType::String),
     (TypeId::of::<ocx_package::version::Version>, ValueType::String),
     (
         TypeId::of::<ocx_sign::attest::predicate::PredicateType>,

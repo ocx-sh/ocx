@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Version specification for `ocx self setup [VERSION]`.
+//! The value of an OCX version, as `ocx self setup VERSION` takes it.
 //!
-//! A [`VersionSpec`] is an identifier suffix applied to a base
-//! [`ocx_oci::PackageRef`], which supplies the registry and repository.
+//! An [`OcxVersionSpec`] is an identifier suffix applied to a base
+//! [`PackageRef`], which supplies the registry and repository.
 //!
 //! ```text
 //! VERSION = tag | digest | tag "@" digest
@@ -15,26 +15,50 @@
 use std::fmt;
 use std::str::FromStr;
 
-use crate::error;
-use ocx_oci::{self, Digest};
+use crate::{Digest, PackageRef};
 
-/// An identifier suffix that pins an `ocx self setup` run to a specific
-/// version of `ocx.sh/ocx/cli`.
+/// A value that is none of the accepted version forms.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, ocx_exit::Classify)]
+#[error("invalid version spec {}: {reason}", shown(input))]
+#[exit(
+    UsageError,
+    slug = "invalid_version_spec",
+    summary = "The version argument is not a tag, a digest, or a tag pinned to a digest"
+)]
+pub struct OcxVersionSpecError {
+    /// The raw input string that was rejected.
+    pub input: String,
+    /// Human-readable description of why the input was rejected.
+    pub reason: String,
+}
+
+/// The longest valid text is a tag of 128 characters with a sha512 digest; more says nothing new.
+const SHOWN_CHARACTERS: usize = 300;
+
+/// `text` in quotes for a message. A project file can hold any amount of text, so a long one is cut.
+fn shown(text: &str) -> String {
+    match text.char_indices().nth(SHOWN_CHARACTERS) {
+        Some((end, _)) => format!("{:?}… ({} bytes)", &text[..end], text.len()),
+        None => format!("{text:?}"),
+    }
+}
+
+/// An identifier suffix that names one version of `ocx.sh/ocx/cli`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VersionSpec {
+pub enum OcxVersionSpec {
     /// Tag only (`1.2.3`) — resolved against the registry or local index.
     Tag(String),
     /// Digest only (`sha256:<hex>`, bare) — installs the exact content, no
     /// tag resolution.
     Digest(Digest),
-    /// Tag plus digest — resolves the tag, then asserts the resolved digest
-    /// equals the specified one (exit 65 on mismatch).
+    /// Tag plus digest. `ocx self setup` resolves the tag and refuses another digest (exit 65); a choice of
+    /// the version that runs takes the digest, and the tag is a label.
     TagAndDigest { tag: String, digest: Digest },
 }
 
-impl VersionSpec {
+impl OcxVersionSpec {
     /// Apply this spec's tag and/or digest to a base identifier.
-    pub fn apply(&self, base: ocx_oci::PackageRef) -> ocx_oci::PackageRef {
+    pub fn apply(&self, base: PackageRef) -> PackageRef {
         // Tag first: `clone_with_tag` drops any digest, so the reverse order erases it.
         match self {
             Self::Tag(tag) => base.clone_with_tag(tag.as_str()),
@@ -63,17 +87,29 @@ impl VersionSpec {
             Self::Tag(_) => None,
         }
     }
+
+    /// The version that the tag names exactly, in the form `ocx version` reports it.
+    ///
+    /// `None` without a tag, and for a tag that does not start with three numbers (`0.8`, `latest`).
+    pub fn exact_version(&self) -> Option<String> {
+        let tag = self.tag()?;
+        let core = tag.split(['-', '_']).next()?;
+        let numbers = core.split('.').collect::<Vec<_>>();
+        let is_number = |part: &&str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        // A tag cannot hold `+`, so `_` is how build metadata is stored.
+        (numbers.len() == 3 && numbers.iter().all(is_number)).then(|| tag.replace('_', "+"))
+    }
 }
 
-impl FromStr for VersionSpec {
-    type Err = error::Error;
+impl FromStr for OcxVersionSpec {
+    type Err = OcxVersionSpecError;
 
     /// Parse a version spec string: `"1.2.3"` (tag), `"sha256:<64hex>"` (digest,
     /// bare, no `@`) or `"1.2.3@sha256:<64hex>"` (both).
     ///
     /// Rejects the empty string, a second, leading or trailing `@`, and a malformed digest.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let invalid = |reason: &str| error::Error::InvalidVersionSpec {
+        let invalid = |reason: &str| OcxVersionSpecError {
             input: s.to_string(),
             reason: reason.to_string(),
         };
@@ -119,7 +155,7 @@ fn parse_digest(digest_str: &str) -> Result<Digest, String> {
         .map_err(|_| "invalid digest: expected `sha256:<64hex>`, `sha384:<96hex>`, or `sha512:<128hex>`".to_string())
 }
 
-/// Validates a tag against the OCI tag charset, normalizing `+` to `_` like [`ocx_oci::PackageRef`].
+/// Validates a tag against the OCI tag charset, normalizing `+` to `_` like [`PackageRef`].
 fn validate_tag(tag: &str) -> Result<String, String> {
     let normalized = tag.replace('+', "_");
     if normalized.len() > 128 {
@@ -128,17 +164,20 @@ fn validate_tag(tag: &str) -> Result<String, String> {
     let mut chars = normalized.chars();
     match chars.next() {
         Some(first) if first.is_ascii_alphanumeric() || first == '_' => {}
-        _ => return Err(format!("invalid tag {tag:?}: must start with [a-zA-Z0-9_]")),
+        _ => return Err(format!("invalid tag {}: must start with [a-zA-Z0-9_]", shown(tag))),
     }
     for ch in chars {
         if !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '.' || ch == '-') {
-            return Err(format!("invalid tag {tag:?}: character {ch:?} not in [a-zA-Z0-9._-]"));
+            return Err(format!(
+                "invalid tag {}: character {ch:?} not in [a-zA-Z0-9._-]",
+                shown(tag)
+            ));
         }
     }
     Ok(normalized)
 }
 
-impl fmt::Display for VersionSpec {
+impl fmt::Display for OcxVersionSpec {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Tag(tag) => f.write_str(tag),
@@ -151,7 +190,7 @@ impl fmt::Display for VersionSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ocx_oci::ocx_cli_identifier;
+    use crate::ocx_cli_identifier;
 
     // ── Helper: valid 64-char lowercase hex ─────────────────────────────────
 
@@ -167,14 +206,55 @@ mod tests {
         "c".repeat(128)
     }
 
+    #[test]
+    fn a_long_text_is_cut_in_the_message() {
+        for long in [
+            "x".repeat(1 << 20),
+            "é".repeat(1 << 19),
+            format!("0.9@{}", "x".repeat(1 << 20)),
+        ] {
+            let message = long.parse::<OcxVersionSpec>().expect_err("no version").to_string();
+            assert!(message.len() < 2000, "{} bytes", message.len());
+            assert!(message.contains(&format!("({} bytes)", long.len())), "{message}");
+        }
+        let short = "0.9!".parse::<OcxVersionSpec>().expect_err("no version").to_string();
+        assert!(
+            short.starts_with("invalid version spec \"0.9!\": invalid tag \"0.9!\""),
+            "{short}"
+        );
+    }
+
+    /// Every form prints back as it parses, `+` is the same tag as `_`, and only a tag
+    /// that starts with three numbers names a version exactly.
+    #[test]
+    fn version_spec_round_trip() {
+        let digest = format!("sha256:{}", hex64());
+        let tagged = format!("0.8.3@{digest}");
+        for (input, exact) in [
+            ("0.8.3", Some("0.8.3")),
+            ("0.7.0-canary_20260101", Some("0.7.0-canary+20260101")),
+            (digest.as_str(), None),
+            (tagged.as_str(), Some("0.8.3")),
+            ("0.8", None),
+            ("0.8.x", None),
+            ("latest", None),
+            ("none", None),
+        ] {
+            let spec: OcxVersionSpec = input.parse().expect(input);
+            assert_eq!(spec.to_string(), input);
+            assert_eq!(spec.exact_version().as_deref(), exact, "{input}");
+        }
+        let plus: OcxVersionSpec = "0.7.0-canary+20260101".parse().expect("`+` must parse");
+        let underscore: OcxVersionSpec = "0.7.0-canary_20260101".parse().expect("`_` must parse");
+        assert_eq!(plus, underscore);
+    }
+
     // ── from_str: valid forms ────────────────────────────────────────────────
 
-    /// UX row: tag-only VERSION → `VersionSpec` with tag set, no digest.
-    ///
-    /// Contract: `"1.2.3"` parses to `VersionSpec { tag: Some("1.2.3"), digest: None }`.
+    /// `"1.2.3"` carries a tag and no digest.
     #[test]
     fn from_str_tag_only() {
-        let spec: VersionSpec = "1.2.3".parse().expect("tag-only spec must parse");
+        let spec: OcxVersionSpec = "1.2.3".parse().expect("tag-only spec must parse");
         // is_pinned_digest false: no digest component
         assert!(!spec.is_pinned_digest(), "tag-only spec must not be pinned-digest");
         // Round-trip via Display must show the tag
@@ -185,13 +265,11 @@ mod tests {
         );
     }
 
-    /// UX row: digest-only VERSION → `VersionSpec` with digest set, no tag.
-    ///
-    /// Contract: bare `"sha256:<64hex>"` parses to `VersionSpec::Digest(...)`.
+    /// Bare `"sha256:<64hex>"` parses to `OcxVersionSpec::Digest(...)`.
     #[test]
     fn from_str_digest_only_sha256() {
         let input = format!("sha256:{}", hex64());
-        let spec: VersionSpec = input.parse().expect("digest-only spec must parse");
+        let spec: OcxVersionSpec = input.parse().expect("digest-only spec must parse");
         assert!(spec.is_pinned_digest(), "digest-only spec must be pinned-digest");
         let rendered = spec.to_string();
         assert!(
@@ -200,11 +278,11 @@ mod tests {
         );
     }
 
-    /// Contract: bare `"sha384:<96hex>"` parses correctly (SHA-384 algorithm).
+    /// Bare `"sha384:<96hex>"` parses correctly (SHA-384 algorithm).
     #[test]
     fn from_str_digest_only_sha384() {
         let input = format!("sha384:{}", hex96());
-        let spec: VersionSpec = input.parse().expect("sha384 digest-only spec must parse");
+        let spec: OcxVersionSpec = input.parse().expect("sha384 digest-only spec must parse");
         assert!(spec.is_pinned_digest());
         let rendered = spec.to_string();
         assert!(
@@ -213,21 +291,19 @@ mod tests {
         );
     }
 
-    /// Contract: bare `"sha512:<128hex>"` parses correctly (SHA-512 algorithm).
+    /// Bare `"sha512:<128hex>"` parses correctly (SHA-512 algorithm).
     #[test]
     fn from_str_digest_only_sha512() {
         let input = format!("sha512:{}", hex128());
-        let spec: VersionSpec = input.parse().expect("sha512 digest-only spec must parse");
+        let spec: OcxVersionSpec = input.parse().expect("sha512 digest-only spec must parse");
         assert!(spec.is_pinned_digest());
     }
 
-    /// UX row: `tag@digest` VERSION → `VersionSpec` with both tag and digest.
-    ///
-    /// Contract: `"1.2.3@sha256:<64hex>"` parses to both tag and digest set.
+    /// `"1.2.3@sha256:<64hex>"` parses to both tag and digest set.
     #[test]
     fn from_str_tag_and_digest() {
         let input = format!("1.2.3@sha256:{}", hex64());
-        let spec: VersionSpec = input.parse().expect("tag@digest spec must parse");
+        let spec: OcxVersionSpec = input.parse().expect("tag@digest spec must parse");
         assert!(spec.is_pinned_digest(), "tag+digest spec must be pinned-digest");
         let rendered = spec.to_string();
         assert!(
@@ -240,41 +316,32 @@ mod tests {
         );
     }
 
-    // ── from_str: invalid forms (all → InvalidVersionSpec, exit 64) ─────────
+    // ── from_str: invalid forms ─────────────
 
-    /// Error taxonomy: empty string → `InvalidVersionSpec`.
+    /// Empty string is refused.
     #[test]
     fn from_str_empty_string_is_error() {
-        let err = "".parse::<VersionSpec>().expect_err("empty string must be rejected");
-        assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "empty string must produce InvalidVersionSpec; got: {err:?}"
-        );
+        let err = "".parse::<OcxVersionSpec>().expect_err("empty string must be rejected");
+        assert!(!err.reason.is_empty(), "empty string must name a reason; got: {err:?}");
     }
 
-    /// Error taxonomy: trailing `@` (e.g. `"1.2.3@"`) → `InvalidVersionSpec`.
+    /// Trailing `@` (e.g. `"1.2.3@"`) is refused.
     #[test]
     fn from_str_trailing_at_is_error() {
         let err = "1.2.3@"
-            .parse::<VersionSpec>()
+            .parse::<OcxVersionSpec>()
             .expect_err("trailing @ must be rejected");
-        assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "trailing @ must produce InvalidVersionSpec; got: {err:?}"
-        );
+        assert!(!err.reason.is_empty(), "trailing @ must name a reason; got: {err:?}");
     }
 
-    /// Error taxonomy: bare `@` with no tag and no valid digest → `InvalidVersionSpec`.
+    /// Bare `@` with no tag and no valid digest is refused.
     #[test]
     fn from_str_bare_at_is_error() {
-        let err = "@".parse::<VersionSpec>().expect_err("bare @ must be rejected");
-        assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "bare @ must produce InvalidVersionSpec; got: {err:?}"
-        );
+        let err = "@".parse::<OcxVersionSpec>().expect_err("bare @ must be rejected");
+        assert!(!err.reason.is_empty(), "bare @ must name a reason; got: {err:?}");
     }
 
-    /// Error taxonomy: leading `@` (`"@sha256:<hex>"`) → `InvalidVersionSpec`.
+    /// Leading `@` (`"@sha256:<hex>"`) is refused.
     ///
     /// Digest-only pins are written bare; `@` exists only as the `tag@digest`
     /// separator. The error message points at the bare form.
@@ -282,12 +349,9 @@ mod tests {
     fn from_str_leading_at_digest_is_error() {
         let input = format!("@sha256:{}", hex64());
         let err = input
-            .parse::<VersionSpec>()
+            .parse::<OcxVersionSpec>()
             .expect_err("leading @ before digest must be rejected");
-        assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "leading @ must produce InvalidVersionSpec; got: {err:?}"
-        );
+        assert!(!err.reason.is_empty(), "leading @ must name a reason; got: {err:?}");
         assert!(
             err.to_string().contains("bare"),
             "error must hint at the bare digest form; got: {err}"
@@ -298,88 +362,76 @@ mod tests {
     #[test]
     fn digest_only_round_trips_through_display() {
         let input = format!("sha256:{}", hex64());
-        let spec: VersionSpec = input.parse().unwrap();
+        let spec: OcxVersionSpec = input.parse().unwrap();
         assert_eq!(spec.to_string(), input, "Display must round-trip the bare form");
-        let reparsed: VersionSpec = spec.to_string().parse().unwrap();
+        let reparsed: OcxVersionSpec = spec.to_string().parse().unwrap();
         assert_eq!(spec, reparsed);
     }
 
-    /// Error taxonomy: double `@` (`"a@b@c"`) → `InvalidVersionSpec`.
+    /// Double `@` (`"a@b@c"`) is refused.
     #[test]
     fn from_str_double_at_is_error() {
         let input = format!("1.2.3@sha256:{}@extra", hex64());
-        let err = input.parse::<VersionSpec>().expect_err("double @ must be rejected");
-        assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "double @ must produce InvalidVersionSpec; got: {err:?}"
-        );
+        let err = input.parse::<OcxVersionSpec>().expect_err("double @ must be rejected");
+        assert!(!err.reason.is_empty(), "double @ must name a reason; got: {err:?}");
     }
 
-    /// Error taxonomy: short hex (< 64 chars for sha256) → `InvalidVersionSpec`.
+    /// Short hex (< 64 chars for sha256) is refused.
     #[test]
     fn from_str_short_hex_is_error() {
         let err = "sha256:abc123"
-            .parse::<VersionSpec>()
+            .parse::<OcxVersionSpec>()
             .expect_err("short hex must be rejected");
-        assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "short hex must produce InvalidVersionSpec; got: {err:?}"
-        );
+        assert!(!err.reason.is_empty(), "short hex must name a reason; got: {err:?}");
     }
 
-    /// Error taxonomy: uppercase hex → `InvalidVersionSpec`.
+    /// Uppercase hex is refused.
     ///
     /// OCI digest hex must be lowercase; uppercase is rejected by `Digest::try_from`.
     #[test]
     fn from_str_uppercase_hex_is_error() {
         let input = format!("sha256:{}", "A".repeat(64));
         let err = input
-            .parse::<VersionSpec>()
+            .parse::<OcxVersionSpec>()
             .expect_err("uppercase hex must be rejected");
-        assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "uppercase hex must produce InvalidVersionSpec; got: {err:?}"
-        );
+        assert!(!err.reason.is_empty(), "uppercase hex must name a reason; got: {err:?}");
     }
 
-    /// Error taxonomy: unknown algorithm (`@sha999:...`) → `InvalidVersionSpec`.
+    /// Unknown algorithm (`@sha999:...`) is refused.
     #[test]
     fn from_str_unknown_algorithm_is_error() {
         let input = format!("sha999:{}", hex64());
         let err = input
-            .parse::<VersionSpec>()
+            .parse::<OcxVersionSpec>()
             .expect_err("unknown algorithm must be rejected");
         assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "unknown algorithm must produce InvalidVersionSpec; got: {err:?}"
+            !err.reason.is_empty(),
+            "unknown algorithm must name a reason; got: {err:?}"
         );
     }
 
-    /// Error taxonomy: whitespace input → `InvalidVersionSpec`.
+    /// Whitespace input is refused.
     #[test]
     fn from_str_whitespace_is_error() {
         let err = "  "
-            .parse::<VersionSpec>()
+            .parse::<OcxVersionSpec>()
             .expect_err("whitespace input must be rejected");
-        assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "whitespace must produce InvalidVersionSpec; got: {err:?}"
-        );
+        assert!(!err.reason.is_empty(), "whitespace must name a reason; got: {err:?}");
     }
 
     // ── apply: composition order invariant ──────────────────────────────────
 
-    /// Contract D2: tag-only spec → identifier carries the new tag; no digest.
+    /// Tag-only spec → identifier carries the new tag; no digest.
     #[test]
     fn apply_tag_only_sets_tag_and_no_digest() {
-        let spec: VersionSpec = "0.9.2".parse().expect("tag-only spec must parse");
+        let spec: OcxVersionSpec = "0.9.2".parse().expect("tag-only spec must parse");
         let base = ocx_cli_identifier();
         let result = spec.apply(base);
         assert_eq!(result.tag(), Some("0.9.2"), "apply must set the specified tag");
         assert!(result.digest().is_none(), "tag-only apply must not carry a digest");
     }
 
-    /// Contract D2: digest-only spec → identifier carries the digest; base tag preserved.
+    /// Digest-only spec → identifier carries the digest; base tag preserved.
     ///
     /// When only a digest is specified (no tag), `apply` must not call `clone_with_tag`
     /// (which would drop the base identifier's tag). The base `ocx_cli_identifier()` has
@@ -388,7 +440,7 @@ mod tests {
     fn apply_digest_only_sets_digest() {
         let hex = hex64();
         let input = format!("sha256:{hex}");
-        let spec: VersionSpec = input.parse().expect("digest-only spec must parse");
+        let spec: OcxVersionSpec = input.parse().expect("digest-only spec must parse");
         let base = ocx_cli_identifier();
         let result = spec.apply(base);
         let digest = result.digest().expect("digest-only apply must set digest on result");
@@ -398,7 +450,7 @@ mod tests {
         );
     }
 
-    /// Contract D2 ORDER INVARIANT: `clone_with_tag` is called BEFORE `clone_with_digest`.
+    /// `clone_with_tag` is called BEFORE `clone_with_digest`.
     ///
     /// `clone_with_tag` drops any prior digest. If digest were applied first and tag
     /// second, the digest would be silently erased. This test verifies the output
@@ -407,7 +459,7 @@ mod tests {
     fn apply_tag_and_digest_preserves_both_order_invariant() {
         let hex = hex64();
         let input = format!("0.9.2@sha256:{hex}");
-        let spec: VersionSpec = input.parse().expect("tag@digest spec must parse");
+        let spec: OcxVersionSpec = input.parse().expect("tag@digest spec must parse");
         let base = ocx_cli_identifier();
         let result = spec.apply(base);
 
@@ -433,12 +485,9 @@ mod tests {
         // 129 chars of valid tag characters (after normalization) → reject.
         let long_tag = "a".repeat(129);
         let err = long_tag
-            .parse::<VersionSpec>()
+            .parse::<OcxVersionSpec>()
             .expect_err("tag longer than 128 chars must be rejected");
-        assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "tag too long must produce InvalidVersionSpec; got: {err:?}"
-        );
+        assert!(!err.reason.is_empty(), "tag too long must name a reason; got: {err:?}");
     }
 
     // ── validate_tag: mid-string illegal character ────────────────────────────
@@ -452,11 +501,11 @@ mod tests {
     fn from_str_tag_mid_illegal_char_is_error() {
         // `!` is not in `[a-zA-Z0-9._-]` — rejected by the inner-loop guard.
         let err = "1.2.3!"
-            .parse::<VersionSpec>()
+            .parse::<OcxVersionSpec>()
             .expect_err("tag with mid-string '!' must be rejected");
         assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "mid-string illegal char must produce InvalidVersionSpec; got: {err:?}"
+            !err.reason.is_empty(),
+            "mid-string illegal char must name a reason; got: {err:?}"
         );
     }
 
@@ -465,11 +514,11 @@ mod tests {
     fn from_str_tag_mid_space_is_error() {
         // "1.2.3 4" — first char `1` passes, but space in middle is caught by inner loop.
         let err = "1.2.3 4"
-            .parse::<VersionSpec>()
+            .parse::<OcxVersionSpec>()
             .expect_err("tag with embedded space must be rejected");
         assert!(
-            matches!(err, crate::error::Error::InvalidVersionSpec { .. }),
-            "tag with embedded space must produce InvalidVersionSpec; got: {err:?}"
+            !err.reason.is_empty(),
+            "tag with embedded space must name a reason; got: {err:?}"
         );
     }
 
@@ -477,11 +526,11 @@ mod tests {
 
     /// `"1.2.3+build"` normalizes to `"1.2.3_build"` and round-trips through `Display`.
     ///
-    /// Contract: the spec stores the normalized form (`_`), not the raw input (`+`).
+    /// The spec stores the normalized form (`_`), not the raw input (`+`).
     /// Both `tag()` and `Display` must reflect the normalized value.
     #[test]
     fn from_str_plus_normalized_to_underscore() {
-        let spec: VersionSpec = "1.2.3+build".parse().expect("tag with '+' must parse (normalization)");
+        let spec: OcxVersionSpec = "1.2.3+build".parse().expect("tag with '+' must parse (normalization)");
         let tag = spec.tag().expect("parsed spec must have a tag component");
         assert_eq!(
             tag, "1.2.3_build",
@@ -496,22 +545,22 @@ mod tests {
 
     // ── is_pinned_digest ─────────────────────────────────────────────────────
 
-    /// Contract: `is_pinned_digest()` returns `true` iff the spec has a digest component.
+    /// `is_pinned_digest()` returns `true` iff the spec has a digest component.
     #[test]
     fn is_pinned_digest_true_when_digest_present() {
-        let spec: VersionSpec = format!("sha256:{}", hex64()).parse().unwrap();
+        let spec: OcxVersionSpec = format!("sha256:{}", hex64()).parse().unwrap();
         assert!(spec.is_pinned_digest());
     }
 
     #[test]
     fn is_pinned_digest_false_when_tag_only() {
-        let spec: VersionSpec = "1.0.0".parse().unwrap();
+        let spec: OcxVersionSpec = "1.0.0".parse().unwrap();
         assert!(!spec.is_pinned_digest());
     }
 
     #[test]
     fn is_pinned_digest_true_for_tag_and_digest() {
-        let spec: VersionSpec = format!("1.0.0@sha256:{}", hex64()).parse().unwrap();
+        let spec: OcxVersionSpec = format!("1.0.0@sha256:{}", hex64()).parse().unwrap();
         assert!(spec.is_pinned_digest());
     }
 
@@ -520,7 +569,7 @@ mod tests {
     /// Display must render tag-only as just the tag string (no `@` suffix).
     #[test]
     fn display_tag_only_renders_tag() {
-        let spec: VersionSpec = "0.9.2".parse().unwrap();
+        let spec: OcxVersionSpec = "0.9.2".parse().unwrap();
         let rendered = spec.to_string();
         // Must contain the tag; must NOT contain `@` (no digest to append).
         assert!(
@@ -537,7 +586,7 @@ mod tests {
     #[test]
     fn display_digest_only_renders_bare_digest() {
         let hex = hex64();
-        let spec: VersionSpec = format!("sha256:{hex}").parse().unwrap();
+        let spec: OcxVersionSpec = format!("sha256:{hex}").parse().unwrap();
         let rendered = spec.to_string();
         assert!(
             rendered.contains("sha256:"),
@@ -557,7 +606,7 @@ mod tests {
     #[test]
     fn display_tag_and_digest_renders_both() {
         let hex = hex64();
-        let spec: VersionSpec = format!("0.9.2@sha256:{hex}").parse().unwrap();
+        let spec: OcxVersionSpec = format!("0.9.2@sha256:{hex}").parse().unwrap();
         let rendered = spec.to_string();
         assert!(
             rendered.contains("0.9.2"),

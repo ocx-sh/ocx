@@ -80,6 +80,22 @@ rust_test(
     ],
 )
 
+rust_test(
+    name = "frozen",
+    srcs = ["tests/frozen.rs"],
+    aliases = aliases(),
+    data = glob(["tests/frozen/**"]),
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_project"},
+    version = OCX_VERSION,
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [
+        ":ocx_project",
+    ],
+)
+
 rust_doc_test(
     name = "ocx_project_doc_test",
     crate = ":ocx_project",

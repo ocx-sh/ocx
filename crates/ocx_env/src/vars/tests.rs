@@ -264,7 +264,16 @@ fn only_a_secret_is_a_credential() {
 fn the_hardening_switches_still_refuse_invalid_values() {
     for name in HARDENING {
         let var = live().into_iter().find(|var| var.name == *name).expect(name);
-        assert_eq!(var.on_invalid, OnInvalid::Error, "{name}");
+        assert_eq!(var.on_invalid, OnInvalid::ErrorAlways, "{name}");
+    }
+}
+
+/// The download ahead of a handover may ignore no switch over what OCX writes: the value of a later release
+/// could mean "leave it as it is".
+#[test]
+fn a_switch_over_what_is_written_is_never_left_out() {
+    for var in [&OCX_NO_CODESIGN, &OCX_NO_MODIFY_PATH, &OCX_VENDOR_PATCHES] {
+        assert_eq!(var.on_invalid, OnInvalid::ErrorAlways, "{}", var.name);
     }
 }
 
@@ -287,7 +296,7 @@ fn every_public_closed_grammar_row_refuses_invalid() {
         );
         match var.visibility {
             Visibility::Public if closed && !var.is_pattern() => {
-                assert_eq!(var.on_invalid, OnInvalid::Error, "{} refuses", var.name);
+                assert!(var.on_invalid.refuses(), "{} refuses", var.name);
             }
             Visibility::Foreign if !LABELLED_ERROR.contains(&var.name) => {
                 assert_eq!(var.on_invalid, OnInvalid::Default, "{} stays lenient", var.name)
@@ -297,7 +306,7 @@ fn every_public_closed_grammar_row_refuses_invalid() {
     }
     for name in LABELLED_ERROR {
         let var = live().into_iter().find(|var| var.name == *name).expect(name);
-        assert_eq!(var.on_invalid, OnInvalid::Error, "{name}");
+        assert!(var.on_invalid.refuses(), "{name}");
     }
 }
 
@@ -343,7 +352,10 @@ fn the_singleton_classes_hold_the_variables_the_adr_names() {
     assert_eq!(keys(Propagation::State), ["__OCX_ENV_STATE"]);
     assert_eq!(keys(Propagation::BinaryPin), ["OCX_BINARY_PIN"]);
     assert_eq!(keys(Propagation::SetupWritten), ["OCX_HOME"]);
-    assert_eq!(keys(Propagation::HookLocal), ["__OCX_ENV_PWD", "__OCX_ENV_STOOD_DOWN"]);
+    assert_eq!(
+        keys(Propagation::HookLocal),
+        ["__OCX_ENV_PWD", "__OCX_ENV_STOOD_DOWN", "__OCX_HANDOVER"]
+    );
     let secret_inputs: BTreeSet<_> = keys_with(Propagation::SecretInput).collect();
     assert_eq!(
         secret_inputs,
@@ -365,6 +377,21 @@ fn the_stood_down_copy_is_declared_hook_local_plumbing() {
     assert_eq!(__OCX_ENV_STOOD_DOWN.propagation, Propagation::HookLocal);
     assert_eq!(__OCX_ENV_STOOD_DOWN.visibility, Visibility::Plumbing);
     assert!(__OCX_ENV_STOOD_DOWN.doc.contains("never transported"));
+}
+
+#[test]
+fn the_handover_marker_is_read_once_and_then_removed() {
+    let env = overrides::lock();
+    env.set(&__OCX_HANDOVER, "1 0.9.1 call - /store/bin/ocx");
+    let take = || {
+        crate::take_handover_marker_with(|name| {
+            assert_eq!(name, __OCX_HANDOVER.name);
+            env.remove(&__OCX_HANDOVER);
+        })
+    };
+
+    assert_eq!(take(), Some("1 0.9.1 call - /store/bin/ocx".into()));
+    assert_eq!(take(), None, "a second read finds nothing");
 }
 
 // ── Reference-capable declarations ──
@@ -512,4 +539,17 @@ fn every_owned_secret_accepts_a_reference() {
         .map(|var| var.name)
         .collect();
     assert_eq!(offenders, Vec::<&str>::new());
+}
+
+/// The refusal says what the variable takes and never the value.
+#[test]
+fn a_refused_version_choice_names_the_accepted_forms() {
+    let error = InvalidEnv {
+        key: "OCX_USE_VERSION".to_owned(),
+    };
+    assert_eq!(
+        error.to_string(),
+        "environment variable 'OCX_USE_VERSION' has an invalid value; accepted: a version tag, a sha256 digest, \
+         both joined with @, or none"
+    );
 }

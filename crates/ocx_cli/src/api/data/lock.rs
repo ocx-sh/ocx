@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 
 use ocx_console::Cell;
+use ocx_oci::PinnedPackageRef;
+use ocx_project::ProjectLock;
 use serde::Serialize;
 
 use crate::api::Printable;
@@ -23,6 +25,22 @@ pub struct LockEntry {
     pub platform_digests: BTreeMap<String, ocx_oci::Digest>,
 }
 
+/// The OCX version that `ocx.lock` records for the project.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct LockedOcx {
+    /// The text of `use-version` in `ocx.toml`.
+    pub declared: String,
+    /// The OCX package that the lock holds, pinned by digest.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The version that this OCX reports.
+    pub version: String,
+}
+
+/// The pull identifier of the OCX package with `digest`.
+pub(crate) fn pinned_ocx(digest: &ocx_oci::Digest) -> PinnedPackageRef {
+    PinnedPackageRef::pin(&ocx_oci::ocx_cli_identifier(), digest.clone())
+}
+
 /// Report emitted by `ocx lock`, `ocx add` and `ocx remove`: every locked binding.
 ///
 /// Plain format: three-column table (Binding | Group | Digest) of the host-platform leaf.
@@ -30,6 +48,9 @@ pub struct LockEntry {
 pub struct LockReport {
     /// The locked bindings, in lock order.
     items: Vec<LockEntry>,
+    /// The OCX version of the project; absent without `use-version`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ocx: Option<LockedOcx>,
 }
 
 impl LockEntry {
@@ -49,8 +70,16 @@ impl LockEntry {
 }
 
 impl LockReport {
-    pub fn new(items: Vec<LockEntry>) -> Self {
-        Self { items }
+    /// The report of `lock`, with each digest taken for `host`.
+    pub fn new(lock: &ProjectLock, host: &ocx_oci::Platform) -> Self {
+        Self {
+            items: lock.tools.iter().map(|tool| LockEntry::from_tool(tool, host)).collect(),
+            ocx: lock.locked_self.as_ref().map(|table| LockedOcx {
+                declared: table.declared.clone(),
+                pinned_identifier: pinned_ocx(&table.digest),
+                version: table.version.clone(),
+            }),
+        }
     }
 }
 

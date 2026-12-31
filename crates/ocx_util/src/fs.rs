@@ -30,7 +30,7 @@ pub use link_count::link_count;
 pub use locked_file::{LockedFile, LockedJsonFile, LockedTomlFile};
 pub use open_regular::{open_regular, open_regular_no_follow};
 pub use publish::{Published, Retired, publish_dir, retarget_link, retire_dir};
-pub use same_dir::same_dir;
+pub use same_dir::{same_dir, same_file};
 pub use same_filesystem::{SameFilesystemError, same_filesystem};
 pub use scoped_lock::{lock_scoped, lock_scoped_blocking};
 pub use symlink_walk::{SymlinkWalkError, refuse_if_symlink_in_path, refuse_if_symlink_in_path_sync};
@@ -322,13 +322,27 @@ pub(crate) fn temp_file_in(dir: &std::path::Path, mode: u32) -> std::io::Result<
 ///
 /// Any I/O failure; `InvalidInput` when `target` has no parent.
 pub fn write_private_file_atomic(target: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_file_atomic(target, bytes, 0o600)
+}
+
+/// [`write_private_file_atomic`] for state without a secret that every user of a shared home reads
+/// (`0o644` on Unix, clipped by the umask).
+///
+/// # Errors
+///
+/// As [`write_private_file_atomic`].
+pub fn write_shared_file_atomic(target: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_file_atomic(target, bytes, 0o644)
+}
+
+fn write_file_atomic(target: &std::path::Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
     use std::io::Write as _;
 
     let dir = target
         .parent()
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "target path has no parent"))?;
 
-    let mut tmp = temp_file_in(dir, 0o600)?;
+    let mut tmp = temp_file_in(dir, mode)?;
 
     tmp.write_all(bytes)?;
     // A directory squatting on the target would fail the rename for good, and the remedy that writes here

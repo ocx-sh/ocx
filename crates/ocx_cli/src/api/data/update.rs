@@ -8,16 +8,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ocx_console::{Cell, Column, DataInterface};
 use ocx_oci::{Digest, PackageRef, PinnedPackageRef, Platform, Selection, select_best};
-use ocx_project::{DEFAULT_GROUP, LockedTool, ProjectConfig, ProjectLock};
+use ocx_project::{DEFAULT_GROUP, LockedSelf, LockedTool, ProjectConfig, ProjectLock};
 use serde::Serialize;
 
 use crate::api::Printable;
+use crate::api::data::lock::pinned_ocx;
 
 /// The cell a `None` `from`/`to` renders as.
 const ABSENT: &str = "-";
 
 /// The cell an unknown release renders as in the default table.
 const UNKNOWN: &str = "?";
+
+/// The name of the row that shows a move of the project's OCX.
+const OCX: &str = "OCX";
 
 /// One concrete-version lookup: a pin's pull identifier and the tag its declaration spells.
 pub type VersionKey = (PackageRef, String);
@@ -84,6 +88,9 @@ pub struct BindingState {
 /// plain rendering only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct UpdateReport {
+    /// The OCX version of the project; absent when the command cannot move it, or without `use-version`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ocx: Option<OcxChange>,
     /// Pins whose pull identifier differs between the two locks, ordered by
     /// `(group, name, platform)`.
     pub changes: Vec<BindingChange>,
@@ -155,6 +162,37 @@ fn binding_label(name: &str, tag: Option<&str>) -> String {
     }
 }
 
+/// The OCX version of the project before and after the update; equal when it stays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+pub struct OcxChange {
+    /// The text of `use-version` in `ocx.toml`.
+    pub declared: String,
+    /// The OCX package before the update; absent when the lock held none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_pinned_identifier: Option<PinnedPackageRef>,
+    /// The OCX package after the update.
+    pub to_pinned_identifier: PinnedPackageRef,
+    /// The version of the old package; absent when the lock held none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_version: Option<String>,
+    /// The version of the new package; absent when `--check` cannot tell it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_version: Option<String>,
+}
+
+impl OcxChange {
+    /// From the table of the previous lock to the digest the key names now.
+    pub fn new(declared: &str, previous: Option<&LockedSelf>, to: &Digest, to_version: Option<String>) -> Self {
+        Self {
+            declared: declared.to_owned(),
+            from_pinned_identifier: previous.map(|table| pinned_ocx(&table.digest)),
+            to_pinned_identifier: pinned_ocx(to),
+            from_version: previous.map(|table| table.version.clone()),
+            to_version,
+        }
+    }
+}
+
 impl UpdateReport {
     /// Diff `previous` (`None` when no `ocx.lock` exists yet) against `next`, keyed by `(group, name, platform)`.
     ///
@@ -212,6 +250,7 @@ impl UpdateReport {
         }
 
         Ok(Self {
+            ocx: None,
             changes,
             unchanged,
             metadata_changed: previous.is_none_or(|prev| {
@@ -267,45 +306,60 @@ impl UpdateReport {
         !self.changes.is_empty() || self.metadata_changed
     }
 
+    /// The move of the project's OCX; `None` when it stays or the command leaves it alone.
+    fn moved_ocx(&self) -> Option<&OcxChange> {
+        self.ocx
+            .as_ref()
+            .filter(|ocx| ocx.from_pinned_identifier.as_ref() != Some(&ocx.to_pinned_identifier))
+    }
+
     /// The moved changes, one slice per `(group, name)` binding (`changes` is ordered by it).
     fn moved_bindings(&self) -> impl Iterator<Item = &[BindingChange]> {
         self.changes.chunk_by(|a, b| a.group == b.group && a.name == b.name)
     }
 
-    /// The default table's rows, one per moved binding.
+    /// The default table's rows: OCX first when it moves, then one per moved binding.
     ///
     /// Platforms that disagree show the `host` platform's releases; without a moved host leaf, the
     /// releases most platforms share (the first such platform on a tie).
     fn version_rows(&self, host: Option<&Platform>) -> Vec<VersionRow> {
-        self.moved_bindings()
-            .map(|binding| {
-                let cells: Vec<(String, String)> = binding
-                    .iter()
-                    .map(|change| {
-                        (
-                            version_cell(change.from_pinned_identifier.as_ref(), change.from_version.as_deref()),
-                            version_cell(change.to_pinned_identifier.as_ref(), change.to_version.as_deref()),
-                        )
-                    })
-                    .collect();
-                let shared = |i: usize| cells.iter().filter(|cell| **cell == cells[i]).count();
-                let majority = (0..cells.len()).max_by_key(|&i| (shared(i), Reverse(i))).unwrap_or(0);
-                let pick = host.and_then(|host| host_row(binding, host)).unwrap_or(majority);
-                let (from, to) = cells[pick].clone();
-                VersionRow {
-                    binding: binding_label(&binding[0].name, binding[0].tag.as_deref()),
-                    group: binding[0].group.clone(),
-                    from,
-                    to,
-                }
-            })
-            .collect()
+        let ocx = self.moved_ocx().map(|ocx| VersionRow {
+            binding: OCX.to_owned(),
+            group: ABSENT.to_owned(),
+            from: version_cell(ocx.from_pinned_identifier.as_ref(), ocx.from_version.as_deref()),
+            to: version_cell(Some(&ocx.to_pinned_identifier), ocx.to_version.as_deref()),
+        });
+        let tools = self.moved_bindings().map(|binding| {
+            let cells: Vec<(String, String)> = binding
+                .iter()
+                .map(|change| {
+                    (
+                        version_cell(change.from_pinned_identifier.as_ref(), change.from_version.as_deref()),
+                        version_cell(change.to_pinned_identifier.as_ref(), change.to_version.as_deref()),
+                    )
+                })
+                .collect();
+            let shared = |i: usize| cells.iter().filter(|cell| **cell == cells[i]).count();
+            let majority = (0..cells.len()).max_by_key(|&i| (shared(i), Reverse(i))).unwrap_or(0);
+            let pick = host.and_then(|host| host_row(binding, host)).unwrap_or(majority);
+            let (from, to) = cells[pick].clone();
+            VersionRow {
+                binding: binding_label(&binding[0].name, binding[0].tag.as_deref()),
+                group: binding[0].group.clone(),
+                from,
+                to,
+            }
+        });
+        ocx.into_iter().chain(tools).collect()
     }
 
-    /// The default table: one row per tool, releases not digests, `Group` only when rows span several.
+    /// The default table: one row per tool and one for a moved OCX, releases not digests, `Group` only when rows span several.
     fn render_versions(&self, printer: &DataInterface) {
         let rows = self.version_rows(Platform::current().as_ref());
-        let grouped = rows.iter().any(|row| row.group != rows[0].group);
+        // The OCX row belongs to no group, so it never brings the column in.
+        let mut groups = rows.iter().filter(|row| row.group != ABSENT).map(|row| &row.group);
+        let first = groups.next();
+        let grouped = groups.any(|group| Some(group) != first);
         let width = rows.iter().map(|row| row.from.chars().count()).max().unwrap_or(0);
         let mut columns: Vec<Column> = vec!["Binding".into()];
         if grouped {
@@ -337,6 +391,19 @@ impl UpdateReport {
     /// The `--verbose` table: one row per platform with its digests, then the pins that held still.
     fn render_pins(&self, printer: &DataInterface) {
         let mut rows: [Vec<Cell>; 5] = [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        if let Some(ocx) = self.moved_ocx() {
+            rows[0].push(Cell::from(OCX));
+            rows[1].push(Cell::from(ABSENT));
+            rows[2].push(Cell::from(ABSENT));
+            rows[3].push(Cell::from(pin_cell(
+                ocx.from_pinned_identifier.as_ref(),
+                ocx.from_version.as_deref(),
+            )));
+            rows[4].push(Cell::from(pin_cell(
+                Some(&ocx.to_pinned_identifier),
+                ocx.to_version.as_deref(),
+            )));
+        }
         let mut push = |binding: String, group: &str, platform: &Platform, from: String, to: String| {
             rows[0].push(Cell::from(binding));
             rows[1].push(Cell::from(group.to_owned()));
@@ -396,15 +463,21 @@ impl UpdateReport {
     /// The closing line: what `--check` would move, or what a real run moved; `None` when nothing did.
     pub fn summary(&self, check: bool) -> Option<String> {
         let count = self.moved_bindings().count();
-        let tools = if count == 1 { "tool" } else { "tools" };
-        match (check, count) {
-            (true, 0) if self.metadata_changed => {
-                Some("ocx.lock metadata would change; run `ocx update` to apply".to_owned())
+        let tools = (count > 0).then(|| format!("{count} {}", if count == 1 { "tool" } else { "tools" }));
+        let moved = match (self.moved_ocx(), tools) {
+            (Some(_), Some(tools)) => format!("{OCX} and {tools}"),
+            (Some(_), None) => OCX.to_owned(),
+            (None, Some(tools)) => tools,
+            (None, None) => {
+                return (check && self.metadata_changed)
+                    .then(|| "ocx.lock metadata would change; run `ocx update` to apply".to_owned());
             }
-            (_, 0) => None,
-            (true, _) => Some(format!("{count} {tools} would move; run `ocx update` to apply")),
-            (false, _) => Some(format!("{count} {tools} moved")),
-        }
+        };
+        Some(if check {
+            format!("{moved} would move; run `ocx update` to apply")
+        } else {
+            format!("{moved} moved")
+        })
     }
 }
 
@@ -525,6 +598,7 @@ mod tests {
         ProjectLock {
             metadata: metadata(declaration_hash),
             tools,
+            locked_self: None,
         }
     }
 
@@ -1116,6 +1190,78 @@ mod tests {
         let held = json["unchanged"][0].as_object().expect("row");
         assert_eq!(held["pinned_identifier"], pull("ninja", 'c').to_string());
         assert!(!held.contains_key("identifier"));
+    }
+
+    /// A report that moves only OCX, from `from` (`None`: the lock held no `[self]`) to `to`.
+    fn ocx_only(from: Option<&str>, to: Option<&str>) -> UpdateReport {
+        let same = lock('d', vec![tool("cmake", "cmake", &[(LINUX, 'a')])]);
+        let mut report = UpdateReport::diff(Some(&same), &same, &config(), None).expect("canonical platform keys");
+        let previous = from.map(|version| LockedSelf {
+            declared: "0.9".to_string(),
+            version: version.to_string(),
+            digest: digest_of('1'),
+            other: Default::default(),
+        });
+        report.ocx = Some(OcxChange::new(
+            "0.9",
+            previous.as_ref(),
+            &digest_of('2'),
+            to.map(str::to_owned),
+        ));
+        report
+    }
+
+    fn ocx_row(from: &str, to: &str) -> VersionRow {
+        VersionRow {
+            binding: "OCX".to_string(),
+            group: ABSENT.to_string(),
+            from: from.to_string(),
+            to: to.to_string(),
+        }
+    }
+
+    /// A move of OCX is a row of the table and a part of the closing line, with or without moved tools.
+    #[test]
+    fn a_move_of_ocx_is_shown() {
+        let only = ocx_only(Some("0.8.3"), Some("0.9.1"));
+        assert_eq!(only.version_rows(None), vec![ocx_row("0.8.3", "0.9.1")]);
+        assert_eq!(only.summary(false).as_deref(), Some("OCX moved"));
+        assert_eq!(
+            only.summary(true).as_deref(),
+            Some("OCX would move; run `ocx update` to apply")
+        );
+
+        let mut both = three_platform_move([(Some("3.28.3"), Some("3.28.4")); 3]);
+        both.ocx = only.ocx;
+        assert_eq!(
+            both.version_rows(None),
+            vec![ocx_row("0.8.3", "0.9.1"), row("3.28.3", "3.28.4")]
+        );
+        assert_eq!(both.summary(false).as_deref(), Some("OCX and 1 tool moved"));
+        assert_eq!(
+            both.summary(true).as_deref(),
+            Some("OCX and 1 tool would move; run `ocx update` to apply")
+        );
+
+        assert_eq!(
+            ocx_only(None, Some("0.9.1")).version_rows(None),
+            vec![ocx_row("-", "0.9.1")]
+        );
+        assert_eq!(
+            ocx_only(Some("0.8.3"), None).version_rows(None),
+            vec![ocx_row("0.8.3", "?")]
+        );
+    }
+
+    /// An OCX that stays is neither a row nor a part of the closing line.
+    #[test]
+    fn an_ocx_that_stays_is_not_shown() {
+        let mut report = ocx_only(Some("0.8.3"), Some("0.8.3"));
+        let ocx = report.ocx.as_mut().expect("set");
+        ocx.from_pinned_identifier = Some(ocx.to_pinned_identifier.clone());
+
+        assert_eq!(report.version_rows(None), vec![]);
+        assert_eq!((report.summary(false), report.summary(true)), (None, None));
     }
 
     /// Every root this file owns is at version 2.

@@ -35,6 +35,12 @@
       "ocx",
       "project.json",
       "/properties/lazy-report"
+    ],
+    [
+      "JDOC-NAME-01",
+      "ocx",
+      "project.json",
+      "/properties/use-version"
     ]
   ],
   "JDOC-NAME-10": [
@@ -191,6 +197,12 @@
       "ocx",
       "project.json",
       "/properties/lazy-report"
+    ],
+    [
+      "SEAM-03",
+      "ocx",
+      "project.json",
+      "/properties/use-version"
     ]
   ]
 }

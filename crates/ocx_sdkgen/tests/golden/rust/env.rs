@@ -114,7 +114,7 @@ pub const PUBLIC: &[EnvVar] = &[
     EnvVar {
         name: "OCX_BINARY_PIN",
         value: "path",
-        summary: "Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same binary, not whatever `$PATH` resolves.",
+        summary: "Absolute path to the running `ocx`, set on every spawn so a child OCX starts from that binary, not whatever `$PATH` resolves.",
         secret: false,
     },
     EnvVar {
@@ -412,6 +412,12 @@ pub const PUBLIC: &[EnvVar] = &[
         secret: false,
     },
     EnvVar {
+        name: "OCX_USE_VERSION",
+        value: "string",
+        summary: "The OCX version that runs a command: a tag, a `sha256:` digest, both joined with `@`, or `none` for the installed OCX.",
+        secret: false,
+    },
+    EnvVar {
         name: "OCX_VENDOR_PATCHES",
         value: "bool",
         summary: "Boolean — `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors `--vendor-patches`.",
@@ -533,6 +539,8 @@ pub const OCX_TOOLCHAIN_PINNED: EnvName = EnvName::from_static("OCX_TOOLCHAIN_PI
 pub const OCX_TOOLCHAIN_UPDATE: EnvName = EnvName::from_static("OCX_TOOLCHAIN_UPDATE");
 /// The variable `OCX_UPDATE_CHECK_INTERVAL`.
 pub const OCX_UPDATE_CHECK_INTERVAL: EnvName = EnvName::from_static("OCX_UPDATE_CHECK_INTERVAL");
+/// The variable `OCX_USE_VERSION`.
+pub const OCX_USE_VERSION: EnvName = EnvName::from_static("OCX_USE_VERSION");
 /// The variable `OCX_VENDOR_PATCHES`.
 pub const OCX_VENDOR_PATCHES: EnvName = EnvName::from_static("OCX_VENDOR_PATCHES");
 

@@ -238,6 +238,7 @@ def test_vendored_record_has_the_package_table_shape(
         "__OCX_ENV_PWD",
         "__OCX_ENV_STATE",
         "__OCX_ENV_STOOD_DOWN",
+        "__OCX_HANDOVER",
     ]
     (row,) = document["packages"]
     assert {"pinned_identifier", "content_dir", "dependencies"} <= set(row)

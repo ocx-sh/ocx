@@ -147,3 +147,9 @@ discriminating case is a **failing** child: under `select = false` the parent
 reports `pulled`/75 with `current` still resolving to the old package root;
 under a `select = true` regression it has already repointed `current` and
 reports `installed`/0.
+
+---
+
+## Amendment 2026-12-30: how the new binary is started
+
+The `--handoff` child and the version query start with the handover marker set for exactly that file and a fixed environment, so the new binary never chooses another version and sends the work back. See [`adr_ocx_version_selection.md`](./adr_ocx_version_selection.md), contract "Exact start".

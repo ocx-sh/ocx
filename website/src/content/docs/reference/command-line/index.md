@@ -180,6 +180,15 @@ Combined with `--offline` the result is "pinned-only mode": no source contact. A
 - Environment: [`OCX_REMOTE`](../environment.md#ocx-remote)
 - Also accepted after the command name
 
+## `--use-version` {#arg-use-version}
+
+Run this command with another OCX version [env: OCX_USE_VERSION].
+
+Takes a version tag, a `sha256:` digest, both joined with `@`, or `none` for the installed OCX. Write it directly after `ocx`: it is read before the rest of the command line.
+
+- Value: `VERSION`
+- Environment: [`OCX_USE_VERSION`](../environment.md#ocx-use-version)
+
 ## Command pages {#command-pages}
 
 Every command is documented on the page of its group.

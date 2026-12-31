@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
+use crate::app::use_version::Running;
+use crate::app::use_version::choose::{Chosen, OcxFiles};
+use ocx_package_manager::exec_env::ChildOcx;
+use ocx_package_manager::tasks::use_version::IndexSources;
 use std::path::{Path, PathBuf};
 
 use ocx_config::exec_state::{
@@ -143,6 +147,35 @@ pub struct ContextState {
     env_slot: std::sync::OnceLock<(PolicyLayer, Vec<Disagreement>)>,
     /// The `OCX_BINARY_PIN` value for this process's children, resolved once at init.
     binary_pin: Option<std::path::PathBuf>,
+    /// Which choice made this version run, and the command line as typed.
+    chosen: Chosen,
+    /// What a child is told about where this ocx and the installed one lie.
+    ocx_files: OcxFiles,
+}
+
+/// The level for this process's log. The download ahead of a handover adds no line of its own to the started
+/// version's output, unless an option or the log environment asks for one.
+fn console_level(options: &ContextOptions) -> Option<crate::tracing_init::LogLevel> {
+    let asked = ocx_env::OCX_LOG_CONSOLE.get_raw().is_some()
+        || ocx_env::OCX_LOG_LEVEL.get_raw().is_some()
+        || ocx_env::RUST_LOG.get().is_some();
+    options
+        .log_level
+        .or_else(|| (options.download_only && !asked).then_some(crate::tracing_init::LogLevel::Warn))
+}
+
+/// The local entry that left the registry of ocx without a package index, named in the refusal.
+fn ocx_sh_removed_by(
+    config: &ocx_config::Config,
+    local_mirrors: Option<&std::collections::HashMap<String, ocx_config::mirror::MirrorConfig>>,
+) -> Option<String> {
+    let identifier = ocx_oci::ocx_cli_identifier();
+    let registry = identifier.registry();
+    let entry = config.registries.as_ref()?.get(registry)?;
+    if super::index_check::index_suppressed_by_local_mirror(entry, registry, local_mirrors) {
+        return Some(format!("[mirrors.\"{registry}\"]"));
+    }
+    (entry.index.as_deref() == Some("")).then(|| format!("[registries.\"{registry}\"] index = \"\""))
 }
 
 /// The inputs of one config load that a later reload must repeat exactly.
@@ -271,7 +304,7 @@ impl Context {
 
         if !in_seam {
             crate::tracing_init::LogSettings::default()
-                .with_console_level(options.log_level)
+                .with_console_level(console_level(options))
                 .with_stderr_color(color_config.stderr)
                 .init_with_progress(&progress)?;
         }
@@ -291,9 +324,11 @@ impl Context {
         if !in_seam {
             // Direct to stderr, once per process: the warnings name a field and never print a received value.
             for line in state_notices(&inherited, &disagreements) {
-                eprintln!("{line}");
+                if !ocx_util::diagnostics::keep(format_args!("{line}")) {
+                    eprintln!("{line}");
+                }
             }
-            if matches!(inherited, Inherited::Unreadable { .. }) {
+            if matches!(inherited, Inherited::Unreadable { .. }) && !ocx_util::diagnostics::is_held() {
                 UNREADABLE_NOTICED.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }
@@ -381,7 +416,9 @@ impl Context {
         let printer = Printer::new(color_config.stdout, color_config.stderr);
         let ui = UserInterface::new(printer, !in_seam && console::Term::stderr().is_term(), options.quiet);
         for notice in env_notices {
-            ui.warn(notice);
+            if !ocx_util::diagnostics::keep(format_args!("{notice}")) {
+                ui.warn(notice);
+            }
         }
         // Shared with the Context-free `ocx version` bypass so both pick the same default format.
         let api = options.build_api(color_config);
@@ -724,7 +761,13 @@ impl Context {
         .with_managed_config_client(managed_config_client)
         .with_blob_lookup(blob_lookup.clone())
         // Companion and site-patch lookups must read the same (`--index`-redirected) store.
-        .with_index(index_store);
+        .with_index(index_store)
+        // The proof of an ocx's origin reads only these, never the local index or a project's files.
+        .with_index_sources(IndexSources {
+            sources: index_sources.clone(),
+            ocx_sh_removed_by: ocx_sh_removed_by(&config, local_only_config.mirrors.as_ref()),
+            frozen: options.frozen,
+        });
 
         // Attached once on the shared manager so every install surface inherits auto-verify.
         let operator_policies = config.trust_policies().to_vec();
@@ -754,11 +797,14 @@ impl Context {
             None => manager,
         };
 
+        ocx_package_manager::tasks::use_version::set_running_version(super::version());
+
         // Pins child spawns to this binary via `OCX_BINARY_PIN`; on failure the child's
         // `${OCX_BINARY_PIN:-ocx}` degrades to a `$PATH` lookup.
         let running = std::env::current_exe()
             .inspect_err(|e| log::warn!("Could not resolve current exe: {e}"))
             .ok();
+        let ocx_files = OcxFiles::locate(&file_structure, running.as_deref()).await;
         let binary_pin = {
             let file_structure = file_structure.clone();
             tokio::task::spawn_blocking(move || {
@@ -848,6 +894,8 @@ impl Context {
             written_policy: Default::default(),
             env_slot: std::sync::OnceLock::new(),
             binary_pin,
+            chosen: Chosen::default(),
+            ocx_files,
         })))
     }
 
@@ -1257,9 +1305,48 @@ impl Context {
     /// The dropped check never touches the recorded expiry bound, and prints nothing of its own.
     pub fn manager_with_catalog_check(&self, flag: Option<bool>) -> ocx_package_manager::PackageManager {
         match self.index_for(flag) {
-            Some(index) => self.manager.clone().with_selected_index(index),
+            Some(index) => self
+                .manager
+                .clone()
+                .with_selected_index(index)
+                // Replaced with the chain: the proof of origin reads the same sources.
+                .with_index_sources(IndexSources {
+                    sources: self.index_check.resolved(&self.checked_index_sources, flag),
+                    ..self.manager.index_sources().clone()
+                }),
             None => self.manager.clone(),
         }
+    }
+
+    /// Records why this version runs, for the programs it starts.
+    pub fn with_chosen(mut self, chosen: Chosen) -> Self {
+        self.chosen = chosen;
+        self
+    }
+
+    /// Why this version runs the command.
+    pub fn running(&self) -> &Running {
+        &self.chosen.running
+    }
+
+    /// The version of the OCX the command line was typed to, when it handed over to this one.
+    pub fn starter(&self) -> Option<&str> {
+        self.chosen.starter.as_deref()
+    }
+
+    /// The installed OCX, spelled as the launcher pin spells a path.
+    pub fn installed_ocx(&self) -> Option<&std::path::Path> {
+        self.ocx_files.installed()
+    }
+
+    /// The arguments after the program name as typed, `--use-version` included.
+    pub fn typed_arguments(&self) -> &[std::ffi::OsString] {
+        &self.chosen.typed_arguments
+    }
+
+    /// What a child environment carries about the choice of ocx.
+    pub(crate) fn child_ocx(&self) -> ChildOcx<'_> {
+        self.ocx_files.child_ocx(&self.chosen.running)
     }
 
     /// The effective `[update]` posture: env ▸ local `config.toml` ▸ defaults, resolved once.
@@ -3528,6 +3615,41 @@ mod tests {
             client.is_ok(),
             "the managed fetch client builds from the local set: {:?}",
             client.err()
+        );
+    }
+
+    /// The proof of an ocx's origin reads the configured index sources and nothing a directory brings.
+    #[tokio::test]
+    async fn the_proof_of_origin_reads_only_the_configured_sources() {
+        let env = ocx_env::overrides::lock();
+        let home = tempfile::tempdir().expect("home");
+        let poisoned = tempfile::tempdir().expect("index");
+        env.set(&ocx_env::OCX_INDEX, poisoned.path().to_str().expect("utf-8"));
+
+        let context = context_over_home(&env, home.path(), true).await;
+        let sources = context.manager().index_sources();
+
+        assert!(sources.sources.iter().any(|source| source.serves_registry("ocx.sh")));
+        assert_eq!(sources.sources.len(), context.index_sources.len());
+        assert!(!sources.frozen);
+        assert_eq!(sources.ocx_sh_removed_by, None);
+        let relaxed = context.manager_with_catalog_check(Some(false));
+        assert_eq!(relaxed.index_sources().sources.len(), sources.sources.len());
+    }
+
+    #[test]
+    fn the_entry_that_removes_the_package_index_is_named() {
+        let mirrored = local_mirror_table("ocx.sh", Some("https://mirror.example"), None);
+        let compiled = config_with_compiled_default();
+        assert_eq!(super::ocx_sh_removed_by(&compiled, None), None);
+        assert_eq!(
+            super::ocx_sh_removed_by(&compiled, Some(&mirrored)).as_deref(),
+            Some("[mirrors.\"ocx.sh\"]")
+        );
+        let emptied = config_with_registries(&[(ocx_oci::OCX_SH_REGISTRY, Some(""))]);
+        assert_eq!(
+            super::ocx_sh_removed_by(&emptied, None).as_deref(),
+            Some("[registries.\"ocx.sh\"] index = \"\"")
         );
     }
 

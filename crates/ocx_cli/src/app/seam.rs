@@ -195,7 +195,11 @@ impl App {
     /// `main`, minus the process, logging through the current subscriber.
     async fn drive(argv: &[OsString]) -> ExitCode {
         let (color_mode, color_config) = color(argv);
-        super::boundary::finish(App::new().run_from(argv.to_vec(), color_mode, color_config).await)
+        super::boundary::finish(
+            App::new()
+                .run_from(argv.to_vec(), Default::default(), color_mode, color_config)
+                .await,
+        )
     }
 }
 
@@ -772,9 +776,11 @@ mod tests {
             "OCX_PATCHES",
             // A name pattern with no concrete key; `AuthError::InvalidType` when a registry credential is read.
             "OCX_AUTH_{REGISTRY}_TYPE",
+            // Refused where the version of a command line is chosen; a run in the seam chooses nothing.
+            "OCX_USE_VERSION",
         ];
         let error_rows: Vec<&str> = ocx_env::all()
-            .filter(|var| var.on_invalid == ocx_env::OnInvalid::Error)
+            .filter(|var| var.on_invalid.refuses())
             .map(|var| var.name)
             .collect();
         for name in READ_TIME {

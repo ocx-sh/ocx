@@ -6,7 +6,7 @@
 //! Runs after resolve and before any layer download, so a fail-closed abort leaves no package or symlink state.
 //! Called only from `setup_impl`: an install path that bypasses it installs unverified.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -82,6 +82,8 @@ pub struct AutoVerify {
     instance_trust_roots: Arc<Mutex<HashMap<SigstoreAuthority, Arc<OnceCell<TrustRoot>>>>>,
     /// WARN-once latch, shared across a batch install.
     warned: Arc<AtomicBool>,
+    /// Packages already said to have no trust policy: one command can check one package twice.
+    uncovered_said: Arc<Mutex<HashSet<String>>>,
     /// WARN-once latch for dropped keyless signers, shared across a batch install.
     keyless_skipped_warned: Arc<AtomicBool>,
     /// Whether each logical repository declares publishers, memoized per batch for the origin gate.
@@ -140,6 +142,7 @@ impl AutoVerify {
             local_trust_root: Arc::new(OnceCell::new()),
             instance_trust_roots: Arc::new(Mutex::new(HashMap::new())),
             warned: Arc::new(AtomicBool::new(false)),
+            uncovered_said: Arc::new(Mutex::new(HashSet::new())),
             keyless_skipped_warned: Arc::new(AtomicBool::new(false)),
             declarations: Arc::new(Mutex::new(HashMap::new())),
             referrer_source: ReferrerSource::default(),
@@ -437,11 +440,18 @@ impl PackageManager {
         };
 
         if matches!(decision, RoundsDecision::Uncovered) {
-            log::info!(
-                "no trust policy covers '{}/{}'; installing '{resolved}' without signature verification",
-                resolved.registry(),
-                resolved.repository()
-            );
+            let first = auto_verify
+                .uncovered_said
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(resolved.to_string());
+            if first {
+                log::info!(
+                    "no trust policy covers '{}/{}'; installing '{resolved}' without signature verification",
+                    resolved.registry(),
+                    resolved.repository()
+                );
+            }
             return Ok(false);
         }
 

@@ -1,8 +1,8 @@
 """Acceptance tests for what a spawned child receives from `ocx exec` (`adr_exec_env_model.md`).
 
-A child holds no public `OCX_*` variable that ocx wrote. Two variables cross to a descendant:
-`OCX_BINARY_PIN` (the running binary) and `__OCX_ENV_STATE` (the execution state), whose header and
-policy carry the five root flags (`--offline`, `--frozen`, `--remote`, `--config`, `--index`), a
+A child holds no public `OCX_*` variable that ocx wrote. Three variables cross to a descendant:
+`OCX_BINARY_PIN` (the running binary), `__OCX_INSTALLED` (the installed ocx, which can be another one)
+and `__OCX_ENV_STATE` (the execution state), whose header and policy carry the five root flags (`--offline`, `--frozen`, `--remote`, `--config`, `--index`), a
 home, and any ambient or received value a `--clean` child would otherwise lose. A subcommand flag
 such as `--no-verify` is never written. The receiver side is `test_env_received_policy.py`.
 """
@@ -53,7 +53,7 @@ def _exec_capture(
     )
 
 
-_PIN_AND_STATE = {"OCX_BINARY_PIN", "__OCX_ENV_STATE"}
+_WRITTEN_BY_OCX = {"OCX_BINARY_PIN", "__OCX_INSTALLED", "__OCX_ENV_STATE"}
 _PRINT_STATE = 'printf "%s" "$__OCX_ENV_STATE"'
 
 
@@ -180,7 +180,7 @@ def test_root_flag_travels_in_the_state_never_in_a_public_variable(
 
     No `OCX_OFFLINE` / `OCX_FROZEN` / `OCX_REMOTE` / `OCX_CONFIG` is written, whatever the
     mode: the child holds the runner's own ambient variables (none under `--clean`), the
-    binary pin and the state, and nothing else. The runner exports none of the flag
+    two paths of an ocx and the state, and nothing else. The runner exports none of the flag
     variables, so a name beyond that set was written by ocx.
     """
     (tmp_path / "config.toml").write_text("", encoding="utf-8")
@@ -190,7 +190,7 @@ def test_root_flag_travels_in_the_state_never_in_a_public_variable(
     names = _child_ocx_names(
         ocx, published_package.short, outer_flags=outer, mode_flags=mode_flags
     )
-    expected = _PIN_AND_STATE | (
+    expected = _WRITTEN_BY_OCX | (
         set() if mode_flags == ("--clean",) else _ambient_ocx_names(ocx)
     )
     assert names == expected, (
@@ -535,7 +535,7 @@ def test_ambient_project_prune_is_written_into_a_clean_childs_state(
     names = _child_ocx_names(
         ocx, published_package.short, mode_flags=("--clean",), env=overrides
     )
-    assert names == _PIN_AND_STATE, (
+    assert names == _WRITTEN_BY_OCX, (
         f"the knobs must travel in the state, not as variables; got {sorted(names)}"
     )
 

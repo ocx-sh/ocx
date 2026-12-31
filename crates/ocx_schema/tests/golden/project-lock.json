@@ -15,6 +15,10 @@
         "$ref": "#/$defs/LockedTool"
       },
       "default": []
+    },
+    "self": {
+      "description": "The `[self]` table: the OCX version `use-version` resolved to. Present only with that key.",
+      "$ref": "#/$defs/LockedSelf"
     }
   },
   "additionalProperties": false,
@@ -111,6 +115,32 @@
       "description": "OCI content-addressed digest (e.g. 'sha256:abcdef...').",
       "type": "string",
       "pattern": "^sha(256|384|512):[0-9a-f]+$"
+    },
+    "LockedSelf": {
+      "description": "The OCX version a lock names: the `[self]` table. Fields a later version adds are kept.",
+      "type": "object",
+      "properties": {
+        "declared": {
+          "description": "The text of `use-version`, byte for byte.",
+          "type": "string"
+        },
+        "version": {
+          "description": "What `ocx --format json version` answers.",
+          "type": "string"
+        },
+        "digest": {
+          "description": "Image index digest, never the digest of one platform.",
+          "$ref": "#/$defs/Digest"
+        }
+      },
+      "required": [
+        "declared",
+        "version",
+        "digest"
+      ],
+      "additionalProperties": {
+        "description": "A field that a later version adds; kept on a rewrite."
+      }
     }
   },
   "$id": "https://ocx.sh/schemas/project-lock/v4.json",

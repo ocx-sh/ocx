@@ -10,7 +10,7 @@ provenance. One list per crate, spelled once here: `rust_library` and its
 visibility(["//", "//crates/..."])
 
 # Every test-only switch a crate may declare. The rustdoc aspect leaves these out, as `cargo doc --no-deps` does.
-TEST_ONLY_FEATURES = ["__testing", "__test_scaffolding"]
+TEST_ONLY_FEATURES = ["__next", "__testing", "__test_scaffolding"]
 
 def testing_features(*extra):
     """The features every non-release build compiles in; none under the release define.

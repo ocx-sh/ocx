@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use crate::api;
-use crate::app::project_context::load_project_with_lock_consenting;
+use crate::app::project_context::{load_project_with_lock_consenting, record_activation_consent};
 use crate::conventions;
 use crate::options;
 
@@ -140,7 +140,8 @@ impl Pull {
         }
 
         // Re-saved byte-identical to advance the mtime so direnv re-fires; never under `--dry-run`.
-        ctx.lock
+        let saved = ctx
+            .lock
             .save(
                 &ctx.lock_path,
                 Some(&ctx.lock),
@@ -148,6 +149,10 @@ impl Pull {
                 &ctx.config_path,
             )
             .await?;
+        // The save may spell the file differently, and the stamp names the bytes on disk.
+        if saved != ctx.lock_digests {
+            record_activation_consent(&ctx.config_path, &ctx.lock, &saved, self.consent.explicit()).await;
+        }
 
         // After the lock re-save, so the render stamp is the last thing written.
         render_and_warn(&context, &ctx, &render_groups, &platform, false).await;

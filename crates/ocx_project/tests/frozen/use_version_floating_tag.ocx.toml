@@ -1,0 +1,4 @@
+use-version = "0.8"
+
+[tools]
+cmake = "ocx.sh/kitware/cmake:3.28"

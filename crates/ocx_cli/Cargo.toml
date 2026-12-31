@@ -31,6 +31,9 @@ __testing = [
   "ocx_oci/__testing",
   "ocx_util/__testing",
 ]
+# The acceptance suite's second build of `ocx`: one more command and options.
+# NEVER enable in release builds; nothing forwards it.
+__next = []
 
 [build-dependencies]
 # vergen-gix bakes git + build metadata into the binary via `cargo:rustc-env`

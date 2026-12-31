@@ -313,6 +313,7 @@ impl ToolchainExec {
                 replay_env: &project_env,
                 identities: Some(&LaunchIdentities::from_infos(&install_infos).with_opt_out(&no_patches)),
                 selection,
+                ocx: context.child_ocx(),
             },
         );
         crate::app::report_projection_warnings(&child.warnings);
@@ -580,6 +581,7 @@ mod tests {
                     generated_at: "2026-04-24T00:00:00Z".into(),
                 },
                 tools,
+                locked_self: None,
             }
         }
         fn leaf(name: &str, platform_key: &str, c: char) -> LockedTool {

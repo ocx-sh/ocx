@@ -483,10 +483,8 @@ impl SelfActivate {
         // The working directory's project, composed or not: entering another one must expire a cached verdict.
         let project_dir = cwd_project.as_ref().map(|project| project.dir.clone());
         let watch_fingerprint = reconcile::watch_set_fingerprint(&watch);
-        let fingerprint = {
-            let watch: Vec<PathBuf> = watch.paths().map(Path::to_path_buf).collect();
-            tokio::task::spawn_blocking(move || reconcile::current_fingerprint(&watch, project_dir.as_deref())).await?
-        };
+        let watched: Vec<PathBuf> = watch.paths().map(Path::to_path_buf).collect();
+        let fingerprint = fingerprint_of(watched.clone(), project_dir.clone()).await?;
 
         // Only a negative verdict is cached: caching `Activate` would make the untrusted carrier a consent input.
         // A claim or retag has to be written, so it never takes the fast path.
@@ -535,6 +533,13 @@ impl SelfActivate {
             composition: target.composition.clone(),
             groups: target.groups.clone(),
             pinned: target.pinned,
+            version: crate::app::version(),
+            previous: &state,
+            unanswered: state
+                .session
+                .unanswered
+                .as_deref()
+                .filter(|_| state.session.fp == fingerprint),
         })
         .await;
         let mut outcome = match session {
@@ -558,6 +563,10 @@ impl SelfActivate {
             }
             Err(error) => return Err(error.into()),
         };
+        // A revoke, an edit or a new record while another OCX was asked must show at the next prompt.
+        if outcome.asked && fingerprint_of(watched, project_dir).await? != fingerprint {
+            outcome.unsettled = true;
+        }
         // Announced once through the messages digest, like every other deferred diagnostic.
         outcome.messages.extend(target.notices);
         outcome
@@ -591,7 +600,9 @@ impl SelfActivate {
             let messages = message_texts(&outcome, &plan, &state, &next, write.notice.clone(), &theme);
             let mut plan = plan;
             append_state_write(&mut plan, &write);
-            plan.sets.extend(gate_entry(self.shell_pid, &current).await);
+            if !outcome.unsettled {
+                plan.sets.extend(gate_entry(self.shell_pid, &current).await);
+            }
             emit_plan_json(&plan);
             for message in messages {
                 eprintln!("{message}");
@@ -620,8 +631,11 @@ impl SelfActivate {
         }
         // Before the checkpoint: the redefined body is what the next prompt runs.
         emit(gate);
-        // Last: a degraded run returns early without it, so its stale stamp makes the next prompt retry.
-        emit(hook::checkpoint(shell));
+        // Last: a degraded run returns early without it, so its stale stamp makes the next prompt retry. So does
+        // one whose watched files changed under it: the stamp would be newer than the change.
+        if !outcome.unsettled {
+            emit(hook::checkpoint(shell));
+        }
         Ok(())
     }
 }
@@ -689,6 +703,11 @@ fn stand_down_lines(
         lines.extend(shell.emit_message(activation::printable(&stand_down_notice(header, reason))));
     }
     lines
+}
+
+/// The fingerprint of the watched files and grants as they are now.
+async fn fingerprint_of(watched: Vec<PathBuf>, project_dir: Option<PathBuf>) -> anyhow::Result<String> {
+    Ok(tokio::task::spawn_blocking(move || reconcile::current_fingerprint(&watched, project_dir.as_deref())).await?)
 }
 
 /// Stat the watch set once, off the async runtime; the digest and the baked gate both read this snapshot.
@@ -918,9 +937,11 @@ async fn global_prompt_entries(
 ///
 /// Never fails: a missing or malformed file falls through to `OCX_TOOLCHAIN_ACTIVATE`, then `env`.
 async fn global_activate_mode(home: &Path) -> ocx_project::activate::ActivateMode {
-    let config = ocx_project::ProjectConfig::from_path(&ocx_project::ProjectConfig::global_manifest_path(home))
-        .await
-        .unwrap_or_default();
+    let path = ocx_project::ProjectConfig::global_manifest_path(home);
+    let config = match ocx_project::ProjectConfig::from_path(&path).await {
+        Ok(config) if config.refuse_global_use_version(&path, home).await.is_ok() => config,
+        Ok(_) | Err(_) => ocx_project::ProjectConfig::default(),
+    };
     activation::activate_mode(&config)
 }
 
@@ -1928,6 +1949,9 @@ mod reconcile_tests {
             global_only: false,
             spelled_for: None,
             messages: Vec::new(),
+            unsettled: false,
+            asked: false,
+            unanswered: None,
         }
     }
 
@@ -4198,6 +4222,9 @@ mod emitted_path_tests {
             global_only: false,
             spelled_for: None,
             messages: Vec::new(),
+            unsettled: false,
+            asked: false,
+            unanswered: None,
         }
     }
 
@@ -4380,6 +4407,18 @@ mod global_activate_tests {
                 "the global tier reads its own `activate` key: {body:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_global_file_with_use_version_is_not_read() {
+        let home = tempfile::TempDir::new().expect("tempdir");
+        let env = ocx_env::overrides::lock();
+        env.remove(&ocx_env::OCX_TOOLCHAIN_ACTIVATE);
+        assert_eq!(
+            mode_for(home.path(), Some("use-version = \"0.8\"\nactivate = \"bin\"\n")).await,
+            ActivateMode::Env,
+            "a refused file is read like one that does not parse"
+        );
     }
 
     /// The ladder's other three tiers on this tier: leniency, the floor, and

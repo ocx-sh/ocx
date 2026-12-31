@@ -239,6 +239,22 @@ _PROJECT_TOOLCHAIN = [
 
 _SCHEMA_BINARY_ENV = {"OCX_SCHEMA_BINARY": "$(rlocationpath //crates/ocx_schema:ocx_schema_bin)"}
 
+# The modules about choosing the OCX version start a second build of `ocx`, read
+# its `cli.json` and the frozen fixtures. Found by glob, so a new one needs no
+# edit here.
+_USE_VERSION_MODULES = glob(["tests/test_use_version*.py"])
+
+_USE_VERSION_DATA = [
+    "//crates/ocx_cli:frozen_fixtures",
+    "//crates/ocx_cli:ocx_next",
+    "//crates/ocx_schema:ocx_schema_bin_next",
+] + _PROJECT_TOOLCHAIN
+
+_USE_VERSION_ENV = {
+    "OCX_NEXT_COMMAND": "$(rlocationpath //crates/ocx_cli:ocx_next)",
+    "OCX_NEXT_SCHEMA_BINARY": "$(rlocationpath //crates/ocx_schema:ocx_schema_bin_next)",
+}
+
 # One target per module, named `//test:<module stem>`.
 #
 # `glob` rather than a list: the unit C-024 makes a target of is "a file in
@@ -453,14 +469,14 @@ acceptance_suite(
             ":vendor_fixtures",
             "//crates/ocx_schema:ocx_schema_bin",
         ],
-    },
+    } | {module: _USE_VERSION_DATA for module in _USE_VERSION_MODULES},
     # The schema binary as the modules that run it read it: an
     # rlocationpath the runner resolves (`bazel.bzl` `_RUNNER`).
     module_env = {
         "tests/test_execution_records.py": _SCHEMA_BINARY_ENV,
         "tests/test_project_env.py": _SCHEMA_BINARY_ENV,
         "tests/test_vendor_parity.py": _SCHEMA_BINARY_ENV,
-    },
+    } | {module: _USE_VERSION_ENV for module in _USE_VERSION_MODULES},
     modules = glob(
         ["tests/test_*.py"],
         allow_empty = False,

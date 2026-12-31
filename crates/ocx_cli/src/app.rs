@@ -39,6 +39,8 @@ pub mod managed_config_check;
 
 pub mod plugin_dispatch;
 
+pub mod pre_read;
+
 pub mod project_context;
 
 mod refusal;
@@ -47,12 +49,16 @@ pub use refusal::CliRefusal;
 #[cfg(any(test, feature = "__testing"))]
 pub mod seam;
 
+pub mod start_log;
+
 pub mod telemetry;
 
 mod toolchain_drift_check;
 
 pub(crate) mod update_check;
 mod update_notice;
+
+pub mod use_version;
 
 mod version;
 pub use version::version;
@@ -75,7 +81,15 @@ pub struct Cli {
 /// The command tree every site that parses or prints help builds: the derive tree, its flag help tagged.
 /// A site that only reads command names may use the bare derive tree.
 pub fn command() -> clap::Command {
-    help_tags::apply(Cli::command(), &public_variable_names(), config_keys::CONFIG_KEYS)
+    let command = Cli::command();
+    // An older spelling of `--with-tags`, which only the second build still takes.
+    #[cfg(feature = "__next")]
+    let command = command.mut_subcommand("index", |index| {
+        index.mut_subcommand("catalog", |catalog| {
+            catalog.arg(clap::Arg::new("tags").long("tags").action(clap::ArgAction::SetTrue))
+        })
+    });
+    help_tags::apply(command, &public_variable_names(), config_keys::CONFIG_KEYS)
 }
 
 /// The variables a flag's help may name: only the public ones.
@@ -100,18 +114,42 @@ impl App {
         Self {}
     }
 
-    pub async fn run(self) -> anyhow::Result<ExitCode> {
+    /// Runs the command line of this process; `marker` is what an ocx that handed over to it left.
+    pub async fn run(self, marker: Option<std::ffi::OsString>) -> anyhow::Result<ExitCode> {
+        let typed: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        let result = self.choose_and_run(&typed, marker.as_deref()).await;
+        // Here, so that every exit code of the process passes: a choice, the parser and a command all refuse.
+        refusal::explain_usage_error(&typed, marker.as_deref(), &result).await;
+        result
+    }
+
+    async fn choose_and_run(
+        self,
+        typed: &[std::ffi::OsString],
+        marker: Option<&std::ffi::OsStr>,
+    ) -> anyhow::Result<ExitCode> {
+        // Which ocx runs comes first: ahead of colour, removed spellings and plugins, which all belong to it.
+        let (argv, running) = match use_version::choose::choose(typed, marker).await {
+            Ok(chosen) => chosen,
+            Err(err) => return Err(report_refused_choice(typed, err)),
+        };
         // Pre-parse --color before clap so help/error output respects it.
-        let color_mode = ocx_console::ColorMode::from_args();
+        let color_mode =
+            ocx_console::ColorMode::from_argv(argv.iter().skip(1).map(|arg| arg.to_string_lossy().into_owned()));
         let color_config = color_mode.config();
         color_config.apply();
-        self.run_from(std::env::args_os().collect(), color_mode, color_config)
-            .await
+        let chosen = use_version::choose::Chosen {
+            running,
+            starter: use_version::choose::starter_of(marker),
+            typed_arguments: typed.iter().skip(1).cloned().collect(),
+        };
+        self.run_from(argv, chosen, color_mode, color_config).await
     }
 
     async fn run_from(
         self,
         argv: Vec<std::ffi::OsString>,
+        chosen: use_version::choose::Chosen,
         color_mode: ocx_console::ColorMode,
         color_config: ocx_console::ColorModeConfig,
     ) -> anyhow::Result<ExitCode> {
@@ -162,7 +200,7 @@ impl App {
         let fail = |err: anyhow::Error| report_failure(format, &command_name, err);
         // No subscriber exists yet: without one, a refused `OCX_*` value exits 78 with empty stderr.
         cli.context.apply_env().map_err(|err| {
-            init_bypass_logging(&cli.context, color_config);
+            init_bypass_logging(cli.context.log_level, color_config);
             fail(err.into())
         })?;
         // Before the static bypass and `Context::try_init`, which read the configuration the switch quiets.
@@ -182,7 +220,7 @@ impl App {
             })) => {
                 let result = c.execute(&cli.context).await;
                 if result.is_err() {
-                    init_bypass_logging(&cli.context, color_config);
+                    init_bypass_logging(cli.context.log_level, color_config);
                 }
                 return result.map_err(fail);
             }
@@ -190,12 +228,14 @@ impl App {
                 // Runs on every shell startup, so it skips `Context::try_init`'s cost.
                 let result = a.execute(&cli.context, color_config).await;
                 if result.is_err() {
-                    init_bypass_logging(&cli.context, color_config);
+                    init_bypass_logging(cli.context.log_level, color_config);
                 }
                 return result.map_err(fail);
             }
             Some(command::Command::External(argv)) => {
-                return plugin_dispatch::dispatch(argv, &cli.context).await.map_err(fail);
+                return plugin_dispatch::dispatch(argv, &cli.context, &chosen.running)
+                    .await
+                    .map_err(fail);
             }
             None => {
                 command().color(color_mode.into()).styles(styles).print_help()?;
@@ -223,7 +263,8 @@ impl App {
                 sends.then_some(&mut telemetry),
             )
             .await
-            .map_err(fail)?;
+            .map_err(fail)?
+            .with_chosen(chosen);
             let Some(command) = &cli.command else {
                 unreachable!("None handled in static-command bypass above");
             };
@@ -290,16 +331,38 @@ impl App {
     }
 }
 
+/// A choice refused ahead of the parse, logged and printed like any other error.
+fn report_refused_choice(argv: &[std::ffi::OsString], err: anyhow::Error) -> anyhow::Error {
+    let arguments = argv.get(1..).unwrap_or_default();
+    let color_config = ocx_console::ColorMode::from_args().config();
+    color_config.apply();
+    let level = pre_read::pre_read(arguments)
+        .ok()
+        .and_then(|read| use_version::choose::root_options(&read).ok())
+        .and_then(|options| options.log_level);
+    init_bypass_logging(level, color_config);
+    let argv: Vec<std::ffi::OsString> = argv
+        .iter()
+        .take(1)
+        .cloned()
+        .chain(pre_read::without_use_version(arguments))
+        .collect();
+    if json_requested(&argv) {
+        print_error_document(&usage_command_path(&argv), &err);
+    }
+    err
+}
+
 /// Install the log subscriber a command that bypassed `Context::try_init` failed without: `finish`
 /// logs the error through `tracing`, so without one it vanishes. `.ok()`: `self activate --reconcile`
 /// already installed it through `Context::try_init`.
-fn init_bypass_logging(options: &ContextOptions, color_config: ocx_console::ColorModeConfig) {
+fn init_bypass_logging(level: Option<crate::tracing_init::LogLevel>, color_config: ocx_console::ColorModeConfig) {
     // The seam logs through its call-scoped subscriber; a global one would outlive the run.
     if in_seam() {
         return;
     }
     crate::tracing_init::LogSettings::default()
-        .with_console_level(options.log_level)
+        .with_console_level(level)
         .with_stderr_color(color_config.stderr)
         .init()
         .ok();
@@ -480,6 +543,8 @@ fn should_check_toolchain_drift(command: &command::Command) -> bool {
         | Command::Init(_)
         | Command::Cache(_)
         | Command::External(_) => false,
+        #[cfg(feature = "__next")]
+        Command::Successor(_) | Command::Run(_) => false,
         Command::Clean(_)
         | Command::Index(_)
         | Command::Inspect(_)
@@ -748,8 +813,8 @@ fn is_managed_config_onboarding_command(command: &Option<command::Command>) -> b
     )
 }
 
-pub async fn run() -> anyhow::Result<ExitCode> {
-    App::new().run().await
+pub async fn run(marker: Option<std::ffi::OsString>) -> anyhow::Result<ExitCode> {
+    App::new().run(marker).await
 }
 
 /// Drive clap over `argv`. Under the seam, help and version render into the

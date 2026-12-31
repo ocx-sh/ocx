@@ -8,8 +8,9 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from src import conformance
 
@@ -75,6 +76,9 @@ class OcxRunner:
     leak host state into ocx.
     """
 
+    limited: ClassVar[Callable[..., subprocess.CompletedProcess[str]] | None] = None
+    """Runs ``(command, env=, stdin=)`` under a time limit; ``test/conftest.py`` sets it for the modules that ask."""
+
     def __init__(self, binary: Path, ocx_home: Path, registry: str):
         self.binary = binary
         self.registry = registry
@@ -136,16 +140,21 @@ class OcxRunner:
         # which is what a CI runner already provides and what makes a local run
         # behave the same way.
         streams: dict[str, Any] = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
-        # ocx writes UTF-8 on every platform; `text=True` alone decodes with the locale's
-        # codepage, which on Windows turns tree glyphs and other non-ASCII output into mojibake.
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            encoding="utf-8",
-            env=env,
-            check=False,
-            **streams,
-        )
+        if self.limited is not None:
+            result = self.limited(cmd, env=env, stdin=stdin)
+            # The line ends that the text mode below gives.
+            result.stdout, result.stderr = (text.replace("\r\n", "\n") for text in (result.stdout, result.stderr))
+        else:
+            # ocx writes UTF-8 on every platform; `text=True` alone decodes with the locale's
+            # codepage, which on Windows turns tree glyphs and other non-ASCII output into mojibake.
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                encoding="utf-8",
+                env=env,
+                check=False,
+                **streams,
+            )
         if format == "json":
             conformance.observe(args, result.stdout, result.returncode)
         if check and result.returncode != 0:

@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{ProjectError, ProjectErrorKind};
-use crate::lock::ProjectLock;
+use crate::lock::{LockDigests, ProjectLock};
 use ocx_config::exec_state::ScopeId;
 use ocx_config::shell::{ShellConsent, consent_path_matches};
-use ocx_oci::Repository;
+use ocx_oci::{Algorithm, Digest, Repository};
 use ocx_shell::shell::coexistence::Observation;
 use ocx_store::file_structure::StateStore;
 use ocx_store::reference_manager::ReferenceManager;
@@ -24,11 +24,16 @@ use ocx_util::time::Timestamp;
 /// The only stamp schema version this binary writes or accepts.
 const STAMP_VERSION: u8 = 1;
 
+/// The consent source of the OCX package, which a `namespaces` grant has to match to start another version.
+const OCX_SOURCE: &str = "ocx.sh/ocx";
+
 /// A recorded consent grant at `state/projects/<key>/consent.json`, replaced
-/// whole, never edited in place. All four fields required (no
-/// `#[serde(default)]`), so a truncated stamp never deserializes as valid.
+/// whole, never edited in place. The first four fields are required, so a
+/// truncated stamp never deserializes as valid.
+///
+/// Every later OCX writes the file that this one reads, so unknown fields are ignored. A later field
+/// may only allow more, after a check of its own: an older reader never sees what it forbids.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ConsentStamp {
     /// Schema version; an unrecognised one makes the stamp absent.
     pub v: u8,
@@ -42,6 +47,25 @@ pub struct ConsentStamp {
 
     /// The instant the stamp was written.
     pub stamped_at: Timestamp,
+
+    /// Hash of the `ocx.lock` bytes consented to; equal bytes need no parse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_digest: Option<Digest>,
+
+    /// `[self] digest` of that lock. A stamp without it covers no other OCX version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_digest: Option<Digest>,
+}
+
+/// What the bytes of one `ocx.lock` have consent for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockConsent {
+    /// Nothing is read or started.
+    Inert(Reason),
+    /// The project. The OCX version its `[self]` names must not be started, or it names none.
+    Project(Grant),
+    /// The project, and starting the OCX version its `[self]` names.
+    ProjectAndVersion(Grant),
 }
 
 /// The activation predicate's answer.
@@ -218,7 +242,7 @@ pub enum Revoked {
     Absent,
 }
 
-/// Record consent for `project_dir` over `sources`. Only the eight
+/// Record consent for `project_dir` over `sources`, and over the lock `digests` were taken from. Only the eight
 /// project-scoped commands (`add`, `remove`, `lock`, `update`, `upgrade`, `pull`,
 /// `exec`, `init`) may call it: a stamp from a shared loader would auto-grant consent.
 /// `project_dir` must come from [`canonical_project_dir`], or the stamp keys as
@@ -227,7 +251,11 @@ pub enum Revoked {
 /// # Errors
 ///
 /// The atomic write's I/O failure, or no resolvable OCX home.
-pub fn record(project_dir: &Path, sources: &BTreeSet<String>) -> crate::Result<Recorded> {
+pub fn record(
+    project_dir: &Path,
+    sources: &BTreeSet<String>,
+    digests: Option<&LockDigests>,
+) -> crate::Result<Recorded> {
     // The allowlist is enforced by the acceptance test. Callers resolve
     // `OCX_NO_CONSENT`: `ocx shell allow` is the human gesture it exempts.
     let store = state_store().ok_or_else(|| {
@@ -239,7 +267,7 @@ pub fn record(project_dir: &Path, sources: &BTreeSet<String>) -> crate::Result<R
             ),
         )
     })?;
-    record_in(&store, project_dir, sources)
+    record_in(&store, project_dir, sources, digests)
 }
 
 /// The activation predicate: activate **iff any of** (1) a valid stamp exists and
@@ -296,6 +324,71 @@ pub fn evaluate_with_stamp(
                 .map(|spec| spec.include().to_vec())
                 .unwrap_or_default(),
         }),
+    }
+}
+
+/// The lock in `bytes`, or `None` when this OCX cannot load it: it applies the cap of the strict load, so the
+/// prompt parses no lock that a command would refuse.
+#[must_use]
+pub fn parse_lock(bytes: &[u8]) -> Option<ProjectLock> {
+    (bytes.len() as u64 <= crate::internal::FILE_SIZE_LIMIT_BYTES)
+        .then(|| std::str::from_utf8(bytes).ok())
+        .flatten()
+        .and_then(|text| ProjectLock::from_toml_str(text).ok())
+}
+
+/// [`evaluate_with_stamp`] over the bytes of `ocx.lock`, which need not parse: a stamp over equal bytes
+/// holds for a lock of a later OCX. Other bytes this OCX cannot parse have no stamp or namespace grant.
+#[must_use]
+pub fn evaluate_lock_bytes(
+    project_dir: &Path,
+    stamp: Option<&ConsentStamp>,
+    lock: &[u8],
+    whitelist: &ShellConsent,
+) -> LockConsent {
+    evaluate_reading(project_dir, stamp, lock, whitelist, || {
+        LockDigests::of(lock).self_digest
+    })
+}
+
+/// [`evaluate_lock_bytes`], with the read of `[self]` handed in so a test can see when it happens.
+fn evaluate_reading(
+    project_dir: &Path,
+    stamp: Option<&ConsentStamp>,
+    lock: &[u8],
+    whitelist: &ShellConsent,
+    self_digest: impl FnOnce() -> Option<Digest>,
+) -> LockConsent {
+    let lock_digest = Algorithm::Sha256.hash(lock);
+    let stamp = stamp.filter(|stamp| stamp.project_dir == project_dir);
+    let path = path_granted(project_dir, whitelist);
+    let same_bytes = stamp.is_some_and(|stamp| stamp.lock_digest.as_ref() == Some(&lock_digest));
+
+    let decision = if path {
+        Decision::Activate(Grant::Path)
+    } else if same_bytes {
+        Decision::Activate(Grant::Stamp)
+    } else {
+        let sources = parse_lock(lock).map(|lock| lock_sources(&lock));
+        evaluate_with_stamp(project_dir, stamp, sources.as_ref(), whitelist)
+    };
+
+    let grant = match decision {
+        Decision::Activate(grant) => grant,
+        Decision::Inert(reason) => return LockConsent::Inert(reason),
+    };
+    // Read only now: before a grant, a stranger's file costs a prompt one hash and one bounded parse.
+    let covers_version = self_digest().as_ref().is_some_and(|version| {
+        path || stamp.is_some_and(|stamp| stamp.self_digest.as_ref() == Some(version))
+            || whitelist
+                .namespaces
+                .as_ref()
+                .is_some_and(|namespaces| namespaces.matches(OCX_SOURCE))
+    });
+    if covers_version {
+        LockConsent::ProjectAndVersion(grant)
+    } else {
+        LockConsent::Project(grant)
     }
 }
 
@@ -359,7 +452,12 @@ fn load_at(path: &Path) -> Option<ConsentStamp> {
 }
 
 /// [`record`] against an explicit store.
-fn record_in(store: &StateStore, project_dir: &Path, sources: &BTreeSet<String>) -> crate::Result<Recorded> {
+fn record_in(
+    store: &StateStore,
+    project_dir: &Path,
+    sources: &BTreeSet<String>,
+    digests: Option<&LockDigests>,
+) -> crate::Result<Recorded> {
     // `$OCX_HOME` never owns a stamp (`ocx --global lock` would write one);
     // guarded where every write routes. Device+inode identity; a probe failure proceeds.
     let ocx_home = store.root().parent().unwrap_or_else(|| store.root());
@@ -368,7 +466,7 @@ fn record_in(store: &StateStore, project_dir: &Path, sources: &BTreeSet<String>)
     }
 
     let key = ReferenceManager::name_for_path(project_dir);
-    record_at(&store.consent_stamp_file(&key), project_dir, sources)?;
+    record_at(&store.consent_stamp_file(&key), project_dir, sources, digests)?;
     Ok(Recorded::Stamped)
 }
 
@@ -403,12 +501,19 @@ fn revoke_in(store: &StateStore, project_dir: &Path) -> crate::Result<Revoked> {
 }
 
 /// [`record`] against an explicit stamp file.
-fn record_at(target: &Path, project_dir: &Path, sources: &BTreeSet<String>) -> crate::Result<()> {
+fn record_at(
+    target: &Path,
+    project_dir: &Path,
+    sources: &BTreeSet<String>,
+    digests: Option<&LockDigests>,
+) -> crate::Result<()> {
     let stamp = ConsentStamp {
         v: STAMP_VERSION,
         project_dir: project_dir.to_path_buf(),
         sources: sources.clone(),
         stamped_at: Timestamp::from(chrono::Utc::now()),
+        lock_digest: digests.map(|digests| digests.lock.clone()),
+        self_digest: digests.and_then(|digests| digests.self_digest.clone()),
     };
     let bytes = serde_json::to_vec_pretty(&stamp).map_err(|e| io_error(target, std::io::Error::other(e)))?;
 
@@ -475,6 +580,8 @@ mod tests {
             project_dir: project_dir.to_path_buf(),
             sources: sources(entries),
             stamped_at: serde_json::from_str(r#""2026-08-25T00:00:00Z""#).expect("valid instant"),
+            lock_digest: None,
+            self_digest: None,
         }
     }
 
@@ -571,6 +678,7 @@ mod tests {
                     platforms: BTreeMap::new(),
                 },
             ],
+            locked_self: None,
         };
 
         assert_eq!(
@@ -808,6 +916,7 @@ mod tests {
             &control.path().join("projects").join("k").join("consent.json"),
             &project,
             &sources(&["ghcr.io/evil"]),
+            None,
         )
         .expect("control write");
         assert!(
@@ -1274,11 +1383,11 @@ mod tests {
 
     // ── A-25 — any unusable stamp is an absent stamp ─────────────────────────
 
-    /// A-25: an unknown `v`, a truncated file, an unknown field and an absent
+    /// A-25: an unknown `v`, a truncated file, a missing field and an absent
     /// file all read as `None` — and clauses 2 and 3 still evaluate.
     ///
-    /// The `deny_unknown_fields` + all-fields-required derives are load-bearing
-    /// here: dropping them makes the unknown-`v` and truncated cases split.
+    /// The four required fields are load-bearing here: defaulting one makes a
+    /// truncated stamp read as valid.
     ///
     /// EC-CONSENT-008 — an unrecognised `v`, a truncated file and an unreadable
     /// one are all the absent stamp: inert, never a hard error and never a valid
@@ -1312,10 +1421,6 @@ mod tests {
                 "missing sources",
                 r#"{"v":1,"project_dir":"/w/p","stamped_at":"2026-01-01T00:00:00Z"}"#,
             ),
-            (
-                "unknown field",
-                r#"{"v":1,"project_dir":"/w/p","sources":[],"stamped_at":"2026-01-01T00:00:00Z","extra":1}"#,
-            ),
             ("not json", "}}}not json"),
         ] {
             std::fs::write(&target, body).expect("write");
@@ -1347,7 +1452,7 @@ mod tests {
             .join(ReferenceManager::name_for_path(&project))
             .join("consent.json");
 
-        record_at(&target, &project, &consented).expect("record must succeed");
+        record_at(&target, &project, &consented, None).expect("record must succeed");
 
         let loaded = load_at(&target).expect("the stamp just written must load");
         assert_eq!(loaded.v, STAMP_VERSION);
@@ -1357,7 +1462,7 @@ mod tests {
 
         // Replace, never edit in place (C-022).
         let narrowed = sources(&["ocx.sh/cmake"]);
-        record_at(&target, &project, &narrowed).expect("re-record must succeed");
+        record_at(&target, &project, &narrowed, None).expect("re-record must succeed");
         assert_eq!(
             load_at(&target).expect("re-read").sources,
             narrowed,
@@ -1407,7 +1512,7 @@ mod tests {
         let consented = sources(&["ocx.sh/cmake"]);
 
         assert_eq!(
-            record_in(&store, home.path(), &consented).expect("recording for the ocx root must not error"),
+            record_in(&store, home.path(), &consented, None).expect("recording for the ocx root must not error"),
             Recorded::OcxHomeNeedsNoStamp,
             "the writer must say it declined, or `ocx shell allow` cannot refuse"
         );
@@ -1422,7 +1527,7 @@ mod tests {
         let project = home.path().join("project");
         std::fs::create_dir_all(&project).expect("project dir");
         assert_eq!(
-            record_in(&store, &project, &consented).expect("recording for a project must succeed"),
+            record_in(&store, &project, &consented, None).expect("recording for a project must succeed"),
             Recorded::Stamped,
             "the guard must skip the ocx root only — an ordinary project still stamps"
         );
@@ -1457,7 +1562,7 @@ mod tests {
             "there is nothing to revoke before anything was recorded"
         );
 
-        record_in(&store, &project, &sources(&["ocx.sh/cmake"])).expect("record");
+        record_in(&store, &project, &sources(&["ocx.sh/cmake"]), None).expect("record");
         assert!(
             stamp.is_file(),
             "the stamp must exist, or the removal below proves nothing"
@@ -1481,7 +1586,7 @@ mod tests {
         std::fs::create_dir_all(&project).expect("project dir");
         let consented = sources(&["ghcr.io/acme"]);
         let target = home.path().join("projects").join("key").join("consent.json");
-        record_at(&target, &project, &consented).expect("record");
+        record_at(&target, &project, &consented, None).expect("record");
 
         let loaded = load_at(&target).expect("stamp");
 
@@ -2009,5 +2114,144 @@ mod tests {
             ),
             "nor does the parent's paths grant cover it"
         );
+    }
+
+    // ── the stamp over lock bytes ─────────────────────────────────────────
+
+    const VERSION: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    /// A lock of a later OCX: its `[self]` reads, the rest does not parse.
+    fn later_lock(comment: &str) -> Vec<u8> {
+        format!(
+            "# {comment}\n[self]\ndeclared = \"0.8\"\nversion = \"0.8.3\"\ndigest = \"{VERSION}\"\n\n[[later]]\nx = @\n"
+        )
+        .into_bytes()
+    }
+
+    fn stamped(project: &Path, lock: &[u8]) -> ConsentStamp {
+        let digests = LockDigests::of(lock);
+        ConsentStamp {
+            lock_digest: Some(digests.lock),
+            self_digest: digests.self_digest,
+            ..stamp(project, &["ocx.sh/cmake"])
+        }
+    }
+
+    fn namespaces(pattern: &str) -> ShellConsent {
+        consent_tier(&format!("[consent]\nnamespaces = \"{pattern}\"\n"))
+    }
+
+    #[test]
+    fn equal_bytes_hold_for_a_lock_that_does_not_parse() {
+        let project = Path::new("/w/p");
+        let lock = later_lock("a");
+        assert!(ProjectLock::from_toml_str(std::str::from_utf8(&lock).expect("utf-8")).is_err());
+
+        let held = stamped(project, &lock);
+        assert_eq!(
+            evaluate_lock_bytes(project, Some(&held), &lock, &nothing_granted()),
+            LockConsent::ProjectAndVersion(Grant::Stamp)
+        );
+        let other = evaluate_lock_bytes(project, Some(&held), &later_lock("b"), &nothing_granted());
+        assert_eq!(other, LockConsent::Inert(Reason::LockUnavailable));
+        let elsewhere = evaluate_lock_bytes(Path::new("/w/other"), Some(&held), &lock, &nothing_granted());
+        assert_eq!(elsewhere, LockConsent::Inert(Reason::LockUnavailable));
+    }
+
+    #[test]
+    fn a_stamp_without_the_version_covers_no_other_ocx() {
+        let project = Path::new("/w/p");
+        let lock = later_lock("a");
+        let without = ConsentStamp {
+            self_digest: None,
+            ..stamped(project, &lock)
+        };
+        assert_eq!(
+            evaluate_lock_bytes(project, Some(&without), &lock, &nothing_granted()),
+            LockConsent::Project(Grant::Stamp)
+        );
+        let moved = ConsentStamp {
+            self_digest: Some(Algorithm::Sha256.hash(b"another")),
+            ..stamped(project, &lock)
+        };
+        assert_eq!(
+            evaluate_lock_bytes(project, Some(&moved), &lock, &nothing_granted()),
+            LockConsent::Project(Grant::Stamp)
+        );
+    }
+
+    #[test]
+    fn operator_grants_cover_the_version_only_when_they_name_ocx() {
+        let project = Path::new("/w/p");
+        let lock = later_lock("a");
+        assert_eq!(
+            evaluate_lock_bytes(project, None, &lock, &paths_grant(project)),
+            LockConsent::ProjectAndVersion(Grant::Path)
+        );
+        let without = ConsentStamp {
+            self_digest: None,
+            ..stamped(project, &lock)
+        };
+        for (pattern, expected) in [
+            ("ocx.sh/ocx", LockConsent::ProjectAndVersion(Grant::Stamp)),
+            ("ocx.sh/cmake", LockConsent::Project(Grant::Stamp)),
+        ] {
+            let got = evaluate_lock_bytes(project, Some(&without), &lock, &namespaces(pattern));
+            assert_eq!(got, expected, "{pattern}");
+        }
+        // A grant alone, over a lock this OCX cannot read the tools of, activates nothing.
+        assert_eq!(
+            evaluate_lock_bytes(project, None, &lock, &namespaces("ocx.sh/ocx")),
+            LockConsent::Inert(Reason::LockUnavailable)
+        );
+    }
+
+    #[test]
+    fn a_later_field_is_ignored_and_another_version_stays_on_disk() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let target = home.path().join("consent.json");
+        let body = r#"{"v":1,"project_dir":"/w/p","sources":[],"stamped_at":"2026-01-01T00:00:00Z","extra":1}"#;
+        std::fs::write(&target, body).expect("write");
+        let loaded = load_at(&target).expect("an unknown field is ignored");
+        assert_eq!((loaded.lock_digest, loaded.self_digest), (None, None));
+
+        std::fs::write(&target, body.replace("\"v\":1", "\"v\":2")).expect("write");
+        assert!(load_at(&target).is_none(), "v = 2 gives no consent");
+        assert!(target.exists(), "and the file is left in place");
+    }
+
+    #[test]
+    fn a_recorded_stamp_holds_both_digests() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let target = home.path().join("consent.json");
+        let project = home.path().join("project");
+        let digests = LockDigests::of(&later_lock("a"));
+        record_at(&target, &project, &sources(&[]), Some(&digests)).expect("record");
+        let loaded = load_at(&target).expect("load");
+        assert_eq!(loaded.lock_digest, Some(digests.lock));
+        assert_eq!(
+            loaded.self_digest.map(|digest| digest.to_string()),
+            Some(VERSION.to_string())
+        );
+    }
+
+    #[test]
+    fn a_large_lock_without_consent_is_refused_before_self_is_read() {
+        let project = Path::new("/w/project");
+        let well_formed = format!(
+            "{}# {}\n",
+            String::from_utf8(later_lock("a")).expect("text"),
+            "x".repeat(3 * 1024 * 1024)
+        );
+        let broken = "[[tool]]\nname = @\n".repeat(200_000);
+        let other_bytes = stamp(project, &["ocx.sh/acme"]);
+        for lock in [well_formed.as_bytes(), broken.as_bytes()] {
+            for held in [None, Some(&other_bytes)] {
+                let got = evaluate_reading(project, held, lock, &nothing_granted(), || {
+                    panic!("`[self]` was read without consent")
+                });
+                assert_eq!(got, LockConsent::Inert(Reason::LockUnavailable));
+            }
+        }
     }
 }

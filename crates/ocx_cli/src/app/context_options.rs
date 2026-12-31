@@ -48,6 +48,14 @@ pub struct ContextOptions {
     #[arg(short = 'g', long, conflicts_with = "project")]
     pub global: bool,
 
+    /// Run this command with another OCX version.
+    ///
+    /// Takes a version tag, a `sha256:` digest, both joined with `@`, or `none` for the installed OCX. Write it
+    /// directly after `ocx`: it is read before the rest of the command line.
+    // `app::pre_read` acts on it, on the raw arguments; declared so help, completion and `cli.json` show it.
+    #[arg(long, value_name = "VERSION")]
+    pub use_version: Option<String>,
+
     /// Route mutable lookups (tag list, catalog, tag->manifest) to the
     /// remote registry instead of the local index.
     ///
@@ -152,9 +160,23 @@ pub struct ContextOptions {
     #[arg(long, global = true, value_enum, value_name = "WHEN", default_value_t = Default::default())]
     pub color: ColorMode,
 
+    /// A root switch only the acceptance suite's second build has.
+    #[cfg(feature = "__next")]
+    #[arg(long)]
+    pub successor_switch: bool,
+
+    /// A root option with a value that only the acceptance suite's second build has.
+    #[cfg(feature = "__next")]
+    #[arg(long, value_name = "VALUE")]
+    pub successor_value: Option<String>,
+
     /// The three switches as typed, captured by [`Self::apply_env`] before it folds the environment in.
     #[arg(skip)]
     typed: Option<TypedSwitches>,
+
+    /// Set for the context that only downloads another version of ocx, which logs warnings only.
+    #[arg(skip)]
+    pub(crate) download_only: bool,
 }
 
 /// `--remote`, `--offline` and `--frozen` exactly as the command line gave them.
@@ -505,6 +527,14 @@ mod tests {
         assert!(cli(&["ocx", "about", "-l", "debug"]).is_err());
         assert!(cli(&["ocx", "about", "-g"]).is_err());
         assert!(cli(&["ocx", "package", "push", "-c", "x"]).is_err());
+    }
+
+    /// Only the line's own reader acts on the option; the tree still has to take it, at the root alone.
+    #[test]
+    fn use_version_parses_at_the_root_only() {
+        assert!(cli(&["ocx", "--use-version", "0.9.1", "version"]).is_ok());
+        assert!(cli(&["ocx", "--use-version=none", "version"]).is_ok());
+        assert!(cli(&["ocx", "version", "--use-version", "0.9.1"]).is_err());
     }
 
     /// A global `--json` and `--format` typed on either side of the subcommand both survive parsing,

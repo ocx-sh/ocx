@@ -425,6 +425,12 @@ def bin_layout(target: str) -> list[tuple[str, str]]:
             "//crates/ocx_schema:ocx_schema_bin",
             "schema/" + exe_name("ocx_schema", target),
         ),
+        # The second build, which the version selection tests start (`test/src/use_version.py`).
+        ("//crates/ocx_cli:ocx_next", exe_name("ocx-next", target)),
+        (
+            "//crates/ocx_schema:ocx_schema_bin_next",
+            "schema/" + exe_name("ocx_schema_next", target),
+        ),
     ]
 
 

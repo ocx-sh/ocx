@@ -2168,11 +2168,12 @@ def prove_build_action(scratch: Path, live: list[dict]) -> int:
 def prove_rust_binary(scratch: Path, live: list[dict]) -> int:
     """Mode 2 (C-011 clause 2) — a `rust_binary` with neither per-target escape.
 
-    The live graph's four real `rust_binary` targets — the acceptance suite's
+    The live graph's six real `rust_binary` targets — the acceptance suite's
     binary under test and launcher (`//crates/ocx_cli:ocx`,
     `//crates/ocx_shim:ocx_shim`), `//crates/ocx_schema:ocx_schema_bin`
     (plan_test_speed_tiers.md C-020) and the SDK generator's CLI
-    (`//crates/ocx_sdkgen:ocx_sdkgen_bin`) — are the subject of the unmutated green
+    (`//crates/ocx_sdkgen:ocx_sdkgen_bin`) and the second build of the version-selection tests
+    (`//crates/ocx_cli:ocx_next`, `//crates/ocx_schema:ocx_schema_bin_next`) — are the subject of the unmutated green
     below: each must carry an explicitly specified `stamp = 0`. Every red state is
     one real `rust_library` record retyped to `rust_binary` with its `stamp` set
     to the default rules_rust measurably gives one (-1), so the reds do not
@@ -2187,14 +2188,16 @@ def prove_rust_binary(scratch: Path, live: list[dict]) -> int:
         binaries
         == [
             "//crates/ocx_cli:ocx",
+            "//crates/ocx_cli:ocx_next",
             "//crates/ocx_schema:ocx_schema_bin",
+            "//crates/ocx_schema:ocx_schema_bin_next",
             "//crates/ocx_sdkgen:ocx_sdkgen_bin",
             "//crates/ocx_shim:ocx_shim",
         ],
         f"the live graph's rust_binary targets are {binaries}; this proof was re-read against "
-        "exactly //crates/ocx_cli:ocx, //crates/ocx_schema:ocx_schema_bin, "
-        "//crates/ocx_sdkgen:ocx_sdkgen_bin and //crates/ocx_shim:ocx_shim, and must be "
-        "re-read against the real ones",
+        "exactly //crates/ocx_cli:ocx, :ocx_next, //crates/ocx_schema:ocx_schema_bin, "
+        ":ocx_schema_bin_next, //crates/ocx_sdkgen:ocx_sdkgen_bin and //crates/ocx_shim:ocx_shim, "
+        "and must be re-read against the real ones",
     )
     expect(
         all(record.stamp_zero for record in read_rules("\n".join(json.dumps(r) for r in live))[0]

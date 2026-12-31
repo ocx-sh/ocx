@@ -132,7 +132,7 @@ Read for the `basic` type, which `TYPE` may leave to be inferred; ignored for an
 
 ## `OCX_BINARY_PIN` {#ocx-binary-pin}
 
-Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same binary, not whatever `$PATH` resolves.
+Absolute path to the running `ocx`, set on every spawn so a child OCX starts from that binary, not whatever `$PATH` resolves.
 
 Set it by hand only to pin a specific `ocx`; the pin must be an absolute path. Unset, or empty (empty counts as unset on every platform), a launcher falls back to the `ocx` its record names (toolchain launchers only), else the first `ocx` on `PATH`.
 
@@ -844,6 +844,18 @@ always bypasses it.
 - Format: [duration](./value-formats.md#duration)
 - See: [Update or uninstall OCX](../guides/update-ocx.mdx)
 
+## `OCX_USE_VERSION` {#ocx-use-version}
+
+The OCX version that runs a command: a tag, a `sha256:` digest, both joined with `@`, or `none` for the installed OCX.
+
+Mirrors `--use-version`, which wins over it; it wins over `use-version` in `ocx.toml`. Empty is unset.
+
+OCX passes the choice on to every program that it starts, with the digest of a tag it looked up. `ocx self` and `--global` always run the installed OCX and do not read it.
+
+- Audience: public
+- Value: `string`
+- Flag: [`--use-version`](./command-line/index.md#arg-use-version)
+
 ## `OCX_VENDOR_PATCHES` {#ocx-vendor-patches}
 
 Boolean — `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors `--vendor-patches`.
@@ -892,6 +904,26 @@ every projected spawn, so it never reaches a child. Never set it by hand.
 
 - Audience: plumbing
 - Value: `string`
+
+## `__OCX_HANDOVER` {#ocx-handover}
+
+Tells an OCX that another OCX started exactly its file, so it does not choose a version again.
+
+Written by the OCX that hands over, read once at startup and removed before anything else runs.
+Never set it by hand.
+
+- Audience: plumbing
+- Value: `string`
+
+## `__OCX_INSTALLED` {#ocx-installed}
+
+Path of the installed OCX, the one your shell started, for a later OCX in the process chain.
+
+Counts only when it is an absolute path to an existing file and the reading OCX runs from the
+package store under `$OCX_HOME`. Never set it by hand.
+
+- Audience: plumbing
+- Value: `path`
 
 ## `__OCX_LAUNCHER_DEPTH` {#ocx-launcher-depth}
 

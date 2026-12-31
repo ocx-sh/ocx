@@ -120,6 +120,7 @@ fn fully_populated() -> ExecState {
             tiers: vec![PathBuf::from("/tier")],
             ws: "w".to_owned(),
             messages_fp: "m".to_owned(),
+            unanswered: Some("u".to_owned()),
             project: Some(ProjectScopeHint {
                 key: "k".to_owned(),
                 dir: PathBuf::from("/d"),

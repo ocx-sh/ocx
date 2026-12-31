@@ -3,6 +3,7 @@
 
 use std::process::ExitCode;
 
+use super::refusal;
 use crate::api;
 use crate::exit::classify_error;
 
@@ -11,7 +12,7 @@ use crate::exit::classify_error;
 /// Sanitized here (CWE-150) because cause chains quote wire and filesystem names; per-command
 /// sanitizers still matter, since an aggregating command prints its non-first errors itself.
 pub fn finish(result: anyhow::Result<ExitCode>) -> ExitCode {
-    match result {
+    let code = match result {
         Ok(code) => code,
         Err(error) => {
             // `tracing`, not `log`: the test seam installs no `log` bridge, so a `log` event misses its stderr.
@@ -21,7 +22,10 @@ pub fn finish(result: anyhow::Result<ExitCode>) -> ExitCode {
             }
             classify_error(error.as_ref()).into()
         }
-    }
+    };
+    // Kept by `App::run` for a usage error of ocx only, so a tool's 64 prints nothing.
+    refusal::print_after_usage_error();
+    code
 }
 
 #[cfg(test)]

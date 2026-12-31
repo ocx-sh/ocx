@@ -76,6 +76,8 @@ Projects register in the `$OCX_HOME/projects/` ledger when `ocx lock` or `ocx ad
 
 Dependencies of a removed package become unreferenced and are collected in the same pass.
 
+The OCX version that a registered project's `ocx.lock` names is kept. While the home holds an OCX version other than the running one, the `launchers/<generation>/` and `deferred/<generation>/` directories of other builds stay; superseded render directories are still removed.
+
 With `--format json`, each item carries `kind`, `status`, `path` and `held_by`. `status` is `deleted`, `would_delete` or `skipped_held`.
 
 A dry run adds a `Held By` column naming the projects that pin an object it keeps.
@@ -293,6 +295,8 @@ A lock whose entries all match `ocx.toml` is rewritten byte-identically.
 
 To advance pins whose declaration did not change, use `ocx update`.
 
+With `use-version` in `ocx.toml`, the lock also records the OCX version that the key names.
+
 Each binding records its registry and repository plus a table of every platform the publisher ships, whatever OS the command runs on. A lock committed on Linux is therefore complete for macOS and Windows runners.
 
 The command is transactional: either every binding resolves and the file is rewritten atomically, or nothing is written.
@@ -455,9 +459,11 @@ A scoped update needs an existing `ocx.lock` (exit 78), refuses a drifted `ocx.t
 
 A bare update on a missing lock resolves every group, and an unchanged result rewrites the lock byte-identically. Only the packages whose pin changed are downloaded.
 
+With `use-version` in `ocx.toml`, a bare update also moves the OCX version that `ocx.lock` records. `--no-self` leaves it, `--self` moves it and no tool, and `-g` or binding names leave it alone unless `--self` is given.
+
 The command is transactional: any resolution failure writes nothing. It moves only what a declared tag points to and never edits the declaration; to move the tag itself, use `ocx upgrade`.
 
-`--format json` emits `changes`, `unchanged` and `metadata_changed`; `--verbose` lists one row per platform. See https://ocx.sh/docs/guides/update-tools/#project-update-report.
+`--format json` emits `changes`, `unchanged`, `metadata_changed` and, with `use-version`, `ocx`; `--verbose` lists one row per platform. See https://ocx.sh/docs/guides/update-tools/#project-update-report.
 
 Because it holds both the old lock and the new one, it reports what moved. A table lists the bindings whose pull identifier changed.
 
@@ -477,9 +483,11 @@ ocx update [OPTIONS] [NAMES]...
 | `--group`, `-g` | `GROUP` | Advance every binding in the named group(s); freeze the rest |
 | `--no-pull` |  | Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit |
 | `--no-purge` |  | Leave unlinked packages on disk for `ocx clean`. The default |
+| `--no-self` |  | Move the tools only; the OCX version stays |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 | `--pull` |  | Materialize resolved packages into the object store, installing on a local miss |
 | `--purge` |  | Also delete each package this command unlinks, when nothing else references it |
+| `--self` |  | Move only the OCX version that `use-version` names |
 | `--verbose`, `-v` |  | List the bindings that did not move as well as the ones that did |
 
 ## `ocx upgrade` {#upgrade}

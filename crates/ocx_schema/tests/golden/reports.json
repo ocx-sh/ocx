@@ -3416,6 +3416,10 @@
             "$ref": "#/$defs/LockEntry"
           },
           "description": "The locked bindings, in lock order."
+        },
+        "ocx": {
+          "description": "The OCX version of the project; absent without `use-version`.",
+          "$ref": "#/$defs/LockedOcx"
         }
       },
       "required": [
@@ -3452,6 +3456,29 @@
         "platform_digests"
       ],
       "description": "One locked binding in the `ocx lock` report."
+    },
+    "LockedOcx": {
+      "type": "object",
+      "properties": {
+        "declared": {
+          "type": "string",
+          "description": "The text of `use-version` in `ocx.toml`."
+        },
+        "pinned_identifier": {
+          "$ref": "#/$defs/PinnedPackageRef",
+          "description": "The OCX package that the lock holds, pinned by digest."
+        },
+        "version": {
+          "type": "string",
+          "description": "The version that this OCX reports."
+        }
+      },
+      "required": [
+        "declared",
+        "pinned_identifier",
+        "version"
+      ],
+      "description": "The OCX version that `ocx.lock` records for the project."
     },
     "LoginResult": {
       "type": "object",
@@ -8589,7 +8616,7 @@
         },
         "declaration_hash_expected": {
           "type": "string",
-          "description": "The hash recomputed from `ocx.toml` — what the lock's stored hash would\nhave to be for `current` to be `current`, so a consumer sees *why* it is\n`stale` without recomputing the project's canonicalization.\n\nBoth hashes cover `[tools]` and `[group.*]` only — `[env]` and\n`[package.*]` are excluded by design, so an edit to either leaves\n`current` unchanged."
+          "description": "The hash recomputed from `ocx.toml` — what the lock's stored hash would\nhave to be for `current` to be `current`, so a consumer sees *why* it is\n`stale` without recomputing the project's canonicalization.\n\nBoth hashes cover `[tools]` and `[group.*]` only — `[env]` and\n`[package.*]` are excluded by design, so an edit to either leaves\n`current` unchanged. Neither covers `use-version`: a `[self]` table that\ndoes not fit it makes `current` `stale` while the two hashes are equal."
         },
         "generated_by": {
           "type": "string",
@@ -8613,7 +8640,7 @@
       "x-ocx-enum": [
         {
           "value": "current",
-          "description": "The lock binds to `ocx.toml`: its stored `declaration_hash` matches and\nevery entry names its declared repository."
+          "description": "The lock binds to `ocx.toml`: its stored `declaration_hash` matches,\nevery entry names its declared repository, and its `[self]` table fits\n`use-version`."
         },
         {
           "value": "stale",
@@ -8863,6 +8890,10 @@
     "UpdateReport": {
       "type": "object",
       "properties": {
+        "ocx": {
+          "description": "The OCX version of the project; absent when the command cannot move it, or without `use-version`.",
+          "$ref": "#/$defs/OcxChange"
+        },
         "changes": {
           "type": "array",
           "items": {
@@ -8888,6 +8919,36 @@
         "metadata_changed"
       ],
       "description": "Report emitted by `ocx update` (and by `ocx update --check` before it\nexits 88).\n\nA version is best effort: a miss, an `--offline` or `--frozen` run, or a digest-pinned binding\nomits it. **The payload is identical with and without `--verbose`**: verbosity changes the\nplain rendering only."
+    },
+    "OcxChange": {
+      "type": "object",
+      "properties": {
+        "declared": {
+          "type": "string",
+          "description": "The text of `use-version` in `ocx.toml`."
+        },
+        "from_pinned_identifier": {
+          "description": "The OCX package before the update; absent when the lock held none.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "to_pinned_identifier": {
+          "$ref": "#/$defs/PinnedPackageRef",
+          "description": "The OCX package after the update."
+        },
+        "from_version": {
+          "type": "string",
+          "description": "The version of the old package; absent when the lock held none."
+        },
+        "to_version": {
+          "type": "string",
+          "description": "The version of the new package; absent when `--check` cannot tell it."
+        }
+      },
+      "required": [
+        "declared",
+        "to_pinned_identifier"
+      ],
+      "description": "The OCX version of the project before and after the update; equal when it stays."
     },
     "BindingChange": {
       "type": "object",
@@ -8971,6 +9032,10 @@
     "VerboseUpdateReport": {
       "type": "object",
       "properties": {
+        "ocx": {
+          "description": "The OCX version of the project; absent when the command cannot move it, or without `use-version`.",
+          "$ref": "#/$defs/OcxChange"
+        },
         "changes": {
           "type": "array",
           "items": {
@@ -10670,6 +10735,10 @@
             "$ref": "#/$defs/LockEntry"
           },
           "description": "The locked bindings, in lock order."
+        },
+        "ocx": {
+          "description": "The OCX version of the project; absent without `use-version`.",
+          "$ref": "#/$defs/LockedOcx"
         }
       },
       "required": [
@@ -12041,6 +12110,10 @@
           "type": "integer",
           "const": 2
         },
+        "ocx": {
+          "description": "The OCX version of the project; absent when the command cannot move it, or without `use-version`.",
+          "$ref": "#/$defs/OcxChange"
+        },
         "changes": {
           "type": "array",
           "items": {
@@ -12075,6 +12148,10 @@
           "description": "The version of this root's shape; a breaking change increments it.",
           "type": "integer",
           "const": 2
+        },
+        "ocx": {
+          "description": "The OCX version of the project; absent when the command cannot move it, or without `use-version`.",
+          "$ref": "#/$defs/OcxChange"
         },
         "changes": {
           "type": "array",

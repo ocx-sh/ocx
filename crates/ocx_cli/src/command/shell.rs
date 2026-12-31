@@ -200,7 +200,7 @@ pub enum Shell {
         The output is diagnostics for a human to read and is never valid shell source. It is \
         deliberately not interchangeable with `ocx self activate`.\n\n\
         Exits 0 in every reportable state, including an inert shell: the reason is the \
-        payload, not a failure. Exits 74 only when `$OCX_HOME` cannot be read.\n\n\
+        payload, not a failure. Exits 74 when `$OCX_HOME` cannot be read.\n\n\
         The text output is the answer and nothing else. It shows where `$OCX_HOME` is, which \
         project is in effect, and whether the integration is active. When it is not active, it \
         also shows the reason and the line that says what to do. `--verbose` only adds the \

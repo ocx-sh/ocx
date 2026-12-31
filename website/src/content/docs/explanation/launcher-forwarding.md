@@ -41,6 +41,8 @@ The running OCX's parsed flags are authoritative. They overwrite what the inheri
 
 Some settings have no command-line flag: [`OCX_DEFAULT_REGISTRY`][env-ocx-default-registry], [`OCX_INSECURE_REGISTRIES`][env-ocx-insecure-registries], [`OCX_ALLOW_YANKED`][env-ocx-allow-yanked], [`OCX_NO_PROJECT`][env-ocx-no-project], [`OCX_NO_CONFIG_REFRESH`][env-ocx-no-config-refresh] and [`OCX_NO_UPDATE_CHECK`][env-ocx-no-update-check]. The child reads them from the environment it inherits. Two of them also have a config counterpart: `OCX_DEFAULT_REGISTRY` overlays `[registry] default`, and `OCX_INSECURE_REGISTRIES` unions with `[registries.<name>] insecure`.
 
+A release chosen with [`--use-version`][guide-ocx-version] or `OCX_USE_VERSION` reaches the programs that OCX starts, as `OCX_USE_VERSION`. A launcher follows that variable too. Without it, a toolchain launcher decides again for its own project, and a package launcher stays on the running release. A chosen release from the object store adds its directory to the `PATH` of the programs it starts, except with `--clean`. It stands below the directories of their packages.
+
 :::caution[Presentation flags do not propagate]
 `--log-level`, `--format`, and `--color` are outer-presentation choices and never flow into a child OCX via env. This ensures that running `pipx --version` through a launcher produces only pipx's output, not OCX logs.
 :::
@@ -54,6 +56,7 @@ Launcher children re-enter through a local package root, not a registry, so they
 Execution records carry the composition mode of the invocation as `envMode`. [Execution records][execution-records] covers it.
 
 [entry-points]: ./entry-points.mdx
+[guide-ocx-version]: ../guides/choose-ocx-version.mdx
 [env-secret-references]: ../reference/environment.md#secret-references
 [cmd-package-exec]: ../reference/command-line/package-consuming.md#package-exec
 [env-ocx-binary-pin]: ../reference/environment.md#ocx-binary-pin

@@ -6,12 +6,12 @@ use std::str::FromStr;
 
 use clap::Parser;
 use ocx_config::chain_state::ChainState;
+use ocx_oci::OcxVersionSpec;
 use ocx_package_manager::tasks::config_chain::{
     DocumentError, LegacyRefresh, RuleSourceSync, RuleSourceSyncReport, SuccessorOffer, blocked_reason,
 };
 use ocx_package_manager::tasks::config_graph::{document_error, identifier_of};
 use ocx_package_manager::tasks::patch_sync::SyncRequest;
-use ocx_setup::VersionSpec;
 use ocx_util::value_format::{DurationValue, ValueFormatError};
 
 use crate::api::data::config_update::{
@@ -39,10 +39,10 @@ pub struct ConfigUpdateArgs {
     /// form verifies the tag resolves to the given digest before persisting.
     #[arg(
         value_name = "VERSION",
-        value_parser = |s: &str| VersionSpec::from_str(s).map_err(|e| e.to_string()),
+        value_parser = |s: &str| OcxVersionSpec::from_str(s).map_err(|e| e.to_string()),
         conflicts_with_all = ["check", "resume"],
     )]
-    version: Option<VersionSpec>,
+    version: Option<OcxVersionSpec>,
 
     /// Report the managed-config tier's status and write nothing.
     ///
@@ -243,11 +243,11 @@ impl ConfigUpdateArgs {
         // would never verify the tag.
         let (fetch_source, expected_digest) = match &self.version {
             None => (resolved.source.clone(), None),
-            Some(VersionSpec::TagAndDigest { tag, digest }) => {
+            Some(OcxVersionSpec::TagAndDigest { tag, digest }) => {
                 (resolved.source.clone_with_tag(tag.as_str()), Some(digest.clone()))
             }
-            Some(VersionSpec::Tag(tag)) => (resolved.source.clone_with_tag(tag.as_str()), None),
-            Some(VersionSpec::Digest(digest)) => (resolved.source.clone_with_digest(digest.clone()), None),
+            Some(OcxVersionSpec::Tag(tag)) => (resolved.source.clone_with_tag(tag.as_str()), None),
+            Some(OcxVersionSpec::Digest(digest)) => (resolved.source.clone_with_digest(digest.clone()), None),
         };
         let target = ocx_config::managed::ResolvedManagedConfig {
             source: fetch_source,

@@ -170,6 +170,8 @@ class GlobalOptions:
     """Select the global toolchain (`$OCX_HOME/ocx.toml`) as the project file in effect, instead of discovering a
     project by CWD walk
     """
+    use_version: str | None = None
+    """Run this command with another OCX version [env: OCX_USE_VERSION]"""
     remote: bool = False
     """Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of the local index [env:
     OCX_REMOTE]
@@ -197,6 +199,7 @@ class GlobalOptions:
         argv.flag("config", () if self.config is None else (self.config,), Presence.OPTIONAL)
         argv.flag("project", () if self.project is None else (self.project,), Presence.OPTIONAL)
         argv.switch("global", self.global_)
+        argv.flag("use-version", () if self.use_version is None else (self.use_version,), Presence.OPTIONAL)
         argv.switch("remote", self.remote)
         argv.switch("offline", self.offline)
         argv.switch("frozen", self.frozen)
@@ -2698,6 +2701,10 @@ class UpdateArgs:
     """Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would change"""
     verbose: bool = False
     """List the bindings that did not move as well as the ones that did"""
+    update_self: bool | None = None
+    """Move only the OCX version that `use-version` names. `True` passes `--self`. `False` passes `--no-self`. Move the
+    tools only; the OCX version stays. `None` passes neither flag and leaves the choice to ocx.
+    """
     pull: bool | None = None
     """Materialize resolved packages into the object store, installing on a local miss. `True` passes `--pull`. `False`
     passes `--no-pull`. Skip materialization; resolve against local state only. Materialization is deferred to `ocx
@@ -2719,6 +2726,8 @@ class UpdateArgs:
         """Appends the arguments to `argv`."""
         argv.switch("check", self.check)
         argv.switch("verbose", self.verbose)
+        argv.switch("self", self.update_self is True)
+        argv.switch("no-self", self.update_self is False)
         argv.switch("pull", self.pull is True)
         argv.switch("no-pull", self.pull is False)
         argv.switch("purge", self.purge is True)

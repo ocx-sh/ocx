@@ -12,8 +12,9 @@ import org.jspecify.annotations.Nullable;
 @Generated
 public final class LockVerdict extends Model {
     /**
-     * The lock binds to <code>ocx.toml</code>: its stored <code>declaration_hash</code> matches and
-     * every entry names its declared repository.
+     * The lock binds to <code>ocx.toml</code>: its stored <code>declaration_hash</code> matches,
+     * every entry names its declared repository, and its <code>[self]</code> table fits
+     * <code>use-version</code>.
      */
     public static final LockVerdict CURRENT = new LockVerdict("current", true);
     /**

@@ -529,6 +529,7 @@ mod tests {
                 generated_at: "2026-01-01T00:00:00Z".to_owned(),
             },
             tools,
+            locked_self: None,
         }
     }
 

@@ -46,8 +46,8 @@ public final class PublicEnv {
     public static final EnvPattern OCX_AUTH_REGISTRY_USER = new EnvPattern("OCX_AUTH_{REGISTRY}_USER", false);
 
     /**
-     * Absolute path to the running <code>ocx</code>, set on every spawn so a child OCX runs the
-     * same binary, not whatever <code>$PATH</code> resolves.
+     * Absolute path to the running <code>ocx</code>, set on every spawn so a child OCX starts from
+     * that binary, not whatever <code>$PATH</code> resolves.
      */
     public static final EnvName OCX_BINARY_PIN = new EnvName("OCX_BINARY_PIN", false);
 
@@ -326,6 +326,12 @@ public final class PublicEnv {
     public static final EnvName OCX_UPDATE_CHECK_INTERVAL = new EnvName("OCX_UPDATE_CHECK_INTERVAL", false);
 
     /**
+     * The OCX version that runs a command: a tag, a <code>sha256:</code> digest, both joined with
+     * <code>&#64;</code>, or <code>none</code> for the installed OCX.
+     */
+    public static final EnvName OCX_USE_VERSION = new EnvName("OCX_USE_VERSION", false);
+
+    /**
      * Boolean &#x2014; <code>ocx vendor</code> and <code>ocx package vendor</code> apply site
      * patches to the vendored packages. Mirrors <code>--vendor-patches</code>.
      */
@@ -339,7 +345,7 @@ public final class PublicEnv {
             new EnvVar("OCX_AUTH_{REGISTRY}_TOKEN", "string", "Registry token for one registry; `<REGISTRY>` is the registry slug.", true),
             new EnvVar("OCX_AUTH_{REGISTRY}_TYPE", "choice", "Authentication type for one registry.", false),
             new EnvVar("OCX_AUTH_{REGISTRY}_USER", "string", "User name for one registry; `<REGISTRY>` is the registry slug.", false),
-            new EnvVar("OCX_BINARY_PIN", "path", "Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same binary, not whatever `$PATH` resolves.", false),
+            new EnvVar("OCX_BINARY_PIN", "path", "Absolute path to the running `ocx`, set on every spawn so a child OCX starts from that binary, not whatever `$PATH` resolves.", false),
             new EnvVar("OCX_BLOB_DIR", "path_list", "Directories searched, read-only, for the blobs a command needs before it contacts a registry.", false),
             new EnvVar("OCX_CACHE_DIR", "path", "Directory where blobs fetched from a registry are kept for later runs. Mirrors", false),
             new EnvVar("OCX_CEILING_PATH", "path", "Path at which the CWD walk for a project `ocx.toml` stops; relative values join onto the", false),
@@ -389,6 +395,7 @@ public final class PublicEnv {
             new EnvVar("OCX_TOOLCHAIN_PINNED", "tri_bool", "Boolean \u2014 composed paths pin to digest roots; the weakest tier of the `pinned` ladder.", false),
             new EnvVar("OCX_TOOLCHAIN_UPDATE", "choice", "`RefreshPolicy` wire value for the toolchain drift check; beats `[update] toolchain`. Not forwarded.", false),
             new EnvVar("OCX_UPDATE_CHECK_INTERVAL", "string", "Throttle interval of the background update checks, such as `12h`, `7 days` or `1d 12h`.", false),
+            new EnvVar("OCX_USE_VERSION", "string", "The OCX version that runs a command: a tag, a `sha256:` digest, both joined with `@`, or `none` for the installed OCX.", false),
             new EnvVar("OCX_VENDOR_PATCHES", "bool", "Boolean \u2014 `ocx vendor` and `ocx package vendor` apply site patches to the vendored packages. Mirrors `--vendor-patches`.", false));
 
     private PublicEnv() {}

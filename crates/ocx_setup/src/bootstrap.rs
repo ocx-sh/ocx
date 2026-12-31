@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use crate::error::Error as SetupError;
-use crate::version_spec::VersionSpec;
+use ocx_oci::OcxVersionSpec;
 use ocx_package_manager::concurrency::Concurrency;
 use ocx_package_manager::error::{Error as PmError, PackageError, PackageErrorKind};
 use ocx_package_manager::{PackageManager, SkippedReason, TagProbe, UpdateCheckResult};
@@ -67,7 +67,7 @@ pub async fn ensure_self_installed(
     manager: &PackageManager,
     file_structure: &FileStructure,
     dry_run: bool,
-    version: Option<&VersionSpec>,
+    version: Option<&OcxVersionSpec>,
 ) -> Result<BootstrapOutcome, crate::error::Error> {
     if let Some(spec) = version {
         return ensure_pinned(manager, spec, dry_run).await;
@@ -128,7 +128,7 @@ pub async fn ensure_self_installed(
 /// Pinned bootstrap path; dry-run still resolves, read-only.
 async fn ensure_pinned(
     manager: &PackageManager,
-    spec: &VersionSpec,
+    spec: &OcxVersionSpec,
     dry_run: bool,
 ) -> Result<BootstrapOutcome, SetupError> {
     let id = spec.apply(ocx_oci::ocx_cli_identifier());
@@ -200,7 +200,7 @@ async fn ensure_pinned(
 /// `digest` file holds, so the already-current check compares like with like.
 async fn resolve_pinned_digest(
     manager: &PackageManager,
-    spec: &VersionSpec,
+    spec: &OcxVersionSpec,
     id: &ocx_oci::PackageRef,
 ) -> Result<ocx_oci::Digest, SetupError> {
     // Drop a `tag@digest` pin's digest, or the mismatch cross-check compares the pin with itself.
@@ -225,7 +225,7 @@ async fn resolve_pinned_digest(
 /// silently skips when either side is unknown or unparseable.
 async fn maybe_warn_downgrade(
     manager: &PackageManager,
-    spec: &VersionSpec,
+    spec: &OcxVersionSpec,
     id: &ocx_oci::PackageRef,
     installed: Option<&ocx_oci::Digest>,
 ) {

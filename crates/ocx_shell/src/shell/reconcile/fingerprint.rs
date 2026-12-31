@@ -14,6 +14,7 @@ pub fn fingerprint(
     // Raw `OCX_CONSENT_*` values, or a grant exported in another terminal never expires the cached `inert` verdict.
     consent_paths: Option<&str>,
     consent_namespaces: Option<&str>,
+    use_version: Option<&str>,
 ) -> String {
     use sha2::Digest as _;
 
@@ -41,12 +42,17 @@ pub fn fingerprint(
 
     fold_optional(&mut hasher, "consent_paths", consent_paths.map(str::as_bytes));
     fold_optional(&mut hasher, "consent_namespaces", consent_namespaces.map(str::as_bytes));
+    fold_optional(&mut hasher, "use_version", use_version.map(str::as_bytes));
 
     hex::encode(hasher.finalize())
 }
 
 /// [`GRANT_SIGNALS`](ocx_config::shell::GRANT_SIGNALS) as declarations, in its order; a test holds the two equal.
-static GRANT_SIGNAL_VARS: [&ocx_env::EnvVar; 2] = [&ocx_env::OCX_CONSENT_PATHS, &ocx_env::OCX_CONSENT_NAMESPACES];
+static GRANT_SIGNAL_VARS: [&ocx_env::EnvVar; 3] = [
+    &ocx_env::OCX_CONSENT_PATHS,
+    &ocx_env::OCX_CONSENT_NAMESPACES,
+    &ocx_env::OCX_USE_VERSION,
+];
 
 /// [`fingerprint`] (blocking) over this process's [`GRANT_SIGNALS`](ocx_config::shell::GRANT_SIGNALS) environment.
 ///
@@ -54,13 +60,14 @@ static GRANT_SIGNAL_VARS: [&ocx_env::EnvVar; 2] = [&ocx_env::OCX_CONSENT_PATHS, 
 #[must_use]
 pub fn current_fingerprint(watch_paths: &[PathBuf], project_dir: Option<&Path>) -> String {
     // Verbatim: an empty grant folds differently from an unset one.
-    let [consent_paths, consent_namespaces] =
+    let [consent_paths, consent_namespaces, use_version] =
         GRANT_SIGNAL_VARS.map(|var| var.get_raw().and_then(|value| value.into_string().ok()));
     fingerprint(
         watch_paths,
         project_dir,
         consent_paths.as_deref(),
         consent_namespaces.as_deref(),
+        use_version.as_deref(),
     )
 }
 
@@ -193,6 +200,11 @@ fn watch_paths_in(
         paths.push(file_structure.state.consent_stamp_file(key));
     }
 
+    // A project's OCX version that `ocx pull` just installed: its record is new here, and its tools can be reported.
+    if project_config.is_some() {
+        paths.push(file_structure.state.ocx_version_records_dir());
+    }
+
     paths
 }
 
@@ -240,7 +252,7 @@ mod fingerprint_tests {
 
     /// Every member of the watch set, folded once, with no consent channel set.
     fn fold(paths: &[PathBuf], project_dir: Option<&Path>) -> String {
-        fingerprint(paths, project_dir, None, None)
+        fingerprint(paths, project_dir, None, None, None)
     }
 
     fn write(dir: &Path, name: &str, body: &str) -> PathBuf {
@@ -402,8 +414,8 @@ mod fingerprint_tests {
     /// prompt instead of waiting for a shell restart.
     #[test]
     fn fingerprint_folds_the_raw_consent_paths_value_a13() {
-        let unset = fingerprint(&[], None, None, None);
-        let granted = fingerprint(&[], None, Some("/work/proj"), None);
+        let unset = fingerprint(&[], None, None, None, None);
+        let granted = fingerprint(&[], None, Some("/work/proj"), None, None);
 
         assert_ne!(
             unset, granted,
@@ -412,13 +424,33 @@ mod fingerprint_tests {
         );
     }
 
+    /// Without the value in the fold, a version set in an open shell composes nothing new.
+    #[test]
+    fn a_changed_use_version_changes_the_fingerprint() {
+        let unset = fingerprint(&[], None, None, None, None);
+        let chosen = fingerprint(&[], None, None, None, Some("0.9.1"));
+        assert_ne!(unset, chosen);
+        assert_ne!(chosen, fingerprint(&[], None, None, None, Some("0.9.2")));
+    }
+
+    /// An installed OCX version appears as its record: a project's prompt watches for one, another does not.
+    #[test]
+    fn the_version_records_are_watched_in_a_project_only() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let file_structure = ocx_store::file_structure::FileStructure::with_root(home.path().to_path_buf());
+        let records = file_structure.state.ocx_version_records_dir();
+        let project = home.path().join("app/ocx.toml");
+        assert!(watch_paths(&file_structure, Some(&project), Some("key"), None).contains(&records));
+        assert!(!watch_paths(&file_structure, None, None, None).contains(&records));
+    }
+
     /// A-13 — same for `OCX_CONSENT_NAMESPACES`, and set-but-empty is a third
     /// state distinct from unset.
     #[test]
     fn fingerprint_folds_the_raw_consent_namespaces_value_a13() {
-        let unset = fingerprint(&[], None, None, None);
-        let empty = fingerprint(&[], None, None, Some(""));
-        let granted = fingerprint(&[], None, None, Some("ocx.sh/acme"));
+        let unset = fingerprint(&[], None, None, None, None);
+        let empty = fingerprint(&[], None, None, Some(""), None);
+        let granted = fingerprint(&[], None, None, Some("ocx.sh/acme"), None);
 
         assert_ne!(unset, empty, "set-but-empty must not fold as unset");
         assert_ne!(empty, granted, "the namespace value itself must fold");
@@ -430,9 +462,9 @@ mod fingerprint_tests {
     /// EC-CFG-013 — the resolved project directory is folded into the fingerprint, so a scope switch moves it.
     #[test]
     fn fingerprint_folds_the_resolved_project_directory_c019() {
-        let first = fingerprint(&[], Some(Path::new("/work/one")), None, None);
-        let second = fingerprint(&[], Some(Path::new("/work/two")), None, None);
-        let none = fingerprint(&[], None, None, None);
+        let first = fingerprint(&[], Some(Path::new("/work/one")), None, None, None);
+        let second = fingerprint(&[], Some(Path::new("/work/two")), None, None, None);
+        let none = fingerprint(&[], None, None, None, None);
 
         assert_ne!(first, second, "a different project directory must fold differently");
         assert_ne!(first, none, "no project at all is its own state");
@@ -529,10 +561,10 @@ mod watch_set_fingerprint_tests {
         // …and the pairing that proves the sentence above is not vacuous: the
         // content fold *does* see the same edit.
         assert_ne!(
-            fingerprint(&watch, None, None, None),
+            fingerprint(&watch, None, None, None, None),
             {
                 std::fs::write(&member, b"changed again, at a third length").expect("rewrite");
-                fingerprint(&watch, None, None, None)
+                fingerprint(&watch, None, None, None, None)
             },
             "the content fold must react to what this one ignores"
         );
@@ -658,11 +690,11 @@ mod watch_path_tests {
         let paths = watch_paths(&file_structure, None, None, None);
 
         assert!(paths.contains(&first) && paths.contains(&second), "got: {paths:?}");
-        let before = fingerprint(&paths, None, None, None);
+        let before = fingerprint(&paths, None, None, None, None);
         std::fs::write(&second, "b edited, longer").expect("edit the second entry");
         assert_ne!(
             before,
-            fingerprint(&paths, None, None, None),
+            fingerprint(&paths, None, None, None, None),
             "editing the second entry must expire a cached verdict"
         );
     }

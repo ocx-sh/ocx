@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "project_dir": "/work/app",
+  "sources": [
+    "ocx.sh/kitware"
+  ],
+  "stamped_at": "2026-12-30T12:00:00Z",
+  "lock_digest": "sha256:32bfad2117c4db804b036834f460144be4452b7bceacdf8bf1bdaa39b2d57fca",
+  "self_digest": "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+}

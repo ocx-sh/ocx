@@ -107,6 +107,7 @@ impl LauncherShim {
                 replay_env: &[],
                 identities: Some(&LaunchIdentities::from_infos(&packages)),
                 selection: Selection::FollowCwd,
+                ocx: context.child_ocx(),
             },
         );
         crate::app::report_projection_warnings(&child.warnings);

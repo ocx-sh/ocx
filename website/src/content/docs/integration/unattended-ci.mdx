@@ -20,6 +20,7 @@ Most CI systems already set `CI`, which turns off the background checks. The oth
 | [`CI`][env-ci] | any truthy value | Turns off the self-update notice, the toolchain drift check and the managed-config refresh tick. Most CI systems set it. |
 | [`OCX_NO_UPDATE_CHECK`][env-no-update-check] | `1` | The same kill switch, for a runner that does not set `CI`. |
 | [`OCX_NO_CONSENT`][env-no-consent] | `1` | Writes no shell-activation consent stamp. See [Consent](#unattended-consent). |
+| [`OCX_USE_VERSION`][env-use-version] | `none` | Runs the installed OCX, whatever a [project names][guide-ocx-version]. Set it in jobs that check out code of strangers. |
 | [`OCX_FROZEN`][env-frozen] | `1` | An unknown tag errors instead of resolving fresh. See [Freeze](#unattended-frozen). |
 | [`OCX_OFFLINE`][env-offline] | `1` | No network at all. Use it for the run after a pull. |
 | [`OCX_CACHE_DIR`][env-cache-dir] | a directory | Keeps downloads for later jobs. See [Cache packages on CI runners][guide-cache]. |
@@ -124,6 +125,7 @@ GitHub Actions exposes no equivalent, so `--ci-annotations=github` uses the wall
 [env-ci]: ../reference/environment.md#external-ci
 [env-no-update-check]: ../reference/environment.md#ocx-no-update-check
 [env-no-consent]: ../reference/environment.md#ocx-no-consent
+[env-use-version]: ../reference/environment.md#ocx-use-version
 [env-frozen]: ../reference/environment.md#ocx-frozen
 [env-offline]: ../reference/environment.md#ocx-offline
 [env-ocx-jobs]: ../reference/environment.md#ocx-jobs
@@ -135,6 +137,7 @@ GitHub Actions exposes no equivalent, so `--ci-annotations=github` uses the wall
 
 {/* guides */}
 [guide-work-offline]: ../guides/work-offline.mdx
+[guide-ocx-version]: ../guides/choose-ocx-version.mdx
 [guide-cache]: ../guides/cache-on-ci-runners.mdx
 [install-options]: ../guides/install-options.mdx#script-options
 [signing-ci]: ../publishing/sign-a-release.mdx#ci

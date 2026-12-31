@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use ocx_config::env::Env;
 use ocx_config::exec_state::Inherited;
 use ocx_env::{EnvVar, Propagation, Visibility};
 
@@ -79,14 +80,14 @@ fn every_declaration_reaches_a_child_the_way_its_class_says_under_every_mode() {
             let name = var.name;
             match var.propagation {
                 // Inherited as the caller had them under layer and isolate; absent under clean,
-                // except `SystemRoot` on Windows, which clean carries so a child can start, and the
-                // launcher depth, which clean carries so a scrub cannot reset the launcher loop guard.
+                // except what clean carries: `SystemRoot` on Windows so a child can start, the launcher
+                // depth so a scrub cannot reset the loop guard, and what a later OCX chooses its version by.
                 Propagation::UserInput
                 | Propagation::SecretInput
                 | Propagation::SetupWritten
                 | Propagation::Credential => {
                     let carried = (cfg!(windows) && name.eq_ignore_ascii_case(SYSTEM_ROOT))
-                        || name == ocx_env::__OCX_LAUNCHER_DEPTH.name;
+                        || [ocx_env::__OCX_LAUNCHER_DEPTH.name, "__OCX_INSTALLED", "OCX_USE_VERSION"].contains(&name);
                     let expected = (mode != ExecMode::Clean || carried).then_some(SENTINEL);
                     assert_eq!(
                         seen.as_deref(),
@@ -139,22 +140,47 @@ fn ocx_writes_no_public_variable_but_the_pin_into_a_child() {
 
         let projected = compose(&Inherited::Absent, &fixture.spawn());
 
-        let written: Vec<String> = projected
-            .env
-            .iter()
-            .map(|(key, _)| key.to_string_lossy().into_owned())
-            .filter(|key| {
-                ocx_env::all()
-                    .filter(|var| var.visibility != Visibility::Foreign)
-                    .any(|var| is_declared(key, var))
-            })
-            .collect();
         assert_eq!(
-            written,
+            written_ocx_keys(&projected.env),
             ["OCX_BINARY_PIN"],
             "compose wrote a declared ocx variable other than the pin under {mode:?}"
         );
     }
+}
+
+#[test]
+fn a_call_choice_adds_only_its_variable_and_the_installed_path() {
+    for mode in MODES {
+        let _lock = hermetic();
+        let mut fixture = Fixture::new(mode);
+        fixture.binary_pin = Some(PathBuf::from("/pinned/ocx"));
+        fixture.use_version = Some("0.9.1".into());
+        fixture.installed = Some(PathBuf::from("/installed/ocx"));
+        fixture.composed = vec![constant("FIXTURE_COMPOSED", "value")];
+
+        let projected = compose(&Inherited::Absent, &fixture.spawn());
+
+        assert_eq!(
+            written_ocx_keys(&projected.env),
+            ["OCX_BINARY_PIN", "OCX_USE_VERSION", "__OCX_INSTALLED"],
+            "{mode:?}"
+        );
+    }
+}
+
+/// The variables of OCX's own in `env`, sorted.
+fn written_ocx_keys(env: &Env) -> Vec<String> {
+    let mut written: Vec<String> = env
+        .iter()
+        .map(|(key, _)| key.to_string_lossy().into_owned())
+        .filter(|key| {
+            ocx_env::all()
+                .filter(|var| var.visibility != Visibility::Foreign)
+                .any(|var| is_declared(key, var))
+        })
+        .collect();
+    written.sort();
+    written
 }
 
 #[test]

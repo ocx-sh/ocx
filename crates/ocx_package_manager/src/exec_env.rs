@@ -61,6 +61,19 @@ pub struct Spawn<'a> {
     /// `(digest, names)` pairs.
     pub launch_identities: &'a [LaunchIdentity],
     pub selection: Selection,
+    pub ocx: ChildOcx<'a>,
+}
+
+/// What a child learns about which OCX runs. A field that is `None` leaves the variable or `PATH` as the
+/// [`ExecMode`] gives it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChildOcx<'a> {
+    /// `OCX_USE_VERSION`, when `--use-version` or that variable chose the version of the running OCX.
+    pub use_version: Option<&'a OsStr>,
+    /// `__OCX_INSTALLED`: the installed OCX, already checked and spelled as the binary pin spells a path.
+    pub installed: Option<&'a Path>,
+    /// `content/bin` of the running OCX, when a choice selected it and it lies in the package store.
+    pub bin_dir: Option<&'a Path>,
 }
 
 /// One package a spawn composed, as the launcher needs to know it.
@@ -203,6 +216,7 @@ fn compose_rows<'a>(
 ) -> Projected {
     let records = apply_composition(&mut env, spawn, rows);
     set_binary_pin(&mut env, spawn.binary_pin);
+    set_child_ocx(&mut env, &spawn.ocx);
 
     let state = assemble::state(inherited, spawn, records);
     Projected { env, state, warnings }
@@ -220,9 +234,17 @@ fn start_env(inherited: &Inherited, mode: ExecMode) -> (Env, Vec<ProjectionWarni
             if cfg!(windows) {
                 carry_system_root(&mut env, &Env::new());
             }
-            // A clean exec that drops the launcher depth lets two launchers that start each other fork forever.
-            if let Some(depth) = Env::new().get(ocx_env::__OCX_LAUNCHER_DEPTH.name) {
-                env.set(ocx_env::__OCX_LAUNCHER_DEPTH.name, depth);
+            // A clean exec that drops the launcher depth lets two launchers that start each other fork forever;
+            // one that drops the other two leaves an OCX below it choosing its version as if nothing was chosen.
+            let ambient = Env::new();
+            for variable in [
+                &ocx_env::__OCX_LAUNCHER_DEPTH,
+                &ocx_env::__OCX_INSTALLED,
+                &ocx_env::OCX_USE_VERSION,
+            ] {
+                if let Some(value) = ambient.get(variable.name) {
+                    env.set(variable.name, value);
+                }
             }
             env
         }
@@ -302,6 +324,16 @@ fn set_binary_pin(env: &mut Env, pin: Option<&Path>) {
     }
 }
 
+/// Writes the variables of [`ChildOcx`] that are given; neither is recorded, so `--isolate` keeps them.
+fn set_child_ocx(env: &mut Env, ocx: &ChildOcx<'_>) {
+    if let Some(value) = ocx.use_version {
+        env.set(ocx_env::OCX_USE_VERSION.name, value);
+    }
+    if let Some(installed) = ocx.installed {
+        env.set(ocx_env::__OCX_INSTALLED.name, installed);
+    }
+}
+
 /// Applies `rows` to `env` in order; returns what to record, each record owned by its row's origin.
 ///
 /// Priors and `pre_existing` are read from the environment as it was before any composition, so a record
@@ -320,6 +352,12 @@ fn apply_composition<'a>(
         Owner::Inherited => Owner::Inherited,
     };
     let mut applied: Vec<AppliedValue> = Vec::new();
+    // Ahead of the rows, so every composed directory lands above it. Recorded like them, so `--isolate`
+    // removes it. Not a package path: command lookup must not count it as shipped by a package.
+    if let Some(row) = ocx_path_row(spawn) {
+        env.add_path(&row.key, &row.value);
+        applied.extend(record_of(&start, &row, &spawn.composed_owner));
+    }
     for (value, origin) in rows {
         let owner = match origin {
             RowOrigin::Composed => &spawn.composed_owner,
@@ -345,6 +383,21 @@ fn apply_value(env: &mut Env, value: &ComposedValue) {
         ValueKind::List => env.add_list(&value.key, &value.value, effective_separator(value)),
         ValueKind::Constant => env.set(&value.key, &value.value),
     }
+}
+
+/// The `PATH` entry of [`ChildOcx::bin_dir`]; Clean has no inherited `PATH` to stand above.
+fn ocx_path_row(spawn: &Spawn<'_>) -> Option<ComposedValue> {
+    if spawn.mode == ExecMode::Clean {
+        return None;
+    }
+    // Recorded values are text, as every composed package directory is.
+    let directory = spawn.ocx.bin_dir?.to_str()?;
+    Some(ComposedValue {
+        key: "PATH".to_owned(),
+        value: directory.to_owned(),
+        kind: ValueKind::Path,
+        separator: None,
+    })
 }
 
 pub(crate) fn effective_separator(value: &ComposedValue) -> &str {
@@ -510,6 +563,7 @@ pub struct ChildEnvInputs<'a> {
     pub replay_env: &'a [Entry],
     pub identities: Option<&'a LaunchIdentities>,
     pub selection: Selection,
+    pub ocx: ChildOcx<'a>,
 }
 
 /// Adapter for the spawn sites: converts entries and identities, then calls [`project`].
@@ -549,6 +603,7 @@ pub fn apply_child_env(inherited: &Inherited, inputs: &ChildEnvInputs<'_>) -> Ch
         replay_env: &replay_env,
         launch_identities: &launch_identities,
         selection: inputs.selection.clone(),
+        ocx: inputs.ocx,
     };
     if !any_default {
         return project(inherited, &spawn);

@@ -155,6 +155,40 @@ impl LocalIndex {
         }
     }
 
+    /// Saves the row of `identifier`'s tag from `root`, a published document already fetched from `source`,
+    /// as a resolve of that tag does: this tag alone, so sibling rows, `repository` and a saved `publishers`
+    /// list stay. No write unless `root` pins the tag to `content`, so a tag known here never moves.
+    ///
+    /// # Errors
+    ///
+    /// An unreadable `root`, a dispatch object `source` cannot serve under `content`, or the commit.
+    pub async fn save_published_tag(
+        &self,
+        identifier: &ocx_oci::PackageRef,
+        source: &super::Index,
+        root: &[u8],
+        content: &ocx_oci::Digest,
+    ) -> Result<()> {
+        let Some(tag) = identifier.tag() else { return Ok(()) };
+        let parsed: super::wire::IndexRoot = serde_json::from_slice(root)?;
+        if parsed.tags.get(tag).is_none_or(|row| &row.content != content) {
+            return Ok(());
+        }
+        // The object first, so a crash never leaves a row that points at an absent one.
+        match self.persist_dispatch(source, identifier).await? {
+            Some((_, digest, _)) if &digest == content => {}
+            Some((_, answered, _)) => {
+                return Err(super::error::Error::WalkedDigestMismatch {
+                    requested: content.clone(),
+                    answered,
+                });
+            }
+            None => return Err(super::error::Error::RemoteManifestNotFound(identifier.to_string())),
+        }
+        self.commit_and_sweep_published_root(identifier, root, RootScope::Tags(&[tag]))
+            .await
+    }
+
     /// Published-source refresh (`adr_index_indirection.md#f1`): persist the adopted tags'
     /// dispatch objects, then merge those tags into the local root.
     ///
