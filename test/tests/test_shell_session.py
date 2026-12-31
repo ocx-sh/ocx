@@ -881,7 +881,9 @@ def test_a_cd_into_another_project_prints_one_notice_and_applies_nothing(
     world: World,
 ) -> None:
     """A pinned shell ignores the cwd: one notice naming the pinned selection, once."""
-    first = _prompt(world.arena, _pinned_shell(world), world.q)
+    start = _prompt(world.arena, _pinned_shell(world), world.q)
+    assert start.stderr.strip() == "", f"a first prompt prints nothing:\n{start.stderr}"
+    first = _prompt(world.arena, start.env, world.q)
     assert "OCXS_Q" not in first.env and "OCXS_GLOBAL" not in first.env
     notice = [line for line in first.stderr.splitlines() if line.strip()]
     assert len(notice) == 1, f"exactly one notice line is expected:\n{first.stderr}"
@@ -955,7 +957,8 @@ def test_notices_never_print_control_or_bidi_characters_from_the_state(
     )
     state["inherited_scopes"] = [{"project": {"root": hostile_dir}}]
     env = {**world.arena.env(), matrix.CARRIER: exec_state.encode(state)}
-    result = _prompt(world.arena, env, world.q)
+    # A first prompt prints nothing, so the notice comes with the second.
+    result = _prompt(world.arena, _prompt(world.arena, env, world.q).env, world.q)
     assert result.stderr.strip(), (
         "the fixture must produce a notice, or the check below passes vacuously"
     )

@@ -35,8 +35,9 @@ pub fn fingerprint(
                 fold(&mut hasher, "size", &meta.len().to_le_bytes());
                 fold(&mut hasher, "mtime", &mtime_bytes(&meta));
             }
-            // Folded, not skipped, so a tier file that appears reads as a change.
-            Err(_) => fold(&mut hasher, "present", &[0]),
+            // Folded, not skipped, so a tier file that appears reads as a change. A dangling link folds apart,
+            // or one replacing an absent member leaves the gate's "exists" term in place.
+            Err(_) => fold(&mut hasher, "present", &[if path.is_symlink() { 2 } else { 0 }]),
         }
     }
 
@@ -75,9 +76,11 @@ pub fn current_fingerprint(watch_paths: &[PathBuf], project_dir: Option<&Path>) 
 ///
 /// The membership digest and the baked gate both read presence from this one snapshot; sampling twice lets a
 /// file that vanishes between the samples bake a gate that disagrees with the digest recorded beside it.
+///
+/// Presence is `None` for a link with no target: shells and .NET disagree on whether it exists.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WatchSet {
-    members: Vec<(PathBuf, bool)>,
+    members: Vec<(PathBuf, Option<bool>)>,
 }
 
 impl WatchSet {
@@ -88,7 +91,8 @@ impl WatchSet {
             .into_iter()
             .map(|path| {
                 let present = path.exists();
-                (path, present)
+                let presence = (present || !path.is_symlink()).then_some(present);
+                (path, presence)
             })
             .collect();
         Self { members }
@@ -97,7 +101,7 @@ impl WatchSet {
     /// A snapshot with presence given rather than stat'd, for paths a filesystem cannot hold (macOS rejects
     /// non-UTF-8 names).
     #[cfg(test)]
-    pub(crate) fn with_presence(members: Vec<(PathBuf, bool)>) -> Self {
+    pub(crate) fn with_presence(members: Vec<(PathBuf, Option<bool>)>) -> Self {
         Self { members }
     }
 
@@ -107,23 +111,23 @@ impl WatchSet {
     }
 
     /// Each member with the presence recorded at sampling.
-    pub fn iter(&self) -> impl Iterator<Item = (&Path, bool)> {
-        self.members.iter().map(|(path, present)| (path.as_path(), *present))
+    pub fn iter(&self) -> impl Iterator<Item = (&Path, Option<bool>)> {
+        self.members.iter().map(|(path, presence)| (path.as_path(), *presence))
     }
 }
 
 /// The **membership** digest of the ordered watch-path list, recorded in [`SessionCache::ws`](ocx_config::exec_state::SessionCache::ws).
 ///
-/// It moves when the list does or when a member appears or vanishes (the gate bakes a presence term per
-/// existing member), which is when the gate baked into the hook body is out of date. Content is not folded.
+/// It moves when the list does or when a member's presence does (the gate bakes a term from it), which is
+/// when the gate baked into the hook body is out of date. Content is not folded.
 #[must_use]
 pub fn watch_set_fingerprint(watch: &WatchSet) -> String {
     use sha2::Digest as _;
 
     let mut hasher = sha2::Sha256::new();
-    for (path, present) in watch.iter() {
+    for (path, presence) in watch.iter() {
         fold(&mut hasher, "path", path.as_os_str().as_encoded_bytes());
-        fold(&mut hasher, "present", &[u8::from(present)]);
+        fold(&mut hasher, "present", &[presence.map_or(2, u8::from)]);
     }
     hex::encode(hasher.finalize())[..16].to_owned()
 }
@@ -155,7 +159,7 @@ fn watch_paths_in(
     recorded_tiers: Option<&[PathBuf]>,
     received: Option<&ocx_config::exec_state::Policy>,
 ) -> Vec<PathBuf> {
-    let mut paths = Vec::with_capacity(9);
+    let mut paths = Vec::with_capacity(10);
 
     // The resolved config, never `<dir>/ocx.toml`: `OCX_PROJECT` may name another file, and `[env]` edits go unseen.
     if let Some(config) = project_config {
@@ -171,6 +175,8 @@ fn watch_paths_in(
     paths.push(file_structure.state.managed_config().snapshot_file());
     // A patch record change moves this stamp; without it an open shell keeps the old patch-supplied env.
     paths.push(file_structure.state.patch_state_stamp());
+    // Without it a tool installed from another terminal stays missing here until a `cd`.
+    paths.push(file_structure.state.packages_stamp());
 
     // `CARGO_PKG_VERSION` stays put when `self update` swaps a `-dev` binary, so watch the binary itself.
     paths.push(file_structure.ocx_install_bin_path());
@@ -542,6 +548,26 @@ mod watch_set_fingerprint_tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_digests_apart_from_an_absent_member() {
+        let directory = tempfile::tempdir().expect("a temp dir");
+        let member = directory.path().join("ocx.lock");
+        let watch = [member.clone()];
+        let digests = || {
+            (
+                watch_set_fingerprint(&WatchSet::sample(watch.to_vec())),
+                fingerprint(&watch, None, None, None, None),
+            )
+        };
+        let absent = digests();
+        std::os::unix::fs::symlink(directory.path().join("gone"), &member).expect("symlink");
+        let dangling = digests();
+
+        assert_ne!(absent.0, dangling.0, "or the gate is not redefined");
+        assert_ne!(absent.1, dangling.1, "or a cached verdict skips the redefinition");
+    }
+
     /// It folds **names only**. A member whose content moves is
     /// [`fingerprint`]'s business; conflating the two would redefine the gate on
     /// every `ocx.lock` edit, which is a fresh hook body emitted into the shell
@@ -841,7 +867,7 @@ mod watch_path_tests {
     }
 
     #[test]
-    fn watch_paths_carry_the_patch_state_stamp_after_the_managed_snapshot() {
+    fn watch_paths_carry_the_install_stamps_after_the_managed_snapshot() {
         let file_structure = FileStructure::with_root(PathBuf::from("/tmp/ocx_home_nonexistent"));
 
         let paths = watch_paths(&file_structure, None, None, None);
@@ -851,5 +877,6 @@ mod watch_path_tests {
         let snapshot_at = paths.iter().position(|p| *p == snapshot).expect("snapshot is a member");
         assert!(!stamp.exists(), "the stamp is absent, yet still a member");
         assert_eq!(paths.get(snapshot_at + 1), Some(&stamp));
+        assert_eq!(paths.get(snapshot_at + 2), Some(&file_structure.state.packages_stamp()));
     }
 }

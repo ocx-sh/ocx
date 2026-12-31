@@ -77,6 +77,32 @@ pub struct WatchMember {
     pub modified_at: Option<Timestamp>,
 }
 
+/// Why a consented project does not compose; each cause has its own fix.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RefusalCause {
+    /// `ocx.lock` is missing or stale.
+    #[default]
+    Lock,
+    /// A locked tool has no build for this host.
+    MissingHostBuild,
+    /// A locked tool has several builds that fit this host equally.
+    AmbiguousHostBuild,
+    /// `ocx.toml` does not parse.
+    Manifest,
+}
+
+/// The pinned `ocx shell` session against the project in effect.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PinnedStanding {
+    /// Not a pinned session.
+    #[default]
+    Unpinned,
+    /// In the pinned project.
+    Here,
+    /// Pinned to something else: the prompt applies nothing for this directory's project.
+    Elsewhere,
+}
+
 /// Whether the recorded fingerprint still matches the watch set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -202,6 +228,11 @@ pub enum Note {
         /// The parse failure, rendered for a human.
         message: String,
     },
+    /// Tools of the project that are not on this machine; the others apply.
+    ToolsNotInstalled {
+        /// Which tools, and what installs them.
+        message: String,
+    },
     /// `__OCX_ENV_STATE` is set and cannot be read, so its payload is ignored.
     EnvStateUnreadable {
         /// The major this ocx reads.
@@ -307,15 +338,26 @@ pub struct ShellStateReport {
     /// an `ocx update` takes effect with no re-render.
     pub pinned: bool,
 
-    /// Why the project's `ocx.lock` refuses composition, when it does, as text.
+    /// Why composition refuses the project, when it does, as text.
     ///
-    /// Set when consent activates over a lock composition refuses, such as a
-    /// `paths` grant over an unreadable or stale lock. Every prompt then exits 65
-    /// and the scope never reaches the state.
+    /// Set for a project consent allows, when its `ocx.toml` does not parse, or its `ocx.lock` is missing, stale
+    /// or without a single build for this host. A prompt then prints the same words and does not apply the project.
     // The only field telling this state apart from a genuine first prompt.
     // `LockCurrency`'s `Display`; not a `Reason` arm, since the consent predicate did not refuse.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock_refusal: Option<String>,
+
+    /// What `lock_refusal` is about, which decides its fix.
+    #[serde(skip)]
+    pub refusal_cause: RefusalCause,
+
+    /// Where a pinned `ocx shell` session stands.
+    #[serde(skip)]
+    pub pinned_standing: PinnedStanding,
+
+    /// The project whose layer the state records.
+    #[serde(skip)]
+    pub recorded_project: Option<String>,
 
     /// Whether the `__OCX_ENV_STATE` carrier is set at all.
     ///
@@ -708,7 +750,14 @@ impl ShellStateReport {
         self.project_dir.is_some()
             && state.status == EnvStateStatus::Readable
             && state.truncation.is_none()
-            && !state
+            && !self.layer_applied()
+    }
+
+    /// Whether the applied project layer is this project's, not one the shell kept from another directory.
+    fn layer_applied(&self) -> bool {
+        self.recorded_project == self.project_key
+            && self
+                .env_state
                 .applied
                 .iter()
                 .any(|record| record.owner == OwnerReport::Session && record.scope == Some(ScopeIdReport::Project))
@@ -722,9 +771,49 @@ impl ShellStateReport {
             .any(|note| matches!(note, Note::ProjectUnresolved { .. }))
     }
 
+    /// Whether the refusal is the printed verdict; any other inert reason outranks it.
+    fn refusal_shown(&self) -> bool {
+        self.lock_refusal.is_some()
+            && matches!(
+                self.inert_reason,
+                None | Some(Reason::StateUnreadable { first_prompt: true })
+            )
+    }
+
+    /// The verdict over a project composition refuses. `yes` only for this project's own layer, kept from before.
+    fn refusal_lines(&self, theme: &Theme, out: &mut Vec<String>) {
+        let kept = self.layer_applied();
+        let verdict = if kept { theme.ok("yes") } else { theme.alert("no") };
+        out.push(format!("{} {verdict}", theme.label("active:")));
+        // Not `quoted`: a sentence would gain quotes and escapes, and it has a label in front of it already.
+        let refusal = display_safe(self.lock_refusal.as_deref().unwrap_or_default());
+        out.push(format!("{} {refusal}", theme.alert("reason:")));
+        out.push(
+            if kept {
+                "  the environment is from before the change; it stays until the project composes"
+            } else {
+                "  consent allows this project; it does not compose"
+            }
+            .to_owned(),
+        );
+        let fix = match self.refusal_cause {
+            RefusalCause::Lock => "run `ocx lock` here - until then the project is not composed",
+            RefusalCause::MissingHostBuild => "pick a version with a build for this platform, or remove the tool",
+            RefusalCause::AmbiguousHostBuild => {
+                "pick a version with only one build that fits this platform, or remove the tool"
+            }
+            RefusalCause::Manifest => "repair this project's ocx.toml; the next prompt picks it up",
+        };
+        push_fix(theme, out, fix);
+    }
+
     /// The verdict, its reason and fix, and the notes.
     fn activation_lines(&self, theme: &Theme, out: &mut Vec<String>) {
         match self.inert_reason.as_ref() {
+            // "the next prompt applies it" is false over a lock that does not compose.
+            Some(Reason::StateUnreadable { first_prompt: true }) if self.refusal_shown() => {
+                self.refusal_lines(theme, out);
+            }
             Some(reason) => {
                 out.push(format!("{} {}", theme.label("active:"), theme.alert("no")));
                 self.reason_lines(theme, reason, out);
@@ -733,9 +822,23 @@ impl ShellStateReport {
             None if self.project_unresolved() => {
                 out.push(format!("{} {}", theme.label("active:"), theme.alert("no")));
             }
+            // Composition refuses, so the scope is not this project's to apply and "not yet" would never come true.
+            None if self.refusal_shown() => self.refusal_lines(theme, out),
+            None if self.project_dir.is_some() && self.pinned_standing == PinnedStanding::Elsewhere => {
+                out.push(format!("{} {}", theme.label("active:"), theme.alert("no")));
+                out.push(format!(
+                    "{} {}",
+                    theme.alert("reason:"),
+                    "this `ocx shell` session is pinned to another toolchain"
+                ));
+                push_fix(theme, out, "leave the session with `exit`, or run `ocx shell` here");
+            }
             // Only the resolved mode tells `activate = none` from a healthy env project.
             // After the reason arm: a consent-refused project never reaches its own activate key.
-            None if self.project_dir.is_some() && self.activate == ActivateMode::None => {
+            None if self.project_dir.is_some()
+                && self.activate == ActivateMode::None
+                && self.pinned_standing != PinnedStanding::Here =>
+            {
                 out.push(format!("{} {}", theme.label("active:"), theme.alert("no")));
                 out.push(format!("{} {}", theme.alert("reason:"), "activate = none"));
                 out.push("  this project composes no environment and puts nothing on PATH".to_owned());
@@ -745,24 +848,11 @@ impl ShellStateReport {
                     "set `activate` to `env` or `bin` in this project's ocx.toml",
                 );
             }
-            None if self.project_scope_pending() => match self.lock_refusal.as_deref() {
-                // Composition refuses, so the scope never reaches the state and "not yet" would never come true.
-                Some(refusal) => {
-                    out.push(format!("{} {}", theme.label("active:"), theme.alert("no")));
-                    out.push(format!("{} {refusal}", theme.alert("reason:")));
-                    out.push("  consent allows this project; its lock does not compose".to_owned());
-                    push_fix(
-                        theme,
-                        out,
-                        "run `ocx lock` here - every prompt until then applies nothing",
-                    );
-                }
-                None => {
-                    out.push(format!("{} not yet", theme.label("active:")));
-                    out.push("  the project scope is consented and not yet applied".to_owned());
-                    out.push("  the next prompt applies it; the carrier is intact".to_owned());
-                }
-            },
+            None if self.project_scope_pending() => {
+                out.push(format!("{} not yet", theme.label("active:")));
+                out.push("  the project scope is consented and not yet applied".to_owned());
+                out.push("  the next prompt applies it; the carrier is intact".to_owned());
+            }
             None => out.push(format!("{} {}", theme.label("active:"), theme.ok("yes"))),
         }
         if let Some(grant) = self.grant {
@@ -787,6 +877,9 @@ impl ShellStateReport {
                     out.push(format!("{} active via a paths grant", theme.label("note:")));
                     out.push(theme.field("  ", "entry", quoted_path(entry)));
                     out.push("  source-set drift is not tracked for path grants".to_owned());
+                }
+                Note::ToolsNotInstalled { message } => {
+                    out.push(format!("{} {}", theme.label("note:"), quoted(message)));
                 }
                 Note::ProjectUnresolved { message } => {
                     out.push(format!(
@@ -818,6 +911,9 @@ impl ShellStateReport {
                     // No `fix:` line: every_inert_arm_names_a_fix_and_no_other_arm_does reserves it for blocking arms.
                     out.push(theme.field("  ", "problem", message));
                 }
+                // The refusal above already carries this error.
+                Note::ToolchainManifestUnparsed { .. }
+                    if self.refusal_shown() && self.refusal_cause == RefusalCause::Manifest => {}
                 Note::ToolchainManifestUnparsed { manifest, message } => {
                     out.push(format!(
                         "{} the toolchain manifest does not parse, so its activate and pinned are ignored",
@@ -2279,6 +2375,9 @@ mod tests {
             activate: ocx_project::activate::ActivateMode::Bin,
             pinned: false,
             lock_refusal: None,
+            refusal_cause: RefusalCause::Lock,
+            pinned_standing: PinnedStanding::Unpinned,
+            recorded_project: Some("0123456789abcdef".to_owned()),
             carrier_present: true,
             carrier_bytes: ByteSize::from(412),
             env_state,
@@ -2468,6 +2567,12 @@ mod tests {
         }];
         arms.push(("note_toolchain_manifest_unparsed", manifest_unparsed));
 
+        let mut not_installed = base(None);
+        not_installed.notes = vec![Note::ToolsNotInstalled {
+            message: "shfmt is not installed; run `ocx pull`".to_owned(),
+        }];
+        arms.push(("note_tools_not_installed", not_installed));
+
         let mut unresolved = base(None);
         unresolved.project_dir = None;
         unresolved.project_key = None;
@@ -2578,6 +2683,7 @@ mod tests {
             Note::PathsNearMiss { .. } => "paths_near_miss",
             Note::PathsDefect { .. } => "paths_defect",
             Note::ToolchainManifestUnparsed { .. } => "toolchain_manifest_unparsed",
+            Note::ToolsNotInstalled { .. } => "tools_not_installed",
             Note::EnvStateUnreadable { .. } => "env_state_unreadable",
             Note::EnvStateStoodDown => "env_state_stood_down",
             Note::EnvStateTruncated { .. } => "env_state_truncated",
@@ -2630,6 +2736,7 @@ mod tests {
                 "paths_near_miss",
                 "paths_defect",
                 "toolchain_manifest_unparsed",
+                "tools_not_installed",
                 "env_state_unreadable",
                 "env_state_stood_down",
                 "env_state_truncated",
@@ -2890,6 +2997,78 @@ mod tests {
             "a wired shell on its first prompt does converge by itself: {converging}"
         );
         assert_ne!(unwired, converging);
+    }
+
+    #[test]
+    fn a_refused_project_is_active_only_over_its_own_older_layer() {
+        let plain = |report: &ShellStateReport| report.lines(&plain_theme(), Detail::Answer).join("\n");
+        let mut report = base(None);
+        report.lock_refusal = Some("ocx.lock is stale".to_owned());
+        set_state(&mut report, state_with_project());
+
+        let own = plain(&report);
+        assert!(
+            own.contains("active: yes") && own.contains("before the change"),
+            "{own}"
+        );
+
+        report.recorded_project = Some("another".to_owned());
+        report.refusal_cause = RefusalCause::MissingHostBuild;
+        let other = plain(&report);
+        assert!(
+            other.contains("active: no") && other.contains("remove the tool"),
+            "{other}"
+        );
+    }
+
+    /// Each cause has its own fix, a manifest error prints once, and a pinned shell promises nothing elsewhere.
+    #[test]
+    fn a_refusal_fix_follows_its_cause_and_a_foreign_pin_is_never_pending() {
+        let mut report = base(None);
+        report.lock_refusal = Some("cannot parse here".to_owned());
+        report.refusal_cause = RefusalCause::AmbiguousHostBuild;
+        assert!(diagnostics(&report).contains("only one build that fits"));
+
+        report.refusal_cause = RefusalCause::Manifest;
+        report.notes = vec![Note::ToolchainManifestUnparsed {
+            manifest: PathBuf::from("/work/proj/ocx.toml"),
+            message: "cannot parse here".to_owned(),
+        }];
+        let text = diagnostics(&report);
+        assert!(text.contains("repair this project's ocx.toml"), "{text}");
+        assert_eq!(text.matches("cannot parse here").count(), 1, "{text}");
+
+        // Another reason is the verdict, so the note is the only place left for the error.
+        report.inert_reason = Some(Reason::HookDisabled {
+            rung: "OCX_NO_HOOK".to_owned(),
+            tier: None,
+        });
+        let text = diagnostics(&report);
+        assert_eq!(text.matches("cannot parse here").count(), 1, "{text}");
+
+        let mut pinned = base(None);
+        without_project_scope(&mut pinned);
+        pinned.pinned_standing = PinnedStanding::Elsewhere;
+        let text = diagnostics(&pinned);
+        assert!(
+            text.contains("active: no") && text.contains("pinned to another"),
+            "{text}"
+        );
+        assert!(!text.contains("the next prompt applies it"), "{text}");
+    }
+
+    /// A refusal names a path the filesystem chose.
+    #[test]
+    fn a_refusal_reaches_the_report_without_its_control_characters() {
+        let mut report = base(None);
+        report.lock_refusal = Some("cannot read /w/\u{1b}]0;x\nexport A=1\u{202e}/ocx.toml".to_owned());
+
+        let lines = report.lines(&plain_theme(), Detail::Answer);
+        let reason = lines
+            .iter()
+            .find(|line| line.contains("cannot read"))
+            .expect("a reason line");
+        assert!(!reason.contains(['\u{1b}', '\n', '\u{202e}']), "{reason:?}");
     }
 
     /// Finding 97 — `active: not yet` was a promise about a prompt that had
@@ -3338,7 +3517,7 @@ mod tests {
             // `lock_refusal` renders nothing when a `Reason` already spoke.
             let lock_refused = report.inert_reason.is_none()
                 && !report.project_unresolved()
-                && report.project_scope_pending()
+                && report.activate != ActivateMode::None
                 && report.lock_refusal.is_some();
             let owed = usize::from(report.inert_reason.is_some())
                 + usize::from(report.project_unresolved())

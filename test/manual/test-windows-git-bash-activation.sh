@@ -84,6 +84,7 @@ fi
 work=$(mktemp -d "$tmp_base/ocx-gitbash.XXXXXX") || exit 2
 # The hook registration keeps a stamp file of its own and its EXIT trap defers to ours.
 cleanup() {
+    cd / || :
     rm -rf -- "$work"
     [ -z "${__ocx_stamp-}" ] || rm -f -- "$__ocx_stamp"
 }
@@ -189,6 +190,8 @@ non_absolute_added() {
 # ---------------------------------------------------------------------------
 echo
 echo "[activate] eval of the activation stream ..."
+# In the scratch directory: the repository's own ocx.toml would make the hook report on it.
+cd "$work" || exit 2
 path_before=$PATH
 # Baseline for check 8: a segment the runner already had is not ocx's to answer for.
 native_before=

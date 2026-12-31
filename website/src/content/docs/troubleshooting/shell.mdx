@@ -13,17 +13,23 @@ Use this page when a project's tools are missing from `PATH` or the per-prompt h
 
 ## Error: a project's tools are not on PATH \{#diagnostics\}
 
-This issue occurs when no consent grant covers the project, the lock outgrew its consent stamp, or a config tier turned the hook off. It also occurs when direnv or mise is live. [`ocx shell state`][cmd-shell-state] names which one.
+This issue occurs when no consent grant covers the project, the lock outgrew its consent stamp, or a config tier turned the hook off. It also occurs when the project cannot be composed, when a tool is not installed, or when direnv or mise is live. [`ocx shell state`][cmd-shell-state] names which one.
 
-The hook is deliberately quiet and logs at debug. An absent state is the ordinary first-prompt case. An inert project prints one hint line at most. A yielded scope prints one info line. That is right for a path that runs at every prompt, and wrong when you are staring at a missing binary.
+The hook says a reason once and then stays quiet. A new terminal prints nothing before its first prompt, and a line due there comes at the second prompt. A `cd` in a running shell prints it at once. [When the hook prints a line][shell-messages] lists the cases.
+
+That one line can scroll away before you find the missing binary.
 
 [`ocx shell state`][cmd-shell-state] is the read-only answer. It never mutates anything (no stamp, no state repair, no plan) and it exits `0` in every state it reports, including every flavor of "not active."
 
 By default it answers the question you actually asked, in a handful of lines. It shows where `$OCX_HOME` is, which project is in effect, which toolchain tree that resolves to and how it activates, and whether the integration is active.
 
-When it is not active, it says *why*, plus the one line that says what to do about it. The reason is one of an enumerated set.
+When it is not active, it says *why*, plus the one line that says what to do about it. It gives the reason after the line has scrolled away, also for an `ocx.toml` that does not parse.
 
-A consent stamp is missing, or a stamp is present but the lock outgrew it. The hook is disabled, and the report names the config tier that decided that. Another is a [yield to direnv or mise](#coexistence) naming the live signal it saw. It can also be a state reduced to a marker because it went over the size cap, or an `ocx.lock` that will not parse.
+It does not repeat every prompt line, such as the unrendered `bin`-mode toolchain, and fails on an unparsable `config.toml`.
+
+A consent stamp is missing, or a stamp is present but the lock outgrew it. The hook is disabled, and the report names the config tier that decided that. Another is a [yield to direnv or mise](#coexistence) naming the live signal it saw. It can also be a state reduced to a marker because it went over the size cap. Or the `ocx.lock` is unreadable, missing or stale, or has no build for this host.
+
+A tool that is not on this machine appears as a note. The report says `active: yes` only when the tools applied in this shell belong to this project. In an `ocx shell` session pinned to another project it says `active: no`, and names the pin when nothing else keeps the project inactive.
 
 The report can also carry notes. A `received_config_missing` note means a config file in the `OCX_CONFIG` list a parent OCX passed down no longer exists. The report was built without that file. It carries one note per vanished entry, so two missing files give two notes, and the entries that still exist load in order.
 
@@ -121,13 +127,17 @@ Without `toolchain_tree` the only route to that directory is re-deriving a 16-he
 
 Its output is never `eval`-able, on purpose: no line is valid shell-assignment syntax in any supported shell, at either detail tier, coloured or not. `ocx self activate` emits text meant to be evaluated. `ocx shell state` emits text meant to be read. A surface where those two are interchangeable is one copy-paste away from evaluating a diagnostic dump into your live shell.
 
-Exit code `0` covers every reportable state. The report itself fails only with `74`, when `$OCX_HOME` cannot be read. In a project that [names an OCX release][guide-ocx-version], the command runs in that release. It can then also exit before there is a report: `65` when the digest or `ocx.lock` does not fit the release, `74` when the release cannot be started, `75` when the index or the registry does not answer, `77` when its publisher check or a file permission refuses it, `78` for a bad `use-version` or `OCX_USE_VERSION`, `79` when the tag or digest is not found, `81` when the release is not installed and may not be fetched.
+Exit code `0` covers every reportable state. The report itself fails only with `74`, when `$OCX_HOME` cannot be read. A `config.toml` that does not parse fails the command before it reports anything. In a project that [names an OCX release][guide-ocx-version], the command runs in that release. It can then also exit before there is a report: `65` when the digest or `ocx.lock` does not fit the release, `74` when the release cannot be started, `75` when the index or the registry does not answer, `77` when its publisher check or a file permission refuses it, `78` for a bad `use-version` or `OCX_USE_VERSION`, `79` when the tag or digest is not found, `81` when the release is not installed and may not be fetched.
 
 **A project created where you already stand.** The prompt guard watches a set of files fixed when the hook was last emitted. It adds one live check: an `ocx.toml` in the current directory that was modified after the freshness stamp. So [`ocx init`][cmd-init], or a `git checkout` that brings a project in, reaches the very next prompt, and so does the [`ocx shell allow`][cmd-shell-allow] that consents to it.
 
-Deleting a watched file reverts too. When an `ocx.toml` or `ocx.lock` that existed at the last emission disappears, the next prompt in bash, zsh, fish and PowerShell reconciles and removes what the project applied. Elvish waits for the next `cd` or `ocx` command (see [Elvish](#repair)).
+A deleted watched file counts too. Suppose an `ocx.toml` or `ocx.lock` that existed at the last emission disappears. The next prompt in bash, zsh, fish and PowerShell reconciles.
 
-A project file that appears in a *parent* directory waits for the next `cd`. A file that [`OCX_PROJECT`][env-ocx-project] names but that does not exist yet is picked up at the next prompt once it appears. Exporting or re-pointing `OCX_PROJECT` in a running shell takes effect at your next `cd`.
+A deleted `ocx.toml` removes what the project applied. A missing `ocx.lock` keeps it only under a [`[shell.consent] paths`][consent] grant. With a consent stamp or a namespace grant, the tools are removed and the line says `<dir> is not activated`.
+
+A watched file that was missing counts once it exists, however old its modification time. So an `ocx.lock` that you move back applies at the next prompt. Elvish and nushell watch no files. Elvish waits for the next `cd` or `ocx` command, nushell for the next `cd` (see [Elvish](#repair)). While a project is refused, both retry at every prompt.
+
+A project file that appears in a *parent* directory waits for the next `cd`. So does an `ocx.toml` with an old modification time, moved into a directory that had none. A file that [`OCX_PROJECT`][env-ocx-project] names but that does not exist yet is picked up at the next prompt once it appears. Exporting or re-pointing `OCX_PROJECT` in a running shell takes effect at your next `cd`.
 
 A project can also [name an OCX release][guide-ocx-version]. The prompt then needs that release installed and covered by consent. It prints one line with the command to run: `ocx pull` when the release is missing or has no consent, `ocx lock` for a stale lock, or `ocx env` for other data the release refuses. To keep your installed OCX in every project, export `OCX_USE_VERSION=none` in your shell start file.
 
@@ -158,9 +168,9 @@ This is not a gap unique to OCX: [direnv's stdlib][direnv] and [mise's own hooks
 :::
 
 :::tip[A warning from powerlevel10k's instant prompt]
-[powerlevel10k][p10k] warns about any output between its instant-prompt preamble and the first prompt. OCX prints no `ocx: +PATH ...` line there, inside a project or outside one. The line appears from the next change on, for example when you `cd` into a project.
+[powerlevel10k][p10k] warns about any output between its instant-prompt preamble and the first prompt. A new terminal gets no output from OCX there. A reason or notice comes at the second prompt.
 
-A notice you have to act on still prints, such as the one for a project you have not allowed yet. It draws the warning, as output from [direnv, mise and nvm][p10k-instant-prompt] does. To keep such notices and drop the warning, set this in `~/.p10k.zsh`:
+A few cases still print there. [When the hook prints a line][shell-messages] names them. Other tools can draw the warning too, such as [direnv, mise and nvm][p10k-instant-prompt]. To drop the warning, set this in `~/.p10k.zsh`:
 
 ```zsh title="~/.p10k.zsh"
 typeset -g POWERLEVEL9K_INSTANT_PROMPT=quiet
@@ -181,13 +191,17 @@ The repair gesture is `unset __OCX_ENV_STATE`. Clearing the variable makes the n
 
 Leaving the project then restores it. After `unset __OCX_ENV_STATE`, that memory is gone: `JAVA_HOME` keeps whatever the project set for the rest of that shell's life, because nothing records what it was before. A brand-new shell is the clean floor whenever one is cheap to open, because it starts with no priors and has nothing to lose.
 
-The gesture is silent by construction. OCX cannot distinguish a deliberately cleared state from the ordinary absence on a shell's first prompt. That first-prompt case logs at debug by design. [`ocx shell state`](#diagnostics) is how you confirm the repair actually took.
+The gesture is silent by construction. OCX cannot distinguish a deliberately cleared state from the ordinary absence on a shell's first prompt. That first-prompt case logs at debug by design. A reason or notice due after the repair comes one prompt later, as in a new terminal. [`ocx shell state`](#diagnostics) is how you confirm the repair actually took.
 
 **Elvish.** Elvish registers its reconcile on `$edit:before-readline` and cannot compare file mtimes, because `os:stat` in elvish 0.21 exposes no timestamps. Its guard has two terms: the private carrier [`__OCX_ENV_STATE`][env-ocx-env-state] being empty, and the current directory differing from the last reconciled one. The `ocx` wrapper clears the recorded directory after every `ocx` command run in that same shell, so the next prompt reconciles.
 
-Anything that changes by neither route waits for the next `cd` or the next `ocx` command in that shell. Examples are a hand edit of `ocx.toml` or `ocx.lock`, an `ocx --global add` in another terminal, a `git checkout` that swaps `ocx.lock`, a hand-edited config file, and `ocx self update` run elsewhere. Another case is an `ocx patch sync` or `ocx config update` run elsewhere that changes a patch record.
+Anything that changes by neither route waits for the next `cd` or the next `ocx` command in that shell. Examples are a hand edit of `ocx.toml` or `ocx.lock`, an `ocx --global add` in another terminal, a `git checkout` that swaps `ocx.lock`, a hand-edited config file, and `ocx self update` run elsewhere. A package installed in another terminal is one more. Another case is an `ocx patch sync` or `ocx config update` run elsewhere that changes a patch record.
 
-The guard of bash, zsh, fish and PowerShell compares file mtimes directly and also checks that each watched file still exists. They notice all of these, and a deleted `ocx.toml` or `ocx.lock`, at the very next prompt. An external `test -nt` would add a process spawn to every quiet prompt, which is the cost this design avoids.
+While a project is refused, every prompt retries, so a fix made in place applies at the next one.
+
+Nushell watches no files either and has no `ocx` wrapper, so such a change waits for the next `cd`. A refused project is retried at every prompt there too.
+
+The guard of bash, zsh, fish and PowerShell compares file mtimes directly. It also checks whether a watched file disappeared or appeared. Those shells notice all of these, and a deleted `ocx.toml` or `ocx.lock`, at the very next prompt. An external `test -nt` would add a process spawn to every quiet prompt, which is the cost this design avoids.
 
 Elvish keeps one private variable, `__OCX_ENV_PWD`, because its activation stream reaches the shell through `eval`, whose assignments cannot be relied on to escape. It holds the shell's pid, its `$pwd`, the three direnv and mise yield sentinels and the two consent-grant variables, space-joined: `<pid> <pwd> <DIRENV_DIR> <MISE_SHELL> <__MISE_ORIG_PATH> <OCX_CONSENT_PATHS> <OCX_CONSENT_NAMESPACES>`. An unset variable contributes an empty field.
 
@@ -343,6 +357,8 @@ ocx shell completion --shell powershell | Out-String | Invoke-Expression
 [config-toolchain_dir]: ../reference/configuration.md#keys-toolchain_dir
 [config-project-activate]: ../explanation/toolchain-activation.mdx#activate
 [shell-integration-windows]: ../explanation/shell-integration.mdx#activation-windows
+[shell-messages]: ../explanation/shell-integration.mdx#activation-messages
+[consent]: ../explanation/shell-integration.mdx#consent
 [env-ocx-env-state]: ../reference/environment.md#ocx-env-state
 [env-ocx-no-completion]: ../reference/environment.md#ocx-no-completion
 [install-options]: ../guides/install-options.mdx#script-options

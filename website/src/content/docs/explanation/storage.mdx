@@ -73,6 +73,9 @@ Content-addressed storage, a local index, persistent state, stable symlinks, and
       <Node name="patch-state.stamp" icon="📌">
         <Description slot="description">zero-byte stamp, touched when a patch record changes, so open shells recompose at the next prompt</Description>
       </Node>
+      <Node name="packages.stamp" icon="📌">
+        <Description slot="description">zero-byte stamp, touched when a package is installed, so open bash, zsh, fish and PowerShell shells pick it up at the next prompt</Description>
+      </Node>
       <Node name="host/" icon="🖥️">
         <Description slot="description">the host-capability record, <code>capabilities.json</code></Description>
       </Node>

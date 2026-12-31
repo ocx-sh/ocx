@@ -48,6 +48,8 @@ public abstract class Note extends Model {
                 case "toolchain_manifest_unparsed" -> new ToolchainManifestUnparsed(
                         Wire.required(o, "manifest", Wire::string),
                         Wire.required(o, "message", Wire::string));
+                case "tools_not_installed" -> new ToolsNotInstalled(
+                        Wire.required(o, "message", Wire::string));
                 case "env_state_unreadable" -> new EnvStateUnreadable(
                         Wire.required(o, "major", Wire::integer),
                         Wire.optional(o, "found_major", Wire::integer),
@@ -314,6 +316,41 @@ public abstract class Note extends Model {
         public sh.ocx.sdk.json.JsonObject toJson() {
             return Wire.arm("toolchain_manifest_unparsed")
                     .put("manifest", manifest)
+                    .put("message", message)
+                    .done();
+        }
+
+        @Override
+        void walk(Unknowns u) {
+        }
+    }
+
+    /**
+     * Tools of the project that are not on this machine; the others apply.
+     */
+    @Generated
+    public static final class ToolsNotInstalled extends Note {
+        private final String message;
+
+        private ToolsNotInstalled(String message) {
+            this.message = message;
+        }
+
+        /**
+         * Which tools, and what installs them.
+         */
+        public String getMessage() {
+            return message;
+        }
+
+        @Override
+        public String getType() {
+            return "tools_not_installed";
+        }
+
+        @Override
+        public sh.ocx.sdk.json.JsonObject toJson() {
+            return Wire.arm("tools_not_installed")
                     .put("message", message)
                     .done();
         }

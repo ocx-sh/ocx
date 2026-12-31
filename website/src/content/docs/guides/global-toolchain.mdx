@@ -63,7 +63,7 @@ At **shell start**, `ocx self activate` emits:
 
 A variable your startup file sets after the OCX lines keeps your value until the toolchain's own value for it changes. One set before them gets the toolchain's value, except where the toolchain only offers a `default`. A project that sets the same variable wins while you are inside it.
 
-In bash, zsh, fish, PowerShell and elvish, `ocx self activate` also registers a per-prompt hook. The hook re-checks a small watch set and re-runs only when something changed. The set includes the global `ocx.toml`, the selected binary and a stamp that OCX touches when a patch changes. Elvish is the exception: its guard checks only the carrier and the working directory, not a watch-set stat.
+In bash, zsh, fish, PowerShell and elvish, `ocx self activate` also registers a per-prompt hook. The hook re-checks a small watch set and re-runs only when something changed. The set includes the global `ocx.toml`, the selected binary and two stamps that OCX touches when a patch changes or a package is installed. Elvish is the exception: its guard checks only the carrier and the working directory, not a watch-set stat.
 
 An unchanged prompt costs a stat comparison and not a re-resolve. So `ocx --global add ripgrep` followed by `rg --version` in the same terminal works at the very next prompt.
 

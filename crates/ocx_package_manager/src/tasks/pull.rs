@@ -316,7 +316,7 @@ async fn setup_impl(
     // for content that was not verified. Content already in the store gets it too, which no fetch ever writes.
     if publisher_verified
         && dest_override.is_none()
-        && let Err(error) = file_structure::record_verified(installed.dir(), pinned.as_identifier()).await
+        && let Err(error) = publish_verified_marker(mgr.file_structure(), installed.dir(), pinned.as_identifier()).await
     {
         return Err(fail_leader(
             mgr,
@@ -1105,6 +1105,20 @@ async fn post_download_actions(
     Ok(())
 }
 
+/// Writes the publisher-check marker, then moves the install stamp again.
+///
+/// A declared package reads as absent until the marker lands, so a prompt woken by the publish alone settles on
+/// "not installed".
+async fn publish_verified_marker(
+    fs: &file_structure::FileStructure,
+    package: &file_structure::PackageDir,
+    identifier: &ocx_oci::PackageRef,
+) -> Result<(), ocx_util::error::FileError> {
+    file_structure::record_verified(package, identifier).await?;
+    ocx_store::file_structure::StateStore::touch(fs.state.packages_stamp()).await;
+    Ok(())
+}
+
 /// Moves the temp directory into the object store, or to `dest_override`; the returned
 /// [`InstallInfo`] is rooted at the chosen destination.
 async fn move_temp_to_object_store(
@@ -1126,6 +1140,11 @@ async fn move_temp_to_object_store(
         .map_err(|error| PackageErrorKind::Internal(error.into()))?;
 
     drop(temp);
+
+    // After the move, or a shell woken by the stamp looks before the package is there.
+    if dest_override.is_none() {
+        ocx_store::file_structure::StateStore::touch(fs.state.packages_stamp()).await;
+    }
 
     Ok(InstallInfo::new(identifier.clone(), metadata.clone(), resolved, pkg))
 }
@@ -2361,6 +2380,97 @@ mod tests {
             parents.contains(&Some(*pulling_id)),
             "no info event parented on the batch span; info parents: {parents:?}"
         );
+    }
+
+    // ── install stamp ────────────────────────────────────────────────────────
+
+    /// Publishes an empty temp tree to `dest_override` or the store, and returns the move's result.
+    async fn publish(
+        file_structure: &FileStructure,
+        dest_override: Option<&std::path::Path>,
+    ) -> Result<InstallInfo, PackageErrorKind> {
+        let identifier = ocx_oci::PinnedPackageRef::try_from(
+            ocx_oci::PackageRef::new_registry("acme/tool", "ocx.sh")
+                .clone_with_digest(ocx_oci::Algorithm::Sha256.hash(b"stamp")),
+        )
+        .unwrap();
+        let temp = file_structure
+            .temp
+            .try_acquire(&file_structure.temp.root().join("publish"))
+            .unwrap()
+            .unwrap();
+        let metadata = bundle_metadata();
+        let resolved = super::resolved_package_of(&metadata, &[]);
+        super::move_temp_to_object_store(file_structure, &identifier, &metadata, resolved, temp, dest_override).await
+    }
+
+    #[tokio::test]
+    async fn a_package_published_into_the_store_touches_the_install_stamp() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_structure = FileStructure::with_root(dir.path().to_path_buf());
+
+        publish(&file_structure, None).await.unwrap();
+
+        assert!(file_structure.state.packages_stamp().is_file());
+    }
+
+    #[tokio::test]
+    async fn a_package_published_elsewhere_leaves_the_install_stamp_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_structure = FileStructure::with_root(dir.path().to_path_buf());
+
+        publish(&file_structure, Some(&dir.path().join("vendored")))
+            .await
+            .unwrap();
+
+        assert!(!file_structure.state.packages_stamp().exists());
+    }
+
+    /// The stamp follows the move: a publish that never landed wakes no shell.
+    #[tokio::test]
+    async fn a_failed_publish_leaves_the_install_stamp_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_structure = FileStructure::with_root(dir.path().to_path_buf());
+        // A file where the package store goes, so the move cannot create its parent.
+        std::fs::write(dir.path().join("packages"), b"").unwrap();
+
+        publish(&file_structure, None).await.unwrap_err();
+
+        assert!(!file_structure.state.packages_stamp().exists());
+    }
+
+    /// A declared package reads as absent until its marker lands, so the stamp moves after it, never before.
+    #[tokio::test]
+    async fn the_publisher_marker_moves_the_install_stamp_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_structure = FileStructure::with_root(dir.path().to_path_buf());
+        let installed = publish(&file_structure, None).await.unwrap();
+        let stamp = file_structure.state.packages_stamp();
+        std::fs::File::options()
+            .write(true)
+            .open(&stamp)
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap();
+
+        let identifier = ocx_oci::PackageRef::new_registry("acme/tool", "ocx.sh");
+        // A file where the package directory goes: the marker fails, so a stamp that moved was touched first.
+        let blocked = ocx_store::file_structure::PackageDir::with_root(dir.path().join("blocked"));
+        std::fs::write(&blocked.dir, b"").unwrap();
+        super::publish_verified_marker(&file_structure, &blocked, &identifier)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            std::fs::metadata(&stamp).unwrap().modified().unwrap(),
+            std::time::SystemTime::UNIX_EPOCH
+        );
+
+        super::publish_verified_marker(&file_structure, installed.dir(), &identifier)
+            .await
+            .unwrap();
+
+        assert!(ocx_store::file_structure::is_verified(installed.dir(), &identifier).await);
+        assert!(std::fs::metadata(&stamp).unwrap().modified().unwrap() > std::time::SystemTime::UNIX_EPOCH);
     }
 
     // ── activity log ─────────────────────────────────────────────────────────

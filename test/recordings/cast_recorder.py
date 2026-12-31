@@ -11,10 +11,6 @@ import pexpect
 
 from src.cast_screen import Screen, logical_lines
 
-# Regex to strip ANSI escape sequences from captured output
-_ANSI_RE = re.compile(r"\x1b\[[^a-zA-Z]*[a-zA-Z]|\x1b\][^\x07]*\x07")
-
-
 # Digest patterns for path truncation in recordings
 # Object store sharded path: sha256/XXXXXXXX/YYYYYYYY/ZZZZZZZZZZZZZZZZ
 _DIGEST_PATH_RE = re.compile(r"sha256/([a-f0-9]{8})/[a-f0-9]{8}/[a-f0-9]{16}")
@@ -494,6 +490,8 @@ class CastRecorder:
     """
 
     _SENTINEL = "___CAST_PROMPT_a7b3c9___"
+    # The prompt also carries the last exit code, so reading it runs no second, hidden prompt hook.
+    _PROMPT_RE = re.compile(re.escape(_SENTINEL) + r"(\d{1,3});")
 
     def __init__(
         self,
@@ -554,8 +552,8 @@ class CastRecorder:
         # session (the recording then attributes each command's output to its
         # predecessor).  Load-dependent, so it surfaces as a flaky recording.
         head, tail = self._SENTINEL[:8], self._SENTINEL[8:]
-        self._shell.sendline(f'PS1="{head}""{tail}"')
-        self._shell.expect_exact(self._SENTINEL)
+        self._shell.sendline(f'PS1="{head}""{tail}"\'$?;\'')
+        self._shell.expect(self._PROMPT_RE)
 
     def close(self) -> None:
         """Close the persistent shell."""
@@ -572,7 +570,7 @@ class CastRecorder:
         """
         assert self._shell is not None, "call open() before silent_setup()"
         self._shell.sendline(command)
-        self._shell.expect_exact(self._SENTINEL, timeout=timeout)
+        self._shell.expect(self._PROMPT_RE, timeout=timeout)
 
     def _emit(self, data: str) -> None:
         self._events.append(CastEvent(
@@ -591,12 +589,11 @@ class CastRecorder:
         self._emit("\r\n")
 
     def _read_until_prompt(
-        self, timeout: int = 60, *, emit: bool = True,
-    ) -> str:
-        """Read real-time output from the shell until the prompt sentinel appears."""
+        self, timeout: int = 60,
+    ) -> tuple[str, int | None]:
+        """Read real-time output until the prompt; the output and the exit code the prompt carries."""
         assert self._shell is not None
-        sentinel = self._SENTINEL
-        sentinel_len = len(sentinel)
+        prompt_len = len(self._SENTINEL) + len("255;")
         buffer = ""
         emitted_up_to = 0
         wall_start = time.monotonic()
@@ -610,15 +607,15 @@ class CastRecorder:
                     self._clock = clock_base + elapsed
                     buffer += chunk
 
-                    idx = buffer.find(sentinel)
-                    if idx >= 0:
-                        remaining = buffer[emitted_up_to:idx]
-                        if remaining and emit:
+                    prompt = self._PROMPT_RE.search(buffer)
+                    if prompt:
+                        remaining = buffer[emitted_up_to:prompt.start()]
+                        if remaining:
                             self._emit(remaining)
-                        return buffer[:idx]
+                        return buffer[:prompt.start()], int(prompt[1])
 
-                    safe_end = len(buffer) - sentinel_len
-                    if safe_end > emitted_up_to and emit:
+                    safe_end = len(buffer) - prompt_len
+                    if safe_end > emitted_up_to:
                         to_emit = buffer[emitted_up_to:safe_end]
                         self._emit(to_emit)
                         emitted_up_to = safe_end
@@ -631,9 +628,9 @@ class CastRecorder:
                     )
             except pexpect.EOF:
                 remaining = buffer[emitted_up_to:]
-                if remaining and emit:
+                if remaining:
                     self._emit(remaining)
-                return buffer
+                return buffer, None
 
     def run_command(
         self,
@@ -646,31 +643,18 @@ class CastRecorder:
 
         Returns the captured output.  Raises AssertionError on non-zero exit.
 
-        A ``PROMPT_COMMAND``/``precmd`` hook registered inside the recorded
-        script (e.g. ``eval "$(ocx self activate --shell=bash)"`` inside a
-        ``# region cast`` block) fires **twice** per call: once when the
-        sentinel prompt reappears after *actual_cmd* returns, and a second
-        time for the silent ``echo $?`` exit-code probe below. Harmless for
-        an idempotent hook (WP-16b) — the per-prompt reconciler is exactly
-        that, a no-op re-apply when nothing changed — but worth knowing
-        before debugging an unexpectedly-doubled side effect in a cast.
+        A ``PROMPT_COMMAND`` hook registered inside the recorded script fires
+        once per call, as it does for a reader who types the commands.
         """
         assert self._shell is not None, "call open() before run_command()"
 
         self.type_command(display_cmd)
         self._shell.sendline(actual_cmd)
-        output = self._read_until_prompt(timeout)
+        output, exit_code = self._read_until_prompt(timeout)
 
-        # Check exit code silently
-        saved_clock = self._clock
-        self._shell.sendline("echo $?")
-        rc_output = self._read_until_prompt(5, emit=False)
-        self._clock = saved_clock
-
-        rc_str = _ANSI_RE.sub("", rc_output).strip()
-        if rc_str and rc_str != "0":
+        if exit_code != 0:
             raise AssertionError(
-                f"Command failed (rc={rc_str}): {actual_cmd}\n"
+                f"Command failed (rc={exit_code}): {actual_cmd}\n"
                 f"Output: {output}"
             )
 

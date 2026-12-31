@@ -7016,7 +7016,7 @@
         },
         "lock_refusal": {
           "type": "string",
-          "description": "Why the project's `ocx.lock` refuses composition, when it does, as text.\n\nSet when consent activates over a lock composition refuses, such as a\n`paths` grant over an unreadable or stale lock. Every prompt then exits 65\nand the scope never reaches the state."
+          "description": "Why composition refuses the project, when it does, as text.\n\nSet for a project consent allows, when its `ocx.toml` does not parse, or its `ocx.lock` is missing, stale\nor without a single build for this host. A prompt then prints the same words and does not apply the project."
         },
         "carrier_present": {
           "type": "boolean",
@@ -8265,6 +8265,25 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "tools_not_installed",
+              "description": "Names the variant of this object."
+            },
+            "message": {
+              "type": "string",
+              "description": "Which tools, and what installs them."
+            }
+          },
+          "required": [
+            "type",
+            "message"
+          ],
+          "description": "Tools of the project that are not on this machine; the others apply."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "env_state_unreadable",
               "description": "Names the variant of this object."
             },
@@ -8407,6 +8426,7 @@
                   "paths_near_miss",
                   "paths_defect",
                   "toolchain_manifest_unparsed",
+                  "tools_not_installed",
                   "env_state_unreadable",
                   "env_state_stood_down",
                   "env_state_truncated",
@@ -8454,7 +8474,7 @@
         },
         "lock_refusal": {
           "type": "string",
-          "description": "Why the project's `ocx.lock` refuses composition, when it does, as text.\n\nSet when consent activates over a lock composition refuses, such as a\n`paths` grant over an unreadable or stale lock. Every prompt then exits 65\nand the scope never reaches the state."
+          "description": "Why composition refuses the project, when it does, as text.\n\nSet for a project consent allows, when its `ocx.toml` does not parse, or its `ocx.lock` is missing, stale\nor without a single build for this host. A prompt then prints the same words and does not apply the project."
         },
         "carrier_present": {
           "type": "boolean",
@@ -11692,7 +11712,7 @@
         },
         "lock_refusal": {
           "type": "string",
-          "description": "Why the project's `ocx.lock` refuses composition, when it does, as text.\n\nSet when consent activates over a lock composition refuses, such as a\n`paths` grant over an unreadable or stale lock. Every prompt then exits 65\nand the scope never reaches the state."
+          "description": "Why composition refuses the project, when it does, as text.\n\nSet for a project consent allows, when its `ocx.toml` does not parse, or its `ocx.lock` is missing, stale\nor without a single build for this host. A prompt then prints the same words and does not apply the project."
         },
         "carrier_present": {
           "type": "boolean",
@@ -11832,7 +11852,7 @@
         },
         "lock_refusal": {
           "type": "string",
-          "description": "Why the project's `ocx.lock` refuses composition, when it does, as text.\n\nSet when consent activates over a lock composition refuses, such as a\n`paths` grant over an unreadable or stale lock. Every prompt then exits 65\nand the scope never reaches the state."
+          "description": "Why composition refuses the project, when it does, as text.\n\nSet for a project consent allows, when its `ocx.toml` does not parse, or its `ocx.lock` is missing, stale\nor without a single build for this host. A prompt then prints the same words and does not apply the project."
         },
         "carrier_present": {
           "type": "boolean",

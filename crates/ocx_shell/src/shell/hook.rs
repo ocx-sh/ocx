@@ -135,8 +135,8 @@ pub fn startup(shell: Shell, binary: &Path) -> Option<String> {
 /// Forgets the directory of the last prompt, which opens the next prompt's gate, or `None` where
 /// [`registration`] is.
 ///
-/// A startup file read again can reset `PATH` or put the global tier in front of the project's entries, and only
-/// a full reconcile puts them back.
+/// A startup file read again can reset `PATH` or put the global tier in front of the project's entries, and a
+/// prompt that did not finish leaves the last applied directory recorded; only a full reconcile settles either.
 pub fn forget_prompt(shell: Shell) -> Option<String> {
     match shell {
         Shell::Bash | Shell::Zsh => Some("__ocx_pwd=''".to_owned()),
@@ -381,19 +381,25 @@ fn posix_hook_body(quoted_binary: &str, shell_name: &str, watch_paths: &WatchSet
     )
 }
 
-/// The newer-than term of every member, each followed by its presence term where it has one.
+/// The newer-than term of every member, each followed by the term its sampled presence adds.
 ///
 /// A newer-than test is false for a vanished file, so a member present when `watch` was sampled also gates on
-/// staying present; an absent member carries none (it would reconcile every prompt). The term needs the path
-/// to round-trip as text: on a lossy literal it would name a file that never exists and fire every prompt.
-/// `terms` maps a quoted path to `(newer, presence)`.
-fn watch_terms(watch: &WatchSet, quote: fn(&str) -> String, terms: impl Fn(&str) -> (String, String)) -> String {
+/// staying present. A file moved into place keeps its old mtime, so an absent one gates on existing. Neither
+/// carries the other's term: a "gone" term on an absent member would reconcile every prompt. Both need the path
+/// to round-trip as text: a lossy literal names a file that never exists. `terms` maps a quoted path to
+/// `(newer, gone, appeared)`.
+fn watch_terms(
+    watch: &WatchSet,
+    quote: fn(&str) -> String,
+    terms: impl Fn(&str) -> (String, String, String),
+) -> String {
     watch
         .iter()
-        .map(|(path, present)| {
-            let (newer, gone) = terms(&quote(&path.to_string_lossy()));
-            match path.to_str() {
-                Some(_) if present => format!("{newer}{gone}"),
+        .map(|(path, presence)| {
+            let (newer, gone, appeared) = terms(&quote(&path.to_string_lossy()));
+            match (path.to_str(), presence) {
+                (Some(_), Some(true)) => format!("{newer}{gone}"),
+                (Some(_), Some(false)) => format!("{newer}{appeared}"),
                 _ => newer,
             }
         })
@@ -406,6 +412,7 @@ fn posix_reconcile(quoted_binary: &str, shell_name: &str, watch_paths: &WatchSet
         (
             format!(" || [ '{quoted}' -nt \"${{__ocx_stamp-}}\" ]"),
             format!(" || [ ! -e '{quoted}' ]"),
+            format!(" || [ -e '{quoted}' ]"),
         )
     });
     // The `$PWD` term makes `cd` reconcile: the baked watch paths are the previous project's.
@@ -479,6 +486,7 @@ fn fish_reconcile(quoted_binary: &str, watch_paths: &WatchSet) -> String {
         (
             format!("; or test '{quoted}' -nt \"$__ocx_stamp\""),
             format!("; or not test -e '{quoted}'"),
+            format!("; or test -e '{quoted}'"),
         )
     });
     format!(
@@ -566,13 +574,15 @@ fn power_shell_reconcile_function(binary: &str, watch_paths: &WatchSet) -> Strin
 
 fn power_shell_reconcile(binary: &str, watch_paths: &WatchSet) -> String {
     let binary_literal = powershell_literal(binary);
-    // An absent path reads as 1601-01-01 rather than throwing, so it counts once created. The presence term uses
+    // An absent path reads as 1601-01-01 rather than throwing. The presence terms use
     // .NET, not `Test-Path`, which rewrites `\` to `/` on Unix and reads a path holding one as absent.
     // A member may be a directory (the install `bin`), so both probes.
     let newer = watch_terms(watch_paths, powershell_literal, |literal| {
+        let exists = format!("[System.IO.File]::Exists({literal}) -or [System.IO.Directory]::Exists({literal})");
         (
             format!(" -or [System.IO.File]::GetLastWriteTimeUtc({literal}) -gt $global:__ocxStamp"),
-            format!(" -or -not ([System.IO.File]::Exists({literal}) -or [System.IO.Directory]::Exists({literal}))"),
+            format!(" -or -not ({exists})"),
+            format!(" -or {exists}"),
         )
     });
     // `CurrentFileSystemLocation`, not `$PWD`: under `HKLM:` PS 5.1's `Combine` throws and kills the reconcile.
@@ -822,7 +832,7 @@ mod tests {
                  if [ -n \"${__ocx_stamp-}\" ] && [ -z \"$(trap -p EXIT 2>/dev/null)\" ]; then trap 'command rm -f \"${__ocx_stamp-}\" 2>/dev/null' EXIT; fi\n\
                  __ocx_prompt_hook() {\n\
                  local __ocx_status=$?\n\
-                 if [ -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' ] && { [ -z \"${__ocx_stood_down-}\" ] || [ \"${__OCX_ENV_STATE-}\" != \"${__ocx_stood_down-}\" ]; } && { [ -z \"${__OCX_ENV_STATE-}\" ] || [ \"${__ocx_pwd-}\" != \"$PWD\" ] || [ \"${__ocx_yield-}\" != \"${DIRENV_DIR-}|${MISE_SHELL-}|${__MISE_ORIG_PATH-}\" ] || [ \"${__ocx_grant-}\" != \"${OCX_CONSENT_PATHS-}|${OCX_CONSENT_NAMESPACES-}|${OCX_USE_VERSION-}\" ] || [ -z \"${__ocx_stamp-}\" ] || [ ! -f \"${__ocx_stamp-}\" ] || [ '/w/ocx.toml' -nt \"${__ocx_stamp-}\" ] || [ '/w/ocx.lock' -nt \"${__ocx_stamp-}\" ] || [ \"$PWD/ocx.toml\" -nt \"${__ocx_stamp-}\" ]; }; then\n\
+                 if [ -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' ] && { [ -z \"${__ocx_stood_down-}\" ] || [ \"${__OCX_ENV_STATE-}\" != \"${__ocx_stood_down-}\" ]; } && { [ -z \"${__OCX_ENV_STATE-}\" ] || [ \"${__ocx_pwd-}\" != \"$PWD\" ] || [ \"${__ocx_yield-}\" != \"${DIRENV_DIR-}|${MISE_SHELL-}|${__MISE_ORIG_PATH-}\" ] || [ \"${__ocx_grant-}\" != \"${OCX_CONSENT_PATHS-}|${OCX_CONSENT_NAMESPACES-}|${OCX_USE_VERSION-}\" ] || [ -z \"${__ocx_stamp-}\" ] || [ ! -f \"${__ocx_stamp-}\" ] || [ '/w/ocx.toml' -nt \"${__ocx_stamp-}\" ] || [ -e '/w/ocx.toml' ] || [ '/w/ocx.lock' -nt \"${__ocx_stamp-}\" ] || [ -e '/w/ocx.lock' ] || [ \"$PWD/ocx.toml\" -nt \"${__ocx_stamp-}\" ]; }; then\n\
                  eval \"$('/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' --offline self activate --reconcile --shell=bash --shell-pid $$ 2>/dev/null)\" || true\n\
                  fi\n\
                  return $__ocx_status\n\
@@ -856,7 +866,7 @@ mod tests {
                  __ocx_stamp=\"$(command mktemp -t ocx-env-stamp.XXXXXXXX 2>/dev/null)\" || __ocx_stamp=''\n\
                  __ocx_prompt_hook() {\n\
                  local __ocx_status=$?\n\
-                 if [ -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' ] && { [ -z \"${__ocx_stood_down-}\" ] || [ \"${__OCX_ENV_STATE-}\" != \"${__ocx_stood_down-}\" ]; } && { [ -z \"${__OCX_ENV_STATE-}\" ] || [ \"${__ocx_pwd-}\" != \"$PWD\" ] || [ \"${__ocx_yield-}\" != \"${DIRENV_DIR-}|${MISE_SHELL-}|${__MISE_ORIG_PATH-}\" ] || [ \"${__ocx_grant-}\" != \"${OCX_CONSENT_PATHS-}|${OCX_CONSENT_NAMESPACES-}|${OCX_USE_VERSION-}\" ] || [ -z \"${__ocx_stamp-}\" ] || [ ! -f \"${__ocx_stamp-}\" ] || [ '/w/ocx.toml' -nt \"${__ocx_stamp-}\" ] || [ '/w/ocx.lock' -nt \"${__ocx_stamp-}\" ] || [ \"$PWD/ocx.toml\" -nt \"${__ocx_stamp-}\" ]; }; then\n\
+                 if [ -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' ] && { [ -z \"${__ocx_stood_down-}\" ] || [ \"${__OCX_ENV_STATE-}\" != \"${__ocx_stood_down-}\" ]; } && { [ -z \"${__OCX_ENV_STATE-}\" ] || [ \"${__ocx_pwd-}\" != \"$PWD\" ] || [ \"${__ocx_yield-}\" != \"${DIRENV_DIR-}|${MISE_SHELL-}|${__MISE_ORIG_PATH-}\" ] || [ \"${__ocx_grant-}\" != \"${OCX_CONSENT_PATHS-}|${OCX_CONSENT_NAMESPACES-}|${OCX_USE_VERSION-}\" ] || [ -z \"${__ocx_stamp-}\" ] || [ ! -f \"${__ocx_stamp-}\" ] || [ '/w/ocx.toml' -nt \"${__ocx_stamp-}\" ] || [ -e '/w/ocx.toml' ] || [ '/w/ocx.lock' -nt \"${__ocx_stamp-}\" ] || [ -e '/w/ocx.lock' ] || [ \"$PWD/ocx.toml\" -nt \"${__ocx_stamp-}\" ]; }; then\n\
                  eval \"$('/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' --offline self activate --reconcile --shell=zsh --shell-pid $$ 2>/dev/null)\" || true\n\
                  fi\n\
                  return $__ocx_status\n\
@@ -883,7 +893,7 @@ mod tests {
                  end\n\
                  function __ocx_prompt_hook --on-event fish_prompt\n\
                  set -l __ocx_status $status\n\
-                 if test -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx'; and begin; test -z \"$__ocx_stood_down\"; or test \"$__OCX_ENV_STATE\" != \"$__ocx_stood_down\"; end; and begin; test -z \"$__OCX_ENV_STATE\"; or test \"$__ocx_pwd\" != \"$PWD\"; or test \"$__ocx_yield\" != \"$DIRENV_DIR|$MISE_SHELL|$__MISE_ORIG_PATH\"; or test \"$__ocx_grant\" != \"$OCX_CONSENT_PATHS|$OCX_CONSENT_NAMESPACES|$OCX_USE_VERSION\"; or test -z \"$__ocx_stamp\"; or not test -f \"$__ocx_stamp\"; or test '/w/ocx.toml' -nt \"$__ocx_stamp\"; or test '/w/ocx.lock' -nt \"$__ocx_stamp\"; or test \"$PWD/ocx.toml\" -nt \"$__ocx_stamp\"; end\n\
+                 if test -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx'; and begin; test -z \"$__ocx_stood_down\"; or test \"$__OCX_ENV_STATE\" != \"$__ocx_stood_down\"; end; and begin; test -z \"$__OCX_ENV_STATE\"; or test \"$__ocx_pwd\" != \"$PWD\"; or test \"$__ocx_yield\" != \"$DIRENV_DIR|$MISE_SHELL|$__MISE_ORIG_PATH\"; or test \"$__ocx_grant\" != \"$OCX_CONSENT_PATHS|$OCX_CONSENT_NAMESPACES|$OCX_USE_VERSION\"; or test -z \"$__ocx_stamp\"; or not test -f \"$__ocx_stamp\"; or test '/w/ocx.toml' -nt \"$__ocx_stamp\"; or test -e '/w/ocx.toml'; or test '/w/ocx.lock' -nt \"$__ocx_stamp\"; or test -e '/w/ocx.lock'; or test \"$PWD/ocx.toml\" -nt \"$__ocx_stamp\"; end\n\
                  '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' --offline self activate --reconcile --shell=fish --shell-pid $fish_pid 2>/dev/null | source\n\
                  end\n\
                  return $__ocx_status\n\
@@ -906,7 +916,7 @@ mod tests {
                  $global:__ocxGrant = ''\n\
                  function global:__ocxReconcile {\n\
                  if ([System.IO.File]::Exists('/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx') -and -not (-not [string]::IsNullOrEmpty($ExecutionContext.SessionState.PSVariable.GetValue('__ocxStoodDown')) -and $env:__OCX_ENV_STATE -ceq $global:__ocxStoodDown)) {\n\
-                 if ([string]::IsNullOrEmpty($env:__OCX_ENV_STATE) -or $global:__ocxPwd -ne $PWD.Path -or $global:__ocxYield -ne \"$($env:DIRENV_DIR)|$($env:MISE_SHELL)|$($env:__MISE_ORIG_PATH)\" -or $global:__ocxGrant -ne \"$($env:OCX_CONSENT_PATHS)|$($env:OCX_CONSENT_NAMESPACES)|$($env:OCX_USE_VERSION)\" -or [System.IO.File]::GetLastWriteTimeUtc('/w/ocx.toml') -gt $global:__ocxStamp -or [System.IO.File]::GetLastWriteTimeUtc('/w/ocx.lock') -gt $global:__ocxStamp -or [System.IO.File]::GetLastWriteTimeUtc([System.IO.Path]::Combine($ExecutionContext.SessionState.Path.CurrentFileSystemLocation.Path, 'ocx.toml')) -gt $global:__ocxStamp) {\n\
+                 if ([string]::IsNullOrEmpty($env:__OCX_ENV_STATE) -or $global:__ocxPwd -ne $PWD.Path -or $global:__ocxYield -ne \"$($env:DIRENV_DIR)|$($env:MISE_SHELL)|$($env:__MISE_ORIG_PATH)\" -or $global:__ocxGrant -ne \"$($env:OCX_CONSENT_PATHS)|$($env:OCX_CONSENT_NAMESPACES)|$($env:OCX_USE_VERSION)\" -or [System.IO.File]::GetLastWriteTimeUtc('/w/ocx.toml') -gt $global:__ocxStamp -or [System.IO.File]::Exists('/w/ocx.toml') -or [System.IO.Directory]::Exists('/w/ocx.toml') -or [System.IO.File]::GetLastWriteTimeUtc('/w/ocx.lock') -gt $global:__ocxStamp -or [System.IO.File]::Exists('/w/ocx.lock') -or [System.IO.Directory]::Exists('/w/ocx.lock') -or [System.IO.File]::GetLastWriteTimeUtc([System.IO.Path]::Combine($ExecutionContext.SessionState.Path.CurrentFileSystemLocation.Path, 'ocx.toml')) -gt $global:__ocxStamp) {\n\
                  & '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' --offline self activate --reconcile --shell=powershell --shell-pid $PID 2>$null | Out-String | Invoke-Expression\n\
                  }\n\
                  }\n\
@@ -1912,6 +1922,51 @@ mod tests {
         text.contains("! -e") || text.contains("not test -e") || text.contains("-not ([System.IO.File]::Exists(")
     }
 
+    /// The "now exists" term of `path`, spelled as `shell`'s gate spells it.
+    fn appears_term(shell: Shell, path: &str) -> String {
+        match shell {
+            Shell::Fish => format!("; or test -e '{}'", fish_single_quoted(path)),
+            Shell::PowerShell => {
+                let literal = powershell_literal(path);
+                format!(" -or [System.IO.File]::Exists({literal}) -or [System.IO.Directory]::Exists({literal})")
+            }
+            _ => format!(" || [ -e '{}' ]", posix_single_quoted(path)),
+        }
+    }
+
+    #[test]
+    fn an_absent_member_gates_on_appearing_until_a_later_sample_finds_it() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let member = dir.path().join("ocx.lock");
+        let path = member.to_str().expect("utf-8 tempdir");
+        let absent = WatchSet::sample(vec![member.clone()]);
+        std::fs::write(&member, b"x").expect("write");
+        let present = WatchSet::sample(vec![member.clone()]);
+        for shell in shells_where(GuardKind::WatchGuarded) {
+            let term = appears_term(shell, path);
+            let before = redefinition(shell, &binary(), &absent).unwrap_or_default();
+            assert!(before.contains(&term), "{shell}: no {term:?} in {before}");
+            let after = redefinition(shell, &binary(), &present).unwrap_or_default();
+            assert!(!after.contains(&term), "{shell}: {term:?} fires every prompt: {after}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_gets_no_presence_term_of_either_kind() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let member = dir.path().join("ocx.lock");
+        std::os::unix::fs::symlink(dir.path().join("gone"), &member).expect("symlink");
+        let path = member.to_str().expect("utf-8 tempdir");
+        let watch = WatchSet::sample(vec![member.clone()]);
+        for shell in shells_where(GuardKind::WatchGuarded) {
+            let text = redefinition(shell, &binary(), &watch).unwrap_or_default();
+            assert!(text.contains(path), "{shell}: the member must still be watched: {text}");
+            assert!(!is_presence_term(&text), "{shell}: {text}");
+            assert!(!text.contains(&appears_term(shell, path)), "{shell}: {text}");
+        }
+    }
+
     /// `-nt` is false for a vanished file, so a member that exists when the gate is emitted also gates on
     /// staying present; an absent member carries no such term (it would reconcile every prompt).
     #[test]
@@ -1979,12 +2034,17 @@ mod tests {
 
         // Presence is given, not stat'd: APFS refuses to create a non-UTF-8 name, but a watch path can still be one.
         let member = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/p/ocx\xff.lock"));
-        let watch = WatchSet::with_presence(vec![(member, true)]);
+        let text_of_member = member.to_string_lossy().into_owned();
+        let watch = WatchSet::with_presence(vec![(member.clone(), Some(true)), (member, Some(false))]);
         for shell in shells_where(GuardKind::WatchGuarded) {
             let text = redefinition(shell, &binary(), &watch).unwrap_or_default();
             assert!(
                 !is_presence_term(&text),
                 "{shell}: a lossy literal must not become a presence term: {text}"
+            );
+            assert!(
+                !text.contains(&appears_term(shell, &text_of_member)),
+                "{shell}: a lossy literal must not become an \"exists\" term: {text}"
             );
             assert!(
                 text.contains("-nt") || text.contains("GetLastWriteTimeUtc"),

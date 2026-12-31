@@ -5,9 +5,9 @@ Companion to [`adr_shell_env_overhaul.md`](./adr_shell_env_overhaul.md) and
 
 **This addendum binds.** ADR + addendum are one specification; where they
 conflict, **the addendum wins**. It closes all 51 `UNSPECIFIED-BY-ADR` rows of the
-edge-case register plus 6 adjacent rows the register marks "not stated", in 52
+edge-case register plus 6 adjacent rows the register marks "not stated", in 53
 resolutions (A-39 through A-43 close review findings rather than register rows; A-44 records an
-owner decision; **A-45 through A-52** record the deltas between this specification and the code
+owner decision; **A-45 through A-53** record the deltas between this specification and the code
 that shipped out of the [#339](https://github.com/ocx-sh/ocx/pull/339) closeout, two of them —
 A-49 and A-50 — recording a review finding *rejected* rather than adopted). Every code claim the register makes was re-verified against the
 worktree before being built on; where the register is wrong about the code, the
@@ -771,6 +771,8 @@ EC-QUOTE-010 with the caret over-escaping it did not notice.
 ### A-21 — Diagnostics: shell code that prints, escaped as an argument, never at startup
 
 Closes: EC-REC-003, EC-QUOTE-015, EC-HOOK-010
+
+Amended by [A-53](#a-53--a-line-due-at-the-first-prompt-waits-for-the-second-and-another-project-is-not-retained): under clause 4, a line due at the first prompt is printed at the second.
 
 **Question.** stdout is `eval`'d and the reconcile call's stderr is discarded — where
 does `ocx: +JAVA_HOME ~PATH -PYENV_ROOT (acme, lock a1b2c3)` go, how is it escaped,
@@ -2185,6 +2187,8 @@ read the arm and not the caller.
 
 Closes: two review findings that disagreed. Records which shipped, and why the other is wrong.
 
+Amended by [A-53](#a-53--a-line-due-at-the-first-prompt-waits-for-the-second-and-another-project-is-not-retained): the scope is retained for the same project only.
+
 **Question.** A consenting project whose `ocx.lock` is absent or whose `declaration_hash` no
 longer matches `ocx.toml` raises `SessionError::{LockMissing, StaleLock}`. Propagating it exits
 65 with an empty stdout and a stderr the emitted hook discards — so a user edits `ocx.toml`,
@@ -2304,6 +2308,55 @@ live budget. Red state: move `RECONCILE_BUDGET_MS` without moving
 **Verdict.** Supersedes the 2026-08-26 decision-log entry's **number** and adopts its whole
 argument — floor + work, absolute Δ over a ratio, the two budgets kept separate. The startup
 budget still does not move.
+
+### A-53 — A line due at the first prompt waits for the second, and another project is not retained
+
+Closes: [ocx-sh/ocx#906](https://github.com/ocx-sh/ocx/issues/906). Amends A-21 clause 4, A-50 and EC-HOOK-010.
+
+**Question.** The first `--reconcile` run of a shell is still before the first drawn prompt, so a message
+deferred to it trips powerlevel10k's instant prompt. A-50 retains the applied scope on a refusal, and that
+scope can be another project's. Most composition errors reached only `log::debug!`, and a lock moved back
+into place or a tool installed elsewhere went unnoticed until a `cd`.
+
+**Decision.**
+
+1. **Second prompt.** The first prompt prints zero bytes. A line due there still has its environment change
+   and state written, but the message digest is left owed and no checkpoint is emitted, so the second
+   prompt runs in full and prints it once. A later `cd` prints at once. A state too large to be written
+   prints at once, because the next prompt could not know that a line is owed.
+2. **Every composition failure prints one line**, once per change of text, exit 0, with no checkpoint. A
+   refused prompt redefines the gate.
+   A composed prompt that refuses a project the shell just entered, or holds a line, expires the
+   recorded directory in every shell.
+3. **What A-50 keeps.** A project that breaks while the shell is in it keeps its environment. A pinned
+   `ocx shell` keeps its environment. A missing or unreadable `ocx.lock` keeps it only under a
+   `[shell.consent] paths` grant; with a consent stamp or a namespace grant the project is inert.
+4. **What changes.** When the refused project is not the recorded one (no recorded project included), the
+   previous project's tools and variables are removed and the global toolchain stays.
+5. **"Now exists" term.** In bash, zsh, fish and PowerShell a watched member that was absent when sampled
+   fires the gate once it exists, whatever its mtime. A dangling link gets no term. elvish and nushell
+   watch no files.
+6. **Install stamp.** Publishing a package into the package store touches `state/packages.stamp` after the
+   rename. It is watched right after the patch stamp. The cost: each open shell that watches files runs
+   `ocx` once after an install.
+
+One exception to clause 1 stays open: the stand-down line of an unreadable state prints at the first prompt
+([ocx-sh/ocx#910](https://github.com/ocx-sh/ocx/issues/910)).
+
+**Rationale.** Clause 4 does not reopen the teardown A-50 rejects. That one is a mid-`git checkout` state of
+the project the shell is in, which clause 3 still holds. Another project's tools on `PATH` under a refusal
+are wrong tools, not held ones.
+
+**Test hook.** `test/tests/test_shell_notices.py`:
+`test_a_new_terminal_is_silent_and_says_why_once_at_the_second_prompt`,
+`test_entering_a_broken_project_removes_the_previous_projects_tools`,
+`test_a_project_broken_while_you_are_in_it_keeps_its_tools`,
+`test_a_lock_moved_into_place_with_an_old_mtime_is_noticed_and_only_once` and
+`test_an_install_from_another_process_is_noticed_at_the_next_prompt`. Red state: print at the first prompt,
+or carry the previous project's layer through a refusal in another project.
+
+**Verdict.** Keeps A-50 for the same project and narrows it for another one. Moves A-21's first message one
+prompt later.
 
 ---
 

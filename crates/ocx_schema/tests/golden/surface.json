@@ -11832,6 +11832,28 @@
                   "hidden": "native",
                   "help": "native"
                 }
+              },
+              {
+                "id": "first_prompt",
+                "long": "--first-prompt",
+                "value_type": "bool",
+                "arity": {
+                  "min": 0,
+                  "max": 0
+                },
+                "hidden": true,
+                "requirements": [
+                  "reconcile"
+                ],
+                "help": "Hold the messages of this reconcile until the next prompt",
+                "provenance": {
+                  "long": "native",
+                  "value_type": "native",
+                  "arity": "native",
+                  "hidden": "native",
+                  "requirements": "native",
+                  "help": "native"
+                }
               }
             ],
             "commands": [],
@@ -12710,6 +12732,11 @@
     },
     {
       "old": "self activate --shell-pid",
+      "status": "internal",
+      "reason": "plumbing"
+    },
+    {
+      "old": "self activate --first-prompt",
       "status": "internal",
       "reason": "plumbing"
     },

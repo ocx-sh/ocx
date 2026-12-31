@@ -372,14 +372,14 @@ fn an_internal_command_or_flag_is_hidden_with_an_internal_retirement_row() {
     assert_eq!(rows_of_flag[0]["status"], "internal");
     assert_eq!(command_at(&all, &["vendor"])["stability"], "experimental");
     assert!(command_at(&all, &["add"]).get("stability").is_none());
-    // 4 internal commands and 8 internal arguments in cli.json.
+    // 4 internal commands and 9 internal arguments in cli.json.
     let internal = surface["retirements"]
         .as_array()
         .expect("retirements")
         .iter()
         .filter(|row| row["status"] == "internal")
         .count();
-    assert_eq!(internal, 12);
+    assert_eq!(internal, 13);
 }
 
 #[test]

@@ -30,9 +30,11 @@ A typo in an exported variable stops the command, so the mistake shows at once. 
 
 ### The hook fails open \{#activate-fail-open\}
 
-The per-prompt hook is the one exception. A malformed `ocx.toml` must not break every prompt on the machine, so the hook reads the file leniently. The whole file's keys go absent, and `activate` falls through to `OCX_TOOLCHAIN_ACTIVATE` and then to `env`. That is the most-composing mode, not the safest-looking one.
+The per-prompt hook is the one exception. A malformed `ocx.toml` must not break the prompt, so the hook carries on. What it does depends on the file. In a consented project, the hook prints one `ocx:` line with the parse error and does not compose the project. A typo like `activate = "nnone"` is such an error. [When the hook prints a line][shell-messages] says which tools stay on `PATH`.
 
-The hook also discards OCX's stderr, so nothing warns you that a typo like `activate = "nnone"` left your restriction unapplied. [`ocx shell state`][cmd-shell-state] reports it: it reads the same file, resolves the same ladder, and prints a `note:` naming the `ocx.toml` that would not parse. Run it whenever a mode you set does not seem to be in effect.
+The hook reads the global `$OCX_HOME/ocx.toml` leniently. The whole file's keys go absent, and `activate` falls through to `OCX_TOOLCHAIN_ACTIVATE` and then to `env`. That is the most-composing mode, not the safest-looking one. The prompt prints nothing about it.
+
+[`ocx shell state`][cmd-shell-state] reports both files. It prints a `note:` naming the file that would not parse. For the global file, run it from a directory outside any project. Run it whenever a mode you set does not seem to be in effect.
 
 ### No flag, by design \{#activate-no-flag\}
 
@@ -200,4 +202,5 @@ Both keys are resolve-time policy, not bindings, so both are excluded from `decl
 [env-strict-isolation]: environments.mdx#strict-isolation
 [env-composition-project-env]: ../reference/env-composition.md#project-env
 [config-pinned]: #pinned
+[shell-messages]: shell-integration.mdx#activation-messages
 [env-composition-activation]: ../reference/env-composition.md#toolchain-activation

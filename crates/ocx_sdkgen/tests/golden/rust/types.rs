@@ -9102,6 +9102,11 @@ pub enum Note {
         /// The parse failure, rendered for a human.
         message: String,
     },
+    /// Tools of the project that are not on this machine; the others apply.
+    ToolsNotInstalled {
+        /// Which tools, and what installs them.
+        message: String,
+    },
     /// `__OCX_ENV_STATE` is set and cannot be read, so its payload is ignored.
     EnvStateUnreadable {
         /// The major this ocx reads.
@@ -9194,6 +9199,12 @@ impl Serialize for Note {
                 object.serialize_entry("type", "toolchain_manifest_unparsed")?;
                 object.serialize_entry("manifest", field_0)?;
                 object.serialize_entry("message", field_1)?;
+                object.end()
+            }
+            Self::ToolsNotInstalled { message: field_0 } => {
+                let mut object = serializer.serialize_map(None)?;
+                object.serialize_entry("type", "tools_not_installed")?;
+                object.serialize_entry("message", field_0)?;
                 object.end()
             }
             Self::EnvStateUnreadable {
@@ -9322,6 +9333,16 @@ impl<'de> Deserialize<'de> for Note {
                     message: fields.message,
                 })
             }
+            "tools_not_installed" => {
+                #[derive(Deserialize)]
+                struct Fields {
+                    message: String,
+                }
+                let fields = payload::<Fields, D::Error>("tools_not_installed", value)?;
+                Ok(Self::ToolsNotInstalled {
+                    message: fields.message,
+                })
+            }
             "env_state_unreadable" => {
                 #[derive(Deserialize)]
                 struct Fields {
@@ -9395,7 +9416,7 @@ impl Unknowns for Note {
             Self::ActiveViaPathsGrant { entry: field_0 } => {
                 field(pointer, out, "entry", field_0);
             }
-            Self::ProjectUnresolved { message: field_0 } => {
+            Self::ProjectUnresolved { message: field_0 } | Self::ToolsNotInstalled { message: field_0 } => {
                 field(pointer, out, "message", field_0);
             }
             Self::PathsNearMiss {
@@ -13083,7 +13104,7 @@ pub struct ShellStateReport {
     pub activate: ActivateMode,
     /// The **effective** `pinned` value, resolved through the same ladder.
     pub pinned: bool,
-    /// Why the project's `ocx.lock` refuses composition, when it does, as text.
+    /// Why composition refuses the project, when it does, as text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_refusal: Option<String>,
     /// Whether the `__OCX_ENV_STATE` carrier is set at all.
@@ -15138,7 +15159,7 @@ pub struct VerboseShellState {
     pub activate: ActivateMode,
     /// The **effective** `pinned` value, resolved through the same ladder.
     pub pinned: bool,
-    /// Why the project's `ocx.lock` refuses composition, when it does, as text.
+    /// Why composition refuses the project, when it does, as text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_refusal: Option<String>,
     /// Whether the `__OCX_ENV_STATE` carrier is set at all.

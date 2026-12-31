@@ -130,6 +130,21 @@ def _locked_project(arena: Arena, name: str, env_block: str, *, tools_block: str
     return project
 
 
+def _second_prompt(arena: Arena, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Two prompts of one new shell: the first prints nothing, so a line due there comes with the second.
+
+    ``stdout`` holds both streams, so an absence assertion covers both prompts.
+    """
+    first = matrix.reconcile(arena.ocx, "bash", cwd, env)
+    assert first.returncode == 0, f"stderr:\n{first.stderr}"
+    assert "ocx: " not in first.stdout, f"a first prompt prints nothing:\n{first.stdout}"
+    carrier = re.search(rf"export {matrix.CARRIER}='([^']+)'", first.stdout)
+    assert carrier, f"the first prompt records its state:\n{first.stdout}"
+    second = matrix.reconcile(arena.ocx, "bash", cwd, env, carrier=carrier.group(1))
+    second.stdout = first.stdout + second.stdout
+    return second
+
+
 def _clone_of(project: Path, destination: Path) -> Path:
     """Copy a locked project to a new directory — a fresh clone, with no stamp."""
     shutil.copytree(project, destination)
@@ -1233,11 +1248,11 @@ def test_ec_fp_006_inert_verdict_is_cached_stat_only(arena: Arena) -> None:
     """EC-FP-006 — a fresh clone's negative verdict is cached; a stable fingerprint reads no config again."""
     source = _locked_project(arena, "alpha", _ENV_BLOCK_A)
     clone = _clone_of(source, arena.projects / "clone")
-    first = matrix.reconcile(arena.ocx, "bash", clone, arena.env())
+    first = _second_prompt(arena, clone, arena.env())
     assert "is not activated" in first.stdout
-    match = re.search(rf"export {matrix.CARRIER}='([^']+)'", first.stdout)
-    assert match, f"even an inert verdict must cache a carrier:\n{first.stdout}"
-    carrier = match.group(1)
+    carriers = re.findall(rf"export {matrix.CARRIER}='([^']+)'", first.stdout)
+    assert carriers, f"even an inert verdict must cache a carrier:\n{first.stdout}"
+    carrier = carriers[-1]
 
     second = matrix.reconcile(arena.ocx, "bash", clone, arena.env(), carrier=carrier)
     assert second.returncode == 0
@@ -3580,7 +3595,7 @@ def test_ec_coex_002_a_direnv_dir_naming_an_ancestor_is_treated_as_absent(arena:
     project = _locked_project(arena, "nested", 'WP15_CONST = "v1"\n')
     ancestor = project.parent
     assert ancestor != project and str(project).startswith(str(ancestor)), "fixture sanity: ancestor must be a real ancestor, not the project itself"
-    result = matrix.reconcile(arena.ocx, "bash", project, arena.env(DIRENV_DIR=str(ancestor)))
+    result = _second_prompt(arena, project, arena.env(DIRENV_DIR=str(ancestor)))
     assert result.returncode == 0, f"stderr:\n{result.stderr}"
     assert "export WP15_CONST='v1'" in result.stdout, f"an ancestor DIRENV_DIR must not suppress this project's own scope:\n{result.stdout}"
     assert "manages this directory" not in result.stdout, (
@@ -3599,7 +3614,7 @@ def test_ec_coex_003_a_config_file_with_no_live_hook_never_suppresses_activation
     """
     project = _locked_project(arena, "alpha", 'WP15_CONST = "v1"\n')
     (project / ".envrc").write_text("export WP15_UNRELATED=1\n", encoding="utf-8")
-    result = matrix.reconcile(arena.ocx, "bash", project, arena.env())
+    result = _second_prompt(arena, project, arena.env())
     assert result.returncode == 0, f"stderr:\n{result.stderr}"
     assert "export WP15_CONST='v1'" in result.stdout, f"a config file with no live sentinel must not suppress the project scope:\n{result.stdout}"
     assert "manages this directory" not in result.stdout, f"no live DIRENV_DIR means no yield line:\n{result.stdout}"
@@ -3608,7 +3623,7 @@ def test_ec_coex_003_a_config_file_with_no_live_hook_never_suppresses_activation
 def test_ec_coex_004_mise_shell_yields_symmetrically_to_direnv(arena: Arena) -> None:
     """EC-COEX-004 — ``MISE_SHELL`` present gets the same treatment as a matching ``DIRENV_DIR`` (D9:350, review G-2)."""
     project = _locked_project(arena, "alpha", 'WP15_CONST = "v1"\n')
-    result = matrix.reconcile(arena.ocx, "bash", project, arena.env(MISE_SHELL="bash"))
+    result = _second_prompt(arena, project, arena.env(MISE_SHELL="bash"))
     assert result.returncode == 0, f"stderr:\n{result.stderr}"
     assert "WP15_CONST" not in result.stdout, f"a live mise session must revert the project scope, symmetric to direnv:\n{result.stdout}"
     assert "ocx: mise manages this directory (MISE_SHELL=bash); applying the global toolchain only" in result.stdout, (
@@ -3620,7 +3635,7 @@ def test_ec_coex_005_a_mise_toml_with_no_live_sentinel_never_suppresses_activati
     """EC-COEX-005 — a ``mise.toml`` on disk with ``MISE_SHELL``/``__MISE_ORIG_PATH`` unset is not live-session evidence (D9:347,350)."""
     project = _locked_project(arena, "alpha", 'WP15_CONST = "v1"\n')
     (project / "mise.toml").write_text("[tools]\n", encoding="utf-8")
-    result = matrix.reconcile(arena.ocx, "bash", project, arena.env())
+    result = _second_prompt(arena, project, arena.env())
     assert result.returncode == 0, f"stderr:\n{result.stderr}"
     assert "export WP15_CONST='v1'" in result.stdout, f"a config file with no live mise sentinel must not suppress the project scope:\n{result.stdout}"
     assert "manages this directory" not in result.stdout, f"no live MISE_SHELL/__MISE_ORIG_PATH means no yield line:\n{result.stdout}"
@@ -3629,9 +3644,7 @@ def test_ec_coex_005_a_mise_toml_with_no_live_sentinel_never_suppresses_activati
 def test_ec_coex_006_both_sentinels_set_yield_independently_with_one_line_each(arena: Arena) -> None:
     """EC-COEX-006 — A-37: the two checks are independent ``if``s, never an ``elif`` chain; both sentinels print their own line."""
     project = _locked_project(arena, "alpha", 'WP15_CONST = "v1"\n')
-    result = matrix.reconcile(
-        arena.ocx, "bash", project, arena.env(DIRENV_DIR=str(project), MISE_SHELL="bash")
-    )
+    result = _second_prompt(arena, project, arena.env(DIRENV_DIR=str(project), MISE_SHELL="bash"))
     assert result.returncode == 0, f"stderr:\n{result.stderr}"
     assert "WP15_CONST" not in result.stdout, f"the project scope must revert when either sentinel yields:\n{result.stdout}"
     assert f"ocx: direnv manages this directory (DIRENV_DIR={project}); applying the global toolchain only" in result.stdout, (
@@ -4329,7 +4342,7 @@ def test_ec_cfg_004_the_managed_consent_strip_reason_rides_the_evald_stream(aren
     (managed_dir / "config.toml").write_text('[shell.consent]\nnamespaces = "ghcr.io/*"\n', encoding="utf-8")
 
     project = _locked_project(arena, "alpha", 'WP15_CONST = "v1"\n')
-    result = matrix.reconcile(arena.ocx, "bash", project, arena.env())
+    result = _second_prompt(arena, project, arena.env())
     assert result.returncode == 0, f"stderr:\n{result.stderr}"
     assert "refused and dropped" in result.stdout and "shell.consent" in result.stdout, (
         f"the strip reason must ride the eval'd stream (this test's own result.stdout is the binary's stdout, "

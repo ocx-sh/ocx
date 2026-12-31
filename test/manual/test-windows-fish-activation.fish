@@ -64,6 +64,7 @@ set -q RUNNER_TEMP; and set tmp_base $RUNNER_TEMP
 test $windows = 1; and set tmp_base (cygpath -u -- $tmp_base)
 set -g work (mktemp -d "$tmp_base/ocx-fish.XXXXXX"); or exit 2
 function cleanup --on-event fish_exit
+    cd /
     rm -rf -- $work
 end
 
@@ -125,6 +126,8 @@ end
 
 echo
 echo "[activate] source of the activation stream ..."
+# In the scratch directory: the repository's own ocx.toml would make the hook report on it.
+cd $work; or exit 2
 set -g path_before $PATH
 # Baseline for check 8: a segment the runner already had is not ocx's to answer for.
 set -g native_before

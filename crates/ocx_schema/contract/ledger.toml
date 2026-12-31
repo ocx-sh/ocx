@@ -2889,3 +2889,17 @@ subjects = ["*"]
 rule = "doc"
 pointer = "/$defs/PackageRef"
 reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport"]
+rule = "semantic"
+pointer = "/$defs/ShellStateReportRoot/properties/lock_refusal"
+reason = "the text also reports an ocx.toml that does not parse and a lock without a single build for this host; the prompt exits 0 and prints it"
+
+[[break]]
+document = "reports"
+subjects = ["VerboseShellState"]
+rule = "semantic"
+pointer = "/$defs/VerboseShellStateRoot/properties/lock_refusal"
+reason = "the text also reports an ocx.toml that does not parse and a lock without a single build for this host; the prompt exits 0 and prints it"

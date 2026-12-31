@@ -1208,6 +1208,8 @@ def test_a_lock_change_without_pull_withholds_the_project_dir_and_names_ocx_pull
     result = _session(
         arena,
         _cd(project.directory),
+        # A new shell's first prompt prints nothing: the hint comes with the second.
+        matrix.prompt(SHELL),
         matrix.prompt(SHELL),
         _path_probe("path"),
         cwd=project.directory,
@@ -1278,6 +1280,8 @@ def test_the_stale_window_closes_at_the_next_pull(ocx: OcxRunner, arena: Arena, 
     result = _session(
         arena,
         _cd(project.directory),
+        matrix.prompt(SHELL),
+        # The first prompt never prints, so only a second one can show the hint.
         matrix.prompt(SHELL),
         _path_probe("path"),
         cwd=project.directory,
