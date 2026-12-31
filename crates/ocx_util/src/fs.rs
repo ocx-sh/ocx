@@ -110,6 +110,27 @@ pub async fn rename_with_windows_retry(src: &std::path::Path, dst: &std::path::P
     }
 }
 
+/// Runs `attempt` again after the Windows transient errors, with the waits of [`rename_with_windows_retry`].
+///
+/// Blocks its thread meanwhile. On other systems `attempt` runs once.
+pub fn retry_windows_transient_blocking<Output>(
+    mut attempt: impl FnMut() -> std::io::Result<Output>,
+) -> std::io::Result<Output> {
+    #[cfg(windows)]
+    for backoff in WINDOWS_TRANSIENT_BACKOFF {
+        match attempt() {
+            Err(error) if is_transient_windows_error(&error) => {}
+            result => return result,
+        }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a blocking retry loop; the caller runs it under spawn_blocking"
+        )]
+        std::thread::sleep(jittered_backoff(backoff));
+    }
+    attempt()
+}
+
 /// Drives `attempt` through the transient-retry schedule, retrying only the transient class.
 #[cfg(windows)]
 async fn retry_windows_transient<Attempt, AttemptFuture>(mut attempt: Attempt) -> std::io::Result<()>
