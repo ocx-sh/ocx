@@ -23,6 +23,55 @@ rust_library(
     deps = all_crate_deps(normal = True),
 )
 
+# The same generator over `ocx_cli`'s second build, so `cli.json` of that build
+# lists its extra command and options. No `aliases()`: the only rename in this
+# crate is `ocx`, which is already that library's crate name.
+rust_library(
+    name = "ocx_schema_next",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ),
+    crate_name = "ocx_schema",
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_schema"},
+    version = OCX_VERSION,
+    deps = all_crate_deps(
+        cargo_only = True,
+        normal = True,
+    ) + [
+        "//crates/ocx_cli:ocx_cli_next",
+        "//crates/ocx_config",
+        "//crates/ocx_env",
+        "//crates/ocx_exit",
+        "//crates/ocx_index",
+        "//crates/ocx_oci",
+        "//crates/ocx_package",
+        "//crates/ocx_package_manager",
+        "//crates/ocx_project",
+    ],
+)
+
+rust_binary(
+    name = "ocx_schema_bin_next",
+    srcs = ["src/main.rs"],
+    crate_name = "ocx_schema_next_bin",
+    crate_root = "src/main.rs",
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_schema"},
+    stamp = 0,
+    version = OCX_VERSION,
+    visibility = ["//test:__pkg__"],
+    deps = [":ocx_schema_next"],
+)
+
+rust_doc_test(
+    name = "ocx_schema_next_doc_test",
+    crate = ":ocx_schema_next",
+)
+
 # The checked-in schema documents, `cli.json` among them, for targets that read
 # them as data instead of rebuilding the generator.
 filegroup(

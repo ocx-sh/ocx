@@ -15,6 +15,7 @@ public final class GlobalOptions {
     private final java.nio.file.@Nullable Path config;
     private final java.nio.file.@Nullable Path project;
     private final boolean global;
+    private final @Nullable String useVersion;
     private final boolean remote;
     private final boolean offline;
     private final boolean frozen;
@@ -33,6 +34,7 @@ public final class GlobalOptions {
                 null,
                 null,
                 false,
+                null,
                 false,
                 false,
                 false,
@@ -49,6 +51,7 @@ public final class GlobalOptions {
             java.nio.file.@Nullable Path config,
             java.nio.file.@Nullable Path project,
             boolean global,
+            @Nullable String useVersion,
             boolean remote,
             boolean offline,
             boolean frozen,
@@ -62,6 +65,7 @@ public final class GlobalOptions {
         this.config = config;
         this.project = project;
         this.global = global;
+        this.useVersion = useVersion;
         this.remote = remote;
         this.offline = offline;
         this.frozen = frozen;
@@ -81,6 +85,7 @@ public final class GlobalOptions {
                 value,
                 this.project,
                 this.global,
+                this.useVersion,
                 this.remote,
                 this.offline,
                 this.frozen,
@@ -102,6 +107,7 @@ public final class GlobalOptions {
                 this.config,
                 value,
                 this.global,
+                this.useVersion,
                 this.remote,
                 this.offline,
                 this.frozen,
@@ -122,6 +128,28 @@ public final class GlobalOptions {
         return new GlobalOptions(
                 this.config,
                 this.project,
+                value,
+                this.useVersion,
+                this.remote,
+                this.offline,
+                this.frozen,
+                this.jobs,
+                this.index,
+                this.blobDir,
+                this.cacheDir,
+                this.logLevel,
+                this.color
+        );
+    }
+
+    /**
+     * Run this command with another OCX version [env: OCX_USE_VERSION]
+     */
+    public GlobalOptions withUseVersion(String value) {
+        return new GlobalOptions(
+                this.config,
+                this.project,
+                this.global,
                 value,
                 this.remote,
                 this.offline,
@@ -144,6 +172,7 @@ public final class GlobalOptions {
                 this.config,
                 this.project,
                 this.global,
+                this.useVersion,
                 value,
                 this.offline,
                 this.frozen,
@@ -164,6 +193,7 @@ public final class GlobalOptions {
                 this.config,
                 this.project,
                 this.global,
+                this.useVersion,
                 this.remote,
                 value,
                 this.frozen,
@@ -184,6 +214,7 @@ public final class GlobalOptions {
                 this.config,
                 this.project,
                 this.global,
+                this.useVersion,
                 this.remote,
                 this.offline,
                 value,
@@ -204,6 +235,7 @@ public final class GlobalOptions {
                 this.config,
                 this.project,
                 this.global,
+                this.useVersion,
                 this.remote,
                 this.offline,
                 this.frozen,
@@ -224,6 +256,7 @@ public final class GlobalOptions {
                 this.config,
                 this.project,
                 this.global,
+                this.useVersion,
                 this.remote,
                 this.offline,
                 this.frozen,
@@ -245,6 +278,7 @@ public final class GlobalOptions {
                 this.config,
                 this.project,
                 this.global,
+                this.useVersion,
                 this.remote,
                 this.offline,
                 this.frozen,
@@ -266,6 +300,7 @@ public final class GlobalOptions {
                 this.config,
                 this.project,
                 this.global,
+                this.useVersion,
                 this.remote,
                 this.offline,
                 this.frozen,
@@ -286,6 +321,7 @@ public final class GlobalOptions {
                 this.config,
                 this.project,
                 this.global,
+                this.useVersion,
                 this.remote,
                 this.offline,
                 this.frozen,
@@ -306,6 +342,7 @@ public final class GlobalOptions {
                 this.config,
                 this.project,
                 this.global,
+                this.useVersion,
                 this.remote,
                 this.offline,
                 this.frozen,
@@ -332,6 +369,12 @@ public final class GlobalOptions {
                 java.util.List.of()
         );
         argv.switchFlag("global", this.global);
+        argv.flag(
+                "use-version",
+                this.useVersion == null ? java.util.List.of() : java.util.List.of(this.useVersion),
+                Argv.Presence.OPTIONAL,
+                java.util.List.of()
+        );
         argv.switchFlag("remote", this.remote);
         argv.switchFlag("offline", this.offline);
         argv.switchFlag("frozen", this.frozen);

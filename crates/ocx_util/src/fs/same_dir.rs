@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Device + inode directory-identity check.
+//! Device + inode identity check of a directory or a file.
 //!
 //! Identity, not canonical-path equality: `canonicalize` does not case-fold, and a missed match
 //! breaks `ProjectRegistry::register`'s no-self-link invariant (`adr_project_gc_symlink_ledger.md` § No self-link invariant).
@@ -54,12 +54,22 @@ fn file_id(path: &Path) -> std::io::Result<FileId> {
     })
 }
 
-/// Returns `true` when `a` and `b` denote the same directory by filesystem identity.
+/// [`same_file()`], named for the callers that compare directories.
+///
+/// # Errors
+///
+/// As [`same_file()`].
+pub fn same_dir(a: &Path, b: &Path) -> std::io::Result<bool> {
+    same_file(a, b)
+}
+
+/// Returns `true` when `a` and `b` denote the same file or directory by filesystem identity.
+/// Symlinks are followed; a hard link is the same file, a copy is not.
 ///
 /// # Errors
 ///
 /// When either path cannot be stat'd or opened, including when it does not exist.
-pub fn same_dir(a: &Path, b: &Path) -> std::io::Result<bool> {
+pub fn same_file(a: &Path, b: &Path) -> std::io::Result<bool> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -139,6 +149,20 @@ mod tests {
             same_dir(&real, &link).expect("same_dir on dir + junction-to-dir"),
             "a directory and a junction resolving to it must compare equal by identity"
         );
+    }
+
+    #[test]
+    fn hard_link_is_the_same_file_and_a_copy_is_not() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let original = tmp.path().join("ocx");
+        let link = tmp.path().join("link");
+        let copy = tmp.path().join("copy");
+        std::fs::write(&original, b"program").expect("write");
+        std::fs::hard_link(&original, &link).expect("hard link");
+        std::fs::copy(&original, &copy).expect("copy");
+
+        assert!(same_file(&original, &link).expect("hard link"));
+        assert!(!same_file(&original, &copy).expect("copy"));
     }
 
     /// A non-existent path cannot be stat'd to determine identity → `Err`

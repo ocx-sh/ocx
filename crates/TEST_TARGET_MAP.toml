@@ -55,6 +55,11 @@ crate = "ocx_announce"
 cases = 476
 
 [[target]]
+label = "//crates/ocx_cli:frozen"
+crate = "ocx_cli"
+cases = 1
+
+[[target]]
 label = "//crates/ocx_cli:help_surface"
 crate = "ocx_cli"
 cases = 16
@@ -200,6 +205,11 @@ ignored = 1
 label = "//crates/ocx_project:candidate_fetch"
 crate = "ocx_project"
 cases = 5
+
+[[target]]
+label = "//crates/ocx_project:frozen"
+crate = "ocx_project"
+cases = 1
 
 [[target]]
 label = "//crates/ocx_project:ocx_project_isolated"

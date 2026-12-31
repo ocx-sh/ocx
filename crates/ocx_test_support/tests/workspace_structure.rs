@@ -776,7 +776,7 @@ fn release_feature_set_excludes_testing_seams() {
             continue;
         }
         seen.insert(name.to_owned());
-        if features.split(',').any(|f| f == "__testing") {
+        if features.split(',').any(|f| f == "__testing" || f == "__next") {
             leaks.push(format!("{name} [{features}]"));
         }
     }
@@ -789,7 +789,7 @@ fn release_feature_set_excludes_testing_seams() {
     leaks.dedup();
     assert!(
         leaks.is_empty(),
-        "`__testing` is active in the release feature selection:\n  {}",
+        "a test-only feature is active in the release feature selection:\n  {}",
         leaks.join("\n  ")
     );
 }
@@ -990,8 +990,13 @@ fn unregistered(literals: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The shim sources that name an environment variable.
-const SHIM_ENV_SOURCES: [&str; 3] = ["main.rs", "core.rs", "direct.rs"];
+/// The sources that name an environment variable the shim reads, under `crates/`.
+const SHIM_ENV_SOURCES: [&str; 4] = [
+    "ocx_shim/src/main.rs",
+    "ocx_shim/src/core.rs",
+    "ocx_shim/src/direct.rs",
+    "ocx_launch/src/depth.rs",
+];
 
 /// The `OCX_*` names the shim reads: `var_os("X")` / `var("X")` literals, the name argument of
 /// `environment_value(env, "X", …)`, and `…_VAR: &str = "X"` constants. Foreign names (`PATH`,
@@ -1018,8 +1023,7 @@ fn shim_env_literals(source: &str) -> Vec<String> {
 fn shim_env_literals_are_registry_names() {
     let mut literals = Vec::new();
     for file in SHIM_ENV_SOURCES {
-        let source =
-            std::fs::read_to_string(crates_dir().join("ocx_shim/src").join(file)).expect("shim source readable");
+        let source = std::fs::read_to_string(crates_dir().join(file)).expect("shim source readable");
         literals.extend(shim_env_literals(&source));
     }
     for expected in ["OCX_HOME", "OCX_BINARY_PIN", "__OCX_LAUNCHER_DEPTH"] {
@@ -1141,7 +1145,7 @@ const BANNED_ENV_FNS: [&str; 6] = ["var", "var_os", "vars", "vars_os", "set_var"
 const RAW_ENV_RESIDUE: &[(&str, usize)] = &[
     ("crates/ocx_cli/build.rs", 3),
     ("crates/ocx_cli/src/app/seam.rs", 2),
-    ("crates/ocx_env/src/lib.rs", 3),
+    ("crates/ocx_env/src/lib.rs", 4),
     ("crates/ocx_launch/tests/lookup.rs", 1),
     ("crates/ocx_sdkgen/templates/rust/spawn.rs", 1),
     ("crates/ocx_sdkgen/tests/golden/rust/spawn.rs", 1),

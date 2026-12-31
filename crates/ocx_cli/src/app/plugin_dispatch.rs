@@ -18,14 +18,16 @@ use clap::CommandFactory as _;
 
 use crate::tracing_init::LogSettings;
 use ocx_config::exec_state::{Inherited, Owner, Selection, WriteMode};
-use ocx_package_manager::exec_env::{ExecMode, Spawn, project};
+use ocx_package_manager::exec_env::{ChildOcx, ExecMode, Spawn, project};
 
 use crate::app::context_options::ContextOptions;
+use crate::app::use_version::Running;
+use crate::app::use_version::choose::OcxFiles;
 
 /// Runs the plugin for `Command::External(argv)`, `argv[0]` being the unrecognized
 /// subcommand name. On Unix the plugin replaces this process, so this returns only on failure;
 /// elsewhere it returns the plugin's exit status.
-pub async fn dispatch(argv: Vec<OsString>, opts: &ContextOptions) -> anyhow::Result<ExitCode> {
+pub async fn dispatch(argv: Vec<OsString>, opts: &ContextOptions, running: &Running) -> anyhow::Result<ExitCode> {
     // This path skips `Context::try_init`'s logging setup; without it `app::finish` logs returned errors nowhere.
     LogSettings::default()
         .with_console_level(opts.log_level)
@@ -78,7 +80,16 @@ pub async fn dispatch(argv: Vec<OsString>, opts: &ContextOptions) -> anyhow::Res
     // Plugin dispatch runs before `Context`, so the pin is resolved here: once, off the async threads.
     let pin = tokio::task::spawn_blocking(plugin_binary_pin).await?;
 
-    let mut cmd = build_plugin_command(&binary, &argv, opts, pin.as_deref())?;
+    // A plugin needs no home to run; without one its children learn nothing about the choice of ocx.
+    let ocx_files = match ocx_config::home::default_ocx_root() {
+        Some(home) => {
+            let file_structure = ocx_store::file_structure::FileStructure::with_root(home);
+            OcxFiles::locate(&file_structure, std::env::current_exe().ok().as_deref()).await
+        }
+        None => OcxFiles::default(),
+    };
+
+    let mut cmd = build_plugin_command(&binary, &argv, opts, pin.as_deref(), ocx_files.child_ocx(running))?;
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
@@ -192,6 +203,7 @@ fn build_plugin_command(
     argv: &[OsString],
     opts: &ContextOptions,
     pin: Option<&Path>,
+    ocx: ChildOcx<'_>,
 ) -> anyhow::Result<tokio::process::Command> {
     let inherited = Inherited::from_process_env();
     let written = super::context::with_policy_inputs(&opts.root_flags(), false, &inherited, |inputs| {
@@ -210,6 +222,7 @@ fn build_plugin_command(
             replay_env: &[],
             launch_identities: &[],
             selection: Selection::FollowCwd,
+            ocx,
         },
     );
     super::report_projection_warnings(&child.warnings);
@@ -261,7 +274,14 @@ mod tests {
     #[test]
     fn plugin_command_drops_subcommand_name() {
         let argv = osvec(&["mirror", "--help"]);
-        let cmd = build_plugin_command(Path::new("/usr/bin/ocx-mirror"), &argv, &opts(), None).unwrap();
+        let cmd = build_plugin_command(
+            Path::new("/usr/bin/ocx-mirror"),
+            &argv,
+            &opts(),
+            None,
+            Default::default(),
+        )
+        .unwrap();
         let args: Vec<_> = cmd.as_std().get_args().collect();
         assert_eq!(args, vec![std::ffi::OsStr::new("--help")]);
     }
@@ -270,7 +290,14 @@ mod tests {
     #[test]
     fn plugin_command_forwards_user_args_after_name() {
         let argv = osvec(&["mirror", "sync", "--exact-version"]);
-        let cmd = build_plugin_command(Path::new("/usr/bin/ocx-mirror"), &argv, &opts(), None).unwrap();
+        let cmd = build_plugin_command(
+            Path::new("/usr/bin/ocx-mirror"),
+            &argv,
+            &opts(),
+            None,
+            Default::default(),
+        )
+        .unwrap();
         let args: Vec<_> = cmd.as_std().get_args().collect();
         assert_eq!(
             args,
@@ -283,7 +310,14 @@ mod tests {
     #[test]
     fn plugin_command_bare_name_forwards_no_args() {
         let argv = osvec(&["mirror"]);
-        let cmd = build_plugin_command(Path::new("/usr/bin/ocx-mirror"), &argv, &opts(), None).unwrap();
+        let cmd = build_plugin_command(
+            Path::new("/usr/bin/ocx-mirror"),
+            &argv,
+            &opts(),
+            None,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(cmd.as_std().get_args().count(), 0);
     }
 
@@ -303,7 +337,14 @@ mod tests {
             env.set(credential, "fixture-secret-value");
         }
         let argv = osvec(&["mirror"]);
-        let cmd = build_plugin_command(Path::new("/usr/bin/ocx-mirror"), &argv, &opts(), None).unwrap();
+        let cmd = build_plugin_command(
+            Path::new("/usr/bin/ocx-mirror"),
+            &argv,
+            &opts(),
+            None,
+            Default::default(),
+        )
+        .unwrap();
         let carried: std::collections::HashMap<_, _> = cmd
             .as_std()
             .get_envs()

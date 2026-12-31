@@ -1,0 +1,23 @@
+{
+  "about": {
+    "query": "the arguments one OCX asks another its version with, in an environment that holds only the marker",
+    "answers": "standard output an asking OCX reads the version from; later versions add fields and raise schema_version",
+    "record": "state/ocx/<algorithm>-<hex>.<os>-<arch>.json below the home, written for a version that answered",
+    "program": "where the program lies in the content of the package of that version"
+  },
+  "query": ["--format", "json", "version"],
+  "answers": [
+    { "output": "{\"version\":\"0.7.0\"}", "version": "0.7.0" },
+    {
+      "output": "{\"schema_version\":2,\"version\":\"0.7.0-canary+20261230120000\",\"cargo_pkg_version\":\"0.7.0\",\"contract\":{\"errors\":1,\"commands\":{},\"reports\":{}}}\n",
+      "version": "0.7.0-canary+20261230120000"
+    },
+    { "output": "{\"added_later\":{\"deep\":[1]},\"schema_version\":9,\"version\":\"1.4.0\"}", "version": "1.4.0" }
+  ],
+  "record": {
+    "text": "{\"v\":1,\"leaf\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"version\":\"0.7.0\",\"added_later\":true}",
+    "leaf": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "version": "0.7.0"
+  },
+  "program": { "unix": "bin/ocx", "windows": "bin/ocx.exe" }
+}

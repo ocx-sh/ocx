@@ -511,6 +511,7 @@ mod tests {
                 generated_at: "2026-01-01T00:00:00Z".to_owned(),
             },
             tools: Vec::new(),
+            locked_self: None,
         };
 
         guard.commit(staged, new_lock).await.map(|_| ())
@@ -1028,6 +1029,21 @@ mod tests {
             "the untouched binding keeps its spacing and comment: {rendered}"
         );
         assert_eq!(reload_config(dir.path()).activate, Some(ActivateMode::None));
+    }
+
+    #[tokio::test]
+    async fn a_manifest_edit_keeps_use_version() {
+        use crate::activate::ActivateMode;
+
+        let dir = tempdir().unwrap();
+        write_minimal_toml(dir.path(), "use-version = \"0.8\" # ours\n\n[tools]\n");
+
+        set_activate(&toml(dir.path()), &locks(dir.path()), ActivateMode::Bin)
+            .await
+            .unwrap();
+
+        let rendered = fs::read_to_string(toml(dir.path())).unwrap();
+        assert!(rendered.contains("use-version = \"0.8\" # ours"), "{rendered}");
     }
 
     /// Re-running `ocx self setup --toolchain-activate <same>` must leave the

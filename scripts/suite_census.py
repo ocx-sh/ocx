@@ -157,7 +157,19 @@ SUITE = REPO_ROOT / "test"
 #: skipped 193 -> 195: two new cases skip on `win32` from the start: a cache without write permission needs POSIX
 #: modes, and a cache entry name with control characters cannot exist there.
 #: skipped 195 -> 196: one marker on a new case of `test_package_test.py` that needs a Linux kernel setting.
-PINNED = {"tests": 3806, "skipped": 196, "xfailed": 2, "parametrized": 268}
+#: skipped 196 -> 197, tests 3806 -> 5076, parametrized 268 -> 508: `test_streams_and_interrupts` has one case for
+#: Unix only and one for Windows only, so each system runs its own; the floors follow the tests added since.
+#: skipped 197 -> 199, tests 5076 -> 5103, parametrized 508 -> 514: two new cases of `test_use_version.py` skip on
+#: `win32`. `test_a_named_project_counts_in_a_deleted_directory` needs a working directory that is gone, and Windows
+#: keeps a directory that a process works in; `test_the_first_download_shows_progress` reads a pseudo terminal, and
+#: the tests have none on Windows. The floors follow the tests added since.
+#: skipped 199 -> 200: `test_a_terminal_says_ocx_moved` in `test_use_version_lock.py` reads a pseudo terminal, and the
+#: tests have none on Windows. The same line is checked there without a terminal.
+#: tests 5103 -> 5120, parametrized 514 -> 521: the floors follow the tests added since.
+#: tests 5120 -> 5166, parametrized 521 -> 533: the floors follow the tests of the cache limits and of a killed ocx.
+#: tests 5166 -> 5173: the tests of a chosen OCX version together with those limits.
+#: tests 5173 -> 5174: a chosen OCX version whose program is gone, at the prompt.
+PINNED = {"tests": 5174, "skipped": 200, "xfailed": 2, "parametrized": 533}
 
 #: Which way each number may move on its own. DEC-38 pinned all four to
 #: equality for the duration of the crate split, so that a refactor could not

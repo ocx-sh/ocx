@@ -101,6 +101,13 @@ here is how a future behavioural test declares itself; adding one without such a
 test would hand a stray invocation a permanent hiding place.
 """
 
+SECOND_BUILD_HITS: tuple[tuple[str, Path], ...] = (
+    # The version selection tests start a second build of ocx, which takes a retired spelling again
+    # so that a test can tell which build ran. One line per spelling and module: never a file pattern.
+    ("index catalog --tags", PROJECT_ROOT / "test" / "tests" / "test_use_version_tools.py"),
+    ("index catalog --tags", PROJECT_ROOT / "test" / "tests" / "test_use_version_result.py"),
+)
+
 # Held on two lines, and every pattern below is assembled from them with
 # `re.escape` rather than written out. A guard whose needle is a literal in the
 # file it scans measures itself: spelling the command and the flag together in
@@ -614,7 +621,11 @@ def test_no_deprecated_spelling_survives_outside_its_own_deprecation_test() -> N
     renamed = dict(renamed_spellings())
     hits = find_invocations()
 
-    stray = [hit for hit in hits if hit.path != SOLE_ALLOWED_HIT.get(hit.spelling)]
+    stray = [
+        hit
+        for hit in hits
+        if hit.path != SOLE_ALLOWED_HIT.get(hit.spelling) and (hit.spelling, hit.path) not in SECOND_BUILD_HITS
+    ]
     assert stray == [], (
         "these rendered invocations use a spelling this deprecation window retires; move each one "
         "to the form that replaces it:\n"
@@ -633,6 +644,11 @@ def test_no_deprecated_spelling_survives_outside_its_own_deprecation_test() -> N
             f"{allowed.relative_to(PROJECT_ROOT)} no longer invokes the deprecated `{spelling}` "
             "spelling, so this check can no longer tell a complete sweep from a check that never "
             "ran. Restore the deprecation test, or retire the exemption together with the spelling."
+        )
+
+    for spelling, allowed in SECOND_BUILD_HITS:
+        assert any(hit.spelling == spelling and hit.path == allowed for hit in hits), (
+            f"{allowed.relative_to(PROJECT_ROOT)} no longer types `{spelling}`; delete its line in SECOND_BUILD_HITS."
         )
 
 

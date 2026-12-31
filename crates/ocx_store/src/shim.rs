@@ -16,7 +16,7 @@
 
 use ocx_oci::{Architecture, OperatingSystem, Platform};
 
-/// Upper bound on each embedded blob, checked per blob by a unit test. The unified launcher carries four record kinds, the image-path read and the runfiles manifest lookup (largest: x86_64 Windows, 598016 bytes); the earlier 256 to 512 KiB raise is in `adr_shim_hermetic_zigbuild.md`.
+/// Upper bound on each embedded blob, checked per blob by a unit test. The unified launcher carries four record kinds, the image-path read and the runfiles manifest lookup (largest: x86_64 Windows, 606720 bytes); the earlier 256 to 512 KiB raise is in `adr_shim_hermetic_zigbuild.md`.
 pub const SHIM_SIZE_BUDGET: usize = 640 * 1024;
 
 /// One embedded launcher: its target triple and bytes.
@@ -101,27 +101,27 @@ mod tests {
     const RECORDED_SHA256: [(&str, &str); 6] = [
         (
             "x86_64-unknown-linux-musl",
-            "34055239227f6df72edb0844ffdd8b82199e375bbf13990e885a79b11ffc7c14",
+            "1f1d056c95cf4aead846021e6166d0b66d64d7ffd173223a2d944d04b20fd4dd",
         ),
         (
             "aarch64-unknown-linux-musl",
-            "519b0466d39e486f945995890464ce3d9feb7f0eccc6e220adac78a95b502f87",
+            "9ae6463257129b6e339045e2847521eebd4570bb1ff497976ef43916dad8eb5e",
         ),
         (
             "x86_64-apple-darwin",
-            "5e98aaf4d712ca6552b161b8a2e9432c8064575bea3ddb3d5ed8183f942ee355",
+            "6aa32fc013c8c35a7dfde4baa0b6343171e582733f5dc37a844b20e9ccd1d213",
         ),
         (
             "aarch64-apple-darwin",
-            "b80b8c84f513c896fabf7048670c0d4e3d9cc328a6ff798952a150c95abe5f44",
+            "adbab5a992e463ab5fa9bd358af696d16d313b53d8ede78dbfe29bcf53ed1080",
         ),
         (
             "x86_64-pc-windows-gnullvm",
-            "1c5584a4759857ae969c0a87c9333d4be097897f827fc6f39a3b2533ff0f5714",
+            "1c06d5650633098727c0f44c1ac494320109bbb0afe4e851efd4e16bfa0146d3",
         ),
         (
             "aarch64-pc-windows-gnullvm",
-            "4ab45f0610cb697f48e5e0a017305162e114b9082d90d21b4a8a411da3f1cb15",
+            "b12c03e0391f5ee2c35217c22d0c047ebfa265de3e5cf8f64bf6a70dd415a5d4",
         ),
     ];
 

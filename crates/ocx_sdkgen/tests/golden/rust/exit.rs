@@ -295,6 +295,8 @@ impl ErrorDetail {
             | Self::UnsupportedLogoFormat
             | Self::UnsupportedMediaType
             | Self::UnsupportedTransparencyLogEntryKind
+            | Self::UseVersionMismatch
+            | Self::UseVersionSinglePlatform
             | Self::VendorPathUnrepresentable
             | Self::VersionInvalid
             | Self::WalkedDigestMismatch
@@ -412,6 +414,11 @@ impl ErrorDetail {
             | Self::UnsupportedDeclarationHashVersion
             | Self::UnsupportedLockVersion
             | Self::UpdateSectionInProject
+            | Self::UseVersionInvalid
+            | Self::UseVersionLoop
+            | Self::UseVersionNoHome
+            | Self::UseVersionTooOld
+            | Self::UseVersionUnreadable
             | Self::WritablePackageInvalid => Some(ExitCode::ConfigError),
             Self::ArchiveIo
             | Self::BlobDirIo
@@ -453,7 +460,8 @@ impl ErrorDetail {
             | Self::SetupIo
             | Self::SymlinkWalkIo
             | Self::TrustRootUnreadable
-            | Self::TrustedRootReadFailed => Some(ExitCode::IoError),
+            | Self::TrustedRootReadFailed
+            | Self::UseVersionStartFailed => Some(ExitCode::IoError),
             Self::AttestationNotFound
             | Self::BindingNotFound
             | Self::BlobDirNotFound
@@ -488,7 +496,8 @@ impl ErrorDetail {
             | Self::TargetNotFound
             | Self::TemplateDependencyNotInstalled
             | Self::UnclaimedPackage
-            | Self::UnresolvedTag => Some(ExitCode::NotFound),
+            | Self::UnresolvedTag
+            | Self::UseVersionNotFound => Some(ExitCode::NotFound),
             Self::BindingAlreadyExists
             | Self::BindingAmbiguous
             | Self::BindingNotSelected
@@ -547,6 +556,8 @@ impl ErrorDetail {
             | Self::UnknownGroup
             | Self::UnsignedTypeUnsupported
             | Self::Usage
+            | Self::UseVersionNotApplicable
+            | Self::UseVersionNotDeclared
             | Self::UsersApiUnavailable
             | Self::VendorOutputNotEmpty => Some(ExitCode::UsageError),
             Self::CacheEntryDenied
@@ -607,7 +618,8 @@ impl ErrorDetail {
             | Self::PruneNoIndex
             | Self::PruneRefusedDurable
             | Self::PruneSharedVersion
-            | Self::PublishersRequired => Some(ExitCode::PolicyBlocked),
+            | Self::PublishersRequired
+            | Self::UseVersionNotInstalled => Some(ExitCode::PolicyBlocked),
             Self::CatalogDocumentAbsent
             | Self::ForgeTransportFailed
             | Self::ForgeUnavailable

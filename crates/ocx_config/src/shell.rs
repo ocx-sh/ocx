@@ -26,11 +26,14 @@ pub const OCX_CONSENT_PATHS: &str = "OCX_CONSENT_PATHS";
 // Comma, not the OS PATH separator: a registry port (`localhost:5000`) makes `:` unusable.
 pub const OCX_CONSENT_NAMESPACES: &str = "OCX_CONSENT_NAMESPACES";
 
-/// Every variable that can turn an inert project into an activating one without a file moving.
+/// `OCX_USE_VERSION` — the OCX version of this shell; another one reports another set of tools.
+const OCX_USE_VERSION: &str = "OCX_USE_VERSION";
+
+/// Every variable that can change what a prompt composes without a file moving: a consent grant, or the version.
 ///
-/// The watch-set fingerprint and the per-prompt hook guard both read this list; a guard blind to a
-/// grant never reaches the fold that would notice it.
-pub const GRANT_SIGNALS: [&str; 2] = [OCX_CONSENT_PATHS, OCX_CONSENT_NAMESPACES];
+/// The watch-set fingerprint and the per-prompt hook guard both read this list; a guard blind to one of them
+/// never reaches the fold that would notice it.
+pub const GRANT_SIGNALS: [&str; 3] = [OCX_CONSENT_PATHS, OCX_CONSENT_NAMESPACES, OCX_USE_VERSION];
 
 // No `deny_unknown_fields`, for the fleet forward-compat reason stated on `crate::Config`.
 /// The `[shell]` section.

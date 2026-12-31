@@ -46,7 +46,7 @@ impl Init {
 
         // Stamped by default so the next prompt does not report the new project inert; the tri-state
         // travels raw so `OCX_NO_CONSENT` still applies.
-        record_activation_consent_over(&toml_path, std::collections::BTreeSet::new(), self.consent.explicit()).await;
+        record_activation_consent_over(&toml_path, Default::default(), None, self.consent.explicit()).await;
 
         context.ui().success(format!("created {}", toml_path.display()));
 

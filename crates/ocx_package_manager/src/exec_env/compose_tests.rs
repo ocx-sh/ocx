@@ -3,12 +3,13 @@
 
 use std::path::{Path, PathBuf};
 
+use ocx_config::env::Env;
 use ocx_config::exec_state::{
     AppliedValue, ComposedValue, ExecState, HeaderView, Inherited, Narrowing, Owner, PolicyLayer, Prior, RecordedValue,
     Scope, ScopeId, Selection, SessionSource, Truncation, UnreadableReason, ValueKind,
 };
 
-use super::{ExecMode, LaunchIdentity, ProjectionWarning, Spawn, compose};
+use super::{ChildOcx, ExecMode, LaunchIdentity, ProjectionWarning, Spawn, compose};
 
 /// A hermetic environment holding exactly the keys a test sets.
 pub(super) fn hermetic() -> ocx_env::overrides::EnvLock {
@@ -37,6 +38,9 @@ pub(super) struct Fixture {
     pub(super) replay_env: Vec<ComposedValue>,
     pub(super) launch_identities: Vec<LaunchIdentity>,
     pub(super) selection: Selection,
+    pub(super) use_version: Option<std::ffi::OsString>,
+    pub(super) installed: Option<PathBuf>,
+    pub(super) bin_dir: Option<PathBuf>,
 }
 
 impl Fixture {
@@ -52,6 +56,9 @@ impl Fixture {
             replay_env: Vec::new(),
             launch_identities: Vec::new(),
             selection: Selection::FollowCwd,
+            use_version: None,
+            installed: None,
+            bin_dir: None,
         }
     }
 
@@ -67,6 +74,11 @@ impl Fixture {
             replay_env: &self.replay_env,
             launch_identities: &self.launch_identities,
             selection: self.selection.clone(),
+            ocx: ChildOcx {
+                use_version: self.use_version.as_deref(),
+                installed: self.installed.as_deref(),
+                bin_dir: self.bin_dir.as_deref(),
+            },
         }
     }
 }
@@ -348,7 +360,15 @@ fn a_credential_the_caller_did_not_set_is_absent_in_every_mode() {
 fn exactly_the_hook_local_and_state_variables_are_unforwarded() {
     let mut keys: Vec<&str> = super::unforwarded_keys().collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["__OCX_ENV_PWD", "__OCX_ENV_STATE", "__OCX_ENV_STOOD_DOWN"]);
+    assert_eq!(
+        keys,
+        [
+            "__OCX_ENV_PWD",
+            "__OCX_ENV_STATE",
+            "__OCX_ENV_STOOD_DOWN",
+            "__OCX_HANDOVER"
+        ]
+    );
 }
 
 #[test]
@@ -1178,4 +1198,115 @@ fn the_composition_order_is_the_record_order_and_decides_each_kinds_final_value(
             RecordedValue::Literal("/project/bin".into())
         ]
     );
+}
+
+/// `PATH` of `env` as its entries.
+fn path_entries(env: &Env) -> Vec<PathBuf> {
+    env.get("PATH")
+        .map(|value| std::env::split_paths(value).collect())
+        .unwrap_or_default()
+}
+
+/// An absolute path in the spelling of this platform.
+fn root_path(name: &str) -> PathBuf {
+    std::env::temp_dir().join(name)
+}
+
+fn text(path: &Path) -> &str {
+    path.to_str().expect("UTF-8")
+}
+
+#[test]
+fn a_call_choice_is_written_under_every_mode_and_nothing_else_replaces_the_variable() {
+    for mode in [ExecMode::Layer, ExecMode::Isolate, ExecMode::Clean] {
+        let lock = hermetic();
+        ambient(&lock, "OCX_USE_VERSION", "0.8.3");
+        let mut fixture = Fixture::new(mode);
+
+        let inherited = compose(&Inherited::Absent, &fixture.spawn());
+        assert_eq!(
+            get(&inherited.env, "OCX_USE_VERSION").as_deref(),
+            Some("0.8.3"),
+            "{mode:?}"
+        );
+
+        fixture.use_version = Some("none".into());
+        let chosen = compose(&Inherited::Absent, &fixture.spawn());
+        assert_eq!(get(&chosen.env, "OCX_USE_VERSION").as_deref(), Some("none"), "{mode:?}");
+    }
+}
+
+#[test]
+fn the_installed_ocx_replaces_an_inherited_path_under_every_mode() {
+    for mode in [ExecMode::Layer, ExecMode::Isolate, ExecMode::Clean] {
+        let lock = hermetic();
+        ambient(&lock, "__OCX_INSTALLED", "/gone/ocx");
+        let mut fixture = Fixture::new(mode);
+        fixture.installed = Some(root_path("installed-ocx"));
+
+        let projected = compose(&Inherited::Absent, &fixture.spawn());
+
+        assert_eq!(
+            get(&projected.env, "__OCX_INSTALLED").as_deref(),
+            Some(text(&root_path("installed-ocx"))),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn the_version_directory_stands_below_every_composed_one_and_is_recorded() {
+    let (ambient_dir, chosen, composed) = (root_path("ambient"), root_path("chosen"), root_path("composed"));
+    for mode in [ExecMode::Layer, ExecMode::Isolate, ExecMode::Clean] {
+        let lock = hermetic();
+        ambient(&lock, "PATH", text(&ambient_dir));
+        let mut fixture = Fixture::new(mode);
+        fixture.composed = vec![path("PATH", text(&composed))];
+        let without = compose(&Inherited::Absent, &fixture.spawn());
+        fixture.bin_dir = Some(chosen.clone());
+
+        let projected = compose(&Inherited::Absent, &fixture.spawn());
+
+        // Clean inherits no `PATH`, so there is nothing to put the directory above.
+        if mode == ExecMode::Clean {
+            assert_eq!(path_entries(&projected.env), path_entries(&without.env));
+            assert_eq!(projected.state.applied, without.state.applied);
+            continue;
+        }
+        assert_eq!(
+            path_entries(&projected.env),
+            [composed.clone(), chosen.clone(), ambient_dir.clone()],
+            "{mode:?}"
+        );
+        assert!(
+            projected.state.applied.contains(&path_record("PATH", text(&chosen))),
+            "{mode:?}: {:?}",
+            projected.state.applied
+        );
+    }
+}
+
+#[test]
+fn isolate_two_levels_down_removes_the_version_directory() {
+    let (ambient_dir, chosen) = (root_path("ambient"), root_path("chosen"));
+    let lock = hermetic();
+    ambient(&lock, "PATH", text(&ambient_dir));
+    let mut fixture = Fixture::new(ExecMode::Layer);
+    fixture.bin_dir = Some(chosen.clone());
+    let outer = compose(&Inherited::Absent, &fixture.spawn());
+    ambient(&lock, "PATH", get(&outer.env, "PATH").expect("a PATH"));
+
+    // The level between chooses nothing and hands the record down.
+    fixture.bin_dir = None;
+    let between = compose(&Inherited::Readable(outer.state), &fixture.spawn());
+    assert_eq!(path_entries(&between.env), [chosen.clone(), ambient_dir.clone()]);
+    let inherited = Inherited::Readable(between.state);
+
+    fixture.mode = ExecMode::Isolate;
+    let isolated = compose(&inherited, &fixture.spawn());
+    assert_eq!(path_entries(&isolated.env), std::slice::from_ref(&ambient_dir));
+
+    fixture.bin_dir = Some(chosen.clone());
+    let chosen_again = compose(&inherited, &fixture.spawn());
+    assert_eq!(path_entries(&chosen_again.env), [chosen, ambient_dir]);
 }

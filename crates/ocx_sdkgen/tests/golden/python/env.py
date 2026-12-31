@@ -68,6 +68,7 @@ __all__ = [
     "OCX_TOOLCHAIN_PINNED",
     "OCX_TOOLCHAIN_UPDATE",
     "OCX_UPDATE_CHECK_INTERVAL",
+    "OCX_USE_VERSION",
     "OCX_VENDOR_PATCHES",
     "PUBLIC",
     "EnvName",
@@ -165,8 +166,8 @@ PUBLIC: Final[tuple[EnvVar, ...]] = (
         name="OCX_BINARY_PIN",
         value="path",
         summary=(
-            "Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same binary, not whatever "
-            "`$PATH` resolves."
+            "Absolute path to the running `ocx`, set on every spawn so a child OCX starts from that binary, not "
+            "whatever `$PATH` resolves."
         ),
         secret=False,
     ),
@@ -474,6 +475,15 @@ PUBLIC: Final[tuple[EnvVar, ...]] = (
         secret=False,
     ),
     EnvVar(
+        name="OCX_USE_VERSION",
+        value="string",
+        summary=(
+            "The OCX version that runs a command: a tag, a `sha256:` digest, both joined with `@`, or `none` for the "
+            "installed OCX."
+        ),
+        secret=False,
+    ),
+    EnvVar(
         name="OCX_VENDOR_PATCHES",
         value="bool",
         summary=(
@@ -655,6 +665,9 @@ OCX_TOOLCHAIN_UPDATE: Final = EnvName("OCX_TOOLCHAIN_UPDATE")
 
 OCX_UPDATE_CHECK_INTERVAL: Final = EnvName("OCX_UPDATE_CHECK_INTERVAL")
 """The variable `OCX_UPDATE_CHECK_INTERVAL`."""
+
+OCX_USE_VERSION: Final = EnvName("OCX_USE_VERSION")
+"""The variable `OCX_USE_VERSION`."""
 
 OCX_VENDOR_PATCHES: Final = EnvName("OCX_VENDOR_PATCHES")
 """The variable `OCX_VENDOR_PATCHES`."""

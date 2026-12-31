@@ -50,6 +50,12 @@ index = "https://index.ocx.sh"                     # explicit: survives the mirr
 "index.ocx.sh" = { index = "https://artifactory.corp/ocx-index" }
 ```
 
+## The OCX release of a project \{#mirrors-ocx-version\}
+
+A project with [`use-version`][guide-ocx-version] downloads an OCX release of `ocx.sh/ocx/cli`. OCX first checks with the index that the digest belongs there. A mirror's registry answers are not proof.
+
+So a registry mirror for `ocx.sh` also needs the index. Declare the index, and mirror `index.ocx.sh` when it is blocked, as in the block above. Without an index, OCX exits 79 and downloads nothing.
+
 ## Lock file portability \{#mirrors-lockfile\}
 
 OCX stores the **canonical upstream host and digest** in `ocx.lock`, never the mirror host. A lock file produced behind a corporate mirror is valid on a machine with direct internet egress, and the reverse holds too. The mirror is a transport detail, and the identity of the content is unchanged.
@@ -202,6 +208,7 @@ If the artifact manager in front of your mirror also intercepts TLS with an inte
 [harbor]: https://goharbor.io/
 [index-ocx-sh]: https://index.ocx.sh
 [cmd-lock]: ../reference/command-line/commands.md#lock
+[guide-ocx-version]: ./choose-ocx-version.mdx
 [config-registry-default]: ../reference/configuration.md#keys-registry-default
 [config-managed]: ../reference/configuration.md#keys-managed
 [config-registries-trusted-hosts]: ../reference/configuration.md#keys-registries-trusted-hosts

@@ -238,7 +238,7 @@ impl Upgrade {
             .commit;
 
         // After the commit, so the stamp records the new source set.
-        record_activation_consent(&commit.config_path, &new_lock, None).await;
+        record_activation_consent(&commit.config_path, &new_lock, &commit.lock_digests, None).await;
 
         if self.purge.enabled() {
             purge_unpinned(&context, Some(&previous), &new_lock).await;

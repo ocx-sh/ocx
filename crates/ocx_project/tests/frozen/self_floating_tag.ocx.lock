@@ -1,0 +1,20 @@
+[metadata]
+lock_version = 4
+declaration_hash_version = 1
+declaration_hash = "sha256:3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c"
+generated_by = "ocx 0.8.3"
+generated_at = "2026-12-30T12:00:00Z"
+
+[self]
+declared = "0.8"
+version = "0.8.3"
+digest = "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+
+[[tool]]
+name = "cmake"
+group = "default"
+repository = "ocx.sh/kitware/cmake"
+declared = "ocx.sh/kitware/cmake:3.28"
+
+[tool.platforms]
+"linux/amd64" = "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"

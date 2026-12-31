@@ -13,9 +13,11 @@ import org.jspecify.annotations.Nullable;
 @Generated
 public final class LockReport extends Model {
     private final java.util.List<LockEntry> items;
+    private final @Nullable LockedOcx ocx;
 
-    private LockReport(java.util.List<LockEntry> items) {
+    private LockReport(java.util.List<LockEntry> items, @Nullable LockedOcx ocx) {
         this.items = items;
+        this.ocx = ocx;
     }
 
     /**
@@ -26,18 +28,27 @@ public final class LockReport extends Model {
     }
 
     /**
+     * The OCX version of the project; absent without <code>use-version</code>.
+     */
+    public @Nullable LockedOcx getOcx() {
+        return ocx;
+    }
+
+    /**
      * Decodes the value; <code>JsonException</code> names the first property that does not fit.
      */
     public static LockReport fromJson(sh.ocx.sdk.json.JsonValue json) {
         sh.ocx.sdk.json.JsonObject o = Wire.object(json);
         return new LockReport(
-                Wire.required(o, "items", Wire.list(LockEntry::fromJson)));
+                Wire.required(o, "items", Wire.list(LockEntry::fromJson)),
+                Wire.optional(o, "ocx", LockedOcx::fromJson));
     }
 
     @Override
     public sh.ocx.sdk.json.JsonObject toJson() {
         return Wire.build()
                 .put("items", items)
+                .putOptional("ocx", ocx)
                 .done();
     }
 

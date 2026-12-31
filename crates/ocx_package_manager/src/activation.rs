@@ -9,20 +9,26 @@
 //! closes a `use` cycle.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::exec_env::{effective_separator, is_never_recorded, list_holds, path_holds, prior_of, same_key};
 use crate::tasks::render_toolchain::HealOutcome;
+use crate::tasks::use_version::{ChoiceSource, Lookup, UseVersionErrorKind};
 use ocx_config::Config;
 use ocx_config::env::Env;
 use ocx_config::exec_state::{self, ExecState, Owner, PinnedTier, Selection, SessionCache, SessionToken};
 use ocx_config::shell::{ShellConsent, effective_consent};
+use ocx_oci::OcxVersionSpec;
 use ocx_package::launch::LaunchIdentities;
 use ocx_package::metadata::env::apply::{EnvEntriesExt, ListSeparatorError, reconcile_list_separators, settle_entries};
 use ocx_package::metadata::env::entry::Entry;
 use ocx_package::metadata::env::modifier::ModifierKind;
-use ocx_project::consent::{self, ConsentStamp, Decision};
-use ocx_project::{LockCurrency, ProjectLock, lock::lock_path_for};
+use ocx_project::activate::ActivateMode;
+use ocx_project::consent::{self, ConsentStamp, Decision, LockConsent};
+use ocx_project::use_version::{self, ActivateKey};
+use ocx_project::{Found, LockCurrency, LockedSelf, ProjectLock, lock::lock_path_for};
 use ocx_shell::shell::coexistence;
 use ocx_shell::shell::reconcile::{self, Plan};
 use ocx_store::file_structure;
@@ -145,6 +151,12 @@ pub struct SessionInput<'a> {
     /// Whether the shell is pinned: the project composes as `env` whatever its `activate` mode says,
     /// and no coexisting tool makes the hook yield.
     pub pinned: bool,
+    /// The version of the running application, which a chosen version is compared with.
+    pub version: &'a str,
+    /// The state the shell holds: what the hook wrote before is taken out of another version's environment.
+    pub previous: &'a ExecState,
+    /// The hint of a query that got no report while the watched files were as they are now.
+    pub unanswered: Option<&'a str>,
 }
 
 /// The two directories `ocx self setup` puts on the host's `PATH`, for programs no shell starts.
@@ -236,6 +248,12 @@ pub struct Outcome {
     pub spelled_for: Option<ocx_shell::shell::Shell>,
     /// Deferred diagnostics, in emission order.
     pub messages: Vec<String>,
+    /// A watched file changed while this prompt composed: no checkpoint, so the next prompt composes again.
+    pub unsettled: bool,
+    /// Another OCX was asked, which takes long enough for the watched files to change.
+    pub asked: bool,
+    /// The hint of a query that got no report, kept with the fingerprint so it is not repeated.
+    pub unanswered: Option<String>,
 }
 
 impl Outcome {
@@ -260,6 +278,9 @@ impl Outcome {
             global_only: true,
             spelled_for: None,
             messages: Vec::new(),
+            unsettled: false,
+            asked: false,
+            unanswered: None,
         }
     }
 
@@ -294,21 +315,12 @@ impl Outcome {
     /// equals the recorded one, so a value the user exported since stays and blocks the default.
     /// Global entries settle before project entries; each scope is applied to the working env before the next.
     pub fn settle_defaults(&mut self, previous: &ExecState, live: &Env) {
-        use exec_state::ScopeId;
-
         // The hook runs every prompt: copy and revert only when there is a default to settle.
         let has_default = |entries: &[Entry]| entries.iter().any(|entry| entry.kind == ModifierKind::Default);
         if !has_default(&self.global) && !has_default(&self.project) {
             return;
         }
-        let kept = keeps_project_layer(&previous.selection, self);
-        let mut caller = live.clone();
-        for record in previous.applied.iter().rev() {
-            let recomposed = composed_scope(&record.owner).is_some_and(|scope| scope == ScopeId::Global || !kept);
-            if recomposed {
-                exec_state::revert(&mut caller, record);
-            }
-        }
+        let mut caller = without_hook_writes(previous, live, keeps_project_layer(&previous.selection, self));
         for entries in [&mut self.global, &mut self.project] {
             let settled = settle_entries(std::mem::take(entries), |key| caller.get(key).is_some());
             caller.apply_entries(&settled);
@@ -367,6 +379,10 @@ pub struct ProjectConsent {
     decision: Decision,
     stamp: Option<ConsentStamp>,
     lock: Option<ProjectLock>,
+    /// The bytes consent was decided on; `[self]` is read from these and from no second read.
+    lock_bytes: Option<Vec<u8>>,
+    /// Whether consent also covers starting the OCX version that `[self]` names.
+    covers_version: bool,
 }
 
 impl ProjectConsent {
@@ -399,11 +415,242 @@ impl ProjectConsent {
 /// Evaluate consent over one project; read-only, the one derivation `self activate` and `shell state` share.
 pub async fn evaluate_consent(whitelist: &ShellConsent, project: &ProjectIdentity) -> ProjectConsent {
     let lock_path = lock_path_for(&project.config_path);
-    let lock = ProjectLock::load(&lock_path).await.ok();
-    let sources = lock.as_ref().map(consent::lock_sources);
+    let lock_bytes = ocx_util::fs::read_bounded_async(&lock_path, TOLERANT_READ_LIMIT)
+        .await
+        .ok();
+    let lock = lock_bytes.as_deref().and_then(consent::parse_lock);
     let stamp = read_stamp(&project.key).await;
-    let decision = consent::evaluate_with_stamp(&project.dir, stamp.as_ref(), sources.as_ref(), whitelist);
-    ProjectConsent { decision, stamp, lock }
+    let (decision, covers_version) = match &lock_bytes {
+        // Over the bytes: a lock written for a later OCX keeps the consent it was given.
+        Some(bytes) => match consent::evaluate_lock_bytes(&project.dir, stamp.as_ref(), bytes, whitelist) {
+            LockConsent::Inert(reason) => (Decision::Inert(reason), false),
+            LockConsent::Project(grant) => (Decision::Activate(grant), false),
+            LockConsent::ProjectAndVersion(grant) => (Decision::Activate(grant), true),
+        },
+        None => (
+            consent::evaluate_with_stamp(&project.dir, stamp.as_ref(), None, whitelist),
+            false,
+        ),
+    };
+    ProjectConsent {
+        decision,
+        stamp,
+        lock,
+        lock_bytes,
+        covers_version,
+    }
+}
+
+/// How much of `ocx.toml` and `ocx.lock` the tolerant read of the version takes.
+const TOLERANT_READ_LIMIT: u64 = 4 * 1024 * 1024;
+
+/// Whether `running` already is the chosen version, without any lookup: it is the program of that version, or
+/// it is a copy outside the store with the same version number and the choice names no digest.
+///
+/// `choice` is the version as declared or typed, `locked` the `[self]` of a project choice.
+#[must_use]
+pub fn is_running_version(
+    files: &file_structure::FileStructure,
+    running: &Path,
+    running_version: &str,
+    choice: &OcxVersionSpec,
+    locked: Option<&LockedSelf>,
+) -> bool {
+    if let Some(digest) = locked.map(|locked| &locked.digest).or_else(|| choice.digest()) {
+        let number = locked.map(|locked| locked.version.as_str());
+        match crate::tasks::use_version::known_ocx(files, digest, number) {
+            Ok(Some(found)) if ocx_util::fs::same_file(&found.program, running).unwrap_or(false) => return true,
+            // A record that contradicts the lock is left to the lookup, which reports it.
+            Err(_) => return false,
+            Ok(_) => {}
+        }
+    }
+    let named = match locked {
+        Some(locked) => Some(locked.version.clone()),
+        None => choice.exact_version(),
+    };
+    named.is_some_and(|named| is_copy_of_version(files, running, running_version, &named, choice.digest().is_some()))
+}
+
+/// Whether `running` is a copy outside the store that stands for version `named`; a typed digest names one file.
+#[must_use]
+pub fn is_copy_of_version(
+    files: &file_structure::FileStructure,
+    running: &Path,
+    running_version: &str,
+    named: &str,
+    typed_digest: bool,
+) -> bool {
+    // Every side resolved, so a link does not hide that the running file is one of the store.
+    let resolved = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    !typed_digest && named == running_version && !resolved(running).starts_with(resolved(files.packages.root()))
+}
+
+/// Who composes the project part of one prompt.
+#[derive(Debug, PartialEq)]
+pub enum HookVersion {
+    /// The running OCX, as for a project that chooses no version.
+    Running,
+    /// Another OCX, which has to be asked.
+    Other(OtherVersion),
+    /// Nobody: no project part, and one hint.
+    Withheld(Withheld),
+}
+
+/// A version that is not the running one.
+#[derive(Debug, PartialEq)]
+pub struct OtherVersion {
+    /// As declared or typed.
+    pub choice: OcxVersionSpec,
+    /// `[self]`, when the project chose.
+    pub locked: Option<LockedSelf>,
+    /// `activate` of `ocx.toml`, read alone: the rest of the file may be written for this version.
+    pub activate: ActivateKey,
+}
+
+/// Why a consented project gets no project part.
+#[derive(Debug, PartialEq)]
+pub enum Withheld {
+    BadVariable,
+    Damaged {
+        file: &'static str,
+        line: usize,
+    },
+    Drift,
+    NoVersionConsent {
+        version: String,
+    },
+    /// `activate` of a project of another version holds a value this OCX does not know.
+    UnknownActivate {
+        value: String,
+    },
+}
+
+impl Withheld {
+    fn hint(&self, dir: &Path) -> String {
+        let dir = dir.display();
+        match self {
+            Self::BadVariable => format!("ocx: {dir}: OCX_USE_VERSION is not a version; no project tools"),
+            Self::Damaged { file, line } => {
+                format!("ocx: {dir}: {file} is damaged at line {line}; no project tools")
+            }
+            Self::Drift => format!("ocx: {dir}: ocx.lock does not match use-version; run `ocx lock` here"),
+            Self::NoVersionConsent { version } => {
+                format!("ocx: {dir}: its lock names ocx {version}, which has no consent; run `ocx pull` here")
+            }
+            Self::UnknownActivate { value } => {
+                format!("ocx: {dir}: ocx.toml has an unknown `activate` value {value}; no project tools")
+            }
+        }
+    }
+}
+
+/// `OCX_USE_VERSION`, then `[self]`, by the rules of the command line. Called after consent only.
+///
+/// A file this OCX would refuse anyway is left to [`HookVersion::Running`], whose strict read reports it.
+/// Public so that a test of the command line can hold both to the same choice.
+pub fn hook_version(
+    variable: Option<&OsStr>,
+    ocx_toml: &[u8],
+    ocx_lock: &[u8],
+    covers_version: bool,
+    is_running: &dyn Fn(&OcxVersionSpec, Option<&LockedSelf>) -> bool,
+) -> HookVersion {
+    let other = |choice, locked| {
+        HookVersion::Other(OtherVersion {
+            choice,
+            locked,
+            activate: use_version::activate_key(ocx_toml),
+        })
+    };
+
+    // The user's own choice: it needs no consent for the version, and it says nothing about `[self]`.
+    if let Some(value) = variable.filter(|value| !value.is_empty()) {
+        if value == "none" {
+            return HookVersion::Running;
+        }
+        let Some(choice) = value.to_str().and_then(|text| text.parse::<OcxVersionSpec>().ok()) else {
+            return HookVersion::Withheld(Withheld::BadVariable);
+        };
+        return if is_running(&choice, None) {
+            HookVersion::Running
+        } else {
+            other(choice, None)
+        };
+    }
+
+    let text = match use_version::declared_text(ocx_toml) {
+        Found::Value(text) => text,
+        Found::Damaged(damage) => {
+            return HookVersion::Withheld(Withheld::Damaged {
+                file: "ocx.toml",
+                line: damage.line,
+            });
+        }
+        Found::Absent | Found::Malformed => return HookVersion::Running,
+    };
+    // `none` parses as a tag and is no version of a project.
+    if text == "none" {
+        return HookVersion::Running;
+    }
+    let choice = text.parse::<OcxVersionSpec>().ok();
+    let locked = match use_version::locked_self(ocx_lock) {
+        // The read refuses a `[self]` with another digest than its text names, so the text is all to compare.
+        Found::Value(locked) if locked.declared == text => locked,
+        Found::Damaged(damage) => {
+            return HookVersion::Withheld(Withheld::Damaged {
+                file: "ocx.lock",
+                line: damage.line,
+            });
+        }
+        // A text this OCX cannot read, with no table written for it: the strict read reports it.
+        Found::Value(_) | Found::Absent | Found::Malformed if choice.is_none() => return HookVersion::Running,
+        Found::Value(_) | Found::Absent | Found::Malformed => return HookVersion::Withheld(Withheld::Drift),
+    };
+    // A form of a later release: the locked digest is the choice.
+    let choice = choice.unwrap_or_else(|| OcxVersionSpec::Digest(locked.digest.clone()));
+    if is_running(&choice, Some(&locked)) {
+        return HookVersion::Running;
+    }
+    if !covers_version {
+        return HookVersion::Withheld(Withheld::NoVersionConsent {
+            version: locked.version,
+        });
+    }
+    other(choice, Some(locked))
+}
+
+/// [`hook_version`] over the files of `project`.
+async fn choose_version(
+    file_structure: &file_structure::FileStructure,
+    version: &str,
+    project: &ProjectIdentity,
+    evaluated: &ProjectConsent,
+) -> Result<HookVersion, SessionError> {
+    // An unreadable `ocx.toml` chooses nothing; the strict read reports it.
+    let Ok(ocx_toml) = ocx_util::fs::read_bounded_async(&project.config_path, TOLERANT_READ_LIMIT).await else {
+        return Ok(HookVersion::Running);
+    };
+    let ocx_lock = evaluated.lock_bytes.clone().unwrap_or_default();
+    let covers_version = evaluated.covers_version;
+    let file_structure = file_structure.clone();
+    let version = version.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let running = std::env::current_exe().ok();
+        hook_version(
+            ocx_env::OCX_USE_VERSION.get_os().as_deref(),
+            &ocx_toml,
+            &ocx_lock,
+            covers_version,
+            &|choice, locked| {
+                running
+                    .as_deref()
+                    .is_some_and(|running| is_running_version(&file_structure, running, &version, choice, locked))
+            },
+        )
+    })
+    .await
+    .map_err(|error| crate::error::file_error(&project.dir, std::io::Error::other(error)).into())
 }
 
 /// The project's consent stamp, read on a blocking hop. A join error fails closed to `None`: strictly less consent.
@@ -484,24 +731,9 @@ async fn project_entries(
     // The vetted home from `owned_project_home`, never a second `project_home` call: its `Err` would no-op the hook in every project.
     home: Option<file_structure::ToolchainHome>,
 ) -> Result<(Vec<Entry>, bool, Option<LaunchIdentities>), SessionError> {
-    use crate::composer::{ComposeRequest, Materialization};
-    use ocx_project::compose_tool_set;
-
     let groups = composed_groups(&input.groups);
-    let tools = compose_tool_set(config, Some(&lock), &groups, &[], input.target)?;
-
-    // `LocalOnly`: a prompt must never block on the network.
+    let roots = local_roots(input, config, &lock, &groups).await?;
     let manager = input.manager.offline_view(input.local_index.clone());
-    let requests: Vec<ComposeRequest> = tools
-        .iter()
-        .map(|tool| ComposeRequest {
-            identifier: tool.identifier.clone(),
-            mode: ocx_project::lazy_mode_for_tool(config, &tool.identifier, None, None),
-        })
-        .collect();
-    let roots = manager
-        .compose_roots(&requests, input.target, Materialization::LocalOnly, input.concurrency)
-        .await?;
     let (env, env_withheld) = authorized_project_env(consent, config, &project.config_path, &groups);
     // Heals exactly the groups it emits: the scope `compose_tool_set` was given.
     let toolchain = home.map(|home| {
@@ -560,6 +792,9 @@ pub async fn session(input: SessionInput<'_>) -> Result<Outcome, SessionError> {
         global_only: false,
         spelled_for: None,
         messages: Vec::new(),
+        unsettled: false,
+        asked: false,
+        unanswered: None,
     };
 
     let shell_config = input.config.shell.as_ref();
@@ -595,22 +830,403 @@ pub async fn session(input: SessionInput<'_>) -> Result<Outcome, SessionError> {
         return Ok(outcome);
     };
     let lock_path = lock_path_for(&project.config_path);
-    project_contribution(
-        &input,
-        consent_proof,
-        project,
-        &lock_path,
-        evaluated.into_lock(),
-        &mut outcome,
-    )
-    .await?;
+    project_contribution(&input, consent_proof, project, &lock_path, evaluated, &mut outcome).await?;
     outcome.slot = Some(project.clone());
     Ok(outcome)
 }
 
-/// What one consenting project contributes to this prompt, per its resolved `activate` mode.
-// The `ocx.toml` parse stays here, behind `consent`; hoisted into `session`, only statement order would gate it.
+/// What one consenting project contributes to this prompt, from the OCX version it or the user chose.
+// Every read of `ocx.toml` stays here, behind `consent`; hoisted into `session`, only statement order would gate it.
 async fn project_contribution(
+    input: &SessionInput<'_>,
+    consent: ConsentProof,
+    project: &ProjectIdentity,
+    lock_path: &Path,
+    evaluated: ProjectConsent,
+    outcome: &mut Outcome,
+) -> Result<(), SessionError> {
+    match choose_version(input.file_structure, input.version, project, &evaluated).await? {
+        HookVersion::Running => {
+            let lock = evaluated.into_lock();
+            running_version_contribution(input, consent, project, lock_path, lock, outcome).await
+        }
+        HookVersion::Other(other) => {
+            other_version_contribution(input, consent, project, &other, lock_path, &evaluated, outcome).await
+        }
+        HookVersion::Withheld(why) => {
+            // Still owned, so what an earlier prompt put on `PATH` from this home is removed.
+            let home = owned_project_home(input, project, outcome).await;
+            outcome.owned_home = home.map(|home| home.root().to_path_buf());
+            outcome.messages.push(why.hint(&project.dir));
+            Ok(())
+        }
+    }
+}
+
+/// The project part of a version that is not the running one, per its `activate` mode.
+///
+/// The files may be written for that version, so nothing here needs them to parse in this one.
+async fn other_version_contribution(
+    input: &SessionInput<'_>,
+    consent: ConsentProof,
+    project: &ProjectIdentity,
+    other: &OtherVersion,
+    lock_path: &Path,
+    evaluated: &ProjectConsent,
+    outcome: &mut Outcome,
+) -> Result<(), SessionError> {
+    let home = owned_project_home(input, project, outcome).await;
+    outcome.owned_home = home.as_ref().map(|home| home.root().to_path_buf());
+
+    let mode = match &other.activate {
+        _ if input.pinned => ActivateMode::Env,
+        ActivateKey::Absent => resolve_activate(None),
+        ActivateKey::Known(mode) => resolve_activate(Some(*mode)),
+        // Never the floor, which is the widest mode, nor the variable, which the file outranks.
+        ActivateKey::Unknown(value) => {
+            let why = Withheld::UnknownActivate { value: value.clone() };
+            outcome.messages.push(why.hint(&project.dir));
+            return Ok(());
+        }
+    };
+    match mode {
+        ActivateMode::None => {}
+        ActivateMode::Bin => {
+            let Some(home) = home else { return Ok(()) };
+            match bin_mode_entry(input, project, &home, evaluated.lock()).await? {
+                Some(bin) => outcome.project.extend(path_entry(&bin)),
+                None => outcome.messages.push(unrendered_hint(&project.dir)),
+            }
+        }
+        ActivateMode::Env => reported_contribution(input, consent, project, other, lock_path, evaluated, outcome).await,
+    }
+    Ok(())
+}
+
+/// `live` minus what earlier prompts wrote for the scopes composed again; `kept` keeps the project's.
+fn without_hook_writes(previous: &ExecState, live: &Env, kept: bool) -> Env {
+    let mut caller = live.clone();
+    for record in previous.applied.iter().rev() {
+        let recomposed =
+            composed_scope(&record.owner).is_some_and(|scope| scope == exec_state::ScopeId::Global || !kept);
+        if recomposed {
+            exec_state::revert(&mut caller, record);
+        }
+    }
+    caller
+}
+
+/// Why another version gave no report; each carries the hint.
+enum NoReport {
+    NotAsked(String),
+    /// Asked without result; asking again costs as much.
+    Unanswered(String),
+    /// A signal ended the wait.
+    Interrupted(String),
+}
+
+/// How long the prompt waits for another OCX to report a project's environment.
+const REPORT_LIMIT: Duration = Duration::from_secs(5);
+
+/// One row of the environment report of an OCX.
+#[derive(Debug, Clone)]
+pub struct ReportedEntry {
+    pub entry: Entry,
+    /// Declared by the project file itself, so it names no package.
+    pub of_project: bool,
+}
+
+/// The command line that asks another OCX for the environment of `project_file`; every later OCX answers it.
+#[must_use]
+pub fn environment_question(project_file: &Path, groups: &[String]) -> Vec<OsString> {
+    let mut arguments: Vec<OsString> = vec!["--offline".into(), "--project".into(), project_file.into()];
+    arguments.extend(["--format", "json", "env", "--no-pull"].map(OsString::from));
+    for group in groups {
+        arguments.extend([OsString::from("-g"), group.into()]);
+    }
+    arguments
+}
+
+/// Reads what `ocx --format json env` prints, in any version from 0.7.0 on: unknown fields are ignored.
+///
+/// `None` when it cannot be read, which an unknown `kind` is enough for.
+#[must_use]
+pub fn read_env_report(report: &[u8]) -> Option<Vec<ReportedEntry>> {
+    #[derive(serde::Deserialize)]
+    struct Report {
+        items: Vec<Row>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Row {
+        key: String,
+        value: String,
+        kind: ModifierKind,
+        separator: Option<String>,
+        package: Option<String>,
+    }
+
+    let report: Report = serde_json::from_slice(report).ok()?;
+    let entries = report.items.into_iter().map(|row| ReportedEntry {
+        of_project: row.package.is_none(),
+        entry: Entry {
+            key: row.key,
+            value: row.value,
+            kind: row.kind,
+            separator: row.separator,
+            package: row
+                .package
+                .and_then(|text| ocx_oci::PackageRef::parse(&text).ok()?.try_into().ok()),
+        },
+    });
+    Some(entries.collect())
+}
+
+/// What the prompt applies of another OCX's report, and whether a project variable was withheld.
+///
+/// The program is proven to be OCX, but a stranger's lock file may have chosen it: a project variable needs the
+/// same consent as one this OCX reads itself, and no row may configure OCX or name something else than a variable.
+fn admitted_entries(rows: Vec<ReportedEntry>, consent: ConsentProof) -> (Vec<Entry>, bool) {
+    let mut withheld = false;
+    let entries = rows
+        .into_iter()
+        .filter(|row| {
+            let key = &row.entry.key;
+            if ocx_env::is_reserved_ocx_key(key) || !ocx_env::is_valid_env_key(key) {
+                return false;
+            }
+            let refused = row.of_project && !consent.authorizes_project_env();
+            withheld |= refused;
+            !refused
+        })
+        .map(|row| row.entry)
+        .collect();
+    (entries, withheld)
+}
+
+/// The command the hint names when the asked version gave no report.
+///
+/// Its data errors need no pull: a new lock mends a stale one, and `ocx env` shows the cause of any other.
+fn advice(error: &std::io::Error) -> &'static str {
+    #[derive(serde::Deserialize)]
+    struct Document {
+        error: Body,
+    }
+    #[derive(serde::Deserialize)]
+    struct Body {
+        detail: Option<String>,
+    }
+
+    let ended = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<crate::launch::EndedWith>());
+    match ended {
+        Some(ended) if ended.0.code() == Some(ocx_exit::ExitCode::DataError as i32) => {
+            // Unknown fields are ignored and an unreadable document is no error: a later OCX prints it.
+            let document = serde_json::from_slice::<Document>(&ended.1).ok();
+            match document.and_then(|document| document.error.detail).as_deref() {
+                Some("lock_stale") => "ocx lock",
+                _ => "ocx env",
+            }
+        }
+        _ => "ocx pull",
+    }
+}
+
+/// Asks the OCX of `other`'s version for the project's environment, as `caller` holds it.
+async fn report_of_version(
+    input: &SessionInput<'_>,
+    project: &ProjectIdentity,
+    other: &OtherVersion,
+    caller: Env,
+) -> Result<Vec<ReportedEntry>, NoReport> {
+    let dir = project.dir.display();
+    let (choice, locked) = match &other.locked {
+        Some(locked) => (
+            OcxVersionSpec::Digest(locked.digest.clone()),
+            Some(locked.version.as_str()),
+        ),
+        None => (other.choice.clone(), None),
+    };
+    let version = locked.map_or_else(|| other.choice.to_string(), str::to_owned);
+    // The offline view: a prompt neither downloads nor asks a registry.
+    let selected = input
+        .manager
+        .offline_view(input.local_index.clone())
+        .ensure_ocx(&choice, Lookup::Ordinary, locked)
+        .await
+        .map_err(|error| {
+            NoReport::NotAsked(match error.kind {
+                UseVersionErrorKind::NotInstalled { .. } => {
+                    format!("ocx: {dir}: ocx {version} is not installed; run `ocx pull` here")
+                }
+                // No pull mends a damaged package, and its text says no more than what is wrong.
+                UseVersionErrorKind::StartFailed { .. } => {
+                    let way_out = ChoiceSource::Variable.way_out();
+                    format!("ocx: {dir}: {error}; no project tools; {way_out}")
+                }
+                _ => format!("ocx: {dir}: {error}; no project tools"),
+            })
+        })?;
+
+    let arguments = environment_question(&project.config_path, &input.groups);
+    let directory = ocx_env::current_dir().unwrap_or_else(|_| project.dir.clone());
+    let marked = OcxVersionSpec::Digest(selected.digest);
+    let environment = caller.into_iter().collect();
+    let report = crate::launch::query_ocx_report(
+        &selected.program,
+        &arguments,
+        &directory,
+        environment,
+        &marked,
+        REPORT_LIMIT,
+    )
+    .await
+    .map_err(|error| {
+        if error.kind() == std::io::ErrorKind::Interrupted {
+            NoReport::Interrupted(format!("ocx: {dir}: ocx {version} was interrupted; no project tools"))
+        } else {
+            let command = advice(&error);
+            NoReport::Unanswered(format!(
+                "ocx: {dir}: ocx {version} reported no tools ({error}); run `{command}` here"
+            ))
+        }
+    })?;
+    read_env_report(&report).ok_or_else(|| {
+        NoReport::Unanswered(format!(
+            "ocx: {dir}: ocx {version} printed an environment that cannot be read; no project tools"
+        ))
+    })
+}
+
+/// The project part as the OCX of another version reports it.
+async fn reported_contribution(
+    input: &SessionInput<'_>,
+    consent: ConsentProof,
+    project: &ProjectIdentity,
+    other: &OtherVersion,
+    lock_path: &Path,
+    evaluated: &ProjectConsent,
+    outcome: &mut Outcome,
+) {
+    if let Some(hint) = input.unanswered {
+        outcome.unanswered = Some(hint.to_owned());
+        outcome.messages.push(hint.to_owned());
+        return;
+    }
+    // A `default` an earlier prompt wrote would else count as the user's, and the report would leave it out.
+    let mut caller = without_hook_writes(input.previous, &Env::new(), false);
+    let global = settle_entries(outcome.global.clone(), |key| caller.get(key).is_some());
+    caller.apply_entries(&global);
+    let answer = report_of_version(input, project, other, caller).await;
+    outcome.asked = !matches!(answer, Err(NoReport::NotAsked(_)));
+    // A lock replaced while the other OCX read it: the answer may describe one that has no consent.
+    let now = ocx_util::fs::read_bounded_async(lock_path, TOLERANT_READ_LIMIT)
+        .await
+        .ok();
+    if now != evaluated.lock_bytes {
+        outcome.unsettled = true;
+        return;
+    }
+    let answer = answer.map_err(|none| match none {
+        NoReport::NotAsked(hint) => hint,
+        NoReport::Unanswered(hint) => {
+            outcome.unanswered = Some(hint.clone());
+            hint
+        }
+        NoReport::Interrupted(hint) => {
+            outcome.unsettled = true;
+            hint
+        }
+    });
+    let admitted = answer.and_then(|rows| {
+        let (mut entries, withheld) = admitted_entries(rows, consent);
+        reconcile_list_separators(entries.iter_mut())
+            .map_err(|error| format!("ocx: {dir}: {error}; no project tools", dir = project.dir.display()))?;
+        Ok((entries, withheld))
+    });
+    match admitted {
+        Err(hint) => outcome.messages.push(hint),
+        Ok((entries, withheld)) => {
+            outcome.project = entries;
+            outcome.project_identities = other_identities(input, project, evaluated.lock()).await;
+            if withheld {
+                outcome.messages.push(withheld_env_hint(&project.dir));
+            }
+        }
+    }
+}
+
+/// The launch names of the tools of a project whose version is not the running one, when this OCX reads its files.
+async fn other_identities(
+    input: &SessionInput<'_>,
+    project: &ProjectIdentity,
+    lock: Option<&ProjectLock>,
+) -> Option<LaunchIdentities> {
+    if !input.manager.patch_tier_active() {
+        return None;
+    }
+    let identities = async {
+        let config = ocx_project::ProjectConfig::from_path(&project.config_path).await.ok()?;
+        let groups = composed_groups(&input.groups);
+        let roots = local_roots(input, &config, lock?, &groups).await.ok()?;
+        input
+            .manager
+            .launch_identities(&roots.roots, &config.no_patches_repositories())
+    }
+    .await;
+    if identities.is_none() {
+        log::debug!(
+            "no names for the patch rules: the lock of '{}' was not read by this OCX",
+            project.dir.display()
+        );
+    }
+    identities
+}
+
+/// The installed packages of the lock's tools in `groups`.
+async fn local_roots(
+    input: &SessionInput<'_>,
+    config: &ocx_project::ProjectConfig,
+    lock: &ProjectLock,
+    groups: &[String],
+) -> Result<crate::composer::ComposeRoots, SessionError> {
+    use crate::composer::{ComposeRequest, Materialization};
+
+    let tools = ocx_project::compose_tool_set(config, Some(lock), groups, &[], input.target)?;
+    let requests: Vec<ComposeRequest> = tools
+        .iter()
+        .map(|tool| ComposeRequest {
+            identifier: tool.identifier.clone(),
+            mode: ocx_project::lazy_mode_for_tool(config, &tool.identifier, None, None),
+        })
+        .collect();
+    // `LocalOnly`: a prompt must never block on the network.
+    let manager = input.manager.offline_view(input.local_index.clone());
+    let roots = manager
+        .compose_roots(&requests, input.target, Materialization::LocalOnly, input.concurrency)
+        .await?;
+    Ok(roots)
+}
+
+/// The hint for a `namespaces` grant, which covers packages only.
+fn withheld_env_hint(dir: &Path) -> String {
+    format!(
+        "ocx: {dir}: its [env] is not applied - a namespaces grant covers packages only; run `ocx pull` here once, \
+         or add the directory to `[shell.consent] paths`",
+        dir = dir.display(),
+    )
+}
+
+/// The `bin`-mode hint. It goes to the messages, not to `log::debug!`: every emitted hook discards stderr.
+fn unrendered_hint(dir: &Path) -> String {
+    format!(
+        "ocx: {dir}: its toolchain has not been rendered for this lock; run `ocx pull` here",
+        dir = dir.display(),
+    )
+}
+
+/// The project part as the running OCX composes it.
+async fn running_version_contribution(
     input: &SessionInput<'_>,
     consent: ConsentProof,
     project: &ProjectIdentity,
@@ -618,8 +1234,6 @@ async fn project_contribution(
     lock: Option<ProjectLock>,
     outcome: &mut Outcome,
 ) -> Result<(), SessionError> {
-    use ocx_project::activate::ActivateMode;
-
     let config = ocx_project::ProjectConfig::from_path(&project.config_path).await?;
 
     // Owned in every mode, not only `bin`, or a `bin → none` switch strands `<home>/bin` on `PATH`.
@@ -640,11 +1254,7 @@ async fn project_contribution(
             let lock = current_lock(lock, &config, lock_path)?;
             match bin_mode_entry(input, project, &home, &lock).await? {
                 Some(bin) => outcome.project.extend(path_entry(&bin)),
-                // Not `log::debug!`: every emitted hook sends stderr to `/dev/null`.
-                None => outcome.messages.push(format!(
-                    "ocx: {dir}: its toolchain has not been rendered for this lock; run `ocx pull` here",
-                    dir = project.dir.display(),
-                )),
+                None => outcome.messages.push(unrendered_hint(&project.dir)),
             }
         }
 
@@ -655,11 +1265,7 @@ async fn project_contribution(
             outcome.project = entries;
             outcome.project_identities = identities;
             if env_withheld {
-                outcome.messages.push(format!(
-                    "ocx: {dir}: its [env] is not applied - a namespaces grant covers packages only; run `ocx pull` \
-                     here once, or add the directory to `[shell.consent] paths`",
-                    dir = project.dir.display(),
-                ));
+                outcome.messages.push(withheld_env_hint(&project.dir));
             }
         }
     }
@@ -760,9 +1366,14 @@ fn current_lock(
 /// Resolve the `activate` ladder (`file ▸ environment ▸ floor`) for one toolchain tier; the only
 /// resolver, so no tier carries a second floor (`adr_toolchain_activation.md` § Rationale from code: activation).
 pub fn activate_mode(config: &ocx_project::ProjectConfig) -> ocx_project::activate::ActivateMode {
+    resolve_activate(config.activate)
+}
+
+/// [`activate_mode`] over the file's value alone.
+fn resolve_activate(file: Option<ActivateMode>) -> ActivateMode {
     ocx_project::ladder::Ladder {
         cli: None,
-        file: config.activate,
+        file,
         // Weakest tier; `from_env` makes an unrecognised value absent rather than the floor.
         environment: ocx_project::activate::ActivateMode::from_env(),
     }
@@ -910,14 +1521,16 @@ async fn v1_gate_passes(
 /// Step order is the contract, and this path never prunes: a prompt-time delete would run in an
 /// attacker-writable tree before every command (`adr_toolchain_activation.md` § Rationale from code: activation).
 ///
+/// `lock` is `None` when this OCX cannot parse it, and then nothing is healed: the digests to link are unknown.
+///
 /// # Errors
 ///
 /// Only what the heal raises (a lock group key that cannot become a path component, exit 78).
-pub(crate) async fn bin_mode_entry(
+pub(crate) async fn bin_mode_entry<'a>(
     input: &SessionInput<'_>,
     project: &ProjectIdentity,
     home: &file_structure::ToolchainHome,
-    lock: &ProjectLock,
+    lock: impl Into<Option<&'a ProjectLock>>,
 ) -> Result<Option<PathBuf>, SessionError> {
     use file_structure::RenderStampScope;
 
@@ -930,6 +1543,9 @@ pub(crate) async fn bin_mode_entry(
     }
 
     // 4. Heal after the gate, default group only: the stamp covers no other group's links.
+    let Some(lock) = lock.into() else {
+        return Ok(Some(home.bin()));
+    };
     let groups = [ocx_project::DEFAULT_GROUP.to_owned()];
     let healed =
         crate::tasks::render_toolchain::heal_links(input.file_structure, home, &scope, lock, &groups, input.target)
@@ -1427,6 +2043,7 @@ pub fn next_state(previous: &ExecState, outcome: &Outcome, current: &Env, finger
 
     next.session.fp = fingerprint.to_owned();
     next.session.messages_fp = messages_fingerprint(&outcome.messages);
+    next.session.unanswered.clone_from(&outcome.unanswered);
     // Never cache `Activate` (a consent input) or a yield (its sentinel is not fingerprinted).
     next.session.verdict = match (outcome.inert, outcome.resolved) {
         (true, _) => Some(exec_state::Verdict::Inert),
@@ -1959,6 +2576,9 @@ mod session_path_tests {
             global_only: false,
             spelled_for: None,
             messages: Vec::new(),
+            unsettled: false,
+            asked: false,
+            unanswered: None,
         }
     }
 
@@ -2549,6 +3169,9 @@ mod settle_defaults_tests {
             global_only: false,
             spelled_for: None,
             messages: Vec::new(),
+            unsettled: false,
+            asked: false,
+            unanswered: None,
         }
     }
 
@@ -3170,6 +3793,9 @@ fn plant_active(home: &file_structure::ToolchainHome) {
 #[cfg(unix)]
 #[expect(clippy::disallowed_methods, reason = "tests move fixtures by raw rename")]
 mod bin_mode_entry_tests {
+    static NO_STATE: std::sync::LazyLock<ocx_config::exec_state::ExecState> =
+        std::sync::LazyLock::new(Default::default);
+
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
@@ -3219,6 +3845,7 @@ mod bin_mode_entry_tests {
                 repository: ocx_oci::Repository::from(&identifier()),
                 platforms: BTreeMap::from([(host().to_string(), ocx_oci::Digest::Sha256(hex.to_owned()))]),
             }],
+            locked_self: None,
         }
     }
 
@@ -3427,6 +4054,9 @@ mod bin_mode_entry_tests {
                 composition: ocx_shell::shell::reconcile::Composition::default(),
                 groups: Vec::new(),
                 pinned: false,
+                version: env!("CARGO_PKG_VERSION"),
+                previous: &NO_STATE,
+                unanswered: None,
             }
         }
     }
@@ -4294,6 +4924,9 @@ mod one_install_bin_derivation {
 /// a caller, which would prove only the wiring.
 #[cfg(test)]
 mod session_composition_tests {
+    static NO_STATE: std::sync::LazyLock<ocx_config::exec_state::ExecState> =
+        std::sync::LazyLock::new(Default::default);
+
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
@@ -4518,8 +5151,47 @@ mod session_composition_tests {
                 },
                 groups: Vec::new(),
                 pinned: false,
+                version: env!("CARGO_PKG_VERSION"),
+                previous: &NO_STATE,
+                unanswered: None,
             }
         }
+    }
+
+    /// Consent comes before `[self]`: a clone whose lock drifted is told about consent and nothing else.
+    #[tokio::test]
+    async fn without_consent_the_version_of_a_project_is_not_looked_at() {
+        let arena = Arena::new("env").await;
+        let manifest = arena.dir.join("ocx.toml");
+        let text = std::fs::read_to_string(&manifest).expect("read ocx.toml");
+        std::fs::write(&manifest, format!("use-version = \"0.8.3\"\n{text}")).expect("write ocx.toml");
+        let project = ProjectIdentity::resolve(manifest).await.expect("the project resolves");
+        let prompt = Prompt::new(&arena.file_structure, None);
+
+        let outcome = session(prompt.input(&arena.file_structure, &[], Some(&project)))
+            .await
+            .expect("an unconsented project is inert");
+
+        assert!(outcome.inert);
+        assert_eq!(outcome.messages.len(), 1, "{:?}", outcome.messages);
+        assert!(
+            outcome.messages[0].contains("is not activated"),
+            "{:?}",
+            outcome.messages
+        );
+
+        // With consent the same files are read, and the drift is what the prompt says.
+        let consented = Prompt::new(&arena.file_structure, Some(&arena.dir));
+        let outcome = session(consented.input(&arena.file_structure, &[], Some(&project)))
+            .await
+            .expect("a drifted version is a hint, not a failure");
+        assert!(outcome.project.is_empty());
+        assert_eq!(outcome.messages.len(), 1, "{:?}", outcome.messages);
+        assert!(
+            outcome.messages[0].contains("does not match use-version"),
+            "{:?}",
+            outcome.messages
+        );
     }
 
     /// **Composed by [`session`] rather than assembled by the
@@ -5382,6 +6054,9 @@ mod hook_state_tests {
             spelled_for: None,
             slot,
             messages: Vec::new(),
+            unsettled: false,
+            asked: false,
+            unanswered: None,
         }
     }
 
@@ -6293,5 +6968,335 @@ mod stat_only_tests {
     #[test]
     fn a_state_without_a_verdict_never_short_circuits() {
         assert!(!state_is_stat_only(&cached(None), "fp-1"));
+    }
+}
+
+#[cfg(test)]
+mod hook_version_tests {
+    use std::ffi::OsStr;
+
+    use ocx_oci::OcxVersionSpec;
+    use ocx_project::LockedSelf;
+    use ocx_store::file_structure::FileStructure;
+
+    use super::{HookVersion, Withheld, hook_version, is_running_version};
+
+    const DIGEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    fn manifest(version: &str) -> String {
+        format!("use-version = \"{version}\"\n")
+    }
+
+    fn lock(declared: &str) -> String {
+        format!("[self]\ndeclared = \"{declared}\"\nversion = \"0.8.3\"\ndigest = \"{DIGEST}\"\n")
+    }
+
+    /// The answer for one project, with and without consent for the version, by a running OCX that is or is not it.
+    fn answer(variable: Option<&str>, manifest: &str, lock: &str, covered: bool, running: bool) -> HookVersion {
+        hook_version(
+            variable.map(OsStr::new),
+            manifest.as_bytes(),
+            lock.as_bytes(),
+            covered,
+            &|_, _| running,
+        )
+    }
+
+    fn other_of(answer: HookVersion) -> (String, bool) {
+        match answer {
+            HookVersion::Other(other) => (other.choice.to_string(), other.locked.is_some()),
+            found => panic!("expected another version, got {found:?}"),
+        }
+    }
+
+    #[test]
+    fn another_version_of_the_lock_needs_consent_for_the_version() {
+        let (manifest, lock) = (manifest("0.8.3"), lock("0.8.3"));
+        assert_eq!(
+            answer(None, &manifest, &lock, false, false),
+            HookVersion::Withheld(Withheld::NoVersionConsent {
+                version: "0.8.3".to_owned()
+            }),
+        );
+        assert_eq!(
+            other_of(answer(None, &manifest, &lock, true, false)),
+            ("0.8.3".to_owned(), true)
+        );
+        // Nothing is started for the running version, so it needs none.
+        assert_eq!(answer(None, &manifest, &lock, false, true), HookVersion::Running);
+    }
+
+    #[test]
+    fn the_variable_comes_before_self_and_needs_no_consent_for_the_version() {
+        let (manifest, drifted) = (manifest("0.8.3"), lock("0.9.1"));
+        assert_eq!(
+            other_of(answer(Some("0.9.1"), &manifest, &drifted, false, false)),
+            ("0.9.1".to_owned(), false),
+        );
+        assert_eq!(
+            answer(Some("0.9.1"), &manifest, &drifted, false, true),
+            HookVersion::Running
+        );
+        assert_eq!(
+            answer(Some("none"), &manifest, &drifted, false, false),
+            HookVersion::Running
+        );
+        assert_eq!(
+            answer(Some(""), &manifest, &drifted, true, false),
+            HookVersion::Withheld(Withheld::Drift),
+        );
+        assert_eq!(
+            answer(Some(">=1"), &manifest, &drifted, true, false),
+            HookVersion::Withheld(Withheld::BadVariable),
+        );
+    }
+
+    #[test]
+    fn a_self_that_does_not_belong_to_the_key_is_never_a_version() {
+        let manifest = manifest("0.8.3");
+        for stale in [String::new(), lock("0.9.1"), "[self]\ndeclared = 1\n".to_owned()] {
+            assert_eq!(
+                answer(None, &manifest, &stale, true, false),
+                HookVersion::Withheld(Withheld::Drift),
+                "{stale}"
+            );
+        }
+        let damaged = |file, line| HookVersion::Withheld(Withheld::Damaged { file, line });
+        assert_eq!(
+            answer(None, "use-version = @\n", &lock("0.8.3"), true, false),
+            damaged("ocx.toml", 1),
+        );
+        assert_eq!(
+            answer(None, &manifest, "[self]\ndeclared = @\n", true, false),
+            damaged("ocx.lock", 2),
+        );
+    }
+
+    #[test]
+    fn a_text_of_a_later_release_counts_by_the_self_that_was_written_for_it() {
+        let (manifest, lock) = (manifest(">=1.0"), lock(">=1.0"));
+        assert_eq!(
+            other_of(answer(None, &manifest, &lock, true, false)),
+            (DIGEST.to_owned(), true)
+        );
+        assert_eq!(
+            answer(None, &manifest, &lock, false, false),
+            HookVersion::Withheld(Withheld::NoVersionConsent {
+                version: "0.8.3".to_owned()
+            }),
+        );
+        assert_eq!(answer(None, &manifest, &lock, true, true), HookVersion::Running);
+        // Without a table for this very text, the strict read reports it.
+        for stale in [self::lock(">=2"), String::new()] {
+            assert_eq!(
+                answer(None, &manifest, &stale, true, false),
+                HookVersion::Running,
+                "{stale}"
+            );
+        }
+        // A damaged lock is reported ahead of the text.
+        assert_eq!(
+            answer(None, &manifest, "[self]\ndeclared = @\n", true, false),
+            HookVersion::Withheld(Withheld::Damaged {
+                file: "ocx.lock",
+                line: 2
+            }),
+        );
+        // `none` and an empty text are no version, whatever a lock says.
+        for refused in ["none", ""] {
+            assert_eq!(
+                answer(None, &self::manifest(refused), &self::lock(refused), true, false),
+                HookVersion::Running,
+                "{refused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_project_without_a_version_stays_with_the_running_ocx() {
+        for manifest in [
+            "[tools]\n",
+            "use-version = 8\n",
+            "use-version = \"none\"\n",
+            "use-version = \">=1\"\n",
+        ] {
+            assert_eq!(
+                answer(None, manifest, &lock("0.8.3"), false, false),
+                HookVersion::Running,
+                "{manifest}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_copy_outside_the_store_is_a_version_by_its_number_only() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let files = FileStructure::with_root(home.path().join("home"));
+        let outside = home.path().join("ocx");
+        let inside = files.packages.root().join("a").join("ocx");
+        for path in [&outside, &inside] {
+            std::fs::create_dir_all(path.parent().expect("a directory")).expect("mkdir");
+            std::fs::write(path, "").expect("write the program");
+        }
+        let spec = |text: &str| text.parse::<OcxVersionSpec>().expect("a version");
+        let locked = |declared: &str| LockedSelf {
+            declared: declared.to_owned(),
+            version: "0.8.3".to_owned(),
+            digest: DIGEST
+                .parse::<OcxVersionSpec>()
+                .expect("a digest")
+                .digest()
+                .expect("a digest")
+                .clone(),
+            other: Default::default(),
+        };
+        let runs = |running: &std::path::Path, choice: &str, locked: Option<&LockedSelf>| {
+            is_running_version(&files, running, "0.8.3", &spec(choice), locked)
+        };
+
+        assert!(runs(&outside, "0.8", Some(&locked("0.8"))));
+        assert!(runs(&outside, "0.8.3", None));
+        assert!(!runs(&outside, "0.9.1", None));
+        assert!(
+            !runs(&outside, "0.8", None),
+            "a tag without three numbers names no number"
+        );
+        assert!(
+            !runs(&inside, "0.8", Some(&locked("0.8"))),
+            "the store tells builds apart"
+        );
+        assert!(
+            !runs(&outside, DIGEST, Some(&locked(DIGEST))),
+            "a typed digest means that file"
+        );
+    }
+
+    /// macOS and Windows give the running file as it was started, so `current` may stand in its path.
+    #[test]
+    fn a_start_through_a_link_is_the_file_behind_it() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let files = FileStructure::with_root(home.path().join("home"));
+        let program = if cfg!(windows) { "ocx.exe" } else { "ocx" };
+        let choice = DIGEST.parse::<OcxVersionSpec>().expect("a digest");
+        let leaf = ocx_oci::Algorithm::Sha256.hash(b"leaf");
+        let pinned = ocx_oci::Repository::from(&ocx_oci::ocx_cli_identifier()).pin_untagged(leaf.clone());
+        let bin = files.packages.content(&pinned).join("bin");
+        std::fs::create_dir_all(&bin).expect("package");
+        std::fs::write(bin.join(program), "").expect("program");
+        let platform = ocx_oci::Platform::host_or_any().segments().join("-");
+        let record = files
+            .state
+            .ocx_version_record(choice.digest().expect("a digest"), &platform);
+        ocx_store::file_structure::StateStore::write_ocx_version_record(&record, &leaf, "0.8.3").expect("record");
+        let running = files.ocx_install_bin_path().join(program);
+        let link = running.ancestors().nth(3).expect("the `current` link");
+        std::fs::create_dir_all(link.parent().expect("a directory")).expect("mkdir");
+        ocx_util::fs::symlink::create(files.packages.path(&pinned), link).expect("link");
+
+        let runs = |choice: &OcxVersionSpec| is_running_version(&files, &running, "0.8.3", choice, None);
+        assert!(runs(&choice), "the record leads to the running file");
+        assert!(
+            !runs(&"0.8.3".parse().expect("a version")),
+            "a file of the store is no copy that stands for its number"
+        );
+    }
+
+    /// The text is compared byte for byte, not as it would be printed.
+    #[test]
+    fn a_control_character_is_not_its_escaped_spelling() {
+        let manifest = b"use-version = \"1.0\\u001b\"\n";
+        let lock = format!(
+            "[self]\ndeclared = '1.0\\u{{1b}}'\nversion = \"0.8.3\"\ndigest = \"sha256:{}\"\n",
+            "a".repeat(64)
+        );
+        let chosen = super::hook_version(None, manifest, lock.as_bytes(), true, &|_, _| false);
+        assert!(
+            matches!(chosen, super::HookVersion::Running),
+            "another version was chosen"
+        );
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    use ocx_package::metadata::env::modifier::ModifierKind;
+    use ocx_project::consent::{Decision, Grant};
+
+    use super::{ConsentProof, admitted_entries, read_env_report};
+
+    const PACKAGE: &str = "ocx.sh/acme/tool@sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
+    fn report(rows: &str) -> String {
+        format!(r#"{{"schema_version":9,"later":true,"items":[{rows}]}}"#)
+    }
+
+    fn row(key: &str, of_project: bool) -> String {
+        let package = if of_project {
+            String::new()
+        } else {
+            format!(r#","package":"{PACKAGE}""#)
+        };
+        format!(r#"{{"key":"{key}","value":"v","kind":"constant"{package}}}"#)
+    }
+
+    fn applied(rows: &[String], grant: Grant) -> (Vec<String>, bool) {
+        let rows = read_env_report(report(&rows.join(",")).as_bytes()).expect("readable");
+        let consent = ConsentProof::of(&Decision::Activate(grant)).expect("consented");
+        let (entries, withheld) = admitted_entries(rows, consent);
+        (entries.into_iter().map(|entry| entry.key).collect(), withheld)
+    }
+
+    #[test]
+    fn hook_report_is_filtered() {
+        // A project variable needs the consent the project's own file needs.
+        let rows = [row("FROM_PACKAGE", false), row("FROM_PROJECT", true)];
+        assert_eq!(
+            applied(&rows, Grant::Namespace),
+            (vec!["FROM_PACKAGE".to_owned()], true)
+        );
+        for grant in [Grant::Stamp, Grant::Path] {
+            let (keys, withheld) = applied(&rows, grant);
+            assert_eq!(keys, ["FROM_PACKAGE", "FROM_PROJECT"], "{grant:?}");
+            assert!(!withheld, "{grant:?}");
+        }
+
+        // No row configures OCX, whoever it names and however it is spelled.
+        for key in ["OCX_HOME", "__OCX_ENV_STATE", "ocx_offline", "__ocx_handover"] {
+            for of_project in [false, true] {
+                assert_eq!(
+                    applied(&[row(key, of_project)], Grant::Stamp),
+                    (Vec::new(), false),
+                    "{key}"
+                );
+            }
+        }
+
+        // No row names something else than a variable.
+        for key in ["", "A B", "A=B", "A;rm", "$(id)", "1A"] {
+            assert_eq!(
+                applied(&[row(key, false)], Grant::Stamp),
+                (Vec::new(), false),
+                "{key:?}"
+            );
+        }
+
+        // Unknown fields are ignored; what is left is taken as it stands.
+        let extra = report(&format!(
+            r#"{{"key":"A","value":"-x","kind":"list","separator":" ","package":"{PACKAGE}","later":[1]}}"#
+        ));
+        let rows = read_env_report(extra.as_bytes()).expect("readable");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].entry.kind, ModifierKind::List);
+        assert_eq!(rows[0].entry.separator.as_deref(), Some(" "));
+        assert!(!rows[0].of_project);
+
+        // An unknown kind, or anything that is no report, is unreadable as a whole.
+        let unknown = report(&format!(
+            r#"{},{{"key":"A","value":"v","kind":"later_kind"}}"#,
+            row("B", false)
+        ));
+        for unreadable in [unknown.as_str(), "", "{}", r#"{"items":[{"key":"A"}]}"#] {
+            assert!(read_env_report(unreadable.as_bytes()).is_none(), "{unreadable}");
+        }
     }
 }

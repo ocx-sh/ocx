@@ -7,10 +7,11 @@
 use std::process::ExitCode;
 
 use clap::Parser;
+use ocx_package_manager::tasks::use_version::Lookup;
 use ocx_project::{ResolveLockOptions, remove_binding_in_memory, resolve_lock, resolve_lock_touched};
 
-use crate::api::data::lock::{LockEntry, LockReport};
-use crate::app::project_context::{load_project_for_mutate, purge_unpinned, record_activation_consent};
+use crate::api::data::lock::LockReport;
+use crate::app::project_context::{load_project_for_mutate, locked_self, purge_unpinned, record_activation_consent};
 use crate::options;
 
 /// Remove one or more package bindings from `ocx.toml`.
@@ -74,7 +75,7 @@ impl Remove {
 
         // Empty touched set: survivors keep their pins verbatim, and drift fails 65/78 instead of re-resolving.
         let previous = guard.previous_lock().cloned();
-        let new_lock = match &previous {
+        let mut new_lock = match &previous {
             Some(prev) => {
                 resolve_lock_touched(
                     staged.config(), // candidate — removed binding already absent
@@ -97,6 +98,16 @@ impl Remove {
             }
         };
 
+        new_lock.locked_self = locked_self(
+            &context,
+            guard.config_path(),
+            staged.config(),
+            previous.as_ref(),
+            Lookup::Ordinary,
+            false,
+        )
+        .await?;
+
         // A render failure never rolls the commit back, so `ocx.lock` can land with a stale trampoline.
         let scope = context.toolchain_render_scope(guard.config_path()).await?;
         let host = ocx_oci::Platform::host_or_any();
@@ -116,14 +127,13 @@ impl Remove {
             .commit;
 
         // Stamped after the commit, or consent records the source set being replaced.
-        record_activation_consent(&commit.config_path, &new_lock, None).await;
+        record_activation_consent(&commit.config_path, &new_lock, &commit.lock_digests, None).await;
 
         if self.purge.enabled() {
             purge_unpinned(&context, previous.as_ref(), &new_lock).await;
         }
 
-        let entries: Vec<LockEntry> = new_lock.tools.iter().map(|t| LockEntry::from_tool(t, &host)).collect();
-        let report = LockReport::new(entries);
+        let report = LockReport::new(&new_lock, &host);
         context.api().report(&report)?;
 
         Ok(ExitCode::SUCCESS)

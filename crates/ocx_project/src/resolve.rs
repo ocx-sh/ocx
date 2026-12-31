@@ -70,7 +70,7 @@ pub async fn resolve_lock(
 
     resolved.sort_by(|a, b| (a.group.as_str(), a.name.as_str()).cmp(&(b.group.as_str(), b.name.as_str())));
 
-    Ok(build_lock(resolved, config))
+    Ok(build_lock(resolved, config, None))
 }
 
 /// Resolve every tuple in `work`, failing fast on the first error. Unsorted:
@@ -181,6 +181,21 @@ pub fn expand_touched(
     set.into_iter().collect()
 }
 
+/// Refuses a `lock` whose `[self]` was not written for the `use-version` of `config`.
+///
+/// # Errors
+/// [`ProjectErrorKind::LockOutOfSync`], naming `path`.
+pub(crate) fn refuse_stale_self(lock: &ProjectLock, config: &ProjectConfig, path: PathBuf) -> Result<(), super::Error> {
+    if lock.self_is_current(config) {
+        return Ok(());
+    }
+    let drift = Box::new(LockDrift::LockedSelf {
+        declared: config.use_version.clone(),
+        locked: lock.locked_self.as_ref().map(|table| table.declared.clone()),
+    });
+    Err(ProjectError::new(path, ProjectErrorKind::LockOutOfSync { drift }).into())
+}
+
 /// Re-resolve only the `touched` `(group, name)` bindings and carry every other
 /// predecessor entry forward verbatim: the pin-preserving path for `ocx add` / `ocx remove`.
 ///
@@ -214,6 +229,9 @@ pub async fn resolve_lock_touched(
         .into());
     }
 
+    // A command that moves named tools never moves the OCX version, so `[self]` must already fit.
+    refuse_stale_self(previous, pre_mutation, PathBuf::new())?;
+
     // A moved declaration or a shared pin widens the set; a carried digest never outlives its spelling.
     let touched = &expand_touched(candidate, Some(previous), touched);
 
@@ -244,7 +262,7 @@ pub async fn resolve_lock_touched(
     let tools = merge_carry_forward(&previous.tools, resolved, candidate);
 
     // Stamped with `hash(candidate)`, so the commit's coherence gate passes.
-    Ok(build_lock(tools, candidate))
+    Ok(build_lock(tools, candidate, Some(previous)))
 }
 
 /// Reconcile `previous` with `config`: re-resolve the `forced` bindings and every binding
@@ -265,7 +283,7 @@ pub async fn resolve_lock_reconcile(
     options: ResolveLockOptions,
 ) -> Result<(ProjectLock, Vec<(String, String)>), super::Error> {
     let v3_drifted =
-        previous.is_some_and(|prev| prev.metadata.lock_version == LockVersion::V3 && !prev.is_current(config));
+        previous.is_some_and(|prev| prev.metadata.lock_version == LockVersion::V3 && !prev.tools_are_current(config));
     let changed = |group: &str, name: &str, identifier: &PackageRef| {
         let entry = previous.and_then(|prev| prev.tools.iter().find(|tool| tool.group == group && tool.name == name));
         entry.is_none_or(|tool| {
@@ -325,7 +343,7 @@ pub async fn resolve_lock_reconcile(
         }
     }
     Ok((
-        build_lock(merge_carry_forward(carried, resolved, config), config),
+        build_lock(merge_carry_forward(carried, resolved, config), config, previous),
         touched,
     ))
 }
@@ -1071,8 +1089,9 @@ fn project_err_from_client(
     ProjectError::new(PathBuf::new(), ctor(identifier, source)).into()
 }
 
-/// Assemble a [`ProjectLock`] from resolved tools and the source config.
-fn build_lock(mut tools: Vec<LockedTool>, config: &ProjectConfig) -> ProjectLock {
+/// Assemble a [`ProjectLock`] from resolved tools and the source config. `[self]` is carried over
+/// from `previous` as it stands, while `config` still declares `use-version`.
+fn build_lock(mut tools: Vec<LockedTool>, config: &ProjectConfig, previous: Option<&ProjectLock>) -> ProjectLock {
     for tool in &mut tools {
         tool.declared = declared_identifier(config, &tool.group, &tool.name).map(ToString::to_string);
     }
@@ -1088,6 +1107,11 @@ fn build_lock(mut tools: Vec<LockedTool>, config: &ProjectConfig) -> ProjectLock
             generated_at: now,
         },
         tools,
+        locked_self: config
+            .use_version
+            .as_ref()
+            .and(previous)
+            .and_then(|previous| previous.locked_self.clone()),
     }
 }
 
@@ -2057,6 +2081,7 @@ gamma = "{r}/gamma:1"
                 generated_at: "2026-01-01T00:00:00Z".to_string(),
             },
             tools,
+            locked_self: None,
         }
     }
 
@@ -2234,6 +2259,57 @@ delta = "{r}/delta:1"
     /// Spec §8.1 — a drifted pre-mutation hash fails `LockOutOfSync`
     /// BEFORE any resolve (exit 65); the PanicMock proves the gate short-
     /// circuits ahead of registry contact.
+    fn with_self(mut lock: ProjectLock) -> ProjectLock {
+        lock.locked_self = Some(crate::LockedSelf {
+            declared: "0.8".to_owned(),
+            version: "0.8.3".to_owned(),
+            digest: Digest::Sha256("a".repeat(64)),
+            other: toml::Table::from_iter([("future".to_owned(), toml::Value::Integer(1))]),
+        });
+        lock
+    }
+
+    #[tokio::test]
+    async fn every_resolved_lock_carries_self_over() {
+        let tools = "[tools]\nalpha = \"example.com/alpha:1.0\"\n";
+        let keyed = ProjectConfig::from_toml_str(&format!("use-version = \"0.8\"\n{tools}")).expect("parses");
+        let plain = ProjectConfig::from_toml_str(tools).expect("parses");
+        let previous = with_self(predecessor_lock(&keyed, vec![locked_tool_fixture("alpha", "a")]));
+
+        let touched = resolve_lock_touched(&keyed, &keyed, &previous, &fresh_leaf_index('c'), &[], fast_options())
+            .await
+            .expect("touched");
+        assert_eq!(
+            touched.locked_self, previous.locked_self,
+            "the path of add, remove, update and upgrade"
+        );
+        // Without the key the table is left over: a command that moves named tools refuses, `lock` drops it.
+        let refused =
+            resolve_lock_touched(&plain, &plain, &previous, &fresh_leaf_index('c'), &[], fast_options()).await;
+        assert!(refused.is_err(), "{refused:?}");
+        for (config, expected) in [(&keyed, previous.locked_self.clone()), (&plain, None)] {
+            let (reconciled, _) =
+                resolve_lock_reconcile(config, Some(&previous), &fresh_leaf_index('c'), &[], fast_options())
+                    .await
+                    .expect("reconcile");
+            assert_eq!(reconciled.locked_self, expected, "the path of lock");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_self_moves_no_tool_of_a_version_3_lock() {
+        let keyed = ProjectConfig::from_toml_str(&format!(
+            "use-version = \"0.8\"\n[tools]\nalpha = \"{TEST_REGISTRY}/alpha:1\"\n"
+        ))
+        .expect("parses");
+        let previous = as_v3(predecessor_lock(&keyed, vec![locked_tool_fixture("alpha", "a")]));
+        let (_, resolved) =
+            resolve_lock_reconcile(&keyed, Some(&previous), &fresh_leaf_index('c'), &[], fast_options())
+                .await
+                .expect("reconcile");
+        assert_eq!(resolved, Vec::<(String, String)>::new());
+    }
+
     #[tokio::test]
     async fn resolve_lock_touched_rejects_drifted_pre_mutation_hash() {
         let config = three_tool_config();

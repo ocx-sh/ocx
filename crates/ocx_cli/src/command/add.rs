@@ -6,11 +6,12 @@
 use std::process::ExitCode;
 
 use clap::Parser;
+use ocx_package_manager::tasks::use_version::Lookup;
 use ocx_project::{ResolveLockOptions, add_binding_in_memory, resolve_lock, resolve_lock_touched};
 
-use crate::api::data::lock::{LockEntry, LockReport};
+use crate::api::data::lock::LockReport;
 use crate::app::project_context::{
-    ensure_global_project_initialized, load_project_for_mutate, materialize_lock, purge_unpinned,
+    ensure_global_project_initialized, load_project_for_mutate, locked_self, materialize_lock, purge_unpinned,
     record_activation_consent, warn_unrendered,
 };
 use crate::conventions;
@@ -137,11 +138,14 @@ impl Add {
         if plan.stage.is_empty()
             && plan.touched.is_empty()
             && let Some(existing) = guard.previous_lock().cloned()
+            // A stale `[self]` is refused below like any other move, never passed over as "already added".
+            && existing.self_is_current(guard.config())
+            && let Some(digests) = guard.previous_lock_digests()
         {
             // The candidate answers for `pinned`, as on the committing path.
             let pinned = ocx_package_manager::pinned_for_project(None, staged.config());
             guard.rollback();
-            record_activation_consent(&config_path, &existing, None).await;
+            record_activation_consent(&config_path, &existing, &digests, None).await;
             materialize_lock(
                 &context,
                 &existing,
@@ -158,7 +162,7 @@ impl Add {
 
         let touched = plan.touched.clone();
         let previous = guard.previous_lock().cloned();
-        let new_lock = match &previous {
+        let mut new_lock = match &previous {
             Some(prev) => {
                 // Freshness anchors on the pre-mutation snapshot: the new bindings change the candidate's
                 // hash, so anchoring on it would fail every clean add.
@@ -183,6 +187,16 @@ impl Add {
             }
         };
 
+        new_lock.locked_self = locked_self(
+            &context,
+            &config_path,
+            staged.config(),
+            previous.as_ref(),
+            Lookup::Ordinary,
+            false,
+        )
+        .await?;
+
         // Cloned before the commit consumes `staged`; the eager pull binds the new lock to it.
         let config = staged.config().clone();
         // Through `commit_and_render`, never `MutationGuard::commit`, or the toolchain tree keeps
@@ -203,7 +217,7 @@ impl Add {
         let commit = outcome.commit;
 
         // After the commit, so the stamp records the requested source set, not the one it replaced.
-        record_activation_consent(&commit.config_path, &new_lock, None).await;
+        record_activation_consent(&commit.config_path, &new_lock, &commit.lock_digests, None).await;
 
         if self.purge.enabled() {
             purge_unpinned(&context, previous.as_ref(), &new_lock).await;
@@ -278,8 +292,7 @@ fn report_lock(
     lock: &ocx_project::ProjectLock,
     platform: &ocx_oci::Platform,
 ) -> anyhow::Result<()> {
-    let entries: Vec<LockEntry> = lock.tools.iter().map(|t| LockEntry::from_tool(t, platform)).collect();
-    context.api().report(&LockReport::new(entries))?;
+    context.api().report(&LockReport::new(lock, platform))?;
     Ok(())
 }
 

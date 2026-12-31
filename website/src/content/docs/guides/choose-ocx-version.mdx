@@ -1,0 +1,254 @@
+---
+title: "Choose the OCX version"
+description: "Set the OCX version of a project, update it, or use another version for one call."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: everyday */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+Use this page to fix which OCX version a project uses, or to use another version for one call.
+
+## Which version runs \{#choose-ocx-version-order\}
+
+A team shares `ocx.toml` and `ocx.lock`, but each machine has its own installed OCX. Two releases can differ in what they write and report. A project can name its release, and OCX fetches it and starts it.
+
+The first match wins:
+
+| Order | Source | Holds for |
+|---|---|---|
+| 1 | [`--use-version`][arg-use-version] | One call |
+| 2 | [`OCX_USE_VERSION`][env-use-version] | The shell or job that sets it |
+| 3 | [`use-version`][project-use-version], as recorded in `ocx.lock` | The project |
+| 4 | The installed OCX | Everything else |
+
+Some commands never follow this table. [`ocx self`][cmd-self-update] and every [`--global`][arg-global] command always run the installed OCX. A package's own [launcher][entry-points] ignores the project's `use-version`.
+
+## Set the version of a project \{#choose-ocx-version-project\}
+
+Add the key above the first table of `ocx.toml`:
+
+```toml title="ocx.toml"
+use-version = "0.8"
+
+[tools]
+node = "ocx.sh/nodejs/node:24"
+```
+
+The value takes one of four forms. Ranges and `none` are not allowed here.
+
+| Value | Meaning |
+|---|---|
+| `0.8` | A rolling tag. The lock records the release it points to |
+| `0.8.3` | An exact release |
+| `sha256:…` | A digest of the image index |
+| `0.8@sha256:…` | Both. The digest decides, the tag is a label |
+
+Then write the lock and commit both files:
+
+<ShellSession>
+
+```sh
+ocx lock
+```
+
+</ShellSession>
+
+The lock gets a `[self]` table with the declared text, the release and its digest:
+
+```toml title="ocx.lock"
+[self]
+declared = "0.8"
+version = "0.8.3"
+digest = "sha256:<image index digest>"
+```
+
+Each machine needs OCX 0.7.0 or later installed. The release that a project names must be 0.7.0 or later too. A pre-release of 0.7.0 counts.
+
+The key belongs in a project file. In `$OCX_HOME/ocx.toml` it is an error, because the global toolchain uses the installed OCX.
+
+### What you see \{#choose-ocx-version-see\}
+
+Inside the project, the project's version answers, also for `ocx --help`. Its [`--format json`][arg-format] reports have the shape of that release.
+
+<ShellSession>
+
+```sh
+ocx version
+ocx -l debug version
+```
+
+</ShellSession>
+
+The first line prints the release that runs. When OCX has to start another release, the second also logs which one, why and where it lies.
+
+When OCX started another release for the project, a wrong command line reports one more line. It names the release that runs, the reason and the installed release.
+
+### When it downloads \{#choose-ocx-version-download\}
+
+The first command in a project whose version is not installed downloads it. That includes `ocx version`, `ocx status` and [`ocx direnv export`][cmd-direnv-export]. Later calls make no request for it. The [shell prompt](#choose-ocx-version-shell) never downloads.
+
+The downloaded program is always a release of `ocx.sh/ocx/cli`. OCX checks that with the package index or the registry before the first start. The download uses the [blob cache][cfg-cache-dir] and never prunes it.
+
+The environment may be written for the newer release. While the installed OCX downloads it, an `OCX_*` value that it cannot read counts as not set, and the downloaded release judges it. Variables that decide trust, network access or what is written stay strict, and so do those that name a file or directory. Examples are [`OCX_OFFLINE`][env-offline], [`OCX_FROZEN`][env-frozen], [`OCX_REMOTE`][env-remote], [`OCX_NO_VERIFY`][env-no-verify], [`OCX_MIRRORS`][env-mirrors] and [`OCX_NO_CONFIG`][env-no-config]. A config file that the installed OCX cannot read still stops the call.
+
+When the download or the start fails, see [Shell problems][trouble-version].
+
+### Change or remove the key \{#choose-ocx-version-change\}
+
+After you edit `use-version`, run `ocx lock` again. Until then, `ocx pull`, `ocx env` and `ocx exec` exit 65. To go back to the installed OCX, delete the line and run `ocx lock`.
+
+## Update the version \{#choose-ocx-version-update\}
+
+[`ocx update`][cmd-update] moves OCX with the tools. A rolling value such as `0.8` moves to whatever release it points to then. No command edits `use-version`.
+
+| Command | OCX moves | Tools that move |
+|---|---|---|
+| `ocx update` | Yes | The default group |
+| `ocx update --self` | Yes | None |
+| `ocx update --no-self` | No | The default group |
+| `ocx update node`, `ocx update -g ci` | No | The named ones |
+| `ocx update --self node` | Yes | The named ones |
+
+When OCX moves, the new release resolves the tools and writes the lock. A release that `--use-version` or `OCX_USE_VERSION` names does both itself. [`ocx update --check`][cmd-update] writes nothing and reports both. It exits 88 when OCX or a tool would move.
+
+`--self` needs a project with `use-version` and is not allowed with `--global`. To update the installed OCX, use [`ocx self update`][guide-update-ocx].
+
+## Use another version for one call \{#choose-ocx-version-call\}
+
+Write the flag directly after `ocx`, before the command:
+
+<ShellSession>
+
+```sh
+ocx --use-version 0.9.1 version
+```
+
+</ShellSession>
+
+The flag takes the same values as the key, and also `none`. After the command word it is an error. [`OCX_USE_VERSION`][env-use-version] takes the same values, and an empty value counts as not set.
+
+The programs that OCX starts inherit the choice. So an `ocx` call inside a script uses the same release. The lock still records what `use-version` says, not the release of the call. The lower limit of 0.7.0 holds for projects only.
+
+## Use the installed OCX \{#choose-ocx-version-off\}
+
+The value `none` means the installed OCX, in any project. Put it in a shell start file when no project may switch your version:
+
+```sh title="~/.profile"
+export OCX_USE_VERSION=none
+```
+
+Set it also in a CI job that checks out code of strangers and holds secrets. Examples are [`pull_request_target`][gha-prt] and [`workflow_run`][gha-workflow-run] jobs. Otherwise that code picks the OCX release that runs. The tools still come from the project.
+
+## Shell prompt \{#choose-ocx-version-shell\}
+
+The [shell hook][shell-integration] puts the project's tools on `PATH` as the project's version would. It never downloads.
+
+It also needs [consent][shell-consent] that covers the version. Run `ocx pull` in the project. Do it again after a `git pull` that moves OCX in the lock. A `paths` grant covers every version. A `namespaces` grant covers it only with an entry for the namespace `ocx` on `ocx.sh`.
+
+Without the version or the consent, the prompt prints one line that names the command to run. It prints it once when you enter the project, and again when the project files change.
+
+In [`env` mode][activate-modes] that version composes the project's part. In `bin` mode the prompt adds only launchers that this machine rendered. The global tools always come from the installed OCX.
+
+An `activate` value that the installed OCX does not know may be meant for the project's version. The prompt then adds nothing for the project and prints one hint.
+
+## Offline machines and mirrors \{#choose-ocx-version-offline\}
+
+An installed version starts without any request, also under [`--offline`][arg-offline]. A missing one exits 81 there. Download it first with a network connection:
+
+<ShellSession>
+
+```sh
+ocx pull
+```
+
+</ShellSession>
+
+To carry it to another machine, copy the whole `$OCX_HOME`. See [Work offline][guide-work-offline].
+
+A [registry mirror][guide-mirror-ocx] for `ocx.sh` is not enough. OCX also needs the index of `ocx.sh`, directly or through an index mirror. Put both mirrors in a configuration file on the machine, because the download skips a managed configuration that [asks for a newer release][managed-use-version].
+
+A [managed configuration][managed-use-version] can require a minimum release, which then also holds for project versions.
+
+## A version that is gone \{#choose-ocx-version-gone\}
+
+Pre-releases, such as canary builds, can be removed from the registry. A machine that has the release keeps working. Any other machine exits 79 in that project.
+
+Move the project to the current release of its tag, then commit the lock:
+
+<ShellSession>
+
+```sh
+ocx --use-version 0.8 update --self
+```
+
+</ShellSession>
+
+Use the value of your `use-version` line. When that line names the lost release itself, change it and run `ocx lock`.
+
+## Home directory \{#choose-ocx-version-home\}
+
+OCX trusts what is in [`$OCX_HOME`][env-home], the stored releases included. Keep it outside the checkout, so that a commit cannot add files to it. Several releases can share one home, as [Stability][stability-home] describes.
+
+Without a home directory there is no place for another release, so a command that names one exits 78. A command that names none, or the release that is running, works as usual.
+
+## Exit codes \{#choose-ocx-version-exit\}
+
+| Exit | Error slug | Meaning | What to do |
+|---|---|---|---|
+| 64 | `invalid_command_line` | `--use-version` has no value or appears twice | Give it once, with a value |
+| 64 | `invalid_version_spec` | The value of `--use-version` is not a tag or digest | Use one of the forms above |
+| 64 | `use_version_not_applicable` | A version beside `self` or `--global`, or `--global update --self` | Remove the flag |
+| 64 | `use_version_not_declared` | `ocx update --self` without the key | Add `use-version`, or drop `--self` |
+| 65 | `use_version_single_platform` | The digest names one platform | Use the digest of the image index |
+| 65 | `use_version_mismatch` | The release in `ocx.lock` differs from the program | Remove the `[self]` table, then run `ocx lock` |
+| 65 | `lock_stale` | `ocx.lock` does not match `use-version` | Run `ocx lock` |
+| 74 | `use_version_start_failed` | The program cannot be started | Read the message for the path |
+| 78 | `invalid_env` | `OCX_USE_VERSION` has a bad value | Fix or unset the variable |
+| 78 | `use_version_invalid` | Bad `use-version`, or it is in `$OCX_HOME/ocx.toml` | Fix or delete the line |
+| 78 | `use_version_unreadable` | A project file is damaged, for example by a merge conflict | Fix the named line |
+| 78 | `use_version_too_old` | The project names a release before 0.7.0 | Name a later release |
+| 78 | `use_version_no_home` | A release is named and no home directory is known | Set `OCX_HOME` |
+| 78 | `use_version_loop` | Releases start each other without end | Read the two releases in the message |
+| 79 | `tag_not_found` | The tag does not exist | Check the value |
+| 79 | `use_version_not_found` | The digest is not a release of `ocx.sh/ocx/cli`, or cannot be proven | Check the digest and the index |
+| 81 | `use_version_not_installed` | Not installed under `--offline`, or a tag unknown to the local index under `--frozen` | Run once without `--offline` or `--frozen` |
+
+The messages of codes 74, 78 and 81 name the flag, the variable or the file that chose the release. [Exit codes][exit-codes] lists every code.
+
+[gha-prt]: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#pull_request_target
+[gha-workflow-run]: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#workflow_run
+
+{/* commands */}
+[cmd-self-update]: ../reference/command-line/self.md#self-update
+[cmd-update]: ../reference/command-line/commands.md#update
+[cmd-direnv-export]: ../reference/command-line/direnv.md#direnv-export
+[arg-use-version]: ../reference/command-line/index.md#arg-use-version
+[arg-global]: ../reference/command-line/index.md#global-flag
+[arg-format]: ../reference/command-line/index.md#arg-format
+[arg-offline]: ../reference/command-line/index.md#arg-offline
+
+{/* environment and files */}
+[cfg-cache-dir]: ../reference/configuration.md#keys-cache-dir
+[env-use-version]: ../reference/environment.md#ocx-use-version
+[env-home]: ../reference/environment.md#ocx-home
+[env-offline]: ../reference/environment.md#ocx-offline
+[env-frozen]: ../reference/environment.md#ocx-frozen
+[env-remote]: ../reference/environment.md#ocx-remote
+[env-no-verify]: ../reference/environment.md#ocx-no-verify
+[env-mirrors]: ../reference/environment.md#ocx-mirrors
+[env-no-config]: ../reference/environment.md#ocx-no-config
+[project-use-version]: ../reference/project-file.md#project-use-version
+[exit-codes]: ../reference/exit-codes.md
+
+{/* internal */}
+[entry-points]: ../explanation/entry-points.mdx
+[shell-integration]: ../explanation/shell-integration.mdx
+[shell-consent]: ../explanation/shell-integration.mdx#consent
+[activate-modes]: ../explanation/toolchain-activation.mdx#activate
+[guide-update-ocx]: ./update-ocx.mdx#updating
+[guide-work-offline]: ./work-offline.mdx#offline-ocx-version
+[guide-mirror-ocx]: ./corporate-mirror.mdx#mirrors-ocx-version
+[managed-use-version]: ../explanation/managed-configuration.md#managed-use-version
+[stability-home]: ../stability.md#shared-home
+[trouble-version]: ../troubleshooting/shell.mdx#diagnostics

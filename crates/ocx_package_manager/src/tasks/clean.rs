@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use ocx_project::{ProjectLock, ProjectRegistry};
+use ocx_project::{Found, ProjectLock, ProjectRegistry};
 use ocx_store::file_structure::{
     DEFAULT_SHELL, FileStructure, RenderStampScope, RenderStampTarget, RenderStampV2, StaleEntry, StateStore,
     ToolchainHome,
@@ -18,6 +19,8 @@ use ocx_store::reference_manager::ReferenceManager;
 use super::super::PackageManager;
 use super::garbage_collection::{GarbageCollector, ProjectRootDigests, current_deferred};
 use super::render_toolchain::{ScopedLockParameters, refuse_symlinked_home};
+use super::use_version::PROGRAM;
+use crate::launch::handover::BUILD_VERSION;
 
 /// Bound on concurrent tool resolutions in [`collect_project_roots`].
 const COLLECT_ROOTS_CONCURRENCY: usize = 50;
@@ -71,9 +74,55 @@ async fn leaf_present_in_any_tier(file_structure: &FileStructure, leaf: &ocx_oci
         }
 }
 
+/// The packages the OCX of image index digest `index` resolves to on this machine: the leaf the platform's version
+/// record names, else every platform the stored image index lists. `None` when that index cannot be read.
+async fn collect_ocx_roots(
+    index: &ocx_oci::Digest,
+    platform: &ocx_oci::Platform,
+    file_structure: &FileStructure,
+) -> Option<Vec<ocx_oci::PinnedPackageRef>> {
+    let cli = ocx_oci::ocx_cli_identifier();
+    let record = file_structure
+        .state
+        .ocx_version_record(index, &platform.segments().join("-"));
+    let record = tokio::task::spawn_blocking(move || StateStore::read_ocx_version_record(&record))
+        .await
+        .ok()?;
+    let leaves = match record {
+        Some(record) => vec![record.leaf],
+        None => match file_structure.blobs.read_blob(cli.registry(), index).await {
+            Ok(None) => Vec::new(),
+            Ok(Some(bytes)) => match serde_json::from_slice::<ocx_oci::Manifest>(&bytes) {
+                Ok(ocx_oci::Manifest::ImageIndex(listed)) => listed
+                    .manifests
+                    .iter()
+                    .filter_map(|entry| ocx_oci::Digest::try_from(entry.digest.as_str()).ok())
+                    .collect(),
+                _ => {
+                    log::warn!("The stored manifest {index} of a locked ocx is not an image index.");
+                    return None;
+                }
+            },
+            Err(e) => {
+                log::warn!("The image index {index} of a locked ocx cannot be read: {e}");
+                return None;
+            }
+        },
+    };
+    let repository = ocx_oci::Repository::from(&cli);
+    let mut roots = Vec::new();
+    for leaf in leaves {
+        let pinned = repository.pin_untagged(leaf);
+        if leaf_present_in_any_tier(file_structure, &pinned).await {
+            roots.push(pinned);
+        }
+    }
+    Some(roots)
+}
+
 /// GC roots from every live registered project's `ocx.lock` and from
-/// `$OCX_HOME/ocx.lock`, with their patch bases for `platform`; one unreadable
-/// lock yields [`CollectedRoots::RetainAll`].
+/// `$OCX_HOME/ocx.lock`, its locked OCX included, with their patch bases for `platform`; one lock that cannot be
+/// read in full yields [`CollectedRoots::RetainAll`].
 pub(crate) async fn collect_project_roots(
     ocx_home: &Path,
     file_structure: &FileStructure,
@@ -93,9 +142,25 @@ pub(crate) async fn collect_project_roots(
     let mut load_set: JoinSet<LockLoad> = JoinSet::new();
     for lock_path in entries {
         let platform = platform.clone();
+        let file_structure = file_structure.clone();
         load_set.spawn(async move {
-            match ProjectLock::from_path(&lock_path).await {
-                Ok(Some(lock)) => {
+            match ProjectLock::from_path_hashed(&lock_path).await {
+                Ok(Some(found)) => {
+                    let lock = found.lock;
+                    // The strict reader leaves an unusable `[self]` out, so only this read tells it from none.
+                    let ocx = match ocx_project::use_version::locked_self(&found.bytes) {
+                        Found::Absent => Some(Vec::new()),
+                        Found::Value(locked) => collect_ocx_roots(&locked.digest, &platform, &file_structure).await,
+                        Found::Malformed | Found::Damaged(_) => None,
+                    };
+                    let Some(ocx) = ocx else {
+                        log::warn!(
+                            "Project root '{}': the locked ocx cannot be told; retaining all objects this run \
+                             (fail-closed)",
+                            lock_path.display()
+                        );
+                        return LockLoad::Indeterminate;
+                    };
                     // Fail closed: untagged fallback bases miss tag-scoped rules and collect their companions.
                     let config = match super::patch_sync::read_lock_config(&lock_path).await {
                         Ok(config) => config,
@@ -112,6 +177,7 @@ pub(crate) async fn collect_project_roots(
                     LockLoad::Loaded(LoadedLock {
                         lock_path,
                         tools: lock.tools,
+                        ocx,
                         patch_bases,
                     })
                 }
@@ -184,7 +250,7 @@ pub(crate) async fn collect_project_roots(
         .zip(buckets)
         .map(|(loaded_lock, mut bucket)| {
             bucket.sort_by(|a, b| (a.0.as_str(), a.1.as_str()).cmp(&(b.0.as_str(), b.1.as_str())));
-            let mut digests = Vec::new();
+            let mut digests = loaded_lock.ocx;
             for (_, _, resolved) in bucket {
                 digests.extend(resolved);
             }
@@ -206,6 +272,8 @@ pub(crate) async fn collect_project_roots(
 struct LoadedLock {
     lock_path: PathBuf,
     tools: Vec<ocx_project::lock::LockedTool>,
+    /// The packages of the locked `[self]`.
+    ocx: Vec<ocx_oci::PinnedPackageRef>,
     patch_bases: Vec<ocx_oci::PackageRef>,
 }
 
@@ -267,7 +335,8 @@ impl PackageManager {
 
         // Snapshot pins too: compose resolves snapshot-first, so a record-only root set
         // collects what a frozen build still reads.
-        let Some(garbage_collector) = GarbageCollector::for_site(self, &host_platform, &project_roots).await? else {
+        let Some(mut garbage_collector) = GarbageCollector::for_site(self, &host_platform, &project_roots).await?
+        else {
             let temp = clean_temp(self.file_structure(), dry_run).await?;
             return Ok(CleanResult {
                 objects: Vec::new(),
@@ -276,6 +345,11 @@ impl PackageManager {
                 launchers: Vec::new(),
             });
         };
+
+        // A version started for one call has no link of its own, and must not collect itself.
+        if let Ok(running) = std::env::current_exe() {
+            garbage_collector.keep_package_of(&running);
+        }
 
         let targets = garbage_collector.unreachable_objects();
         let attribution = garbage_collector.roots_attribution();
@@ -308,7 +382,17 @@ impl PackageManager {
         let temp = clean_temp(self.file_structure(), dry_run).await?;
         // Runs under `--force` too: `--force` waives the project registry, which this sweep never reads.
         let consent = sweep_consent_stamps(&self.file_structure().state, dry_run).await?;
-        let mut launchers = retire_other_generations(self.file_structure(), dry_run).await?;
+        let file_structure = self.file_structure().clone();
+        let records_dir = file_structure.state.root().to_path_buf();
+        // Another version in the home still starts its own launchers, so its generation stays.
+        let another = tokio::task::spawn_blocking(move || sweep_version_records(&file_structure, &targets, dry_run))
+            .await
+            .map_err(|e| crate::error::join_error(records_dir, e))??;
+        let mut launchers = if another {
+            Vec::new()
+        } else {
+            retire_other_generations(self.file_structure(), dry_run).await?
+        };
         launchers.extend(retire_superseded_shells(self.file_structure(), dry_run).await?);
         Ok(CleanResult {
             objects,
@@ -317,6 +401,57 @@ impl PackageManager {
             launchers,
         })
     }
+}
+
+/// Removes every version record whose package is gone (in a dry run: is in `collected`) and tells whether the home holds an
+/// OCX version other than the running one: a record of another version, or a `current` that is not the running
+/// program. What cannot be told counts as another one, and a record that cannot be read stays. Blocking.
+fn sweep_version_records(fs: &FileStructure, collected: &HashSet<PathBuf>, dry_run: bool) -> crate::Result<bool> {
+    let repository = ocx_oci::Repository::from(&ocx_oci::ocx_cli_identifier());
+    let records = fs.state.ocx_version_records();
+    let mut another = records.is_err();
+    for path in records.unwrap_or_default() {
+        let Some(record) = StateStore::read_ocx_version_record(&path) else {
+            another = true;
+            continue;
+        };
+        let pinned = repository.pin_untagged(record.leaf);
+        let package = fs.packages.path(&pinned);
+        let gone = match dunce::canonicalize(&package) {
+            // A real run has deleted by now: a package that is here again was installed during it.
+            Ok(package) => dry_run && collected.contains(&package),
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        if !gone {
+            another |= record.version != BUILD_VERSION;
+        } else if !dry_run {
+            another |= !remove_record(fs, &pinned, &path);
+        }
+    }
+    let current = fs.ocx_install_bin_path().join(PROGRAM);
+    if !matches!(std::fs::metadata(&current), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        let same = std::env::current_exe().and_then(|running| ocx_util::fs::same_file(&current, &running));
+        another |= !same.unwrap_or(false);
+    }
+    Ok(another)
+}
+
+/// Removes the record of the package `pinned` under the lock an install of it holds, and tells whether the package
+/// is gone for good: without the lock, an install that ends now would lose the record it is about to use. Blocking.
+fn remove_record(fs: &FileStructure, pinned: &ocx_oci::PinnedPackageRef, record: &Path) -> bool {
+    let lock = fs.temp.path(pinned).ok();
+    let Some(held) = lock.and_then(|temp| fs.temp.try_acquire(&temp).ok().flatten()) else {
+        return false;
+    };
+    // Looked up again: the install may have ended between the first look and the lock.
+    let gone = matches!(fs.packages.path(pinned).try_exists(), Ok(false));
+    if gone && let Err(e) = std::fs::remove_file(record) {
+        log::warn!("The record '{}' of a removed ocx stays: {e}", record.display());
+    }
+    if let Err(e) = std::fs::remove_dir(&held.dir.dir) {
+        log::debug!("The temp directory of the lock stays: {e}");
+    }
+    gone
 }
 
 /// Retires every `launchers/<G'>` of every package and every `deferred/<G'>` whose name is not this ocx's
@@ -2165,6 +2300,154 @@ repository = "localhost:5000/shfmt"
             assert_eq!(cleaned.guarded_directory, rendered.guarded_directory);
             assert_eq!(cleaned.discriminator, rendered.discriminator);
         }
+    }
+
+    fn locked_self_table(index_hex: &str) -> String {
+        format!("\n[self]\ndeclared = \"0.0.1\"\nversion = \"0.0.1\"\ndigest = \"sha256:{index_hex}\"\n")
+    }
+
+    #[tokio::test]
+    async fn clean_keeps_the_locked_ocx_and_its_record_until_the_lock_drops_it() {
+        let Some(home) = launcher_home().await else { return };
+        let fs = home.manager.file_structure();
+        let (index, leaf) = ("c".repeat(64), "d".repeat(64));
+        let package = pinned_leaf("ocx/cli", "ocx.sh", &leaf);
+        let package = touch_dir(&fs.packages.path(&package).join("content")).await;
+        let record = fs.state.ocx_version_record(
+            &ocx_oci::Digest::Sha256(index.clone()),
+            &ocx_oci::Platform::host_or_any().segments().join("-"),
+        );
+        StateStore::write_ocx_version_record(&record, &ocx_oci::Digest::Sha256(leaf), "0.0.1").unwrap();
+        let lock = fs.root().join("ocx.lock");
+        std::fs::write(&lock, format!("{LOCK_WITH_TWO_TOOLS}{}", locked_self_table(&index))).unwrap();
+
+        let result = home.manager.clean(false, false).await.unwrap();
+        assert!(package.exists(), "the locked ocx stays");
+        assert!(record.exists());
+        assert!(home.package_other.exists(), "another version keeps its launchers");
+        assert!(home.deferred_other.exists());
+        assert!(result.launchers.is_empty(), "got {:?}", result.launchers);
+
+        std::fs::write(&lock, LOCK_WITH_TWO_TOOLS).unwrap();
+        home.manager.clean(true, false).await.unwrap();
+        assert!(record.exists(), "a dry run removes no record");
+        home.manager.clean(false, false).await.unwrap();
+        assert!(!package.exists(), "nothing locks it now");
+        assert!(!record.exists(), "a record without a package goes");
+        assert!(!home.package_other.exists(), "the home holds one version again");
+    }
+
+    #[tokio::test]
+    async fn clean_keeps_everything_when_the_locked_ocx_cannot_be_told() {
+        let Some(home) = launcher_home().await else { return };
+        let lock = home.manager.file_structure().root().join("ocx.lock");
+        std::fs::write(&lock, format!("{LOCK_WITH_TWO_TOOLS}\n[self]\ndeclared = \"0.0.1\"\n")).unwrap();
+
+        home.manager.clean(false, false).await.unwrap();
+
+        assert!(home.package_other.exists());
+        assert!(home.deferred_other.exists());
+    }
+
+    #[tokio::test]
+    async fn clean_leaves_a_record_it_cannot_read_and_the_launchers_it_may_stand_for() {
+        let Some(home) = launcher_home().await else { return };
+        let fs = home.manager.file_structure();
+        let record = fs
+            .state
+            .ocx_version_record(&ocx_oci::Digest::Sha256("c".repeat(64)), "any-any");
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        std::fs::write(&record, r#"{"v":2}"#).unwrap();
+
+        home.manager.clean(false, false).await.unwrap();
+
+        assert!(record.exists());
+        assert!(home.package_other.exists());
+    }
+
+    /// The install ended between the look that missed the package and the lock.
+    #[test]
+    fn a_record_whose_package_came_back_stays_and_counts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fs = FileStructure::with_root(dunce::canonicalize(tmp.path()).unwrap());
+        let leaf = "d".repeat(64);
+        let pinned = pinned_leaf("ocx/cli", "ocx.sh", &leaf);
+        let record = fs
+            .state
+            .ocx_version_record(&ocx_oci::Digest::Sha256("c".repeat(64)), "any-any");
+        StateStore::write_ocx_version_record(&record, &ocx_oci::Digest::Sha256(leaf), "0.0.1").unwrap();
+        std::fs::create_dir_all(fs.packages.path(&pinned)).unwrap();
+
+        assert!(
+            !remove_record(&fs, &pinned, &record),
+            "its version is in the home again"
+        );
+        assert!(record.exists());
+
+        std::fs::remove_dir_all(fs.packages.path(&pinned)).unwrap();
+        assert!(remove_record(&fs, &pinned, &record));
+        assert!(!record.exists());
+    }
+
+    /// An install holds this lock until the package is in the store, and writes the record after that.
+    #[tokio::test]
+    async fn a_record_stays_while_its_package_is_being_installed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fs = FileStructure::with_root(dunce::canonicalize(tmp.path()).unwrap());
+        let leaf = "d".repeat(64);
+        let temp = fs.temp.path(&pinned_leaf("ocx/cli", "ocx.sh", &leaf)).unwrap();
+        let record = fs
+            .state
+            .ocx_version_record(&ocx_oci::Digest::Sha256("c".repeat(64)), "any-any");
+        StateStore::write_ocx_version_record(&record, &ocx_oci::Digest::Sha256(leaf), "0.0.1").unwrap();
+        let installing = fs.temp.try_acquire(&temp).unwrap().expect("the lock is free");
+
+        let another = sweep_version_records(&fs, &HashSet::new(), false).unwrap();
+        assert!(record.exists(), "the install may be about to make it valid");
+        assert!(another, "and its version may be another one");
+
+        drop(installing);
+        sweep_version_records(&fs, &HashSet::new(), false).unwrap();
+        assert!(!record.exists(), "no install is under way");
+        assert!(!temp.exists(), "the lock leaves no directory behind");
+    }
+
+    /// A version that is installed again while `ocx clean` runs stands in the deletion set and on the disk.
+    #[tokio::test]
+    async fn a_reinstalled_version_keeps_its_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fs = FileStructure::with_root(dunce::canonicalize(tmp.path()).unwrap());
+        let leaf = "d".repeat(64);
+        let package = fs.packages.path(&pinned_leaf("ocx/cli", "ocx.sh", &leaf));
+        touch_dir(&package).await;
+        let record = fs
+            .state
+            .ocx_version_record(&ocx_oci::Digest::Sha256("c".repeat(64)), "any-any");
+        StateStore::write_ocx_version_record(&record, &ocx_oci::Digest::Sha256(leaf), "0.0.1").unwrap();
+        let collected = HashSet::from([package]);
+
+        let another = sweep_version_records(&fs, &collected, true).unwrap();
+        assert!(record.exists(), "a dry run removes no record");
+        assert!(!another, "a dry run counts the package as gone");
+
+        let another = sweep_version_records(&fs, &collected, false).unwrap();
+        assert!(record.exists(), "the package is on the disk");
+        assert!(another, "and it is another version");
+    }
+
+    #[tokio::test]
+    async fn the_running_program_keeps_its_own_package() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fs = FileStructure::with_root(dunce::canonicalize(tmp.path()).unwrap());
+        let package = fs.packages.path(&pinned_leaf("ocx/cli", "ocx.sh", &"d".repeat(64)));
+        let program = touch_dir(&package.join("content").join("bin")).await.join("ocx");
+        std::fs::write(&program, "").unwrap();
+        let mut collector = GarbageCollector::build(&fs, &[], &Default::default()).await.unwrap();
+        assert!(collector.unreachable_objects().contains(&package));
+
+        collector.keep_package_of(&program);
+
+        assert!(!collector.unreachable_objects().contains(&package));
     }
 }
 

@@ -195,6 +195,7 @@ __all__ = [
     "LockReport",
     "LockStatus",
     "LockVerdict",
+    "LockedOcx",
     "LoginResult",
     "LogoutResult",
     "ManagedConfigEntry",
@@ -220,6 +221,7 @@ __all__ = [
     "NoteToolchainManifestUnparsed",
     "Observation",
     "OciIdentifier",
+    "OcxChange",
     "OpaqueJson",
     "OriginReport",
     "OwnerEntry",
@@ -6587,6 +6589,30 @@ class ErrorDetail(Enum):
     """ocx.toml declares an [update] section, which only config.toml may hold"""
     USAGE = "usage"
     """The command was invoked with arguments it cannot act on"""
+    USE_VERSION_INVALID = "use_version_invalid"
+    """use-version in ocx.toml has a bad value or stands in the global file"""
+    USE_VERSION_LOOP = "use_version_loop"
+    """OCX versions started one another past the depth limit"""
+    USE_VERSION_MISMATCH = "use_version_mismatch"
+    """The version ocx.lock records differs from what that OCX reports"""
+    USE_VERSION_NO_HOME = "use_version_no_home"
+    """An OCX version was named, but no home directory is known"""
+    USE_VERSION_NOT_APPLICABLE = "use_version_not_applicable"
+    """A version was chosen for a command that always runs the installed OCX"""
+    USE_VERSION_NOT_DECLARED = "use_version_not_declared"
+    """--self was given in a project without use-version"""
+    USE_VERSION_NOT_FOUND = "use_version_not_found"
+    """Nothing proves that the digest is a version of ocx.sh/ocx/cli"""
+    USE_VERSION_NOT_INSTALLED = "use_version_not_installed"
+    """The chosen OCX version is not installed and may not be fetched"""
+    USE_VERSION_SINGLE_PLATFORM = "use_version_single_platform"
+    """An OCX version was named by the digest of one platform, not of the image index"""
+    USE_VERSION_START_FAILED = "use_version_start_failed"
+    """The chosen OCX version cannot be started"""
+    USE_VERSION_TOO_OLD = "use_version_too_old"
+    """A project names an OCX version older than 0.7.0"""
+    USE_VERSION_UNREADABLE = "use_version_unreadable"
+    """A project file is damaged where it names the OCX version"""
     USERS_API_UNAVAILABLE = "users_api_unavailable"
     """The forge offers no users API to resolve owners through"""
     VENDOR_OUTPUT_NOT_EMPTY = "vendor_output_not_empty"
@@ -8873,6 +8899,8 @@ class LockReport:
 
     items: Sequence[LockEntry]
     """The locked bindings, in lock order."""
+    ocx: "LockedOcx | None" = None
+    """The OCX version of the project; absent without `use-version`."""
 
     @classmethod
     def from_json(cls, value: JsonValue) -> "LockReport":
@@ -8890,11 +8918,14 @@ class LockReport:
     def collect_unknowns(self, pointer: str, out: list[str]) -> None:
         """Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`."""
         field(pointer, out, "items", self.items)
+        field(pointer, out, "ocx", self.ocx)
 
     def to_json(self) -> JsonValue:
         """The document, by wire names; an unset optional is absent."""
         out: dict[str, JsonValue] = {}
         out["items"] = _dump(self.items)
+        if self.ocx is not None:
+            out["ocx"] = _dump(self.ocx)
         return out
 
 
@@ -8902,6 +8933,7 @@ def _decode_LockReport(value: JsonValue) -> LockReport:
     obj = expect_object(value)
     return LockReport(
         items=get(obj, "items", lambda value: items(value, _decode_LockEntry)),
+        ocx=get_optional(obj, "ocx", _decode_LockedOcx),
     )
 
 
@@ -8933,7 +8965,8 @@ class LockStatus:
     so a consumer sees *why* it is `stale` without recomputing the project's canonicalization.
 
     Both hashes cover `[tools]` and `[group.*]` only — `[env]` and `[package.*]` are excluded by design, so an edit
-    to either leaves `current` unchanged.
+    to either leaves `current` unchanged. Neither covers `use-version`: a `[self]` table that does not fit it makes
+    `current` `stale` while the two hashes are equal.
     """
     generated_by: str | None = None
     """The ocx version that wrote the lock."""
@@ -8994,8 +9027,8 @@ class LockVerdict(Enum):
     """Whether `ocx.lock` agrees with `ocx.toml`."""
 
     CURRENT = "current"
-    """The lock binds to `ocx.toml`: its stored `declaration_hash` matches and every entry names its declared
-    repository.
+    """The lock binds to `ocx.toml`: its stored `declaration_hash` matches, every entry names its declared repository,
+    and its `[self]` table fits `use-version`.
     """
     STALE = "stale"
     """The lock is present and readable but does not bind to `ocx.toml`: the lock `ocx pull` and `ocx exec` refuse."""
@@ -9022,6 +9055,48 @@ class LockVerdict(Enum):
 
 def _decode_LockVerdict(value: JsonValue) -> LockVerdict | Unknown[str]:
     return LockVerdict.from_value(expect_str(value))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LockedOcx:
+    """The OCX version that `ocx.lock` records for the project."""
+
+    declared: str
+    """The text of `use-version` in `ocx.toml`."""
+    pinned_identifier: "PinnedPackageRef"
+    """The OCX package that the lock holds, pinned by digest."""
+    version: str
+    """The version that this OCX reports."""
+
+    @classmethod
+    def from_json(cls, value: JsonValue) -> "LockedOcx":
+        """Decodes `value` as a `LockedOcx` document.
+
+        Raises:
+            DecodeError: `value` is not one, or a field of it is malformed.
+        """
+        return _decoded(_decode_LockedOcx, value)
+
+    def unknowns(self) -> list[str]:
+        """The sorted JSON pointers of every value that landed in an `Unknown` arm."""
+        return unknown_pointers(self)
+
+    def to_json(self) -> JsonValue:
+        """The document, by wire names; an unset optional is absent."""
+        out: dict[str, JsonValue] = {}
+        out["declared"] = _dump(self.declared)
+        out["pinned_identifier"] = _dump(self.pinned_identifier)
+        out["version"] = _dump(self.version)
+        return out
+
+
+def _decode_LockedOcx(value: JsonValue) -> LockedOcx:
+    obj = expect_object(value)
+    return LockedOcx(
+        declared=get(obj, "declared", expect_str),
+        pinned_identifier=get(obj, "pinned_identifier", expect_str),
+        version=get(obj, "version", expect_str),
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -9852,6 +9927,59 @@ def _decode_Observation(value: JsonValue) -> Observation:
 
 type OciIdentifier = str
 """OCI registry location in the format 'registry/repository[:tag][@digest]'."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OcxChange:
+    """The OCX version of the project before and after the update; equal when it stays."""
+
+    declared: str
+    """The text of `use-version` in `ocx.toml`."""
+    from_pinned_identifier: "PinnedPackageRef | None" = None
+    """The OCX package before the update; absent when the lock held none."""
+    to_pinned_identifier: "PinnedPackageRef"
+    """The OCX package after the update."""
+    from_version: str | None = None
+    """The version of the old package; absent when the lock held none."""
+    to_version: str | None = None
+    """The version of the new package; absent when `--check` cannot tell it."""
+
+    @classmethod
+    def from_json(cls, value: JsonValue) -> "OcxChange":
+        """Decodes `value` as a `OcxChange` document.
+
+        Raises:
+            DecodeError: `value` is not one, or a field of it is malformed.
+        """
+        return _decoded(_decode_OcxChange, value)
+
+    def unknowns(self) -> list[str]:
+        """The sorted JSON pointers of every value that landed in an `Unknown` arm."""
+        return unknown_pointers(self)
+
+    def to_json(self) -> JsonValue:
+        """The document, by wire names; an unset optional is absent."""
+        out: dict[str, JsonValue] = {}
+        out["declared"] = _dump(self.declared)
+        if self.from_pinned_identifier is not None:
+            out["from_pinned_identifier"] = _dump(self.from_pinned_identifier)
+        out["to_pinned_identifier"] = _dump(self.to_pinned_identifier)
+        if self.from_version is not None:
+            out["from_version"] = _dump(self.from_version)
+        if self.to_version is not None:
+            out["to_version"] = _dump(self.to_version)
+        return out
+
+
+def _decode_OcxChange(value: JsonValue) -> OcxChange:
+    obj = expect_object(value)
+    return OcxChange(
+        declared=get(obj, "declared", expect_str),
+        from_pinned_identifier=get_optional(obj, "from_pinned_identifier", expect_str),
+        to_pinned_identifier=get(obj, "to_pinned_identifier", expect_str),
+        from_version=get_optional(obj, "from_version", expect_str),
+        to_version=get_optional(obj, "to_version", expect_str),
+    )
 
 
 type OpaqueJson = JsonValue
@@ -15930,6 +16058,8 @@ class UpdateReport:
     payload is identical with and without `--verbose`**: verbosity changes the plain rendering only.
     """
 
+    ocx: OcxChange | None = None
+    """The OCX version of the project; absent when the command cannot move it, or without `use-version`."""
     changes: Sequence[BindingChange]
     """Pins whose pull identifier differs between the two locks, ordered by `(group, name, platform)`."""
     unchanged: Sequence[BindingState]
@@ -15959,12 +16089,15 @@ class UpdateReport:
 
     def collect_unknowns(self, pointer: str, out: list[str]) -> None:
         """Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`."""
+        field(pointer, out, "ocx", self.ocx)
         field(pointer, out, "changes", self.changes)
         field(pointer, out, "unchanged", self.unchanged)
 
     def to_json(self) -> JsonValue:
         """The document, by wire names; an unset optional is absent."""
         out: dict[str, JsonValue] = {}
+        if self.ocx is not None:
+            out["ocx"] = _dump(self.ocx)
         out["changes"] = _dump(self.changes)
         out["unchanged"] = _dump(self.unchanged)
         out["metadata_changed"] = _dump(self.metadata_changed)
@@ -15974,6 +16107,7 @@ class UpdateReport:
 def _decode_UpdateReport(value: JsonValue) -> UpdateReport:
     obj = expect_object(value)
     return UpdateReport(
+        ocx=get_optional(obj, "ocx", _decode_OcxChange),
         changes=get(obj, "changes", lambda value: items(value, _decode_BindingChange)),
         unchanged=get(obj, "unchanged", lambda value: items(value, _decode_BindingState)),
         metadata_changed=get(obj, "metadata_changed", expect_bool),
@@ -16672,6 +16806,8 @@ class VerboseUpdateReport:
     payload is identical with and without `--verbose`**: verbosity changes the plain rendering only.
     """
 
+    ocx: OcxChange | None = None
+    """The OCX version of the project; absent when the command cannot move it, or without `use-version`."""
     changes: Sequence[BindingChange]
     """Pins whose pull identifier differs between the two locks, ordered by `(group, name, platform)`."""
     unchanged: Sequence[BindingState]
@@ -16701,12 +16837,15 @@ class VerboseUpdateReport:
 
     def collect_unknowns(self, pointer: str, out: list[str]) -> None:
         """Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`."""
+        field(pointer, out, "ocx", self.ocx)
         field(pointer, out, "changes", self.changes)
         field(pointer, out, "unchanged", self.unchanged)
 
     def to_json(self) -> JsonValue:
         """The document, by wire names; an unset optional is absent."""
         out: dict[str, JsonValue] = {}
+        if self.ocx is not None:
+            out["ocx"] = _dump(self.ocx)
         out["changes"] = _dump(self.changes)
         out["unchanged"] = _dump(self.unchanged)
         out["metadata_changed"] = _dump(self.metadata_changed)
@@ -16716,6 +16855,7 @@ class VerboseUpdateReport:
 def _decode_VerboseUpdateReport(value: JsonValue) -> VerboseUpdateReport:
     obj = expect_object(value)
     return VerboseUpdateReport(
+        ocx=get_optional(obj, "ocx", _decode_OcxChange),
         changes=get(obj, "changes", lambda value: items(value, _decode_BindingChange)),
         unchanged=get(obj, "unchanged", lambda value: items(value, _decode_BindingState)),
         metadata_changed=get(obj, "metadata_changed", expect_bool),

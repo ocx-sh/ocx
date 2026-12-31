@@ -6,10 +6,11 @@
 //! `throttle`: `None` is the 24-hour default, `Some(Duration::ZERO)` bypasses, `Some(d)` is a custom interval.
 //! The state file at `$OCX_HOME/state/update-check/<slug>` carries no content; only its mtime matters.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use super::super::PackageManager;
+use super::use_version::{blocking, program_of};
+use crate::launch::handover::{MarkerState, exact_start};
 
 /// The reason an update check could not answer.
 ///
@@ -295,8 +296,8 @@ impl PackageManager {
         }
     }
 
-    /// Version of the installed `current` binary for `identifier`, via a hermetic `ocx --format json version`
-    /// subprocess; `None` when not installed, the subprocess fails, or its output is malformed.
+    /// Version of the installed `current` binary for `identifier`, asked of exactly that file; `None` when not
+    /// installed, the subprocess fails, or its output is malformed.
     pub async fn query_installed_self_version(&self, identifier: &ocx_oci::PackageRef) -> Option<String> {
         query_installed_version(self, identifier).await
     }
@@ -373,7 +374,7 @@ impl PackageManager {
             .next()
             .expect("install_all returns one InstallInfo per requested package");
 
-        let handoff = hand_off_setup(self, &info, &to_tag, stdio, handoff_state).await;
+        let handoff = hand_off_setup(&info, &to_tag, stdio, handoff_state).await;
         let moved = current_names(self.file_structure(), &ocx_id, info.dir().root()).await;
 
         Ok(self_update_verdict(moved, handoff, current_version, to_tag))
@@ -385,15 +386,11 @@ impl PackageManager {
 /// Wall-clock limit on the version query, so a hung installed binary cannot stall every update check.
 const VERSION_QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Queries the installed version of the OCX binary by running it; `None` on any failure.
+/// The installed `ocx`'s version; `None` when `current` names no package with a program, or that program gives
+/// no answer in time. When that program is the running file, the answer is the running version and nothing starts.
 ///
-/// Runs with `env_clear()` plus `resolve_env`'s entries only, so `version::Version::execute` must not read
-/// `HOME`/`PATH`/`OCX_*` or this falls through to `Bootstrap`. See `subsystem-package-manager.md`
-/// "OCX Configuration Forwarding".
-#[expect(
-    clippy::disallowed_types,
-    reason = "self re-entry runs ocx's own binary, so no package is resolved and no tool environment composed"
-)]
+/// Starts exactly the file in the package, never a name looked up on `PATH`, with the marker (and on Windows
+/// `SystemRoot`) as its whole environment: `version::Version::execute` must not read `HOME`, `PATH` or `OCX_*`.
 async fn query_installed_version(manager: &PackageManager, identifier: &ocx_oci::PackageRef) -> Option<String> {
     // Via `current`, not tag resolution, which needs `:latest` and breaks on registries with no cascade tags.
     let info = manager
@@ -401,63 +398,41 @@ async fn query_installed_version(manager: &PackageManager, identifier: &ocx_oci:
         .await
         .ok()?;
 
-    let env = compose_env_for(manager, info).await.ok()?;
-    let bin = match env.resolve_command("ocx") {
-        Ok(bin) => bin,
-        // `NotFound` only: a package may claim `ocx`, and folding its refusal into the literal re-arms the
-        // self-reference hazard the refusal stops.
-        Err(ocx_config::env::CommandResolutionError::NotFound { .. }) => std::path::PathBuf::from("ocx"),
+    let link = info.dir().dir.clone();
+    // The package behind the link, so the program stays one file while an update moves `current`.
+    let found = blocking(move || {
+        let directory = dunce::canonicalize(link)?;
+        let content = ocx_store::file_structure::PackageDir { dir: directory.clone() }.content();
+        std::io::Result::Ok(program_of(&content)?.map(|program| (program, directory)))
+    })
+    .await;
+    let (program, directory) = match found {
+        Ok(found) => found?,
         Err(error) => {
-            log::debug!("Skipping the installed-version probe: {error}");
+            log::debug!("Skipping the installed-version query: {error}");
             return None;
         }
     };
 
-    // Not `child_process::exec`: it diverges, and the output must be captured.
-    let future = tokio::process::Command::new(&bin)
-        .args(["--format", "json", "version"])
-        .env_clear()
-        .envs(env)
-        .output();
-    let output = tokio::time::timeout(VERSION_QUERY_TIMEOUT, future).await.ok()?.ok()?;
-
-    if !output.status.success() {
-        return None;
+    if let Some(running) = super::use_version::running_version() {
+        let installed = program.clone();
+        // By file identity: `current` reaches the running file through links.
+        let is_running = blocking(move || ocx_util::fs::same_file(&std::env::current_exe()?, &installed)).await;
+        if is_running.unwrap_or(false) {
+            return Some(running.to_owned());
+        }
     }
 
-    #[derive(serde::Deserialize)]
-    struct VersionPayload {
-        version: String,
-    }
-    let payload: VersionPayload = serde_json::from_slice(&output.stdout).ok()?;
-    Some(payload.version)
-}
-
-/// Composes the interface-surface environment of one installed package.
-async fn compose_env_for(
-    manager: &PackageManager,
-    info: ocx_package::InstallInfo,
-) -> crate::Result<ocx_config::env::Env> {
-    let infos = vec![Arc::new(info)];
-    let entries = manager
-        .resolve_env(
-            &infos,
-            false,
-            crate::EnvScope::package_tier(),
-            &ocx_oci::Platform::host_or_any(),
-        )
-        .await?;
-
-    let mut env = ocx_config::env::Env::new();
-    use ocx_package::metadata::env::apply::EnvEntriesExt;
-
-    env.apply_entries(&entries);
-    Ok(env)
+    let environment = exact_start(&program, MarkerState::Installed, None);
+    crate::launch::query_ocx_version(&program, &directory, environment, VERSION_QUERY_TIMEOUT)
+        .await
+        .inspect_err(|error| log::debug!("No version from the installed ocx: {error}"))
+        .ok()
 }
 
 /// The argv the hand-off spawns: `tag@digest`, so the child refuses (exit 65) if the tag no longer names
-/// the artifact this pull staged.
-fn handoff_argv(tag: &str, digest: &ocx_oci::Digest) -> [String; 4] {
+/// the artifact this pull staged. Every later OCX accepts it, because an installed one cannot change it.
+pub fn handoff_argv(tag: &str, digest: &ocx_oci::Digest) -> [String; 4] {
     [
         "self".to_owned(),
         "setup".to_owned(),
@@ -469,21 +444,18 @@ fn handoff_argv(tag: &str, digest: &ocx_oci::Digest) -> [String; 4] {
 
 /// Re-executes the freshly pulled binary as its own `ocx self setup`, returning `None` on a clean exit.
 ///
-/// Never falls back to a bare `ocx` on `PATH`: that resolves to the binary being replaced and runs the
-/// old setup contract.
+/// Starts exactly the file in the new package, never a name looked up on `PATH`: that resolves to the
+/// binary being replaced and runs the old setup contract.
 async fn hand_off_setup(
-    manager: &PackageManager,
     info: &ocx_package::InstallInfo,
     tag: &str,
     stdio: HandoffStdio,
     state: &HandoffState,
 ) -> Option<HandoffFailure> {
-    let env = match compose_env_for(manager, info.clone()).await {
-        Ok(env) => env,
-        Err(error) => return Some(HandoffFailure::SpawnFailed(error.to_string())),
-    };
-    let binary = match env.resolve_command("ocx") {
-        Ok(binary) => binary,
+    let content = info.dir().content();
+    let binary = match blocking(move || program_of(&content)).await {
+        Ok(Some(binary)) => binary,
+        Ok(None) => return Some(HandoffFailure::SpawnFailed("the new package has no ocx".to_owned())),
         Err(error) => return Some(HandoffFailure::SpawnFailed(error.to_string())),
     };
     let child = handoff_env(state, &binary);
@@ -491,11 +463,11 @@ async fn hand_off_setup(
 }
 
 /// The hand-off child's environment: the calling one layered with the inherited state, `OCX_BINARY_PIN`
-/// naming the new binary. The package env above served only to find that binary.
+/// naming the new binary, and the marker that keeps a project from choosing another version for it.
 fn handoff_env(state: &HandoffState, binary: &std::path::Path) -> ocx_config::env::Env {
     use ocx_config::exec_state::{Owner, Selection};
 
-    let child = crate::exec_env::project(
+    let mut child = crate::exec_env::project(
         &state.inherited,
         &crate::exec_env::Spawn {
             mode: crate::exec_env::ExecMode::Layer,
@@ -508,10 +480,18 @@ fn handoff_env(state: &HandoffState, binary: &std::path::Path) -> ocx_config::en
             replay_env: &[],
             launch_identities: &[],
             selection: Selection::FollowCwd,
+            // The new binary is about to be the installed one.
+            ocx: crate::exec_env::ChildOcx {
+                installed: Some(binary),
+                ..Default::default()
+            },
         },
     );
     for warning in &child.warnings {
         log::debug!("hand-off environment: {warning:?}");
+    }
+    for (name, value) in exact_start(binary, MarkerState::Installed, None) {
+        child.env.set(name, value);
     }
     child.env
 }
@@ -1057,19 +1037,11 @@ mod tests {
     //   1. Bootstrap — `manager.find_symlink(.., Current)` returns
     //      SymlinkNotFound (no `current` install symlink — package not
     //      locally selected). Unit-testable: offline manager with empty store.
-    //   2. Env-resolve fail — `manager.resolve_env()` errors. Only reachable
-    //      once `find_symlink()` returns Ok, which itself needs the `current`
-    //      symlink populated.
-    //      Not unit-testable without major test scaffolding; covered by URI-1.
-    //   3. Subprocess non-zero exit — `tokio::process::Command::output()`
-    //      returns success=false. Requires a real binary on disk that exits
-    //      non-zero. Not unit-testable; covered by URI-1.
-    //   4. Malformed JSON — `serde_json::from_slice` fails. Requires a real
-    //      binary writing non-JSON to stdout. Not unit-testable; covered by
-    //      `test/tests/test_self_update.py::test_version_json_format` (the
-    //      contract gate that the consumer relies on).
+    //   2. No program — the package has no `bin/ocx` file of its own.
+    //   3. Subprocess failure — non-zero exit or no answer in time.
+    //   4. Malformed answer — no JSON `version`.
     //
-    // The unit test below proves the bootstrap case at the lowest layer:
+    // 3 and 4 are tested on `launch::query_ocx_version`. The test below proves the bootstrap case:
     // when `find_symlink(.., Current)` cannot resolve the package locally,
     // `query_installed_version` returns `None` — never `Some("")` (which would
     // silently break the `UnparseableCurrent` branch downstream).
@@ -1095,6 +1067,82 @@ mod tests {
             result, None,
             "bootstrap mode (package absent from local store) must return None, never Some(\"\")"
         );
+    }
+
+    /// `current` naming an installed OCX package without a program.
+    #[cfg(unix)]
+    async fn current_package(home: &Path) -> (PackageManager, std::path::PathBuf) {
+        use ocx_util::prelude::SerdeExt as _;
+
+        let manager = crate::test_support::offline_manager(home, "ocx.sh");
+        let identifier = ocx_oci::ocx_cli_identifier();
+        let pinned =
+            ocx_oci::PinnedPackageRef::try_from(identifier.clone_with_digest(fixture_digest())).expect("a pinned name");
+        let package = manager.file_structure().packages.package_dir(&pinned);
+        tokio::fs::create_dir_all(package.content().join("bin"))
+            .await
+            .expect("package");
+        tokio::fs::write(package.metadata(), br#"{"type":"bundle","version":1}"#)
+            .await
+            .expect("metadata");
+        ocx_package::resolved_package::ResolvedPackage::new()
+            .write_json(package.resolve())
+            .await
+            .expect("closure");
+        ocx_store::file_structure::write_digest_file(
+            &package.dir.join(ocx_store::file_structure::DIGEST_FILENAME),
+            &fixture_digest(),
+        )
+        .await
+        .expect("digest");
+        let current = manager.file_structure().symlinks.current(&identifier);
+        tokio::fs::create_dir_all(current.parent().expect("parent"))
+            .await
+            .expect("symlinks");
+        ocx_util::fs::symlink::update(&package.dir, &current).expect("current");
+        let root = dunce::canonicalize(&package.dir).expect("package");
+        (manager, root)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_query_starts_exactly_the_installed_file_with_the_marker_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let home = tempfile::tempdir().expect("home");
+        let (manager, root) = current_package(home.path()).await;
+        let program = root.join("content").join("bin").join("ocx");
+        let out = home.path().display();
+        let script = format!(
+            "#!/bin/sh\n/bin/cat /proc/$$/environ > {out}/environment\necho \"$0\" > {out}/program\n\
+             echo '{{\"version\":\"0.8.3\"}}'\n"
+        );
+        std::fs::write(&program, script).expect("program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("mode");
+
+        let version = query_installed_version(&manager, &ocx_oci::ocx_cli_identifier()).await;
+
+        assert_eq!(version.as_deref(), Some("0.8.3"));
+        let read = |name: &str| std::fs::read_to_string(home.path().join(name)).expect("written");
+        assert_eq!(read("program").trim(), program.display().to_string());
+        let environment = read("environment");
+        let variables: Vec<&str> = environment.split_terminator('\0').collect();
+        assert!(
+            matches!(variables.as_slice(), [marker] if marker.starts_with("__OCX_HANDOVER=")),
+            "got {variables:?}"
+        );
+    }
+
+    /// No `ocx` from `PATH` stands in for a package that lacks the program.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_package_without_the_program_gives_no_version() {
+        let home = tempfile::tempdir().expect("home");
+        let (manager, _) = current_package(home.path()).await;
+
+        let version = query_installed_version(&manager, &ocx_oci::ocx_cli_identifier()).await;
+
+        assert_eq!(version, None);
     }
 
     // ── The hand-off to the new binary's own setup ───────────────────────────

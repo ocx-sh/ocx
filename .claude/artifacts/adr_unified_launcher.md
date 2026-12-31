@@ -990,3 +990,9 @@ This section is appended. Nothing above it is rewritten. Where it disagrees with
 **Reserved keys (§ 3.2).** The reserved-key rule is unchanged: a record `env` key may not be `OCX_BINARY_PIN` or `__OCX_*`. The writer additionally refuses an `env` key equal to `OCX_SIGNING_KEY`, `OCX_KEY_PASSWORD`, `OCX_IDENTITY_TOKEN`, `OCX_TELEMETRY_HEADERS` or `OCX_ANNOUNCE_GIT_TOKEN`, so a package cannot set a credential through a record.
 
 **Record keys (amended by [`adr_interface_freeze.md`](./adr_interface_freeze.md#decided-renames)).** The tag key of the record is `type`, not `kind`. The `toolchain` record carries `project_dir` and `ocx_path`, not `project_root` and `ocx`. The `direct` record carries `unset_keys`, not `unset`. The `deferred` record and every package and dependency row carry `pinned_identifier`, not `identifier`. An environment row keeps its own `kind`. The examples in § 3 and the fingerprint example in § 4 show the keys as first decided, and the bytes of that fingerprint example are unchanged.
+
+---
+
+## Amendment 2026-12-30: which `ocx` a launcher records
+
+A launcher records `current` in `$OCX_HOME`, else the installed OCX, else the running file, never a version a project chose. The depth limit of § 3.4 moved to `ocx_launch` and now also counts handovers between OCX versions. See [`adr_ocx_version_selection.md`](./adr_ocx_version_selection.md), contracts "Launcher recording" and "Depth".

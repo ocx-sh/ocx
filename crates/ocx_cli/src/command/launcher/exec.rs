@@ -241,6 +241,7 @@ async fn run_with_env(
             replay_env: composition.replayed,
             identities: None,
             selection: Selection::FollowCwd,
+            ocx: context.child_ocx(),
         },
     );
     crate::app::report_projection_warnings(&child.warnings);

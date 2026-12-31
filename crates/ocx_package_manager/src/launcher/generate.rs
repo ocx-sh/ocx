@@ -13,6 +13,7 @@ use ocx_util::fs::{Published, Retired, publish_dir, retire_dir, symlink};
 use super::body::utf8_baked_path;
 use super::direct::write_direct_launcher_for;
 use super::safety::LauncherSafeString;
+use crate::launch::handover::installed_ocx;
 use crate::tasks::toolchain_names::is_record_name;
 use crate::tasks::vendor::VendorError;
 use ocx_launch::launch::{
@@ -411,7 +412,7 @@ pub async fn generate_direct(
 ///
 /// The installed path through `current` only when it is the binary running now and (Unix) the
 /// chain from `$OCX_HOME` to it is owned by the effective uid or root and not group- or
-/// world-writable; otherwise the running binary exactly. `None` when the running binary is
+/// world-writable; otherwise the real path of the running binary. `None` when the running binary is
 /// unknown; never an empty path (Windows `IF DEFINED` reads an empty value as set).
 pub fn binary_pin_value(file_structure: &FileStructure, running: Option<&Path>) -> Option<PathBuf> {
     #[cfg(unix)]
@@ -437,21 +438,17 @@ fn pin_value(
     let installed = file_structure
         .ocx_install_bin_path()
         .join(if cfg!(windows) { "ocx.exe" } else { "ocx" });
-    let pinned_to_installed = match (dunce::canonicalize(running), dunce::canonicalize(&installed)) {
-        (Ok(running_real), Ok(installed_real)) if running_real == installed_real => {
+    // macOS and Windows report the running file as it was started, links included.
+    let running = dunce::canonicalize(running).unwrap_or_else(|_| running.to_path_buf());
+    let pinned_to_installed = dunce::canonicalize(&installed).is_ok_and(|installed_real| {
+        running == installed_real
             // `<current>/content/bin/ocx`: the `current` link is three levels up.
-            installed
+            && installed
                 .ancestors()
                 .nth(3)
                 .is_some_and(|link| chain_is_safe(link, &installed_real))
-        }
-        _ => false,
-    };
-    Some(if pinned_to_installed {
-        installed
-    } else {
-        running.to_path_buf()
-    })
+    });
+    Some(if pinned_to_installed { installed } else { running })
 }
 
 /// Owner and permission bits of `path` itself (a symlink is not followed): the injectable probe.
@@ -498,17 +495,27 @@ fn unix_chain_is_safe(root: &Path, link: &Path, binary: &Path, euid: u32, probe:
 }
 
 /// Resolves the absolute `ocx` a rendered trampoline re-enters through: the install tree's
-/// binary (it floats across `ocx self update`), else [`std::env::current_exe`], else `None`
+/// binary (it floats across `ocx self update`), else the [`installed_ocx`] of the running file, else `None`
 /// (`adr_toolchain_activation.md` § "Rationale from code: launcher trampolines").
 pub(crate) async fn trampoline_ocx_binary(file_structure: &FileStructure) -> Option<PathBuf> {
+    let running = std::env::current_exe()
+        .inspect_err(|e| log::debug!("Could not resolve the running ocx binary: {e}"))
+        .ok();
+    recorded_ocx(file_structure, running).await
+}
+
+/// [`trampoline_ocx_binary`] with the running file as an argument, a test seam.
+async fn recorded_ocx(file_structure: &FileStructure, running: Option<PathBuf>) -> Option<PathBuf> {
     // Only via `ocx_install_bin_path`: a second spelling drifts from `setup`'s and the per-prompt repair then churns PATH every prompt.
     let installed = file_structure
         .ocx_install_bin_path()
         .join(if cfg!(windows) { "ocx.exe" } else { "ocx" });
-    let running = std::env::current_exe()
-        .inspect_err(|e| log::debug!("Could not resolve the running ocx binary: {e}"))
-        .ok();
-    first_bakeable_ocx(installed, running).await
+    // Never the running file of a chosen version: an update and a clean remove it, and the launcher stays.
+    let fallback = match running {
+        Some(running) => Some(installed_ocx(file_structure, &running).await),
+        None => None,
+    };
+    first_bakeable_ocx(installed, fallback).await
 }
 
 /// The first candidate that is absolute and exists; a test seam for [`trampoline_ocx_binary`].
@@ -1255,6 +1262,47 @@ mod tests {
         );
     }
 
+    /// A chosen version runs from the package store and is gone after an update and a clean, so the installed OCX
+    /// that started it is recorded instead.
+    #[test]
+    fn a_launcher_records_current_then_the_installed_ocx_then_the_running_file() {
+        let tmp = tempdir().unwrap();
+        let root = dunce::canonicalize(tmp.path()).expect("canonical tempdir");
+        let file_structure = ocx_store::file_structure::FileStructure::with_root(root.join("home"));
+        let file = |path: std::path::PathBuf| {
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("directory");
+            std::fs::write(&path, b"").expect("file");
+            path
+        };
+        let running = file(file_structure.packages.root().join("chosen").join("ocx"));
+        let installed = file(root.join("installed").join("ocx"));
+        let current = installed_ocx_path(&file_structure);
+
+        let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+        let env = ocx_env::overrides::lock();
+        let recorded = || runtime.block_on(super::recorded_ocx(&file_structure, Some(running.clone())));
+
+        env.remove(&ocx_env::__OCX_INSTALLED);
+        assert_eq!(recorded(), Some(running.clone()), "nothing else to record");
+
+        env.set(&ocx_env::__OCX_INSTALLED, root.join("gone").to_str().expect("UTF-8"));
+        assert_eq!(
+            recorded(),
+            Some(running.clone()),
+            "the variable names a file that is gone"
+        );
+
+        env.set(&ocx_env::__OCX_INSTALLED, installed.to_str().expect("UTF-8"));
+        assert_eq!(
+            recorded(),
+            Some(installed.clone()),
+            "the installed OCX, not the chosen one"
+        );
+
+        file(current.clone());
+        assert_eq!(recorded(), Some(current), "`current` outranks the variable");
+    }
+
     #[tokio::test]
     async fn trampoline_ocx_binary_resolves_the_installed_path_under_the_symlink_store() {
         let tmp = tempdir().unwrap();
@@ -1418,6 +1466,13 @@ mod pin_tests {
         std::fs::create_dir_all(other.parent().unwrap()).unwrap();
         std::fs::write(&other, b"").unwrap();
         assert_eq!(binary_pin_value(&t.fs, Some(&other)), Some(other));
+    }
+
+    /// macOS and Windows give the path as started, so `current` may stand in it.
+    #[test]
+    fn a_start_through_current_falls_back_to_the_file_behind_it() {
+        let t = installed_tree();
+        assert_eq!(pin_value(&t.fs, &t.installed, &|_, _| false), Some(t.real_binary));
     }
 
     #[test]

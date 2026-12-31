@@ -12,17 +12,28 @@ import org.jspecify.annotations.Nullable;
  */
 @Generated
 public final class UpdateReport extends Model {
+    private final @Nullable OcxChangeType ocx;
     private final java.util.List<BindingChange> changes;
     private final java.util.List<BindingState> unchanged;
     private final Boolean metadataChanged;
 
     private UpdateReport(
+            @Nullable OcxChangeType ocx,
             java.util.List<BindingChange> changes,
             java.util.List<BindingState> unchanged,
             Boolean metadataChanged) {
+        this.ocx = ocx;
         this.changes = changes;
         this.unchanged = unchanged;
         this.metadataChanged = metadataChanged;
+    }
+
+    /**
+     * The OCX version of the project; absent when the command cannot move it, or without
+     * <code>use-version</code>.
+     */
+    public @Nullable OcxChangeType getOcx() {
+        return ocx;
     }
 
     /**
@@ -56,6 +67,7 @@ public final class UpdateReport extends Model {
     public static UpdateReport fromJson(sh.ocx.sdk.json.JsonValue json) {
         sh.ocx.sdk.json.JsonObject o = Wire.object(json);
         return new UpdateReport(
+                Wire.optional(o, "ocx", OcxChangeType::fromJson),
                 Wire.required(o, "changes", Wire.list(BindingChange::fromJson)),
                 Wire.required(o, "unchanged", Wire.list(BindingState::fromJson)),
                 Wire.required(o, "metadata_changed", Wire::bool));
@@ -64,6 +76,7 @@ public final class UpdateReport extends Model {
     @Override
     public sh.ocx.sdk.json.JsonObject toJson() {
         return Wire.build()
+                .putOptional("ocx", ocx)
                 .put("changes", changes)
                 .put("unchanged", unchanged)
                 .put("metadata_changed", metadataChanged)

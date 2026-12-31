@@ -316,7 +316,7 @@ def cosign_binary() -> Path:
     composed = subprocess.run(
         [_ocx(), "--project", str(_PROJECT), "exec", "cosign", "--", sys.executable, "-c",
          "import os; print(os.environ['PATH'])"],
-        capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False,
+        capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False, timeout=300,
     )
     if composed.returncode == NO_HOST_LEAF_EXIT:
         raise CosignUnavailable(composed.stderr.strip())

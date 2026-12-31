@@ -402,3 +402,14 @@ supplies the trust root.
 
 - Type: `string`
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
+
+## `use-version` {#project-use-version}
+
+The OCX version of this project: a tag, a digest, or a tag pinned to a digest. `ocx.lock`
+records it in `[self]`.
+
+Write it above the first table. It may not stand in `$OCX_HOME/ocx.toml`, and `none` is no version; either is exit 78.
+
+Editing it never re-resolves a tool.
+
+- Type: `string`

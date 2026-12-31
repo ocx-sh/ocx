@@ -93,6 +93,21 @@ The fallback is never silent. OCX warns once per invocation with the reason and 
 
 A key that a binary does not know is ignored, as [One file, many OCX versions](#managed-forward-compat) describes. Use `requires` for a change that a 0.6.x binary must not apply, as [Roll out configuration changes][user-guide-managed-config-incompatible] shows.
 
+## Project versions of OCX {#managed-use-version}
+
+A project can [name its own OCX release][guide-ocx-version]. A [`requires`](#managed-gate) range in a chain holds for that release too.
+
+The download does not wait for that rule, so that an old installed OCX can fetch a newer release. It uses nothing of a configuration that asks for another release, mirrors and trust rules included. A machine that reaches the registry only through a mirror needs that mirror in a configuration file of its own. When the download fails, the error names the configuration that was left out.
+
+The downloaded release then applies the configuration:
+
+| `required` | A release outside `requires.ocx` |
+|---|---|
+| `true` | Stops with exit 82 (`config_requires_newer_ocx`) |
+| `false` | Warns and runs without the managed configuration |
+
+[`ocx version`][cmd-version], `ocx about`, `ocx clean`, `ocx shell allow`, `revoke`, `state` and `completion`, and the `ocx config` commands are exempt. A host that moved from a flat-package setup applies its flat-package copy instead, also with `required = true`. To keep projects on the releases you allow, set `required = true` together with `requires.ocx`.
+
 ## Why refresh never blocks a command {#managed-refresh}
 
 Some corporate policy-sync tools contact a central server on every invocation. That suits an always-connected device. It breaks a build tool that must run identically on a laptop on a plane and on a CI runner behind a firewall. OCX never resolves config that way. Every ordinary command reads the snapshot already on disk, with zero network access.
@@ -250,6 +265,8 @@ The client that fetches the snapshot trusts only the local tiers: system, user, 
 [config-page]: configuration.mdx#managed
 [tier-ocx-home]: configuration.mdx#tier-ocx-home
 [config-precedence]: configuration.mdx#precedence
+[guide-ocx-version]: ../guides/choose-ocx-version.mdx
+[cmd-version]: ../reference/command-line/commands.md#version
 [config-unknown-keys]: configuration.mdx#merge-rules
 
 <!-- external -->

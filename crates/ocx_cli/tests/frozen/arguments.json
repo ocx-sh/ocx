@@ -1,0 +1,1621 @@
+{
+  "about": {
+    "setup": "Each case is one call of the installed OCX in a working directory whose project locks `lock`; `project` names another directory, relative to it.",
+    "arguments": "The arguments after the program name.",
+    "variable": "OCX_USE_VERSION; null means unset.",
+    "lock": "The version the project has locked; null means there is no project.",
+    "flag": "The value read from --use-version ahead of the command word; null when none is read.",
+    "flag_error": "Present when the installed OCX refuses --use-version: missing, empty, repeated or grammar. The fields of the reading then mean nothing.",
+    "project": "The value read from --project; null when the project is found by the walk.",
+    "global": "Whether the reading sees --global or -g.",
+    "command_word": "The command word of the reading; null when there is none.",
+    "forwarded": "The arguments the version that runs receives.",
+    "runs": "Which version runs: flag, variable, lock, or installed (also when the installed OCX reports an error itself).",
+    "exit_code": "The exit code of the call, a started stand-in exiting 0. Absent when it depends on the machine: compare the reading only."
+  },
+  "cases": [
+    {
+      "set": "example",
+      "name": "pull",
+      "arguments": [
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "--use-version 0.9.1 pull",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "--use-version=0.9.1 --new-switch pull",
+      "arguments": [
+        "--use-version=0.9.1",
+        "--new-switch",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--new-switch",
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "--new-flag=x --use-version 0.9.1 pull",
+      "arguments": [
+        "--new-flag=x",
+        "--use-version",
+        "0.9.1",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--new-flag=x",
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "--new-flag x --use-version 0.9.1 pull",
+      "arguments": [
+        "--new-flag",
+        "x",
+        "--use-version",
+        "0.9.1",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "x",
+      "forwarded": [
+        "--new-flag",
+        "x",
+        "--use-version",
+        "0.9.1",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "-gq pull",
+      "arguments": [
+        "-gq",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "pull",
+      "forwarded": [
+        "-gq",
+        "pull"
+      ],
+      "runs": "installed"
+    },
+    {
+      "set": "example",
+      "name": "-qc FILE pull",
+      "arguments": [
+        "-qc",
+        "FILE",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "-qc",
+        "FILE",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "-c=FILE pull",
+      "arguments": [
+        "-c=FILE",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "-c=FILE",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "--project - pull",
+      "arguments": [
+        "--project",
+        "-",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": "-",
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--project",
+        "-",
+        "pull"
+      ],
+      "runs": "installed"
+    },
+    {
+      "set": "example",
+      "name": "--project --offline pull",
+      "arguments": [
+        "--project",
+        "--offline",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--project",
+        "--offline",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "update -g ci",
+      "arguments": [
+        "update",
+        "-g",
+        "ci"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "update",
+      "forwarded": [
+        "update",
+        "-g",
+        "ci"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "exec -- tool --use-version 1",
+      "arguments": [
+        "exec",
+        "--",
+        "tool",
+        "--use-version",
+        "1"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "exec",
+      "forwarded": [
+        "exec",
+        "--",
+        "tool",
+        "--use-version",
+        "1"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "-- version",
+      "arguments": [
+        "--",
+        "version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": null,
+      "forwarded": [
+        "--",
+        "version"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "example",
+      "name": "--global self update",
+      "arguments": [
+        "--global",
+        "self",
+        "update"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "self",
+      "forwarded": [
+        "--global",
+        "self",
+        "update"
+      ],
+      "runs": "installed"
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag ahead, alone",
+      "arguments": [
+        "--new-flag",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--new-flag",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag ahead, after --use-version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "--new-flag",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--new-flag",
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag ahead, before --use-version",
+      "arguments": [
+        "--new-flag",
+        "--use-version",
+        "0.9.1",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--new-flag",
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag ahead, beside --project",
+      "arguments": [
+        "--project",
+        "sub",
+        "--new-flag",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": "sub",
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--project",
+        "sub",
+        "--new-flag",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag ahead, beside --global",
+      "arguments": [
+        "--global",
+        "--new-flag",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "pull",
+      "forwarded": [
+        "--global",
+        "--new-flag",
+        "pull"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag after, alone",
+      "arguments": [
+        "pull",
+        "--new-flag"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull",
+        "--new-flag"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag after, beside --use-version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "pull",
+        "--new-flag"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull",
+        "--new-flag"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag after, beside --project",
+      "arguments": [
+        "--project",
+        "sub",
+        "pull",
+        "--new-flag"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": "sub",
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--project",
+        "sub",
+        "pull",
+        "--new-flag"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag after, beside --global",
+      "arguments": [
+        "--global",
+        "pull",
+        "--new-flag"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "pull",
+      "forwarded": [
+        "--global",
+        "pull",
+        "--new-flag"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag=x ahead, alone",
+      "arguments": [
+        "--new-flag=x",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--new-flag=x",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag=x ahead, after --use-version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "--new-flag=x",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--new-flag=x",
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag=x ahead, before --use-version",
+      "arguments": [
+        "--new-flag=x",
+        "--use-version",
+        "0.9.1",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--new-flag=x",
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag=x ahead, beside --project",
+      "arguments": [
+        "--project",
+        "sub",
+        "--new-flag=x",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": "sub",
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--project",
+        "sub",
+        "--new-flag=x",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag=x ahead, beside --global",
+      "arguments": [
+        "--global",
+        "--new-flag=x",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "pull",
+      "forwarded": [
+        "--global",
+        "--new-flag=x",
+        "pull"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag=x after, alone",
+      "arguments": [
+        "pull",
+        "--new-flag=x"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull",
+        "--new-flag=x"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag=x after, beside --use-version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "pull",
+        "--new-flag=x"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull",
+        "--new-flag=x"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag=x after, beside --project",
+      "arguments": [
+        "--project",
+        "sub",
+        "pull",
+        "--new-flag=x"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": "sub",
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--project",
+        "sub",
+        "pull",
+        "--new-flag=x"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag=x after, beside --global",
+      "arguments": [
+        "--global",
+        "pull",
+        "--new-flag=x"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "pull",
+      "forwarded": [
+        "--global",
+        "pull",
+        "--new-flag=x"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag x ahead, alone",
+      "arguments": [
+        "--new-flag",
+        "x",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "x",
+      "forwarded": [
+        "--new-flag",
+        "x",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag x ahead, after --use-version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "--new-flag",
+        "x",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "x",
+      "forwarded": [
+        "--new-flag",
+        "x",
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag x ahead, before --use-version",
+      "arguments": [
+        "--new-flag",
+        "x",
+        "--use-version",
+        "0.9.1",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "x",
+      "forwarded": [
+        "--new-flag",
+        "x",
+        "--use-version",
+        "0.9.1",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag x ahead, beside --project",
+      "arguments": [
+        "--project",
+        "sub",
+        "--new-flag",
+        "x",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": "sub",
+      "global": false,
+      "command_word": "x",
+      "forwarded": [
+        "--project",
+        "sub",
+        "--new-flag",
+        "x",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag x ahead, beside --global",
+      "arguments": [
+        "--global",
+        "--new-flag",
+        "x",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "x",
+      "forwarded": [
+        "--global",
+        "--new-flag",
+        "x",
+        "pull"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag x after, alone",
+      "arguments": [
+        "pull",
+        "--new-flag",
+        "x"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull",
+        "--new-flag",
+        "x"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag x after, beside --use-version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "pull",
+        "--new-flag",
+        "x"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull",
+        "--new-flag",
+        "x"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag x after, beside --project",
+      "arguments": [
+        "--project",
+        "sub",
+        "pull",
+        "--new-flag",
+        "x"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": "sub",
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--project",
+        "sub",
+        "pull",
+        "--new-flag",
+        "x"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "--new-flag x after, beside --global",
+      "arguments": [
+        "--global",
+        "pull",
+        "--new-flag",
+        "x"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "pull",
+      "forwarded": [
+        "--global",
+        "pull",
+        "--new-flag",
+        "x"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "unknown_option",
+      "name": "-X ahead, alone",
+      "arguments": [
+        "-X",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "-X",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "-X ahead, after --use-version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "-X",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "-X",
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "-X ahead, before --use-version",
+      "arguments": [
+        "-X",
+        "--use-version",
+        "0.9.1",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "-X",
+        "pull"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "-X ahead, beside --project",
+      "arguments": [
+        "--project",
+        "sub",
+        "-X",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": "sub",
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--project",
+        "sub",
+        "-X",
+        "pull"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "-X ahead, beside --global",
+      "arguments": [
+        "--global",
+        "-X",
+        "pull"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "pull",
+      "forwarded": [
+        "--global",
+        "-X",
+        "pull"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "unknown_option",
+      "name": "-X after, alone",
+      "arguments": [
+        "pull",
+        "-X"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull",
+        "-X"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "-X after, beside --use-version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "pull",
+        "-X"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "pull",
+        "-X"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "-X after, beside --project",
+      "arguments": [
+        "--project",
+        "sub",
+        "pull",
+        "-X"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": "sub",
+      "global": false,
+      "command_word": "pull",
+      "forwarded": [
+        "--project",
+        "sub",
+        "pull",
+        "-X"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "unknown_option",
+      "name": "-X after, beside --global",
+      "arguments": [
+        "--global",
+        "pull",
+        "-X"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "pull",
+      "forwarded": [
+        "--global",
+        "pull",
+        "-X"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "order",
+      "name": "flag over variable over lock",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "version"
+      ],
+      "variable": "0.9.0",
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "flag over lock",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "flag without a project",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "version"
+      ],
+      "variable": null,
+      "lock": null,
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "flag",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "variable over lock",
+      "arguments": [
+        "version"
+      ],
+      "variable": "0.9.0",
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "variable",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "variable without a project",
+      "arguments": [
+        "version"
+      ],
+      "variable": "0.9.0",
+      "lock": null,
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "variable",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "lock alone",
+      "arguments": [
+        "version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "nothing chooses",
+      "arguments": [
+        "version"
+      ],
+      "variable": null,
+      "lock": null,
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "installed",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "an empty variable is unset",
+      "arguments": [
+        "version"
+      ],
+      "variable": "",
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "lock",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "flag none over variable and lock",
+      "arguments": [
+        "--use-version",
+        "none",
+        "version"
+      ],
+      "variable": "0.9.0",
+      "lock": "0.8.3",
+      "flag": "none",
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "installed",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "variable none over lock",
+      "arguments": [
+        "version"
+      ],
+      "variable": "none",
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "installed",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "a bad variable",
+      "arguments": [
+        "version"
+      ],
+      "variable": "latest!",
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "installed",
+      "exit_code": 78
+    },
+    {
+      "set": "order",
+      "name": "a bad flag",
+      "arguments": [
+        "--use-version",
+        "latest!",
+        "version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": null,
+      "forwarded": [
+        "version"
+      ],
+      "runs": "installed",
+      "flag_error": "grammar",
+      "exit_code": 64
+    },
+    {
+      "set": "order",
+      "name": "a flag without a value",
+      "arguments": [
+        "--use-version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": null,
+      "forwarded": [],
+      "runs": "installed",
+      "flag_error": "missing",
+      "exit_code": 64
+    },
+    {
+      "set": "order",
+      "name": "an empty flag",
+      "arguments": [
+        "--use-version=",
+        "version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": null,
+      "forwarded": [
+        "version"
+      ],
+      "runs": "installed",
+      "flag_error": "empty",
+      "exit_code": 64
+    },
+    {
+      "set": "order",
+      "name": "a repeated flag",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "--use-version",
+        "0.9.1",
+        "version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": null,
+      "forwarded": [
+        "version"
+      ],
+      "runs": "installed",
+      "flag_error": "repeated",
+      "exit_code": 64
+    },
+    {
+      "set": "order",
+      "name": "self ignores the variable",
+      "arguments": [
+        "self",
+        "--help"
+      ],
+      "variable": "0.9.0",
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "self",
+      "forwarded": [
+        "self",
+        "--help"
+      ],
+      "runs": "installed",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "self does not check the variable",
+      "arguments": [
+        "self",
+        "--help"
+      ],
+      "variable": "latest!",
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "self",
+      "forwarded": [
+        "self",
+        "--help"
+      ],
+      "runs": "installed",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "self refuses a flag version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "self",
+        "--help"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": false,
+      "command_word": "self",
+      "forwarded": [
+        "self",
+        "--help"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "order",
+      "name": "self takes a flag of none",
+      "arguments": [
+        "--use-version",
+        "none",
+        "self",
+        "--help"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "none",
+      "project": null,
+      "global": false,
+      "command_word": "self",
+      "forwarded": [
+        "self",
+        "--help"
+      ],
+      "runs": "installed",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "global ignores the variable",
+      "arguments": [
+        "--global",
+        "version"
+      ],
+      "variable": "0.9.0",
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": true,
+      "command_word": "version",
+      "forwarded": [
+        "--global",
+        "version"
+      ],
+      "runs": "installed",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "global refuses a flag version",
+      "arguments": [
+        "--use-version",
+        "0.9.1",
+        "--global",
+        "version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1",
+      "project": null,
+      "global": true,
+      "command_word": "version",
+      "forwarded": [
+        "--global",
+        "version"
+      ],
+      "runs": "installed",
+      "exit_code": 64
+    },
+    {
+      "set": "order",
+      "name": "launcher ignores the lock",
+      "arguments": [
+        "launcher",
+        "--help"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "launcher",
+      "forwarded": [
+        "launcher",
+        "--help"
+      ],
+      "runs": "installed",
+      "exit_code": 0
+    },
+    {
+      "set": "order",
+      "name": "launcher takes the variable",
+      "arguments": [
+        "launcher",
+        "--help"
+      ],
+      "variable": "0.9.0",
+      "lock": "0.8.3",
+      "flag": null,
+      "project": null,
+      "global": false,
+      "command_word": "launcher",
+      "forwarded": [
+        "launcher",
+        "--help"
+      ],
+      "runs": "variable",
+      "exit_code": 0
+    },
+    {
+      "set": "value",
+      "name": "the flag takes a digest",
+      "arguments": [
+        "--use-version",
+        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "flag"
+    },
+    {
+      "set": "value",
+      "name": "the flag takes a tag with a digest",
+      "arguments": [
+        "--use-version",
+        "0.9.1@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version"
+      ],
+      "variable": null,
+      "lock": "0.8.3",
+      "flag": "0.9.1@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "project": null,
+      "global": false,
+      "command_word": "version",
+      "forwarded": [
+        "version"
+      ],
+      "runs": "flag"
+    }
+  ]
+}

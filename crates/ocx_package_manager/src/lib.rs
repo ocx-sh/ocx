@@ -472,6 +472,7 @@ pub use tasks::signer_rounds::{
 pub use tasks::toolchain_drift::{DRIFT_DEADLINE, DriftedTool};
 pub use tasks::update_check::{
     HandoffFailure, HandoffState, HandoffStdio, SelfUpdateResult, SkippedReason, TagProbe, UpdateCheckResult,
+    handoff_argv,
 };
 pub use tasks::vendor::{
     VendorContent, VendorError, VendorOutcome, VendorPatches, VendorRequest, VendorSelection, VendoredPackage,
@@ -503,6 +504,8 @@ pub enum ExportDestination {
 pub struct PackageManager {
     file_structure: file_structure::FileStructure,
     index: ocx_index::Index,
+    /// What can prove that a digest is an OCX; empty until the context attaches it.
+    index_sources: tasks::use_version::IndexSources,
     client: Option<ocx_oci::Client>,
     default_registry: String,
     progress: ocx_console::progress::ProgressManager,
@@ -581,6 +584,7 @@ impl PackageManager {
         Self {
             file_structure,
             index,
+            index_sources: tasks::use_version::IndexSources::default(),
             client,
             default_registry,
             progress: ocx_console::progress::ProgressManager::disabled(),
@@ -618,6 +622,18 @@ impl PackageManager {
     pub fn with_reported_chain_sizes(mut self) -> Self {
         self.reports_chain_sizes = true;
         self
+    }
+
+    /// Attach the configured index sources, which prove the origin of a chosen OCX version.
+    #[must_use]
+    pub fn with_index_sources(mut self, sources: tasks::use_version::IndexSources) -> Self {
+        self.index_sources = sources;
+        self
+    }
+
+    /// The attached index sources; none when the context attached none.
+    pub fn index_sources(&self) -> &tasks::use_version::IndexSources {
+        &self.index_sources
     }
 
     /// Replace the resolution index, for a run whose chain differs from the context's (a skipped catalog check).
@@ -1019,6 +1035,8 @@ impl PackageManager {
         Self {
             file_structure: self.file_structure.clone(),
             index: offline_index,
+            // A fetched root document is a network read, which this view never makes.
+            index_sources: tasks::use_version::IndexSources::default(),
             client: None,
             default_registry: self.default_registry.clone(),
             progress: self.progress.clone(),

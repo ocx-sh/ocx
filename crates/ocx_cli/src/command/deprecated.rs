@@ -103,7 +103,12 @@ pub const LOGIN_VERIFY: RenamedFlag = renamed_flag!(Login, Long("verify") => Lon
 pub const LOGIN_NO_VERIFY: RenamedFlag = renamed_flag!(Login, Long("no-verify") => Long("no-probe"));
 
 /// Every flag spelling the open window renames.
-pub static FLAGS: &[RenamedFlag] = &[LOGIN_VERIFY, LOGIN_NO_VERIFY];
+pub static FLAGS: &[RenamedFlag] = &[
+    // The second build takes `--verify` without a word, as a spelling of its own.
+    #[cfg(not(feature = "__next"))]
+    LOGIN_VERIFY,
+    LOGIN_NO_VERIFY,
+];
 
 /// A flag [`REMOVAL`] removes with the older format it selects. It has no renamed twin, so it stays visible
 /// under its own name until then.

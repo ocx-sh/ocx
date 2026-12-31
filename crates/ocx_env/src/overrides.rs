@@ -63,6 +63,11 @@ pub fn is_hermetic() -> bool {
     HERMETIC.load(Ordering::SeqCst)
 }
 
+/// Whether the acceptance test that started this process wants it to have no home directory.
+pub(crate) fn is_homeless() -> bool {
+    crate::__OCX_TESTING_NO_HOME.bool_or(false) == Ok(true)
+}
+
 /// The directory [`crate::current_dir`] reports while hermetic.
 pub(crate) fn cwd() -> Option<PathBuf> {
     CWD.lock().unwrap_or_else(PoisonError::into_inner).clone()

@@ -14,8 +14,8 @@ use super::env::ProjectEnv;
 use super::error::{ProjectError, ProjectErrorKind};
 use crate::activate::ActivateMode;
 use crate::lazy::{LazyMode, LazyModeLadder, LazyReport};
-use ocx_oci::PackageRef;
 use ocx_oci::package_ref::error::{IdentifierError, IdentifierErrorKind};
+use ocx_oci::{OcxVersionSpec, PackageRef};
 use ocx_package::metadata::slug::SLUG_MAX_LEN;
 
 /// A named group's body: `[group.<name>.tools]` and `[group.<name>.env]`.
@@ -132,6 +132,14 @@ pub struct PackageSettings {
 // Without `deny_unknown_fields`, schema drift in a consumer's `ocx.toml` is silently ignored.
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
+    /// The OCX version of this project: a tag, a digest, or a tag pinned to a digest. `ocx.lock`
+    /// records it in `[self]`.
+    ///
+    /// Write it above the first table. It may not stand in `$OCX_HOME/ocx.toml`, and `none` is no
+    /// version; either is exit 78. Editing it never re-resolves a tool.
+    #[serde(default, rename = "use-version", skip_serializing_if = "Option::is_none")]
+    pub use_version: Option<String>,
+
     /// Tools in the reserved `default` group (the top-level `[tools]` table in
     /// `ocx.toml`). Values are fully-qualified package references.
     ///
@@ -236,6 +244,7 @@ impl Clone for ProjectConfig {
             activate: self.activate,
             pinned: self.pinned,
             trust: self.trust.clone(),
+            use_version: self.use_version.clone(),
             declaration_hash_cache: OnceLock::new(),
         }
     }
@@ -253,6 +262,7 @@ impl PartialEq for ProjectConfig {
             && self.activate == other.activate
             && self.pinned == other.pinned
             && self.trust == other.trust
+            && self.use_version == other.use_version
     }
 }
 
@@ -265,6 +275,10 @@ impl Eq for ProjectConfig {}
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawProjectConfig {
+    /// Any value shape, so `use-version = 8` is refused by name and not as a parse error.
+    #[serde(default, rename = "use-version")]
+    use_version: Option<toml::Value>,
+
     #[serde(default)]
     tools: BTreeMap<String, String>,
 
@@ -346,8 +360,34 @@ impl ProjectConfig {
             activate: None,
             pinned: None,
             trust: None,
+            use_version: None,
             declaration_hash_cache: OnceLock::new(),
         }
+    }
+
+    /// Refuses `use-version` when `config_path` is `<ocx_home>/ocx.toml`.
+    ///
+    /// The parser knows no home, so every caller that loads that file asks here.
+    ///
+    /// # Errors
+    ///
+    /// [`ProjectErrorKind::UseVersionInvalid`] for the key in the global file.
+    pub async fn refuse_global_use_version(&self, config_path: &Path, ocx_home: &Path) -> Result<(), super::Error> {
+        if self.use_version.is_none() {
+            return Ok(());
+        }
+        let global = Self::global_manifest_path(ocx_home);
+        // `--project` or a symlink may name the global file under another spelling.
+        let is_global = config_path == global
+            || matches!(
+                (tokio::fs::canonicalize(config_path).await, tokio::fs::canonicalize(&global).await),
+                (Ok(named), Ok(global)) if named == global
+            );
+        if !is_global {
+            return Ok(());
+        }
+        let reason = "the global ocx.toml cannot have it; remove it and run \"ocx self update\"".to_owned();
+        Err(ProjectError::new(config_path, ProjectErrorKind::UseVersionInvalid { reason }).into())
     }
 
     /// The trust policies declared in this project's `ocx.toml` (empty when no
@@ -502,6 +542,8 @@ impl ProjectConfig {
             return Err(super::Error::TelemetrySectionInProject(path));
         }
 
+        let use_version = parse_use_version(raw.use_version, &path)?;
+
         // Case-folded, not `contains_key`: `[group.Default]` beside the default group
         // is the collision this reservation stops. Checked before identifier
         // validation so the schema error comes first.
@@ -559,8 +601,28 @@ impl ProjectConfig {
             activate: raw.activate,
             pinned: raw.pinned,
             trust: raw.trust,
+            use_version,
             declaration_hash_cache: OnceLock::new(),
         })
+    }
+}
+
+/// The text of `use-version`, refused unless it names one OCX version.
+fn parse_use_version(value: Option<toml::Value>, path: &Path) -> Result<Option<String>, super::Error> {
+    let refuse = |reason: String| -> super::Error {
+        ProjectError::new(path.to_path_buf(), ProjectErrorKind::UseVersionInvalid { reason }).into()
+    };
+    match value {
+        None => Ok(None),
+        // A legal tag for the parser, so it is refused by name.
+        Some(toml::Value::String(text)) if text == "none" => Err(refuse(
+            "\"none\" is a value of --use-version and OCX_USE_VERSION, not a version".to_owned(),
+        )),
+        Some(toml::Value::String(text)) => match text.parse::<OcxVersionSpec>() {
+            Ok(_) => Ok(Some(text)),
+            Err(error) => Err(refuse(error.to_string())),
+        },
+        Some(_) => Err(refuse("the value is not a string".to_owned())),
     }
 }
 
@@ -3294,6 +3356,104 @@ bogus = 1
             refused.is_err(),
             "[shell] in an ocx.toml must be refused; shell integration is configured in config.toml"
         );
+    }
+
+    #[test]
+    fn use_version_is_an_accepted_key() {
+        let config = ProjectConfig::from_toml_str("use-version = \"0.8\"\n").expect("the key is read");
+        assert_eq!(config.use_version.as_deref(), Some("0.8"));
+        assert_eq!(config.clone(), config);
+        assert_ne!(config, ProjectConfig::default());
+    }
+
+    #[test]
+    fn use_version_key_is_validated() {
+        const DIGEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        for good in [
+            "8",
+            "0.8",
+            "0.8.3",
+            "latest",
+            "0.6.8_20261115222333",
+            DIGEST,
+            &format!("0.8@{DIGEST}"),
+        ] {
+            let config = ProjectConfig::from_toml_str(&format!("use-version = \"{good}\"\n")).expect(good);
+            assert_eq!(
+                config.use_version.as_deref(),
+                Some(good),
+                "the text is kept byte for byte"
+            );
+        }
+        for bad in [
+            "\"none\"",
+            "\"\"",
+            "8",
+            "true",
+            "[\"0.8\"]",
+            "{ tag = \"0.8\" }",
+            "\"latest!\"",
+            "\">=0.8\"",
+        ] {
+            let err = ProjectConfig::from_toml_str(&format!("use-version = {bad}\n")).expect_err(bad);
+            let crate::Error::Project(project_error) = &err else {
+                panic!("{bad}: expected a project-tier error, got {err:?}");
+            };
+            assert!(
+                matches!(project_error.kind, crate::ProjectErrorKind::UseVersionInvalid { .. }),
+                "{bad}: {err:?}"
+            );
+        }
+
+        // Below a table the line is a tool binding, and the message says where it belongs.
+        for text in [
+            "[tools]\nuse-version = \"0.8\"\n",
+            "[group.ci.tools]\nuse-version = \"0.8\"\n",
+        ] {
+            let message = ProjectConfig::from_toml_str(text).expect_err(text).to_string();
+            assert!(message.contains("missing a registry"), "{message}");
+            assert!(message.contains("above the first table"), "{message}");
+        }
+        let message = ProjectConfig::from_toml_str("[tools]\ncmake = \"3\"\n")
+            .expect_err("no registry")
+            .to_string();
+        assert!(!message.contains("above the first table"), "{message}");
+
+        let tools = "[tools]\ncmake = \"ocx.sh/cmake:3.28\"\n";
+        let with = ProjectConfig::from_toml_str(&format!("use-version = \"0.8\"\n{tools}")).expect("parses");
+        let without = ProjectConfig::from_toml_str(tools).expect("parses");
+        assert_eq!(with.declaration_hash_cached(), without.declaration_hash_cached());
+    }
+
+    #[tokio::test]
+    async fn use_version_is_refused_in_the_global_file_only() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let elsewhere = tempfile::tempdir().expect("tempdir");
+        let global = ProjectConfig::global_manifest_path(home.path());
+        std::fs::write(&global, "use-version = \"0.8\"\n").expect("write ocx.toml");
+        let config = ProjectConfig::from_path(&global)
+            .await
+            .expect("the parser knows no home");
+
+        // Another spelling of the same file is the same file.
+        let detour = home.path().join(".").join("ocx.toml");
+        for path in [&global, &detour] {
+            let err = config
+                .refuse_global_use_version(path, home.path())
+                .await
+                .expect_err("the global file cannot choose a version");
+            let message = err.to_string();
+            assert!(message.contains("ocx self update"), "{message}");
+            assert!(message.contains("ocx.toml"), "{message}");
+        }
+        config
+            .refuse_global_use_version(&elsewhere.path().join("ocx.toml"), home.path())
+            .await
+            .expect("a project file may have the key");
+        ProjectConfig::default()
+            .refuse_global_use_version(&global, home.path())
+            .await
+            .expect("without the key there is nothing to refuse");
     }
 
     #[test]

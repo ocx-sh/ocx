@@ -35,6 +35,8 @@ pub struct Tombstone {
 
 /// Every removed spelling. Permanent: a row stays at least two releases.
 pub static REMOVED: &[Tombstone] = &[
+    // The second build takes `run` and `index catalog --tags` again.
+    #[cfg(not(feature = "__next"))]
     command("run", &[], "'exec'"),
     command("describe", &["package"], "'package description push'"),
     command("info", &["package"], "'package description pull'"),
@@ -47,6 +49,7 @@ pub static REMOVED: &[Tombstone] = &[
     flag(Leaf::PackageCopy, Spelling::Short('c'), "--cascade"),
     flag(Leaf::PackagePush, Spelling::Short('c'), "--cascade"),
     flag(Leaf::PackageCreate, Spelling::Short('l'), "--compression-level"),
+    #[cfg(not(feature = "__next"))]
     flag(Leaf::IndexCatalog, Spelling::Long("tags"), "--with-tags"),
     flag(Leaf::PackageCopy, Spelling::Long("description"), "--with-description"),
     flag(Leaf::PackageAnnounce, Spelling::Long("out"), "--output"),

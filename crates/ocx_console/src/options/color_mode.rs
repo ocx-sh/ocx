@@ -17,7 +17,12 @@ impl ColorMode {
     /// Pre-scans the process argv for `--color <value>` or `--color=<value>`, so clap's own help and
     /// error rendering can respect it.
     pub fn from_args() -> Self {
-        Self::from_argv(std::env::args().skip(1))
+        // Lossy, so an argument that is not UTF-8 never panics; it cannot spell `--color` or one of its values.
+        Self::from_argv(
+            std::env::args_os()
+                .skip(1)
+                .map(|arg| arg.to_string_lossy().into_owned()),
+        )
     }
 
     /// [`Self::from_args`] over an explicit argument list, program name excluded.

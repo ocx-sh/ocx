@@ -5,6 +5,8 @@
 
 use super::ShimError;
 use super::direct::{refuse, separators};
+pub(super) use ocx_launch::depth::LAUNCHER_DEPTH_VAR;
+use ocx_launch::depth::{DepthError, MAX_LAUNCHER_DEPTH, next_depth};
 use ocx_launch::launch::{LaunchRecord, ToolchainTier, is_batch_target, is_fully_qualified, record_path_for};
 use ocx_launch::path_element_norm;
 use std::ffi::{OsStr, OsString};
@@ -145,13 +147,6 @@ pub(crate) fn pkg_root_allowed(canon_home: &std::path::Path, canon_root: &std::p
         .any(|allowed| canon_root.starts_with(allowed))
 }
 
-/// The environment variable that counts home-launcher hops; the registry row is `__OCX_LAUNCHER_DEPTH` in `ocx_env`,
-/// which this crate cannot link without breaking its size budget.
-pub(super) const LAUNCHER_DEPTH_VAR: &str = "__OCX_LAUNCHER_DEPTH";
-
-/// A home launcher that reads this depth or more exits 78 before it starts anything.
-pub(super) const MAX_LAUNCHER_DEPTH: u32 = 32;
-
 /// The value of `name` in `environment`; ASCII case folds on Windows, where variable names do.
 pub(super) fn environment_value<'a>(
     environment: &'a [(OsString, OsString)],
@@ -170,31 +165,21 @@ pub(super) fn environment_value<'a>(
         .map(|(_, value)| value.as_os_str())
 }
 
-/// The [`LAUNCHER_DEPTH_VAR`] a launcher's child carries: one above the depth `inherited` holds.
+/// The [`LAUNCHER_DEPTH_VAR`] a launcher's child carries, by [`next_depth`] over `inherited`.
 ///
-/// A depth that is absent counts as 0; one that is present but not a number (or not UTF-8) is refused, since a loop
-/// guard that reads garbage as 0 stops guarding. Digits past the `u32` range count as the limit. A depth at
-/// [`MAX_LAUNCHER_DEPTH`] or more is a loop: two launchers whose resolved programs start each other would otherwise
-/// run until the machine gives out.
+/// A refused depth is a loop or a value no guard can read: two launchers whose resolved programs start each other
+/// would otherwise run until the machine gives out.
 pub(super) fn next_launcher_depth(inherited: &[(OsString, OsString)], windows: bool) -> Result<u32, ShimError> {
-    let depth = match environment_value(inherited, LAUNCHER_DEPTH_VAR, windows) {
-        None => 0,
-        Some(value) => match value.to_str().map(str::parse::<u32>) {
-            Some(Ok(depth)) => depth,
-            Some(Err(error)) if *error.kind() == std::num::IntErrorKind::PosOverflow => MAX_LAUNCHER_DEPTH,
-            _ => {
-                return Err(refuse(format!(
-                    "{LAUNCHER_DEPTH_VAR} is not a launcher depth: expected a whole number, found {value:?}"
-                )));
+    next_depth(environment_value(inherited, LAUNCHER_DEPTH_VAR, windows)).map_err(|error| {
+        refuse(match error {
+            DepthError::NotANumber(value) => {
+                format!("{LAUNCHER_DEPTH_VAR} is not a launcher depth: expected a whole number, found {value:?}")
             }
-        },
-    };
-    if depth >= MAX_LAUNCHER_DEPTH {
-        return Err(refuse(format!(
-            "launcher loop: {LAUNCHER_DEPTH_VAR} is {depth}, the limit is {MAX_LAUNCHER_DEPTH}; two launchers start each other"
-        )));
-    }
-    Ok(depth + 1)
+            DepthError::AtLimit(depth) => format!(
+                "launcher loop: {LAUNCHER_DEPTH_VAR} is {depth}, the limit is {MAX_LAUNCHER_DEPTH}; two launchers start each other"
+            ),
+        })
+    })
 }
 
 /// The child environment of a home launch: `inherited`, minus the tier selectors when `home` bakes the only one, and
@@ -522,6 +507,27 @@ mod tests {
 
     fn value_of(environment: &[(OsString, OsString)], key: &str) -> Option<String> {
         super::environment_value(environment, key, false).map(|value| value.to_string_lossy().into_owned())
+    }
+
+    // The launcher's one line on stderr is what a user reads and a script matches.
+    #[test]
+    fn a_refused_depth_keeps_its_exact_line_and_code() {
+        let cases = [
+            (
+                "x",
+                "__OCX_LAUNCHER_DEPTH is not a launcher depth: expected a whole number, found \"x\"",
+            ),
+            (
+                "32",
+                "launcher loop: __OCX_LAUNCHER_DEPTH is 32, the limit is 32; two launchers start each other",
+            ),
+        ];
+        for (depth, line) in cases {
+            let error =
+                home_environment(environment(&[(LAUNCHER_DEPTH_VAR, depth)]), &package(), false).expect_err("refused");
+            assert_eq!(error.exit_code(), 78, "{depth}");
+            assert_eq!(error.stderr_message(), format!("ocx-shim: {line}"), "{depth}");
+        }
     }
 
     // ── an empty pin is unset ─────────────────────────────────────────

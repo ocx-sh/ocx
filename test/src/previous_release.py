@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tomllib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -28,6 +29,12 @@ _NAME = "ocx.exe" if os.name == "nt" else "ocx"
 _LOOKUP_TIMEOUT_SECONDS = 300
 _STDOUT_HEAD_CHARS = 400
 _STDERR_TAIL_LINES = 10
+
+
+def pinned_tag() -> str:
+    """The tag `[group.test.tools]` pins `ocx-previous` to; the program may report a shorter number."""
+    project = tomllib.loads((_PROJECT / "ocx.toml").read_text(encoding="utf-8"))
+    return project["group"][GROUP]["tools"]["ocx-previous"].rpartition(":")[2]
 
 
 class LookupFailure(Exception):

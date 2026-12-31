@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import faulthandler
+import functools
 import importlib.util
 import os
 import shutil
@@ -18,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from src import forward_proxy as forward_proxy_mod
-from src import zot
+from src import use_version, zot
 from src.helpers import (
     compose_up_service,
     registry_is_reachable,
@@ -132,20 +133,43 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(skip)
 
 
+def _starts_other_versions(item: pytest.Item) -> bool:
+    """The modules in which one OCX starts another: a hang there has to fail and to name its command."""
+    return item.path.name.startswith("test_use_version")
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Iterator[None]:
+    """Gives those modules a limit for every start through ``OcxRunner``, those of module-wide fixtures too."""
+    if _starts_other_versions(item):
+        OcxRunner.limited = staticmethod(
+            functools.partial(use_version.run_limited, limit=use_version.RUNNER_LIMIT_SECONDS)
+        )
+    try:
+        return (yield)
+    finally:
+        OcxRunner.limited = None
+
+
 @pytest.fixture(autouse=True)
-def _test_deadline(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+def _test_deadline(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[None]:
     """A test still running after ``OCX_TEST_DEADLINE_SECONDS`` (default 600) dumps every
     thread's stack to ``<basetemp>/deadline-<pid>.log`` and kills its process, which xdist
     reports as a crashed worker naming the test. Without it a spin, such as a walk through
     the store's junction cycle on Windows, holds a CI shard until the six-hour job limit.
     The clock covers the test body and its function-scoped fixtures, not session or module ones.
+    A module that starts other versions fails earlier, with the stacks in the message.
     """
     deadline = float(os.environ.get("OCX_TEST_DEADLINE_SECONDS", "600"))
     log = tmp_path_factory.getbasetemp() / f"deadline-{os.getpid()}.log"
     with log.open("w", encoding="utf-8") as fh:
         faulthandler.dump_traceback_later(deadline, exit=True, file=fh)
+        soft = _starts_other_versions(request.node)
         try:
-            yield
+            with use_version.ends_a_hang(deadline, fh) if soft else contextlib.nullcontext():
+                yield
         finally:
             faulthandler.cancel_dump_traceback_later()
 
@@ -285,6 +309,12 @@ def ocx_binary() -> Path:
         )
     assert p.exists(), f"ocx binary not found at {p}"
     return p
+
+
+@pytest.fixture(scope="session")
+def second_build() -> use_version.SecondBuild:
+    """The second build of `ocx`: higher version, one more command and options."""
+    return use_version.second_build()
 
 
 # ---------------------------------------------------------------------------

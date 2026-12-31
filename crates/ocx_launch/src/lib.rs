@@ -5,6 +5,7 @@
 //!
 //! Std, `serde` and `which` only: the launcher links this crate and carries a size budget.
 
+pub mod depth;
 pub mod launch;
 pub mod lookup;
 pub mod template;

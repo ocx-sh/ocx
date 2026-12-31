@@ -1,0 +1,7 @@
+[metadata]
+lock_version = 4
+
+[self]
+declared = "0.8.3@sha256:1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A"
+version = "0.8.3"
+digest = "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"

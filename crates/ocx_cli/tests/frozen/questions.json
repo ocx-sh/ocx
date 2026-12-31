@@ -1,0 +1,69 @@
+{
+  "about": {
+    "setup": "The command lines one OCX gives another. Every later OCX must accept them; the program name is not part of a line.",
+    "update": "What `ocx self update` starts the new release with: `line` for the release `tag` with the image index `digest`.",
+    "environment": "What the prompt hook asks the OCX of a project's version: `line` for the project file `project_file` and the `groups` of the prompt."
+  },
+  "update": {
+    "tag": "0.8.3",
+    "digest": "sha256:abababababababababababababababababababababababababababababababab",
+    "line": [
+      "self",
+      "setup",
+      "0.8.3@sha256:abababababababababababababababababababababababababababababababab",
+      "--handoff"
+    ]
+  },
+  "environment": {
+    "project_file": "/work/app/ocx.toml",
+    "questions": [
+      {
+        "groups": [],
+        "line": [
+          "--offline",
+          "--project",
+          "/work/app/ocx.toml",
+          "--format",
+          "json",
+          "env",
+          "--no-pull"
+        ]
+      },
+      {
+        "groups": [
+          "ci"
+        ],
+        "line": [
+          "--offline",
+          "--project",
+          "/work/app/ocx.toml",
+          "--format",
+          "json",
+          "env",
+          "--no-pull",
+          "-g",
+          "ci"
+        ]
+      },
+      {
+        "groups": [
+          "ci",
+          "lint"
+        ],
+        "line": [
+          "--offline",
+          "--project",
+          "/work/app/ocx.toml",
+          "--format",
+          "json",
+          "env",
+          "--no-pull",
+          "-g",
+          "ci",
+          "-g",
+          "lint"
+        ]
+      }
+    ]
+  }
+}

@@ -648,7 +648,7 @@ fn pending_work_has_no_kind_and_no_slugs() {
 /// The three generated texts state the frozen behaviour, each tied to its source.
 #[test]
 fn generated_texts_state_the_frozen_behaviour() {
-    use ocx_env::{EnvValue, OnInvalid, Visibility};
+    use ocx_env::{EnvValue, Visibility};
 
     let pages = render(model());
 
@@ -672,12 +672,7 @@ fn generated_texts_state_the_frozen_behaviour() {
         .collect();
     assert!(!booleans.is_empty(), "reader floor: public booleans exist");
     for var in booleans {
-        assert_eq!(
-            var.on_invalid,
-            OnInvalid::Error,
-            "{} exits 78 on an invalid value",
-            var.name
-        );
+        assert!(var.on_invalid.refuses(), "{} exits 78 on an invalid value", var.name);
     }
 
     let exit = &page(&pages, "reference/exit-codes.md").body;

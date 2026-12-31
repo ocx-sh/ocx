@@ -31,6 +31,16 @@ filegroup(
     srcs = glob(["src/api/data/**"]),
 )
 
+# Read by this crate's `frozen` test and by the acceptance modules under `//test`.
+filegroup(
+    name = "frozen_fixtures",
+    srcs = glob(["tests/frozen/**"]),
+    visibility = [
+        "//crates:__subpackages__",
+        "//test:__pkg__",
+    ],
+)
+
 # The fixed `__testing` provenance, as `build.rs`'s `TESTING_PLACEHOLDERS`
 # bakes it for cargo — keep the two lists equal. Bazel never runs `build.rs`,
 # so without these every `option_env!` in `app/build_info.rs` reads `None` and
@@ -77,31 +87,37 @@ _TARGET_TRIPLES = {
     "x86_64-unknown-linux-gnu": "x86_64-unknown-linux-gnu",
 }
 
+_LIB_COMPILE_DATA = glob(
+    ["src/**"],
+    allow_empty = True,
+    exclude = ["src/**/*.rs"],
+)
+
+_LIB_RUSTC_ENV = {"CARGO_MANIFEST_DIR": "crates/ocx_cli"} | select({
+    "//bazel/release:stamped": {},
+    "//conditions:default": _TESTING_PROVENANCE,
+}) | select({
+    "@rules_rust//rust/platform:" + selector: {"VERGEN_CARGO_TARGET_TRIPLE": triple}
+    for selector, triple in _TARGET_TRIPLES.items()
+} | {"//conditions:default": {}})
+
+_LIB_RUSTC_ENV_FILES = select({
+    "//bazel/release:stamped": ["//bazel/release:provenance"],
+    "//conditions:default": [],
+})
+
 rust_library(
     name = "ocx_cli",
     srcs = glob(["src/**/*.rs"]),
     aliases = aliases(),
-    compile_data = glob(
-        ["src/**"],
-        allow_empty = True,
-        exclude = ["src/**/*.rs"],
-    ),
+    compile_data = _LIB_COMPILE_DATA,
     # `app::seam`, as cargo's `--features ocx/__testing` compiles it into the
     # acceptance binary; the tier crates' libraries enable their own.
     crate_features = testing_features(),
     crate_name = "ocx",
     edition = "2024",
-    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_cli"} | select({
-        "//bazel/release:stamped": {},
-        "//conditions:default": _TESTING_PROVENANCE,
-    }) | select({
-        "@rules_rust//rust/platform:" + selector: {"VERGEN_CARGO_TARGET_TRIPLE": triple}
-        for selector, triple in _TARGET_TRIPLES.items()
-    } | {"//conditions:default": {}}),
-    rustc_env_files = select({
-        "//bazel/release:stamped": ["//bazel/release:provenance"],
-        "//conditions:default": [],
-    }),
+    rustc_env = _LIB_RUSTC_ENV,
+    rustc_env_files = _LIB_RUSTC_ENV_FILES,
     version = OCX_VERSION,
     deps = all_crate_deps(normal = True),
 )
@@ -139,6 +155,43 @@ rust_binary(
         "//test:__pkg__",
     ],
     deps = all_crate_deps(normal = True) + [":ocx_cli"],
+)
+
+# A second build of the same sources, so the acceptance suite can hand a command
+# line from one `ocx` to another: a higher version and the test-only `__next`
+# feature. Only `ocx_cli` differs; the other crates are the ones above.
+rust_library(
+    name = "ocx_cli_next",
+    srcs = glob(["src/**/*.rs"]),
+    aliases = aliases(),
+    compile_data = _LIB_COMPILE_DATA,
+    crate_features = testing_features("__next"),
+    crate_name = "ocx",
+    edition = "2024",
+    rustc_env = _LIB_RUSTC_ENV | {"__OCX_BUILD_VERSION": "0.7.99"},
+    rustc_env_files = _LIB_RUSTC_ENV_FILES,
+    version = OCX_VERSION,
+    deps = all_crate_deps(normal = True),
+)
+
+rust_binary(
+    name = "ocx_next",
+    srcs = ["src/main.rs"],
+    aliases = aliases(),
+    crate_name = "ocx_next_bin",
+    crate_root = "src/main.rs",
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_cli"},
+    stamp = 0,
+    version = OCX_VERSION,
+    visibility = ["//test:__pkg__"],
+    deps = all_crate_deps(normal = True) + [":ocx_cli_next"],
+)
+
+rust_doc_test(
+    name = "ocx_cli_next_doc_test",
+    crate = ":ocx_cli_next",
+    crate_features = testing_features("__next"),
 )
 
 rust_test(
@@ -235,6 +288,22 @@ sh_test(
         "https_proxy": "http://poisoned-ambient-read.invalid:9",
         "no_proxy": "poisoned-ambient-read.invalid",
     },
+)
+
+rust_test(
+    name = "frozen",
+    srcs = ["tests/frozen.rs"],
+    aliases = aliases(),
+    data = [":frozen_fixtures"],
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_cli"},
+    version = OCX_VERSION,
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [
+        ":ocx_cli",
+    ],
 )
 
 rust_test(

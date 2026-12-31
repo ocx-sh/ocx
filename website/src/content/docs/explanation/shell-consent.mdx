@@ -30,6 +30,12 @@ namespaces = "ocx.sh/acme-corp"
 None of the three grants above authenticate *who* published the bytes a consented namespace resolves to. See [What consent does not cover][shell-integration-residual] for the honest boundary and the control that actually answers that question.
 :::
 
+### The OCX release \{#consent-ocx-version\}
+
+A project can [name an OCX release][guide-ocx-version] that the prompt starts. Consent must cover that release too. A stamp covers the release that the lock named when the stamp was written.
+
+A `paths` grant covers every release of the project. A `namespaces` grant covers it only with an entry for the namespace `ocx` on `ocx.sh`. A release that you set with [`OCX_USE_VERSION`][env-use-version] needs no consent of its own.
+
 ## Grammar and merging \{#consent-grammar\}
 
 **`[shell.consent]` is the one table in the configuration tree with strict parsing.** Every other section ignores an unknown key. A key here that an older OCX does not recognize could only ever *narrow* a grant, so silently dropping it would *widen* trust. An unrecognized key inside `[shell.consent]`, or inside a `namespaces` table, drops the whole `[shell.consent]` table from that file with a warning rather than applying it partially. Every other section in the same file (`[registries]`, `[mirrors]`, `[[trust.policy]]`, `[shell] hook`) still applies.
@@ -84,6 +90,8 @@ The one reading that defeats these classes is a directory literally named `*` (`
 The table form's `include` is required: an empty one is a parse error, not a catch-all, so `namespaces = { exclude = [...] }` alone does not compile. Write the withdrawal alongside the grant it narrows, as in the carve-out example above. The match is against the sources `ocx.lock` names, and how a package reached this machine plays no part. See [What consent does not cover][shell-integration-residual].
 
 [git-safe-directory]: https://git-scm.com/docs/git-config#Documentation/git-config.txt-safedirectory
+[guide-ocx-version]: ../guides/choose-ocx-version.mdx
+[env-use-version]: ../reference/environment.md#ocx-use-version
 [cmd-shell-state]: ../reference/command-line/shell.md#shell-state
 [config-ref]: ../reference/configuration.md
 [config-managed]: ../reference/configuration.md#keys-managed

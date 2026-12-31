@@ -179,9 +179,12 @@ def test_a_profile_ceiling_above_the_measured_zero_reds_naming_its_own_file(
 def test_the_message_names_the_repo_path_of_a_committed_profile(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    profile = floor.REPO_ROOT / "test" / "limits" / "macos-smoke"
+    ceiling = int((profile / "SKIP_CEILING").read_text())
     _shard(tmp_path, "shard-0-of-1", 30)
-    assert floor.run(tmp_path / "junit", floor.REPO_ROOT / "test" / "limits" / "macos-smoke") == 0
+    assert floor.run(tmp_path / "junit", profile) == 0
     capsys.readouterr()
-    _shard(tmp_path, "shard-1-of-1", 0, _skips(3))
-    assert floor.run(tmp_path / "junit", floor.REPO_ROOT / "test" / "limits" / "macos-smoke") == 1
-    assert "3 skipped exceeds test/limits/macos-smoke/SKIP_CEILING (0)" in capsys.readouterr().err
+    _shard(tmp_path, "shard-1-of-1", 0, _skips(ceiling + 3))
+    assert floor.run(tmp_path / "junit", profile) == 1
+    said = capsys.readouterr().err
+    assert f"{ceiling + 3} skipped exceeds test/limits/macos-smoke/SKIP_CEILING ({ceiling})" in said

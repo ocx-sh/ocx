@@ -84,6 +84,7 @@ export default defineConfig({
             page('Run project tools', '/guides/run-project-tools/'),
             page('Lock and reproduce builds', '/guides/lock-and-reproduce/'),
             page('Update the pinned tools', '/guides/update-tools/'),
+            page('Choose the OCX version', '/guides/choose-ocx-version/'),
             page('Keep a global toolchain', '/guides/global-toolchain/'),
           ]),
           group('Settings and trust', true, [

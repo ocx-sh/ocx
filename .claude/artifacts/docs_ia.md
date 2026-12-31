@@ -872,6 +872,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | user-guide.mdx | guides/run-project-tools.mdx | how-to | everyday | everyday | projects |
 | user-guide.mdx | guides/lock-and-reproduce.mdx | how-to | everyday | everyday | projects |
 | user-guide.mdx | guides/update-tools.mdx | how-to | everyday | everyday | projects |
+| — | guides/choose-ocx-version.mdx | how-to | everyday | everyday | projects |
 | user-guide.mdx | guides/global-toolchain.mdx | how-to | everyday | everyday | projects |
 | user-guide.mdx | guides/configure-ocx.mdx | how-to | everyday | everyday | settings |
 | user-guide.mdx | guides/authenticate.mdx | how-to | everyday | everyday | settings |
@@ -1325,7 +1326,7 @@ The sidebar has four top-level captions, never collapsed: **Start here** (its 6 
 |---|---|---|---|---|
 | 1 | start | Start here | first-steps | 6 |
 | 2 | packages | Packages | everyday | 6 |
-| 3 | projects | Projects | everyday | 5 |
+| 3 | projects | Projects | everyday | 6 |
 | 4 | settings | Settings and trust | everyday | 9 |
 | 5 | troubleshooting | Troubleshooting | none | 2 |
 | 6 | publishing | Publishing | everyday | 19 |
@@ -1340,7 +1341,7 @@ Order inside each group is the order in the lists below (the inventory table is 
 
 **Packages** (`packages`): `guides/choose-versions.md`, `guides/find-packages.md`, `guides/run-with-dependencies.md`, `guides/stable-paths.md`, `guides/patch-packages.md`, `guides/clean-up.md`.
 
-**Projects** (`projects`): `guides/project-toolchain.md`, `guides/run-project-tools.md`, `guides/lock-and-reproduce.md`, `guides/update-tools.md`, `guides/global-toolchain.md`.
+**Projects** (`projects`): `guides/project-toolchain.md`, `guides/run-project-tools.md`, `guides/lock-and-reproduce.md`, `guides/update-tools.md`, `guides/choose-ocx-version.md`, `guides/global-toolchain.md`.
 
 **Settings and trust** (`settings`): `guides/configure-ocx.md`, `guides/authenticate.md`, `guides/work-offline.md`, `guides/corporate-mirror.md`, `guides/manage-config-centrally.md`, `guides/corporate-environment.md`, `guides/roll-out-config-changes.md`, `guides/verify-installs.md`, `guides/pin-signer-identity.md`, `guides/declare-publishers.md`, `guides/self-hosted-sigstore.md`.
 

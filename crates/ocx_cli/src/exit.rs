@@ -106,6 +106,7 @@ ocx_exit::families!(
     ::ocx_oci::blob_lookup::prune::PruneError,
     ::ocx_oci::client::error::ClientError,
     ::ocx_oci::digest::error::DigestError,
+    ::ocx_oci::OcxVersionSpecError,
     ::ocx_oci::platform::error::PlatformError,
     ::ocx_oci::package_ref::error::IdentifierError,
     ::ocx_oci::auth::error::AuthError,
@@ -130,6 +131,7 @@ ocx_exit::families!(
     ::ocx_package_manager::record::RecordsError,
     ::ocx_package_manager::tasks::signer_rounds::RoundsError,
     ::ocx_package_manager::tasks::vendor::VendorError,
+    ::ocx_package_manager::tasks::use_version::UseVersionError,
     // ocx_store
     ::ocx_store::file_structure::error::Error,
     ::ocx_store::file_structure::ToolchainPathError,
@@ -147,6 +149,8 @@ ocx_exit::families!(
     CliRefusal: rows_only,
     crate::app::blob_settings::BlobSettingsError,
     crate::app::cache_limits::CacheLimitsError,
+    crate::app::pre_read::PreReadError,
+    crate::app::use_version::DecisionError,
 );
 
 /// One cause's verdict: the exit code and the `error.detail` slug of the same error.

@@ -23,6 +23,12 @@ const RENDER_STAMP_V2_FILE: &str = "render_marker.json";
 
 const RENDER_STAMP_V2_VERSION: u8 = 2;
 
+/// Any other `v` reads as absent, and the version is checked again.
+const OCX_VERSION_RECORD_VERSION: u32 = 1;
+
+/// Far above what a record holds, with fields of later versions.
+const OCX_VERSION_RECORD_MAX_BYTES: u64 = 64 * 1024;
+
 // Project keys canonicalize the FILE, then take its parent, never the directory, or a symlinked `ocx.toml` is keyed at the link.
 // Reuse `register_project_dir_best_effort` (`dunce`, not `tokio::fs::canonicalize`); a second derivation re-opens that hole.
 
@@ -263,6 +269,20 @@ pub enum RenderStampTarget<'a> {
     Global,
 }
 
+/// What this home knows about one checked OCX version.
+///
+/// Written only when the digest was confirmed to be OCX, the package is complete and the program told its
+/// version. A cache: without it those checks run again. Unknown fields are ignored.
+/// Read and written only through [`StateStore`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OcxVersionRecord {
+    v: u32,
+    /// Manifest digest of this platform.
+    pub leaf: ocx_oci::Digest,
+    /// What the program answered to the version query.
+    pub version: String,
+}
+
 /// Runtime state under `$OCX_HOME/state/`, one named accessor per subsystem so none keys into another's namespace.
 ///
 /// ```text
@@ -273,6 +293,8 @@ pub enum RenderStampTarget<'a> {
 ///   projects/
 ///     {key}/
 ///       consent.json  — per-project shell-activation consent stamp
+///   ocx/
+///     {algorithm}-{hex}.{os}-{arch}.json — one checked OCX version, by image index digest
 /// ```
 #[derive(Debug, Clone)]
 pub struct StateStore {
@@ -304,6 +326,72 @@ impl StateStore {
     pub fn index_catalog(&self, namespace: &str) -> PathBuf {
         let key = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(namespace.as_bytes()));
         self.root.join("index_catalog").join(format!("{key}.json"))
+    }
+
+    /// The record of the OCX version with image index digest `index_digest` on `os_arch`.
+    pub fn ocx_version_record(&self, index_digest: &ocx_oci::Digest, os_arch: &str) -> PathBuf {
+        let (algorithm, hex) = index_digest.parts();
+        self.ocx_version_records_dir()
+            .join(format!("{algorithm}-{hex}.{os_arch}.json"))
+    }
+
+    /// Every record file, in name order; no directory means none. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// The directory exists and cannot be listed.
+    pub fn ocx_version_records(&self) -> Result<Vec<PathBuf>> {
+        let dir = self.ocx_version_records_dir();
+        let failed = |e: std::io::Error| ocx_util::error::FileError::new(&dir, e);
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(failed(e)),
+        };
+        let mut records = Vec::new();
+        for entry in entries {
+            let path = entry.map_err(failed)?.path();
+            // A write in progress has a temporary name without this extension.
+            if path.extension().is_some_and(|extension| extension == "json") {
+                records.push(path);
+            }
+        }
+        records.sort();
+        Ok(records)
+    }
+
+    pub fn ocx_version_records_dir(&self) -> PathBuf {
+        self.root.join("ocx")
+    }
+
+    /// The record at `path`, or `None` when it is absent, unreadable or of another `v`; blocking.
+    #[must_use]
+    pub fn read_ocx_version_record(path: &Path) -> Option<OcxVersionRecord> {
+        let record = ocx_util::fs::read_bounded(path, OCX_VERSION_RECORD_MAX_BYTES)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| serde_json::from_slice::<OcxVersionRecord>(&bytes).map_err(std::io::Error::other))
+            .inspect_err(|e| log::debug!("No usable OCX version record at '{}': {e}", path.display()))
+            .ok()?;
+        (record.v == OCX_VERSION_RECORD_VERSION).then_some(record)
+    }
+
+    /// Atomically writes the record to `path`, readable by every user of the home; blocking.
+    ///
+    /// # Errors
+    ///
+    /// Serialization or the write fails.
+    pub fn write_ocx_version_record(path: &Path, leaf: &ocx_oci::Digest, version: &str) -> Result<()> {
+        let failed = |e: std::io::Error| ocx_util::error::FileError::new(path, e);
+        let record = OcxVersionRecord {
+            v: OCX_VERSION_RECORD_VERSION,
+            leaf: leaf.clone(),
+            version: version.to_owned(),
+        };
+        let bytes = serde_json::to_vec(&record).map_err(|e| failed(std::io::Error::other(e)))?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| ocx_util::error::FileError::new(parent, e))?;
+        }
+        ocx_util::fs::write_shared_file_atomic(path, &bytes).map_err(failed)
     }
 
     /// Drift-notice throttle marker for the project toolchain at the canonical `project_dir`, keyed as
@@ -544,7 +632,84 @@ mod tests {
 
     use std::time::Duration;
 
-    use super::{StateStore, touch_atomic};
+    use super::{OcxVersionRecord, StateStore, touch_atomic};
+
+    fn digest(fill: char) -> ocx_oci::Digest {
+        ocx_oci::Digest::Sha256(String::from(fill).repeat(64))
+    }
+
+    fn record_in(root: &Path) -> (StateStore, PathBuf, OcxVersionRecord) {
+        let store = StateStore::new(root);
+        let path = store.ocx_version_record(&digest('a'), "linux-amd64");
+        let record = OcxVersionRecord {
+            v: 1,
+            leaf: digest('b'),
+            version: "0.8.3".to_owned(),
+        };
+        (store, path, record)
+    }
+
+    fn write(path: &Path, record: &OcxVersionRecord) {
+        StateStore::write_ocx_version_record(path, &record.leaf, &record.version).unwrap();
+    }
+
+    #[test]
+    fn ocx_version_record_is_named_by_index_digest_and_platform() {
+        let store = StateStore::new("/ocx/state");
+        assert_eq!(
+            store.ocx_version_record(&digest('a'), "linux-amd64"),
+            PathBuf::from(format!("/ocx/state/ocx/sha256-{}.linux-amd64.json", "a".repeat(64)))
+        );
+    }
+
+    #[test]
+    fn ocx_version_record_round_trips_and_is_listed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (store, path, record) = record_in(tmp.path());
+        assert_eq!(store.ocx_version_records().unwrap(), Vec::<PathBuf>::new());
+        assert_eq!(StateStore::read_ocx_version_record(&path), None);
+
+        write(&path, &record);
+
+        assert_eq!(StateStore::read_ocx_version_record(&path), Some(record));
+        assert_eq!(store.ocx_version_records().unwrap(), vec![path]);
+    }
+
+    #[test]
+    fn ocx_version_record_of_another_v_or_cut_is_absent_and_unknown_fields_are_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, path, record) = record_in(tmp.path());
+        write(&path, &record);
+        let written = std::fs::read_to_string(&path).unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(&written).unwrap();
+
+        json["future"] = serde_json::json!({ "nested": 1 });
+        std::fs::write(&path, json.to_string()).unwrap();
+        assert_eq!(StateStore::read_ocx_version_record(&path), Some(record));
+
+        json["v"] = serde_json::json!(2);
+        std::fs::write(&path, json.to_string()).unwrap();
+        assert_eq!(StateStore::read_ocx_version_record(&path), None, "another v");
+
+        std::fs::write(&path, &written[..written.len() / 2]).unwrap();
+        assert_eq!(StateStore::read_ocx_version_record(&path), None, "cut file");
+    }
+
+    /// Other users of a shared home read the record, so it has the mode of an ordinary file.
+    #[cfg(unix)]
+    #[test]
+    fn ocx_version_record_is_readable_like_an_ordinary_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, path, record) = record_in(tmp.path());
+        write(&path, &record);
+        let ordinary = tmp.path().join("ordinary");
+        std::fs::write(&ordinary, b"").unwrap();
+
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), mode(&ordinary) & 0o644);
+    }
 
     #[test]
     fn telemetry_installation_id_file_is_under_telemetry() {

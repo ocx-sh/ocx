@@ -2396,15 +2396,15 @@ mod tests {
     }
 
     #[test]
-    fn public_env_has_58_constants() {
+    fn public_env_has_59_constants() {
         let ir = contract_ir();
         let env = emitted("env.py");
-        assert_eq!(ir.env.len(), 58);
+        assert_eq!(ir.env.len(), 59);
         let constants = env
             .lines()
             .filter(|line| line.contains(": Final = EnvName(") || line.contains(": Final = EnvPattern("))
             .count();
-        assert_eq!(constants, 58);
+        assert_eq!(constants, 59);
         assert!(env.contains("OCX_AUTH_REGISTRY_TOKEN: Final = EnvPattern(\"OCX_AUTH_{REGISTRY}_TOKEN\")"));
     }
 
@@ -2481,7 +2481,7 @@ mod tests {
         let ir = contract_ir();
         let commands = emitted("commands.py");
         let found = pairs(&ir);
-        assert_eq!(found.len(), 45, "the contract has 45 pairs");
+        assert_eq!(found.len(), 46, "the contract has 46 pairs");
         for arg in found {
             let negative = arg.negative.as_ref().expect("a pair");
             let field = ident(&negative.long);

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -129,32 +130,21 @@ def test_version_json_shape(ocx: OcxRunner) -> None:
 
 
 def test_version_json_under_env_clear(ocx: OcxRunner) -> None:
-    """``ocx --format json version`` must succeed and emit a populated
-    ``version`` field when the process environment is fully cleared.
+    """``ocx --format json version`` must answer when the marker is all its environment holds.
 
-    Simulates the exact subprocess invocation shape used by
-    ``query_installed_version`` in
-    ``crates/ocx_package_manager/src/tasks/update_check.rs``,
-    which calls ``Command::env_clear()`` before spawning the binary.
-    The provenance fields (``commit``, ``build``, ``ci``) are baked at
-    compile time via ``option_env!()`` (see
-    ``crates/ocx_cli/src/app/build_info.rs:14-22``); this test pins the
-    hermetic-subprocess invariant so a future regression that reads
-    ``std::env`` at runtime breaks visibly.
-
-    A minimal ``HOME`` is injected because some TLS backends on Linux
-    probe ``$HOME/.netrc`` or the system certificate store via a path
-    that may ultimately need a writable home; ``version`` itself is
-    purely in-process but the binary init path on some platforms queries
-    HOME for config-dir resolution before the command dispatch occurs.
-    The HOME value points at a non-existent directory so no host
-    configuration leaks in.
+    The invocation shape of ``query_installed_version`` in
+    ``crates/ocx_package_manager/src/tasks/update_check.rs``: no ``HOME``, no
+    ``PATH``, no ``OCX_*``, and on Windows only ``SystemRoot`` beside the marker.
+    A version command that starts to read any of them fails here.
     """
+    environment = {"__OCX_HANDOVER": f"1 0.0.0 installed - {ocx.binary}"}
+    if sys.platform == "win32":
+        environment["SystemRoot"] = os.environ["SystemRoot"]
     result = subprocess.run(
         [str(ocx.binary), "--format", "json", "version"],
         capture_output=True,
         text=True,
-        env={"HOME": "/nonexistent"}, check=False,
+        env=environment, check=False,
     )
     assert result.returncode == 0, (
         f"`ocx --format json version` must succeed under env_clear(); "

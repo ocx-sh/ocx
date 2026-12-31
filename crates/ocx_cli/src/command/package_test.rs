@@ -332,6 +332,7 @@ impl PackageTest {
                 replay_env: &env_overrides,
                 identities: Some(&LaunchIdentities::from_infos(&packages)),
                 selection: Selection::FollowCwd,
+                ocx: context.child_ocx(),
             },
         );
         crate::app::report_projection_warnings(&child.warnings);

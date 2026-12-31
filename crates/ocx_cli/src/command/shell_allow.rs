@@ -36,16 +36,19 @@ impl ShellAllow {
 
         // An absent or unparseable lock stamps an empty set, not a refusal:
         // `ocx shell state` already names why it is inert.
-        let sources = ocx_project::ProjectLock::from_path(&lock_path)
+        let loaded = ocx_project::ProjectLock::from_path_hashed(&lock_path)
             .await
             .ok()
-            .flatten()
+            .flatten();
+        let sources = loaded
             .as_ref()
-            .map(consent::lock_sources)
+            .map(|loaded| consent::lock_sources(&loaded.lock))
             .unwrap_or_default();
+        let digests = loaded.map(|loaded| loaded.digests);
 
         let dir = identity.dir.clone();
-        let recorded = tokio::task::spawn_blocking(move || consent::record(&identity.dir, &sources)).await??;
+        let recorded =
+            tokio::task::spawn_blocking(move || consent::record(&identity.dir, &sources, digests.as_ref())).await??;
 
         match recorded {
             Recorded::Stamped => {

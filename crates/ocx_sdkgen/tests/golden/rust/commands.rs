@@ -424,6 +424,8 @@ pub struct GlobalOptions {
     /// Select the global toolchain (`$OCX_HOME/ocx.toml`) as the project file in effect, instead of
     /// discovering a project by CWD walk
     global: bool,
+    /// Run this command with another OCX version \[env: `OCX_USE_VERSION`\]
+    use_version: Option<String>,
     /// Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of
     /// the local index \[env: `OCX_REMOTE`\]
     remote: bool,
@@ -474,6 +476,13 @@ impl GlobalOptions {
     #[must_use]
     pub fn with_global(mut self, value: bool) -> Self {
         self.global = value;
+        self
+    }
+
+    /// Run this command with another OCX version \[env: `OCX_USE_VERSION`\]
+    #[must_use]
+    pub fn with_use_version(mut self, value: impl Into<String>) -> Self {
+        self.use_version = Some(value.into());
         self
     }
 
@@ -548,6 +557,7 @@ impl GlobalOptions {
         argv.flag("config", &self.config, Presence::Optional, &[]);
         argv.flag("project", &self.project, Presence::Optional, &[]);
         argv.switch("global", self.global);
+        argv.flag("use-version", &self.use_version, Presence::Optional, &[]);
         argv.switch("remote", self.remote);
         argv.switch("offline", self.offline);
         argv.switch("frozen", self.frozen);
@@ -6855,6 +6865,10 @@ pub struct UpdateArgs {
     check: bool,
     /// List the bindings that did not move as well as the ones that did
     verbose: bool,
+    /// Move only the OCX version that `use-version` names. `true` passes `--self`. `false` passes
+    /// `--no-self`. Move the tools only; the OCX version stays. `None` passes neither flag and
+    /// leaves the choice to ocx.
+    update_self: Option<bool>,
     /// Materialize resolved packages into the object store, installing on a local miss. `true`
     /// passes `--pull`. `false` passes `--no-pull`. Skip materialization; resolve against local
     /// state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit.
@@ -6891,6 +6905,15 @@ impl UpdateArgs {
     #[must_use]
     pub fn with_verbose(mut self, value: bool) -> Self {
         self.verbose = value;
+        self
+    }
+
+    /// Move only the OCX version that `use-version` names. `true` passes `--self`. `false` passes
+    /// `--no-self`. Move the tools only; the OCX version stays. Without this call, neither flag is
+    /// passed and ocx decides.
+    #[must_use]
+    pub fn with_update_self(mut self, value: bool) -> Self {
+        self.update_self = Some(value);
         self
     }
 
@@ -6938,6 +6961,8 @@ impl UpdateArgs {
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
         argv.switch("verbose", self.verbose);
+        argv.switch("self", self.update_self == Some(true));
+        argv.switch("no-self", self.update_self == Some(false));
         argv.switch("pull", self.pull == Some(true));
         argv.switch("no-pull", self.pull == Some(false));
         argv.switch("purge", self.purge == Some(true));

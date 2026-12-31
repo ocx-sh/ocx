@@ -822,7 +822,7 @@ mod tests {
                  if [ -n \"${__ocx_stamp-}\" ] && [ -z \"$(trap -p EXIT 2>/dev/null)\" ]; then trap 'command rm -f \"${__ocx_stamp-}\" 2>/dev/null' EXIT; fi\n\
                  __ocx_prompt_hook() {\n\
                  local __ocx_status=$?\n\
-                 if [ -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' ] && { [ -z \"${__ocx_stood_down-}\" ] || [ \"${__OCX_ENV_STATE-}\" != \"${__ocx_stood_down-}\" ]; } && { [ -z \"${__OCX_ENV_STATE-}\" ] || [ \"${__ocx_pwd-}\" != \"$PWD\" ] || [ \"${__ocx_yield-}\" != \"${DIRENV_DIR-}|${MISE_SHELL-}|${__MISE_ORIG_PATH-}\" ] || [ \"${__ocx_grant-}\" != \"${OCX_CONSENT_PATHS-}|${OCX_CONSENT_NAMESPACES-}\" ] || [ -z \"${__ocx_stamp-}\" ] || [ ! -f \"${__ocx_stamp-}\" ] || [ '/w/ocx.toml' -nt \"${__ocx_stamp-}\" ] || [ '/w/ocx.lock' -nt \"${__ocx_stamp-}\" ] || [ \"$PWD/ocx.toml\" -nt \"${__ocx_stamp-}\" ]; }; then\n\
+                 if [ -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' ] && { [ -z \"${__ocx_stood_down-}\" ] || [ \"${__OCX_ENV_STATE-}\" != \"${__ocx_stood_down-}\" ]; } && { [ -z \"${__OCX_ENV_STATE-}\" ] || [ \"${__ocx_pwd-}\" != \"$PWD\" ] || [ \"${__ocx_yield-}\" != \"${DIRENV_DIR-}|${MISE_SHELL-}|${__MISE_ORIG_PATH-}\" ] || [ \"${__ocx_grant-}\" != \"${OCX_CONSENT_PATHS-}|${OCX_CONSENT_NAMESPACES-}|${OCX_USE_VERSION-}\" ] || [ -z \"${__ocx_stamp-}\" ] || [ ! -f \"${__ocx_stamp-}\" ] || [ '/w/ocx.toml' -nt \"${__ocx_stamp-}\" ] || [ '/w/ocx.lock' -nt \"${__ocx_stamp-}\" ] || [ \"$PWD/ocx.toml\" -nt \"${__ocx_stamp-}\" ]; }; then\n\
                  eval \"$('/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' --offline self activate --reconcile --shell=bash --shell-pid $$ 2>/dev/null)\" || true\n\
                  fi\n\
                  return $__ocx_status\n\
@@ -856,7 +856,7 @@ mod tests {
                  __ocx_stamp=\"$(command mktemp -t ocx-env-stamp.XXXXXXXX 2>/dev/null)\" || __ocx_stamp=''\n\
                  __ocx_prompt_hook() {\n\
                  local __ocx_status=$?\n\
-                 if [ -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' ] && { [ -z \"${__ocx_stood_down-}\" ] || [ \"${__OCX_ENV_STATE-}\" != \"${__ocx_stood_down-}\" ]; } && { [ -z \"${__OCX_ENV_STATE-}\" ] || [ \"${__ocx_pwd-}\" != \"$PWD\" ] || [ \"${__ocx_yield-}\" != \"${DIRENV_DIR-}|${MISE_SHELL-}|${__MISE_ORIG_PATH-}\" ] || [ \"${__ocx_grant-}\" != \"${OCX_CONSENT_PATHS-}|${OCX_CONSENT_NAMESPACES-}\" ] || [ -z \"${__ocx_stamp-}\" ] || [ ! -f \"${__ocx_stamp-}\" ] || [ '/w/ocx.toml' -nt \"${__ocx_stamp-}\" ] || [ '/w/ocx.lock' -nt \"${__ocx_stamp-}\" ] || [ \"$PWD/ocx.toml\" -nt \"${__ocx_stamp-}\" ]; }; then\n\
+                 if [ -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' ] && { [ -z \"${__ocx_stood_down-}\" ] || [ \"${__OCX_ENV_STATE-}\" != \"${__ocx_stood_down-}\" ]; } && { [ -z \"${__OCX_ENV_STATE-}\" ] || [ \"${__ocx_pwd-}\" != \"$PWD\" ] || [ \"${__ocx_yield-}\" != \"${DIRENV_DIR-}|${MISE_SHELL-}|${__MISE_ORIG_PATH-}\" ] || [ \"${__ocx_grant-}\" != \"${OCX_CONSENT_PATHS-}|${OCX_CONSENT_NAMESPACES-}|${OCX_USE_VERSION-}\" ] || [ -z \"${__ocx_stamp-}\" ] || [ ! -f \"${__ocx_stamp-}\" ] || [ '/w/ocx.toml' -nt \"${__ocx_stamp-}\" ] || [ '/w/ocx.lock' -nt \"${__ocx_stamp-}\" ] || [ \"$PWD/ocx.toml\" -nt \"${__ocx_stamp-}\" ]; }; then\n\
                  eval \"$('/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' --offline self activate --reconcile --shell=zsh --shell-pid $$ 2>/dev/null)\" || true\n\
                  fi\n\
                  return $__ocx_status\n\
@@ -883,7 +883,7 @@ mod tests {
                  end\n\
                  function __ocx_prompt_hook --on-event fish_prompt\n\
                  set -l __ocx_status $status\n\
-                 if test -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx'; and begin; test -z \"$__ocx_stood_down\"; or test \"$__OCX_ENV_STATE\" != \"$__ocx_stood_down\"; end; and begin; test -z \"$__OCX_ENV_STATE\"; or test \"$__ocx_pwd\" != \"$PWD\"; or test \"$__ocx_yield\" != \"$DIRENV_DIR|$MISE_SHELL|$__MISE_ORIG_PATH\"; or test \"$__ocx_grant\" != \"$OCX_CONSENT_PATHS|$OCX_CONSENT_NAMESPACES\"; or test -z \"$__ocx_stamp\"; or not test -f \"$__ocx_stamp\"; or test '/w/ocx.toml' -nt \"$__ocx_stamp\"; or test '/w/ocx.lock' -nt \"$__ocx_stamp\"; or test \"$PWD/ocx.toml\" -nt \"$__ocx_stamp\"; end\n\
+                 if test -x '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx'; and begin; test -z \"$__ocx_stood_down\"; or test \"$__OCX_ENV_STATE\" != \"$__ocx_stood_down\"; end; and begin; test -z \"$__OCX_ENV_STATE\"; or test \"$__ocx_pwd\" != \"$PWD\"; or test \"$__ocx_yield\" != \"$DIRENV_DIR|$MISE_SHELL|$__MISE_ORIG_PATH\"; or test \"$__ocx_grant\" != \"$OCX_CONSENT_PATHS|$OCX_CONSENT_NAMESPACES|$OCX_USE_VERSION\"; or test -z \"$__ocx_stamp\"; or not test -f \"$__ocx_stamp\"; or test '/w/ocx.toml' -nt \"$__ocx_stamp\"; or test '/w/ocx.lock' -nt \"$__ocx_stamp\"; or test \"$PWD/ocx.toml\" -nt \"$__ocx_stamp\"; end\n\
                  '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' --offline self activate --reconcile --shell=fish --shell-pid $fish_pid 2>/dev/null | source\n\
                  end\n\
                  return $__ocx_status\n\
@@ -906,7 +906,7 @@ mod tests {
                  $global:__ocxGrant = ''\n\
                  function global:__ocxReconcile {\n\
                  if ([System.IO.File]::Exists('/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx') -and -not (-not [string]::IsNullOrEmpty($ExecutionContext.SessionState.PSVariable.GetValue('__ocxStoodDown')) -and $env:__OCX_ENV_STATE -ceq $global:__ocxStoodDown)) {\n\
-                 if ([string]::IsNullOrEmpty($env:__OCX_ENV_STATE) -or $global:__ocxPwd -ne $PWD.Path -or $global:__ocxYield -ne \"$($env:DIRENV_DIR)|$($env:MISE_SHELL)|$($env:__MISE_ORIG_PATH)\" -or $global:__ocxGrant -ne \"$($env:OCX_CONSENT_PATHS)|$($env:OCX_CONSENT_NAMESPACES)\" -or [System.IO.File]::GetLastWriteTimeUtc('/w/ocx.toml') -gt $global:__ocxStamp -or [System.IO.File]::GetLastWriteTimeUtc('/w/ocx.lock') -gt $global:__ocxStamp -or [System.IO.File]::GetLastWriteTimeUtc([System.IO.Path]::Combine($ExecutionContext.SessionState.Path.CurrentFileSystemLocation.Path, 'ocx.toml')) -gt $global:__ocxStamp) {\n\
+                 if ([string]::IsNullOrEmpty($env:__OCX_ENV_STATE) -or $global:__ocxPwd -ne $PWD.Path -or $global:__ocxYield -ne \"$($env:DIRENV_DIR)|$($env:MISE_SHELL)|$($env:__MISE_ORIG_PATH)\" -or $global:__ocxGrant -ne \"$($env:OCX_CONSENT_PATHS)|$($env:OCX_CONSENT_NAMESPACES)|$($env:OCX_USE_VERSION)\" -or [System.IO.File]::GetLastWriteTimeUtc('/w/ocx.toml') -gt $global:__ocxStamp -or [System.IO.File]::GetLastWriteTimeUtc('/w/ocx.lock') -gt $global:__ocxStamp -or [System.IO.File]::GetLastWriteTimeUtc([System.IO.Path]::Combine($ExecutionContext.SessionState.Path.CurrentFileSystemLocation.Path, 'ocx.toml')) -gt $global:__ocxStamp) {\n\
                  & '/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx' --offline self activate --reconcile --shell=powershell --shell-pid $PID 2>$null | Out-String | Invoke-Expression\n\
                  }\n\
                  }\n\
@@ -1085,7 +1085,7 @@ mod tests {
                  if (==s (kind-of $__ocx_candidate) fn) { all $__ocx_candidate[arg-names] } })] \
                  ''__ocx-prompt-hook'')) {\n\
                  set edit:before-readline = [$@edit:before-readline {|@__ocx-prompt-hook|\n\
-                 if (and (or (==s $E:__OCX_ENV_STOOD_DOWN '''') (!=s $E:__OCX_ENV_STATE $E:__OCX_ENV_STOOD_DOWN)) (or (==s $E:__OCX_ENV_STATE '''') (!=s $E:__OCX_ENV_PWD (to-string $pid)'' ''$pwd'' ''$E:DIRENV_DIR'' ''$E:MISE_SHELL'' ''$E:__MISE_ORIG_PATH'' ''$E:OCX_CONSENT_PATHS'' ''$E:OCX_CONSENT_NAMESPACES))) {\n\
+                 if (and (or (==s $E:__OCX_ENV_STOOD_DOWN '''') (!=s $E:__OCX_ENV_STATE $E:__OCX_ENV_STOOD_DOWN)) (or (==s $E:__OCX_ENV_STATE '''') (!=s $E:__OCX_ENV_PWD (to-string $pid)'' ''$pwd'' ''$E:DIRENV_DIR'' ''$E:MISE_SHELL'' ''$E:__MISE_ORIG_PATH'' ''$E:OCX_CONSENT_PATHS'' ''$E:OCX_CONSENT_NAMESPACES'' ''$E:OCX_USE_VERSION))) {\n\
                  try { eval (''/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx'' --offline self activate --reconcile --shell=elvish --shell-pid (to-string $pid) 2>/dev/null | slurp) } catch e { }\n\
                  }\n\
                  }]\n\
@@ -1143,7 +1143,7 @@ mod tests {
         assert_eq!(
             checkpoint(Shell::Elvish).as_deref(),
             Some(
-                "set-env __OCX_ENV_PWD (to-string $pid)' '$pwd' '$E:DIRENV_DIR' '$E:MISE_SHELL' '$E:__MISE_ORIG_PATH' '$E:OCX_CONSENT_PATHS' '$E:OCX_CONSENT_NAMESPACES"
+                "set-env __OCX_ENV_PWD (to-string $pid)' '$pwd' '$E:DIRENV_DIR' '$E:MISE_SHELL' '$E:__MISE_ORIG_PATH' '$E:OCX_CONSENT_PATHS' '$E:OCX_CONSENT_NAMESPACES' '$E:OCX_USE_VERSION"
             )
         );
     }
@@ -1479,7 +1479,7 @@ mod tests {
                     "elvish must invalidate the recorded directory on the way out: {text}"
                 );
                 assert!(
-                    registration.contains("(!=s $E:__OCX_ENV_PWD (to-string $pid)'' ''$pwd'' ''$E:DIRENV_DIR'' ''$E:MISE_SHELL'' ''$E:__MISE_ORIG_PATH'' ''$E:OCX_CONSENT_PATHS'' ''$E:OCX_CONSENT_NAMESPACES)"),
+                    registration.contains("(!=s $E:__OCX_ENV_PWD (to-string $pid)'' ''$pwd'' ''$E:DIRENV_DIR'' ''$E:MISE_SHELL'' ''$E:__MISE_ORIG_PATH'' ''$E:OCX_CONSENT_PATHS'' ''$E:OCX_CONSENT_NAMESPACES'' ''$E:OCX_USE_VERSION)"),
                     "elvish's guard must read the variable its wrapper clears: {registration}"
                 );
                 continue;
@@ -1763,7 +1763,7 @@ mod tests {
             "elvish must still reconcile on an empty carrier (C-012's repair gesture): {text}"
         );
         assert!(
-            text.contains("(!=s $E:__OCX_ENV_PWD (to-string $pid)'' ''$pwd'' ''$E:DIRENV_DIR'' ''$E:MISE_SHELL'' ''$E:__MISE_ORIG_PATH'' ''$E:OCX_CONSENT_PATHS'' ''$E:OCX_CONSENT_NAMESPACES)"),
+            text.contains("(!=s $E:__OCX_ENV_PWD (to-string $pid)'' ''$pwd'' ''$E:DIRENV_DIR'' ''$E:MISE_SHELL'' ''$E:__MISE_ORIG_PATH'' ''$E:OCX_CONSENT_PATHS'' ''$E:OCX_CONSENT_NAMESPACES'' ''$E:OCX_USE_VERSION)"),
             "elvish must still reconcile on a directory change (C-019 member 7): {text}"
         );
         // The pid half is what a child elvish's first prompt depends on: the key

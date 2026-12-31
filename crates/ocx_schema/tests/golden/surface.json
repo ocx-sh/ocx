@@ -114,6 +114,26 @@
         }
       },
       {
+        "id": "use_version",
+        "long": "--use-version",
+        "value_name": "VERSION",
+        "value_type": "string",
+        "arity": {
+          "min": 1,
+          "max": 1
+        },
+        "env": "OCX_USE_VERSION",
+        "help": "Run this command with another OCX version [env: OCX_USE_VERSION]",
+        "provenance": {
+          "long": "native",
+          "value_name": "native",
+          "value_type": "native",
+          "arity": "native",
+          "env": "native",
+          "help": "native"
+        }
+      },
+      {
         "id": "remote",
         "long": "--remote",
         "short": "-r",
@@ -3063,6 +3083,46 @@
               "short": "native",
               "value_type": "native",
               "arity": "native",
+              "help": "native"
+            }
+          },
+          {
+            "id": "update_self",
+            "long": "--self",
+            "value_type": "bool",
+            "arity": {
+              "min": 0,
+              "max": 0
+            },
+            "overrides": [
+              "no_self"
+            ],
+            "help": "Move only the OCX version that `use-version` names",
+            "provenance": {
+              "long": "native",
+              "value_type": "native",
+              "arity": "native",
+              "overrides": "native",
+              "help": "native"
+            }
+          },
+          {
+            "id": "no_self",
+            "long": "--no-self",
+            "value_type": "bool",
+            "arity": {
+              "min": 0,
+              "max": 0
+            },
+            "overrides": [
+              "update_self"
+            ],
+            "help": "Move the tools only; the OCX version stays",
+            "provenance": {
+              "long": "native",
+              "value_type": "native",
+              "arity": "native",
+              "overrides": "native",
               "help": "native"
             }
           },
@@ -12332,6 +12392,11 @@
       "source": "native"
     },
     {
+      "name": "OCX_USE_VERSION",
+      "flag": "--use-version",
+      "source": "native"
+    },
+    {
       "name": "OCX_NO_PROJECT",
       "source": "native"
     },
@@ -12539,6 +12604,14 @@
     },
     {
       "name": "__OCX_LAUNCHER_DEPTH",
+      "source": "native"
+    },
+    {
+      "name": "__OCX_HANDOVER",
+      "source": "native"
+    },
+    {
+      "name": "__OCX_INSTALLED",
       "source": "native"
     }
   ],

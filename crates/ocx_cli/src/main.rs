@@ -7,11 +7,22 @@ use std::process::ExitCode;
 
 use ocx::app;
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
+    // Ahead of everything, so a start that fails early is counted too, and it reads the marker.
+    app::start_log::record_start();
+    // SAFETY: this is the only thread: the runtime is built below.
+    let marker = unsafe { ocx_env::take_handover_marker() };
+    #[expect(
+        clippy::expect_used,
+        reason = "without a runtime there is nothing to run and no logger to tell"
+    )]
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("the async runtime starts");
     // The error line and the exit code come from `app::finish`, the one
     // boundary this binary and the in-process test seam share.
-    app::finish(app::run().await)
+    app::finish(runtime.block_on(app::run(marker)))
 }
 
 #[cfg(test)]

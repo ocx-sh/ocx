@@ -2373,6 +2373,54 @@ public final class ErrorDetail extends Model {
      */
     public static final ErrorDetail USAGE = new ErrorDetail("usage", ExitCode.USAGE_ERROR, true);
     /**
+     * use-version in ocx.toml has a bad value or stands in the global file
+     */
+    public static final ErrorDetail USE_VERSION_INVALID = new ErrorDetail("use_version_invalid", ExitCode.CONFIG_ERROR, true);
+    /**
+     * OCX versions started one another past the depth limit
+     */
+    public static final ErrorDetail USE_VERSION_LOOP = new ErrorDetail("use_version_loop", ExitCode.CONFIG_ERROR, true);
+    /**
+     * The version ocx.lock records differs from what that OCX reports
+     */
+    public static final ErrorDetail USE_VERSION_MISMATCH = new ErrorDetail("use_version_mismatch", ExitCode.DATA_ERROR, true);
+    /**
+     * An OCX version was named, but no home directory is known
+     */
+    public static final ErrorDetail USE_VERSION_NO_HOME = new ErrorDetail("use_version_no_home", ExitCode.CONFIG_ERROR, true);
+    /**
+     * A version was chosen for a command that always runs the installed OCX
+     */
+    public static final ErrorDetail USE_VERSION_NOT_APPLICABLE = new ErrorDetail("use_version_not_applicable", ExitCode.USAGE_ERROR, true);
+    /**
+     * --self was given in a project without use-version
+     */
+    public static final ErrorDetail USE_VERSION_NOT_DECLARED = new ErrorDetail("use_version_not_declared", ExitCode.USAGE_ERROR, true);
+    /**
+     * Nothing proves that the digest is a version of ocx.sh/ocx/cli
+     */
+    public static final ErrorDetail USE_VERSION_NOT_FOUND = new ErrorDetail("use_version_not_found", ExitCode.NOT_FOUND, true);
+    /**
+     * The chosen OCX version is not installed and may not be fetched
+     */
+    public static final ErrorDetail USE_VERSION_NOT_INSTALLED = new ErrorDetail("use_version_not_installed", ExitCode.POLICY_BLOCKED, true);
+    /**
+     * An OCX version was named by the digest of one platform, not of the image index
+     */
+    public static final ErrorDetail USE_VERSION_SINGLE_PLATFORM = new ErrorDetail("use_version_single_platform", ExitCode.DATA_ERROR, true);
+    /**
+     * The chosen OCX version cannot be started
+     */
+    public static final ErrorDetail USE_VERSION_START_FAILED = new ErrorDetail("use_version_start_failed", ExitCode.IO_ERROR, true);
+    /**
+     * A project names an OCX version older than 0.7.0
+     */
+    public static final ErrorDetail USE_VERSION_TOO_OLD = new ErrorDetail("use_version_too_old", ExitCode.CONFIG_ERROR, true);
+    /**
+     * A project file is damaged where it names the OCX version
+     */
+    public static final ErrorDetail USE_VERSION_UNREADABLE = new ErrorDetail("use_version_unreadable", ExitCode.CONFIG_ERROR, true);
+    /**
      * The forge offers no users API to resolve owners through
      */
     public static final ErrorDetail USERS_API_UNAVAILABLE = new ErrorDetail("users_api_unavailable", ExitCode.USAGE_ERROR, true);
@@ -2622,10 +2670,14 @@ public final class ErrorDetail extends Model {
                     UNSUPPORTED_DECLARATION_HASH_VERSION, UNSUPPORTED_INDEX_FORMAT,
                     UNSUPPORTED_KEY_BACKEND, UNSUPPORTED_LOCK_VERSION, UNSUPPORTED_LOGO_FORMAT,
                     UNSUPPORTED_MEDIA_TYPE, UNSUPPORTED_TRANSPARENCY_LOG_ENTRY_KIND,
-                    UNYANK_TAG_NOT_CURATED, UPDATE_SECTION_IN_PROJECT, USAGE, USERS_API_UNAVAILABLE,
-                    VENDOR_OUTPUT_NOT_EMPTY, VENDOR_PATH_UNREPRESENTABLE, VERSION_INVALID,
-                    WALKED_DIGEST_MISMATCH, WRITABLE_PACKAGE_INVALID, WRONG_LAYER_COUNT,
-                    YANK_TAG_NOT_CURATED, YANK_UNYANK_OVERLAP, YANKED_REFUSED);
+                    UNYANK_TAG_NOT_CURATED, UPDATE_SECTION_IN_PROJECT, USAGE, USE_VERSION_INVALID,
+                    USE_VERSION_LOOP, USE_VERSION_MISMATCH, USE_VERSION_NO_HOME,
+                    USE_VERSION_NOT_APPLICABLE, USE_VERSION_NOT_DECLARED, USE_VERSION_NOT_FOUND,
+                    USE_VERSION_NOT_INSTALLED, USE_VERSION_SINGLE_PLATFORM,
+                    USE_VERSION_START_FAILED, USE_VERSION_TOO_OLD, USE_VERSION_UNREADABLE,
+                    USERS_API_UNAVAILABLE, VENDOR_OUTPUT_NOT_EMPTY, VENDOR_PATH_UNREPRESENTABLE,
+                    VERSION_INVALID, WALKED_DIGEST_MISMATCH, WRITABLE_PACKAGE_INVALID,
+                    WRONG_LAYER_COUNT, YANK_TAG_NOT_CURATED, YANK_UNYANK_OVERLAP, YANKED_REFUSED);
 
     private final String value;
     private final @Nullable ExitCode exitCode;

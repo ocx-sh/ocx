@@ -617,6 +617,9 @@ impl Command {
             },
             Command::Vendor(_) => Leaf::Vendor,
             Command::Version(_) => Leaf::Version,
+            // The second build's own commands publish no contract.
+            #[cfg(feature = "__next")]
+            Command::Successor(_) | Command::Run(_) => return None,
             Command::External(_) => return None,
         })
     }

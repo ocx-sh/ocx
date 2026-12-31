@@ -565,7 +565,12 @@ impl BlobCacheDir {
                 Some(cache)
             }
             Err(error) => {
-                log::warn!("blob cache '{}' is not used: {error}", dir.display());
+                // A version that this process starts opens the cache again and warns itself. Not `diagnostic_warn!`,
+                // which would hide the line in `ocx exec`.
+                let line = format!("blob cache '{}' is not used: {error}", dir.display());
+                if !ocx_util::diagnostics::keep(format_args!("{line}")) {
+                    log::warn!("{line}");
+                }
                 None
             }
         }

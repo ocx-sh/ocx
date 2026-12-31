@@ -1070,3 +1070,26 @@ fn an_invalid_value_refusal_names_the_accepted_values_and_never_the_value() {
         "environment variable 'OCX_NOT_DECLARED' has an invalid value"
     );
 }
+
+/// Only a value that decides nothing for the download can be left out of it, and only once.
+#[test]
+fn a_left_out_variable_reads_as_not_set_until_the_end() {
+    let env = overrides::lock();
+    env.set(&crate::OCX_QUIET, "maybe");
+    env.set(&crate::OCX_OFFLINE, "maybe");
+    let invalid = |var: &crate::EnvVar| crate::InvalidEnv {
+        key: var.name.to_owned(),
+    };
+
+    let mut left_out = crate::LeftOut::default();
+    assert_eq!(left_out.add(invalid(&crate::OCX_QUIET)), Ok(()));
+    assert_eq!(crate::OCX_QUIET.bool_or(false), Ok(false));
+    assert!(left_out.add(invalid(&crate::OCX_QUIET)).is_err(), "it did not help");
+    assert!(left_out.add(invalid(&crate::OCX_OFFLINE)).is_err());
+    assert!(crate::OCX_OFFLINE.bool_or(false).is_err());
+    // Its reader refused a text that the row calls readable, so nobody decided that it may be ignored.
+    assert!(left_out.add(invalid(&crate::OCX_TOOLCHAIN_DIR)).is_err());
+
+    drop(left_out);
+    assert!(crate::OCX_QUIET.bool_or(false).is_err());
+}

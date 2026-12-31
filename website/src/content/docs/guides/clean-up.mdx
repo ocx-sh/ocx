@@ -25,6 +25,8 @@ The sweep also retires launcher directories that a newer launcher generation sup
 
 Projects that share one `OCX_HOME` also share the store. `ocx clean` keeps every package referenced by any registered project's `ocx.lock`, not just the active one. A project is registered whenever `ocx add`, `ocx remove`, `ocx lock`, `ocx update` or `ocx upgrade` writes its lock file. Browse `$OCX_HOME/projects/` to see which projects are registered.
 
+The sweep also keeps the OCX release that each registered project [names][guide-ocx-version] in its lock. A release that only an earlier call [chose][guide-ocx-version-call] is removed. While the home holds more than one OCX release, launcher directories of other generations stay.
+
 Deleting a project's directory makes its packages collectable at the next clean, with no warning. Pass `--force` to bypass the project registry. Live install symlinks are always honoured.
 
 `ocx clean` also garbage-collects [consent][in-depth-shell-integration-consent]. A project's stamp is removed once its directory is confirmed gone, the same way its packages become collectable. A project you move or delete loses both its held packages and its consent in the same pass. Moving a checkout back re-consents it, as a fresh clone would, at the next [`ocx add`][cmd-add], [`ocx lock`][cmd-lock], [`ocx pull`][cmd-pull] or [`ocx exec`][cmd-run].
@@ -83,4 +85,6 @@ Each swept stamp is reported as a `consent` entry, and `--dry-run` names the sta
 [in-depth-shell-integration-consent]: ../explanation/shell-integration.mdx#consent
 [in-depth-project-multi-project-retention]: ../explanation/project-toolchain.md#multi-project-retention
 [patches-user-guide]: ./patch-packages.mdx
+[guide-ocx-version]: ./choose-ocx-version.mdx
+[guide-ocx-version-call]: ./choose-ocx-version.mdx#choose-ocx-version-call
 [ts-remove-home]: ../troubleshooting/read-only-packages.mdx#remove-a-home

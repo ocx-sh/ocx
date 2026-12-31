@@ -53,6 +53,8 @@ jobs:
 
 After the [`setup-ocx`][setup-ocx] step, every later step sees the project's resolved package directories in `PATH` and any declared environment variables.
 
+A project that [names an OCX release][guide-ocx-version] uses it in every step after the action. In a [`pull_request_target`][gha-prt] job that checks out code of a fork, set `OCX_USE_VERSION: none`. Then that code cannot pick the release.
+
 The example above uses the major-version ref `v1` for readability. [GitHub recommends pinning third-party actions by commit SHA][github-actions-pin]. Resolve the SHA of a release tag yourself and keep the tag as a comment:
 
 <ShellSession>
@@ -233,6 +235,7 @@ The order is the whole recipe. [`ocx pull`][cmd-pull] writes the launchers and t
 {/* external */}
 [actions-cache]: https://github.com/actions/cache
 [setup-ocx]: https://github.com/ocx-sh/setup-ocx
+[gha-prt]: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#pull_request_target
 [setup-ocx-sh]: https://setup.ocx.sh/sh
 [github-actions-pin]: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions
 [github-actions-docs]: https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/using-pre-written-building-blocks-in-your-workflow
@@ -261,6 +264,7 @@ The order is the whole recipe. [`ocx pull`][cmd-pull] writes the launchers and t
 
 {/* pages */}
 [guide-cache]: ../guides/cache-on-ci-runners.mdx
+[guide-ocx-version]: ../guides/choose-ocx-version.mdx
 [guide-cache-persistent]: ../guides/cache-on-ci-runners.mdx#persistent-runners
 [p-l-ocxx-install-bare-binary-pin]: ../guides/install-options.mdx#script-options
 [p-ted-install-ocxx-manual-pinned]: ../guides/install-options.mdx#manual-pinned

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import signal
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +24,31 @@ from src.helpers import rglob_no_links
 
 TEST_ROOT = Path(__file__).resolve().parents[1]
 ROOT_CONFTEST = TEST_ROOT / "conftest.py"
+
+ENDLESS_WALK = """
+import os
+from src.runner import OcxRunner
+
+def test_walks_a_circle(tmp_path):
+    for name in ("one", "two"):
+        os.symlink(".", tmp_path / name, target_is_directory=True)
+    for _ in os.walk(tmp_path, followlinks=True):
+        pass
+
+def test_after_it():
+    assert OcxRunner.limited is not None
+"""
+
+HOLDS_ON = """
+import time
+
+def test_holds_on():
+    while True:
+        try:
+            time.sleep(0.01)
+        except BaseException:
+            pass
+"""
 
 MARKED = """
 import pytest
@@ -252,6 +278,44 @@ def test_a_test_past_its_deadline_dumps_its_stack_and_kills_the_process(
     assert elapsed < 15, (
         f"the process ran {elapsed:.0f} s: the deadline did not kill it"
     )
+
+
+def _run_with_the_conftest(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, deadline: str, **modules: str
+) -> pytest.RunResult:
+    pytester.makeconftest(ROOT_CONFTEST.read_text(encoding="utf-8"))
+    pytester.makepyfile(**modules)
+    monkeypatch.setenv("PYTHONPATH", str(TEST_ROOT))
+    monkeypatch.setenv("OCX_TESTS_NO_REGISTRY", "1")
+    monkeypatch.setenv("OCX_TEST_DEADLINE_SECONDS", deadline)
+    return pytester.runpytest_subprocess("-p", "no:cacheprovider", timeout=90)
+
+
+def test_an_endless_walk_fails_with_its_stack_and_the_next_test_runs(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _run_with_the_conftest(
+        pytester,
+        monkeypatch,
+        "10",
+        test_use_version_walk=ENDLESS_WALK,
+        test_other="from src.runner import OcxRunner\n\ndef test_has_no_limit():\n    assert OcxRunner.limited is None\n",
+    )
+    result.assert_outcomes(failed=1, passed=2)
+    result.stdout.fnmatch_lines(
+        ["the test ran longer than 8 s", "*in test_walks_a_circle", "*in walk*"]
+    )
+
+
+def test_a_test_that_swallows_its_failure_loses_its_process(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _run_with_the_conftest(
+        pytester, monkeypatch, "5", test_use_version_loop=HOLDS_ON
+    )
+    assert result.ret == -signal.SIGKILL, "the last resort exits with 1"
+    (log,) = pytester.path.glob("runpytest-[0-9]*/deadline-*.log")
+    assert "in test_holds_on" in log.read_text(encoding="utf-8")
 
 
 def test_a_finished_test_leaves_no_timer_to_kill_the_session_after_it(

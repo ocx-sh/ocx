@@ -12,13 +12,187 @@
 )]
 mod child_process;
 
+pub mod handover;
+
+use ocx_util::termination_signals::TerminationSignals;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::ExitStatus;
+use std::process::{ExitStatus, Stdio};
+use std::time::Duration;
 
 use chrono::Utc;
+use tokio::io::AsyncReadExt as _;
 
 use crate::record::{self, ExecutionRecord, RecordInputs, RecordingPolicy, RecordsError, Scope};
 use ocx_config::env::Env;
+
+/// The most a version query may print.
+const VERSION_ANSWER_MAX_BYTES: u64 = 64 * 1024;
+
+/// The most an environment report may print.
+const REPORT_MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Asks `program`, an OCX, for its version: exactly that file, with `environment` and nothing else, in
+/// `directory`. After an error or `limit` it is ended with what it started.
+///
+/// # Errors
+///
+/// The program cannot be started, ends without success, prints no version document or too much, or passes `limit`.
+pub async fn query_ocx_version(
+    program: &Path,
+    directory: &Path,
+    environment: Vec<(&'static str, OsString)>,
+    limit: Duration,
+) -> std::io::Result<String> {
+    let environment = environment
+        .into_iter()
+        .map(|(name, value)| (name.into(), value))
+        .collect();
+    let arguments = ["--format", "json", "version"].map(OsString::from);
+    let output = captured(
+        program,
+        &arguments,
+        directory,
+        environment,
+        limit,
+        (VERSION_ANSWER_MAX_BYTES, "a version"),
+        None,
+    )
+    .await?;
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        version: String,
+    }
+    serde_json::from_slice::<Answer>(&output)
+        .map(|answer| answer.version)
+        .map_err(|_| std::io::Error::other("it gave no version"))
+}
+
+/// Asks `program`, an OCX, for a report: exactly that file, in `environment` with only the marker of an exact
+/// start set for `choice`, so it chooses no version again. After an error, `limit` or a signal that asks this
+/// process to end, it is ended with what it started. Those signals do not end this process afterwards.
+///
+/// # Errors
+///
+/// The program cannot be started, ends without success, prints too much, or passes `limit`.
+pub async fn query_ocx_report(
+    program: &Path,
+    arguments: &[OsString],
+    directory: &Path,
+    environment: Vec<(OsString, OsString)>,
+    choice: &ocx_oci::OcxVersionSpec,
+    limit: Duration,
+) -> std::io::Result<Vec<u8>> {
+    let marker = handover::exact_start(program, handover::MarkerState::Locked, Some(choice));
+    let environment = handover::changed(environment, marker);
+    let most = (REPORT_MAX_BYTES, "a report");
+    // Watched before the start: a signal in between would end this process and leave the program.
+    let signals = Some(TerminationSignals::new()?);
+    captured(program, arguments, directory, environment, limit, most, signals).await
+}
+
+/// A program that ran to its end and failed, kept so that a caller can read the status and the output.
+#[derive(Debug, thiserror::Error)]
+#[error("it ended with {0}")]
+pub(crate) struct EndedWith(pub ExitStatus, pub Vec<u8>);
+
+/// The standard output of `program`, at most `most` bytes of what `kind` names. After an error or `limit` it is ended with what it
+/// started: on Unix its process group, so a child that left the group lives on; on Windows its job object.
+async fn captured(
+    program: &Path,
+    arguments: &[OsString],
+    directory: &Path,
+    environment: Vec<(OsString, OsString)>,
+    limit: Duration,
+    (most, kind): (u64, &str),
+    mut signals: Option<TerminationSignals>,
+) -> std::io::Result<Vec<u8>> {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "an exact start: the program, the whole environment and the directory are given here"
+    )]
+    let mut command = tokio::process::Command::new(program);
+    command
+        .args(arguments)
+        .env_clear()
+        .envs(environment)
+        .current_dir(directory)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    // Its own group, so a child of the program that keeps the pipe open is ended with it.
+    // The group gets no Ctrl-C of the terminal, so a caller that waits long passes `signals`; those leave out Ctrl-\.
+    #[cfg(unix)]
+    command.process_group(0);
+
+    let mut waited = Duration::ZERO;
+    let mut child = loop {
+        match command.spawn() {
+            // A file written a moment ago is busy while another thread's fork still holds it open.
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && waited < Duration::from_secs(1) => {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                waited += Duration::from_millis(10);
+            }
+            child => break child?,
+        }
+    };
+    // shortcut: assigned after the start, so a child started in between is outside the job; start suspended if
+    // that ever happens. Held to the end of the function: closing it ends what is still running.
+    #[cfg(windows)]
+    let _job = handover::kill_on_close_job().inspect(|job| {
+        use std::os::windows::io::AsRawHandle as _;
+        if let Some(process) = child.raw_handle() {
+            // SAFETY: both handles are open: the job is borrowed and the child is not reaped yet.
+            let assigned = unsafe {
+                windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(job.as_raw_handle(), process)
+            };
+            if assigned == 0 {
+                log::debug!("not in a job: {}", std::io::Error::last_os_error());
+            }
+        }
+    });
+    let in_time = tokio::time::timeout(limit, async {
+        let mut output = Vec::new();
+        if let Some(stdout) = child.stdout.take() {
+            stdout.take(most + 1).read_to_end(&mut output).await?;
+        }
+        if output.len() as u64 > most {
+            return Err(std::io::Error::other(format!("it printed more than {kind}")));
+        }
+        let status = child.wait().await?;
+        if !status.success() {
+            return Err(std::io::Error::other(EndedWith(status, output)));
+        }
+        Ok(output)
+    });
+    let asked_to_end = async {
+        match &mut signals {
+            Some(signals) => signals.recv().await,
+            None => std::future::pending().await,
+        }
+    };
+    let answered = tokio::select! {
+        answered = in_time => answered.unwrap_or_else(|_| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("it did not answer within {limit:?}"),
+            ))
+        }),
+        _ = asked_to_end => Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "a signal ended the wait")),
+    };
+    if answered.is_err() {
+        // `id` is `None` once the child is reaped, so a group id that may name another process is never signalled.
+        #[cfg(unix)]
+        if let Some(group) = child.id().and_then(|id| libc::pid_t::try_from(id).ok()) {
+            // SAFETY: `kill` takes no pointers; the unreaped child keeps its group id from being reused.
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+        // Best effort: it has ended already or `kill_on_drop` remains; the query's own error is what matters.
+        child.kill().await.ok();
+    }
+    answered
+}
 
 /// A tool launch that has decided what it records.
 pub struct Launch<'a> {
@@ -696,6 +870,116 @@ mod tests {
     }
 }
 
+#[cfg(all(test, unix))]
+mod version_query_tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_millis(500);
+
+    /// A stand-in OCX: the shell script `body`.
+    fn program(directory: &Path, body: &str) -> PathBuf {
+        let program = directory.join("ocx");
+        std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).expect("program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        program
+    }
+
+    async fn ask(body: &str, limit: Duration) -> std::io::Result<String> {
+        let directory = tempfile::tempdir().expect("directory");
+        let program = program(directory.path(), body);
+        query_ocx_version(&program, directory.path(), Vec::new(), limit).await
+    }
+
+    /// Whether the process whose id is in `file` ends.
+    async fn ends(file: &Path) -> bool {
+        let id: libc::pid_t = std::fs::read_to_string(file)
+            .expect("process id")
+            .trim()
+            .parse()
+            .expect("number");
+        for _ in 0..200 {
+            // SAFETY: signal 0 delivers nothing and takes no pointers; it only asks whether the id is in use.
+            if unsafe { libc::kill(id, 0) } != 0 {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn the_version_of_the_answer_is_read() {
+        let answer = ask(r#"echo '{"version":"0.8.3","ignored":1}'"#, Duration::from_secs(30)).await;
+        assert_eq!(answer.expect("answered"), "0.8.3");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn the_program_gets_the_given_environment_and_directory_only() {
+        let directory = tempfile::tempdir().expect("directory");
+        let root = dunce::canonicalize(directory.path()).expect("directory");
+        let program = program(
+            &root,
+            &format!(
+                "/bin/cat /proc/$$/environ > {root}/environment\npwd > {root}/cwd\necho \"$@\" > {root}/arguments\n\
+                 echo '{{\"version\":\"0.8.3\"}}'",
+                root = root.display()
+            ),
+        );
+
+        query_ocx_version(&program, &root, vec![("ONE", "1".into())], Duration::from_secs(30))
+            .await
+            .expect("answered");
+
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).expect("written");
+        assert_eq!(read("environment"), "ONE=1\0");
+        assert_eq!(read("cwd").trim(), root.display().to_string());
+        assert_eq!(read("arguments").trim(), "--format json version");
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_none_is_an_error() {
+        for (body, reason) in [
+            (r#"echo '{"version":"0.8.3"}'; exit 1"#, "it ended with"),
+            ("echo 0.8.3", "it gave no version"),
+            ("/usr/bin/head -c 100000 /dev/zero", "more than a version"),
+        ] {
+            let error = ask(body, Duration::from_secs(30)).await.expect_err(body);
+            assert!(error.to_string().contains(reason), "{body}: {error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_program_that_hangs_is_ended_with_what_it_started() {
+        let directory = tempfile::tempdir().expect("directory");
+        let root = directory.path().display();
+        for body in [
+            // The program itself does not end.
+            format!("echo $$ > {root}/id\nexec /bin/sleep 30"),
+            // It ends, and its child keeps the pipe open.
+            format!("/bin/sleep 30 &\necho $! > {root}/id\necho '{{\"version\":\"0.8.3\"}}'"),
+        ] {
+            let program = program(directory.path(), &body);
+
+            let answer = tokio::time::timeout(
+                Duration::from_secs(10),
+                query_ocx_version(&program, directory.path(), Vec::new(), LIMIT),
+            )
+            .await
+            .expect("the limit ends the query");
+
+            assert_eq!(
+                answer.expect_err("no answer in time").kind(),
+                std::io::ErrorKind::TimedOut,
+                "{body}"
+            );
+            assert!(ends(&directory.path().join("id")).await, "{body}: left behind");
+        }
+    }
+}
+
 #[cfg(test)]
 mod firewall_tests {
     use std::path::{Path, PathBuf};
@@ -748,7 +1032,7 @@ mod firewall_tests {
         ("ocx_cli/src/command/package_test.rs", 1),
         ("ocx_cli/src/command/patch_test.rs", 1),
         ("ocx_cli/src/command/toolchain_exec.rs", 1),
-        // The self-update hand-off; the version probe in the same file is exempt below.
+        // The self-update hand-off.
         ("ocx_package_manager/src/tasks/update_check.rs", 1),
     ];
 
@@ -805,10 +1089,6 @@ mod firewall_tests {
             "test-only run of the launcher binary over a vendor directory",
         ),
         ("ocx_package/src/libc_lint.rs", "test-only `cc` building ELF fixtures"),
-        (
-            "ocx_package_manager/src/tasks/update_check.rs",
-            "the installed-version probe is hermetic (`env_clear` plus the resolved package env, nothing inherited)",
-        ),
         (
             "ocx_util/src/child_process.rs",
             "prepares a command its caller starts; launches nothing itself",

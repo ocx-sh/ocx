@@ -349,6 +349,7 @@ mod tests {
                 generated_at: "2026-04-24T00:00:00Z".into(),
             },
             tools,
+            locked_self: None,
         }
     }
 

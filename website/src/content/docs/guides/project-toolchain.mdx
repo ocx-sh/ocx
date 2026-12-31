@@ -26,6 +26,8 @@ Each line of the `[tools]` table is a *binding*. The name on the left is the loc
 
 An identifier with no tag at all is the one form OCX completes for you. [`ocx add ocx.sh/nodejs/node`][cmd-add] writes `node = "ocx.sh/nodejs/node:latest"`, the same default [`docker pull`][docker-images] applies. The written entry is always explicit, so the file never leaves a reader guessing which tag it meant. The schema is published at [`https://ocx.sh/schemas/project/v1.json`][schema-project] and wired through [taplo][taplo] for editor autocompletion.
 
+A project can also name the OCX release that reads these files, with a `use-version` line above the first table. See [Choose the OCX version][guide-ocx-version].
+
 ## Fresh clone \{#project-fresh-clone\}
 
 Just checked out a repo that already has an `ocx.toml` and `ocx.lock`? Warm the local object store with [`ocx pull`][cmd-pull]:
@@ -477,3 +479,4 @@ The strict-POSIX shells (`ash`, `dash`, `ksh`) and Windows Batch have no append-
 [in-depth-project-env]: ../explanation/project-toolchain.md#running-project-env
 [package-section]: #project-package
 [groups-section]: #groups
+[guide-ocx-version]: ./choose-ocx-version.mdx

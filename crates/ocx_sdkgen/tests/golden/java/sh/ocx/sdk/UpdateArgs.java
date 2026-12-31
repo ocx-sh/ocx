@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 public final class UpdateArgs {
     private final boolean check;
     private final boolean verbose;
+    private final @Nullable Boolean updateSelf;
     private final @Nullable Boolean pull;
     private final @Nullable Boolean purge;
     private final @Nullable String platform;
@@ -23,12 +24,13 @@ public final class UpdateArgs {
      * Every argument unset.
      */
     public UpdateArgs() {
-        this(false, false, null, null, null, java.util.List.of(), java.util.List.of());
+        this(false, false, null, null, null, null, java.util.List.of(), java.util.List.of());
     }
 
     private UpdateArgs(
             boolean check,
             boolean verbose,
+            @Nullable Boolean updateSelf,
             @Nullable Boolean pull,
             @Nullable Boolean purge,
             @Nullable String platform,
@@ -37,6 +39,7 @@ public final class UpdateArgs {
     ) {
         this.check = check;
         this.verbose = verbose;
+        this.updateSelf = updateSelf;
         this.pull = pull;
         this.purge = purge;
         this.platform = platform;
@@ -52,6 +55,7 @@ public final class UpdateArgs {
         return new UpdateArgs(
                 value,
                 this.verbose,
+                this.updateSelf,
                 this.pull,
                 this.purge,
                 this.platform,
@@ -66,6 +70,25 @@ public final class UpdateArgs {
     public UpdateArgs withVerbose(boolean value) {
         return new UpdateArgs(
                 this.check,
+                value,
+                this.updateSelf,
+                this.pull,
+                this.purge,
+                this.platform,
+                this.groups,
+                this.names
+        );
+    }
+
+    /**
+     * Move only the OCX version that <code>use-version</code> names. <code>true</code> passes
+     * <code>--self</code>. <code>false</code> passes <code>--no-self</code>. Move the tools only;
+     * the OCX version stays. <code>unset</code> passes neither flag and leaves the choice to ocx.
+     */
+    public UpdateArgs withUpdateSelf(boolean value) {
+        return new UpdateArgs(
+                this.check,
+                this.verbose,
                 value,
                 this.pull,
                 this.purge,
@@ -86,6 +109,7 @@ public final class UpdateArgs {
         return new UpdateArgs(
                 this.check,
                 this.verbose,
+                this.updateSelf,
                 value,
                 this.purge,
                 this.platform,
@@ -104,6 +128,7 @@ public final class UpdateArgs {
         return new UpdateArgs(
                 this.check,
                 this.verbose,
+                this.updateSelf,
                 this.pull,
                 value,
                 this.platform,
@@ -119,6 +144,7 @@ public final class UpdateArgs {
         return new UpdateArgs(
                 this.check,
                 this.verbose,
+                this.updateSelf,
                 this.pull,
                 this.purge,
                 value,
@@ -134,6 +160,7 @@ public final class UpdateArgs {
         return new UpdateArgs(
                 this.check,
                 this.verbose,
+                this.updateSelf,
                 this.pull,
                 this.purge,
                 this.platform,
@@ -149,6 +176,7 @@ public final class UpdateArgs {
         return new UpdateArgs(
                 this.check,
                 this.verbose,
+                this.updateSelf,
                 this.pull,
                 this.purge,
                 this.platform,
@@ -160,6 +188,8 @@ public final class UpdateArgs {
     void push(Argv argv) {
         argv.switchFlag("check", this.check);
         argv.switchFlag("verbose", this.verbose);
+        argv.switchFlag("self", this.updateSelf != null && this.updateSelf);
+        argv.switchFlag("no-self", this.updateSelf != null && !this.updateSelf);
         argv.switchFlag("pull", this.pull != null && this.pull);
         argv.switchFlag("no-pull", this.pull != null && !this.pull);
         argv.switchFlag("purge", this.purge != null && this.purge);

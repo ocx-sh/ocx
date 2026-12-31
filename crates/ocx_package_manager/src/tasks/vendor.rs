@@ -1656,6 +1656,7 @@ mod tests {
                     .map(|(platform, digest)| ((*platform).to_owned(), (*digest).clone()))
                     .collect(),
             }],
+            locked_self: None,
         };
         let groups = vec!["default".to_owned()];
         let selected = ocx_project::select_tool_set(&config, Some(&lock), &groups, &[]).expect("the lock binds");
@@ -2508,7 +2509,12 @@ mod tests {
             let record = record_at(&output, &launcher.to_string_lossy());
             assert_eq!(
                 record.unset,
-                ["__OCX_ENV_PWD", "__OCX_ENV_STATE", "__OCX_ENV_STOOD_DOWN"],
+                [
+                    "__OCX_ENV_PWD",
+                    "__OCX_ENV_STATE",
+                    "__OCX_ENV_STOOD_DOWN",
+                    "__OCX_HANDOVER"
+                ],
                 "{}",
                 relative.display()
             );

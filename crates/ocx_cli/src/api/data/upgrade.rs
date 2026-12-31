@@ -170,6 +170,7 @@ mod tests {
             }],
             beyond_major: Vec::new(),
             lock: UpdateReport {
+                ocx: None,
                 changes: Vec::new(),
                 unchanged: Vec::new(),
                 metadata_changed: false,

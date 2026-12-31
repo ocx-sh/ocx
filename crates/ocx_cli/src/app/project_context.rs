@@ -11,9 +11,15 @@
 
 use std::path::{Path, PathBuf};
 
+use ocx_oci::OcxVersionSpec;
+use ocx_package_manager::tasks::use_version::{ChoiceSource, Lookup, known_ocx, refuse_too_old};
+use ocx_project::lock::{LockDigests, LockedSelf};
 use ocx_project::{
     MutationGuard, Origin, ProjectConfig, ProjectLock, SelectedTool, acquire_project_lock_for_file, lock::lock_path_for,
 };
+use ocx_store::file_structure::FileStructure;
+
+use crate::app::use_version::{Running, SelfEntry, self_entry};
 
 /// Result of resolving the project tier: owned paths, parsed config, parsed lock.
 pub struct ProjectContext {
@@ -25,6 +31,8 @@ pub struct ProjectContext {
     pub config: ProjectConfig,
     /// Parsed project lock from `ocx.lock`.
     pub lock: ProjectLock,
+    /// Digests of the `ocx.lock` bytes `lock` was parsed from.
+    pub lock_digests: LockDigests,
 }
 
 /// Failure modes of the project-tier loaders.
@@ -190,9 +198,10 @@ pub async fn load_project_with_lock(context: &crate::app::Context) -> Result<Pro
     };
 
     let config = ProjectConfig::from_path(&config_path).await?;
+    config.refuse_global_use_version(&config_path, &home).await?;
 
-    let lock = match ProjectLock::from_path(&lock_path).await? {
-        Some(l) => l,
+    let (lock, lock_digests) = match ProjectLock::from_path_hashed(&lock_path).await? {
+        Some(loaded) => (loaded.lock, loaded.digests),
         None => {
             return Err(ocx_project::LockCurrency::Missing { path: lock_path }.into());
         }
@@ -207,6 +216,7 @@ pub async fn load_project_with_lock(context: &crate::app::Context) -> Result<Pro
         lock_path,
         config,
         lock,
+        lock_digests,
     })
 }
 
@@ -250,7 +260,7 @@ pub async fn load_project_with_lock_consenting(
     consent: Option<bool>,
 ) -> Result<ProjectContext, ProjectContextError> {
     let project = load_project_with_lock(context).await?;
-    record_activation_consent(&project.config_path, &project.lock, consent).await;
+    record_activation_consent(&project.config_path, &project.lock, &project.lock_digests, consent).await;
     Ok(project)
 }
 
@@ -259,8 +269,14 @@ pub async fn load_project_with_lock_consenting(
 /// Called per command from a closed allowlist, never from a shared loader: stamping in
 /// `load_project_with_lock` would grant consent on its read-only callers. Mutators call it after
 /// `commit`, so the stamp records the post-mutation set. A failed stamp is logged at WARN and swallowed.
-pub async fn record_activation_consent(config_path: &Path, lock: &ocx_project::ProjectLock, consent: Option<bool>) {
-    record_activation_consent_over(config_path, ocx_project::consent::lock_sources(lock), consent).await;
+pub async fn record_activation_consent(
+    config_path: &Path,
+    lock: &ocx_project::ProjectLock,
+    digests: &LockDigests,
+    consent: Option<bool>,
+) {
+    let sources = ocx_project::consent::lock_sources(lock);
+    record_activation_consent_over(config_path, sources, Some(digests), consent).await;
 }
 
 /// [`record_activation_consent`] over a source set the caller already holds (`ocx init` stamps the empty set).
@@ -271,6 +287,7 @@ pub async fn record_activation_consent(config_path: &Path, lock: &ocx_project::P
 pub async fn record_activation_consent_over(
     config_path: &Path,
     sources: std::collections::BTreeSet<String>,
+    digests: Option<&LockDigests>,
     consent: Option<bool>,
 ) {
     // An invalid value suppresses: context init already refused it, and a typo must never stamp consent.
@@ -291,11 +308,12 @@ pub async fn record_activation_consent_over(
     }
 
     let config_path = config_path.to_path_buf();
+    let digests = digests.cloned();
 
     let joined = tokio::task::spawn_blocking(move || {
         let project_dir = ocx_project::consent::canonical_project_dir(&config_path)
             .map_err(|e| format!("canonicalize of config path '{}' failed: {e}", config_path.display()))?;
-        ocx_project::consent::record(&project_dir, &sources).map_err(|e| e.to_string())
+        ocx_project::consent::record(&project_dir, &sources, digests.as_ref()).map_err(|e| e.to_string())
     })
     .await;
 
@@ -493,21 +511,12 @@ pub async fn load_project_for_mutate(context: &crate::app::Context) -> Result<Mu
     let manifest = ocx_project::mutate::read_manifest_snapshot(&config_path).await?;
 
     // Raw bytes kept so rollback restores the predecessor byte-for-byte; re-serializing the parsed lock may not.
-    let previous_lock = ProjectLock::from_path(&lock_path).await?;
-    let previous_lock_bytes = match &previous_lock {
-        Some(_) => match tokio::fs::read(&lock_path).await {
-            Ok(bytes) => Some(bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                return Err(
-                    ocx_project::Error::from(ProjectError::new(lock_path.clone(), ProjectErrorKind::Io(e))).into(),
-                );
-            }
-        },
-        None => None,
+    let (previous_lock, previous_lock_bytes) = match ProjectLock::from_path_hashed(&lock_path).await? {
+        Some(loaded) => (Some(loaded.lock), Some(loaded.bytes)),
+        None => (None, None),
     };
 
-    Ok(MutationGuard::from_parts(
+    let guard = MutationGuard::from_parts(
         mutate_lock,
         config_path,
         lock_path,
@@ -515,7 +524,71 @@ pub async fn load_project_for_mutate(context: &crate::app::Context) -> Result<Mu
         manifest,
         previous_lock,
         previous_lock_bytes,
-    ))
+    );
+    guard
+        .config()
+        .refuse_global_use_version(guard.config_path(), guard.home())
+        .await?;
+    Ok(guard)
+}
+
+/// `[self]` for a lock about to be written, from the `use-version` read under the mutation lock.
+///
+/// A table written for that text is kept unless `moves_ocx`. Otherwise the running OCX is recorded when it was
+/// resolved for it, else the text is looked up.
+///
+/// # Errors
+///
+/// The lookup's, and a version below the lower limit.
+pub async fn locked_self(
+    context: &crate::app::Context,
+    config_path: &Path,
+    config: &ProjectConfig,
+    previous: Option<&ProjectLock>,
+    lookup: Lookup,
+    moves_ocx: bool,
+) -> anyhow::Result<Option<LockedSelf>> {
+    let running = match context.running() {
+        Running::Project(resolved) => resolved.as_ref(),
+        Running::Unchosen | Running::Call { .. } | Running::Installed => None,
+    };
+    let leads_here = match running.and_then(|resolved| resolved.choice.digest()) {
+        Some(digest) => {
+            let (files, digest) = (context.manager().file_structure().clone(), digest.clone());
+            tokio::task::spawn_blocking(move || is_running_program(&files, &digest)).await?
+        }
+        None => false,
+    };
+    let key = config.use_version.as_deref();
+    let locked = previous.and_then(|lock| lock.locked_self.as_ref());
+    let declared = match self_entry(key, locked, running, &|_| leads_here, moves_ocx) {
+        SelfEntry::Absent => return Ok(None),
+        SelfEntry::Keep(table) | SelfEntry::Running(table) => return Ok(Some(table)),
+        SelfEntry::Ask => key.unwrap_or_default().to_owned(),
+    };
+    let choice: OcxVersionSpec = declared.parse()?;
+    let chosen_by = || ChoiceSource::File(config_path.to_path_buf());
+    let selected = context
+        .manager()
+        .ensure_ocx(&choice, lookup, None)
+        .await
+        .map_err(|error| error.chosen_by(chosen_by()))?;
+    refuse_too_old(&selected.version).map_err(|error| error.chosen_by(chosen_by()))?;
+    Ok(Some(LockedSelf {
+        declared,
+        version: selected.version,
+        digest: selected.digest,
+        other: Default::default(),
+    }))
+}
+
+/// Whether the record of `digest` leads to the running file. Blocking.
+fn is_running_program(files: &FileStructure, digest: &ocx_oci::Digest) -> bool {
+    // A record that cannot be read leaves the key to the lookup, which reports it.
+    let Ok(Some(known)) = known_ocx(files, digest, None) else {
+        return false;
+    };
+    std::env::current_exe().is_ok_and(|own| ocx_util::fs::same_file(&known.program, &own).unwrap_or(false))
 }
 
 #[cfg(test)]
@@ -524,6 +597,57 @@ mod tests {
     use ocx_project::ToolSource;
 
     use super::*;
+
+    /// `pull`, `run` and the other readers load through one loader, `add` and the other writers through the second.
+    #[tokio::test]
+    async fn both_loaders_refuse_use_version_in_the_global_file() {
+        use clap::Parser as _;
+
+        let home = tempfile::tempdir().expect("tempdir");
+        let env = ocx_env::overrides::lock();
+        env.set(&ocx_env::OCX_HOME, home.path().to_str().expect("temp path is utf-8"));
+        // Another test sets it on the process, and it would refuse `--global`.
+        env.remove(&ocx_env::OCX_PROJECT);
+        std::fs::write(
+            home.path().join("ocx.toml"),
+            "use-version = \"0.8\"\n[env]\nFROM_GLOBAL = \"yes\"\n",
+        )
+        .expect("write ocx.toml");
+
+        let cli = crate::app::Cli::parse_from(["ocx", "--global", "--offline", "pull"]);
+        let color = ocx_console::ColorModeConfig {
+            stdout: false,
+            stderr: false,
+            relayed: false,
+        };
+        let gate = crate::app::ManagedConfigGate {
+            enforce_required: false,
+            onboarding: false,
+            tolerate_vanished_received_config: false,
+            tolerate_retired_snapshot: false,
+            ignore_patch_snapshot: false,
+        };
+        let context = crate::app::Context::try_init(&cli.context, color, gate, None)
+            .await
+            .expect("a context over the temp home");
+
+        let read = load_project_with_lock(&context).await.map(|_| ());
+        let write = load_project_for_mutate(&context).await.map(|_| ());
+        for (name, loaded) in [("read", read), ("write", write)] {
+            let message = loaded.expect_err("the global file cannot choose a version").to_string();
+            assert!(message.contains("ocx self update"), "{name}: {message}");
+        }
+
+        // The exporter never fails a login, so it reads the refused file like one that does not parse.
+        let target = crate::conventions::platform_or_default(None);
+        let composed = crate::command::toolchain_env::resolve_global_pinned_env(&context, &target, &[], &[], None)
+            .await
+            .expect("the exporter never fails over the global file");
+        assert!(
+            composed.is_none_or(|(entries, ..)| entries.iter().all(|entry| entry.key != "FROM_GLOBAL")),
+            "nothing of the refused file is composed"
+        );
+    }
 
     /// Records consent for a fresh project over a fixture `$OCX_HOME` and reports whether a stamp landed.
     async fn consent_stamped_under(
@@ -545,7 +669,7 @@ mod tests {
             Some(value) => env.set(&ocx_env::OCX_NO_CONSENT, value),
             None => env.remove(&ocx_env::OCX_NO_CONSENT),
         }
-        record_activation_consent_over(&config, Default::default(), None).await;
+        record_activation_consent_over(&config, Default::default(), None, None).await;
         let key = ocx_store::reference_manager::ReferenceManager::name_for_path(
             &ocx_project::consent::canonical_project_dir(&config).expect("canonical dir"),
         );

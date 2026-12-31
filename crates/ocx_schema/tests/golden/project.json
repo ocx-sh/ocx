@@ -4,6 +4,10 @@
   "description": "Project-tier configuration parsed from `ocx.toml`.\n\nA flat `[tools]` table is the implicit default group; `[group.<name>]`\ntables add optional named groups. Values are registry-qualified package\nreferences, `registry/repo[:tag][@digest]`; a bare tag with no registry\n(`node = \"24\"`) is rejected. A bare repository with no tag and no digest\n(`node = \"ocx.sh/nodejs/node\"`) parses as `:latest`; a digest-pinned entry gets\nno default tag, since the digest is the canonical pin. Unknown keys are a\nparse error.",
   "type": "object",
   "properties": {
+    "use-version": {
+      "description": "The OCX version of this project: a tag, a digest, or a tag pinned to a digest. `ocx.lock`\nrecords it in `[self]`.\n\nWrite it above the first table. It may not stand in `$OCX_HOME/ocx.toml`, and `none` is no\nversion; either is exit 78. Editing it never re-resolves a tool.",
+      "type": "string"
+    },
     "tools": {
       "description": "Tools in the reserved `default` group (the top-level `[tools]` table in\n`ocx.toml`). Values are fully-qualified package references.\n\nA binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.",
       "type": "object",

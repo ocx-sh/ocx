@@ -171,6 +171,7 @@ impl Exec {
                 replay_env: &env_overrides,
                 identities: Some(&LaunchIdentities::from_infos(&install_infos)),
                 selection: Selection::FollowCwd,
+                ocx: context.child_ocx(),
             },
         );
         crate::app::report_projection_warnings(&child.warnings);

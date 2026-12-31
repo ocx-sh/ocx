@@ -10,12 +10,11 @@ use ocx_config::ConfigTier;
 use ocx_config::shell::ShellConfig;
 use ocx_env::BooleanString;
 use ocx_exit::ExitCode as OcxExitCode;
+use ocx_oci::OcxVersionSpec;
 use ocx_project::activate::ActivateMode;
 use ocx_setup as setup;
 use ocx_setup::shell_config::{self, ShellKey, ShellValue};
-use ocx_setup::{
-    ExtraCaCertsOutcome, ProfileOutcome, SessionPathOutcome, SetupOptions, SetupOutcome, Unwritable, VersionSpec,
-};
+use ocx_setup::{ExtraCaCertsOutcome, ProfileOutcome, SessionPathOutcome, SetupOptions, SetupOutcome, Unwritable};
 
 use crate::api::data::self_setup::SelfSetupData;
 use crate::command::config_setup::resolve_managed_config_arg;
@@ -103,8 +102,8 @@ pub struct SelfSetup {
     /// The literal `latest` resolves only if the registry publishes such a tag;
     /// omitting VERSION is the recommended way to request the latest release.
     ///
-    #[arg(value_name = "VERSION", value_parser = |s: &str| VersionSpec::from_str(s).map_err(|e| e.to_string()))]
-    version: Option<VersionSpec>,
+    #[arg(value_name = "VERSION", value_parser = |s: &str| OcxVersionSpec::from_str(s).map_err(|e| e.to_string()))]
+    version: Option<OcxVersionSpec>,
 
     // Read only through `resolve_modify_path`, or the env and config rungs are skipped.
     #[clap(flatten)]

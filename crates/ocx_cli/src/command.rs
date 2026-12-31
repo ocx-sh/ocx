@@ -166,6 +166,9 @@ pub enum Command {
         patch companions included. Projects register in the `$OCX_HOME/projects/` ledger when \
         `ocx lock` or `ocx add` writes a lock file.\n\n\
         Dependencies of a removed package become unreferenced and are collected in the same pass.\n\n\
+        The OCX version that a registered project's `ocx.lock` names is kept. While the home holds \
+        an OCX version other than the running one, the `launchers/<generation>/` and `deferred/<generation>/` directories of other builds stay; \
+        superseded render directories are still removed.\n\n\
         With `--format json`, each item carries `kind`, `status`, `path` and `held_by`. `status` is `deleted`, `would_delete` or `skipped_held`. \
         A dry run adds a `Held By` column naming the projects that pin an object it keeps.\n\n\
         The rendered project toolchain under `<home>/toolchain/` is derived state that `ocx pull` \
@@ -239,6 +242,7 @@ pub enum Command {
         re-resolved. Every other pin is carried forward verbatim, even if a rolling tag has moved \
         upstream. A lock whose entries all match `ocx.toml` is rewritten byte-identically.\n\n\
         To advance pins whose declaration did not change, use `ocx update`.\n\n\
+        With `use-version` in `ocx.toml`, the lock also records the OCX version that the key names.\n\n\
         Each binding records its registry and repository plus a table of every platform the \
         publisher ships, whatever OS the command runs on. A lock committed on Linux is therefore \
         complete for macOS and Windows runners. The command is transactional: either every \
@@ -292,10 +296,14 @@ pub enum Command {
         declaration changed, and other groups keep their pins. A bare update on a missing lock \
         resolves every group, and an unchanged result rewrites the lock byte-identically. Only \
         the packages whose pin changed are downloaded.\n\n\
+        With `use-version` in `ocx.toml`, a bare update also moves the OCX version that `ocx.lock` \
+        records. `--no-self` leaves it, `--self` moves it and no tool, and `-g` or binding names \
+        leave it alone unless `--self` is given.\n\n\
         The command is transactional: any resolution failure writes nothing. It moves only \
         what a declared tag points to and never edits the declaration; to move the tag itself, \
         use `ocx upgrade`.\n\n\
-        `--format json` emits `changes`, `unchanged` and `metadata_changed`; `--verbose` lists one \
+        `--format json` emits `changes`, `unchanged`, `metadata_changed` and, with `use-version`, \
+        `ocx`; `--verbose` lists one \
         row per platform. See https://ocx.sh/docs/guides/update-tools/#project-update-report.\n\n\
         Because it holds both the old lock and the new one, it reports what moved. A table lists \
         the bindings whose pull identifier changed. Those that held still are summarized \
@@ -502,10 +510,38 @@ pub enum Command {
     /// JSON output always carries the populated subset of provenance fields, whether or not
     /// `--verbose` is given.
     Version(version::Version),
+    /// Print the operands. Only the acceptance suite's second build has this command.
+    #[cfg(feature = "__next")]
+    Successor(Echo),
+    /// Print the operands, under a spelling the shipped build removed.
+    #[cfg(feature = "__next")]
+    Run(Echo),
     /// External subcommand: dispatched to an `ocx-<name>` binary discovered on PATH.
     // See `adr_cli_plugin_pattern.md` and `app::plugin_dispatch`.
     #[command(external_subcommand)]
     External(Vec<OsString>),
+}
+
+/// Echoes what arrived, so a test sees which build ran and with which operands.
+#[cfg(feature = "__next")]
+#[derive(clap::Args)]
+pub struct Echo {
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    operands: Vec<OsString>,
+}
+
+#[cfg(feature = "__next")]
+impl Echo {
+    fn execute(&self, name: &str) -> anyhow::Result<ExitCode> {
+        use std::io::Write as _;
+
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "{name}")?;
+        for operand in &self.operands {
+            writeln!(out, "{}", operand.to_string_lossy())?;
+        }
+        Ok(ExitCode::SUCCESS)
+    }
 }
 
 /// Builds a command's future in a frame of its own and boxes it.
@@ -554,6 +590,10 @@ impl Command {
             Command::Status(status) => boxed(move || status.execute(context)).await,
             Command::Inspect(inspect) => boxed(move || inspect.execute(context)).await,
             Command::Version(_) => unreachable!("Version is handled in the static-command bypass in App::run"),
+            #[cfg(feature = "__next")]
+            Command::Successor(echo) => echo.execute("successor"),
+            #[cfg(feature = "__next")]
+            Command::Run(echo) => echo.execute("run"),
             Command::External(_) => {
                 unreachable!("Command::External must be handled in App::run before reaching execute()")
             }

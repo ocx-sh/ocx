@@ -43,7 +43,7 @@ If the hand-off cannot finish, the download still stands but nothing is activate
 :::
 
 :::tip[`ocx self update` is not `ocx update`]
-[`ocx self update`][cmd-self-update] updates the `ocx` binary itself. [`ocx update`][cmd-update] re-resolves your toolchain's declared tags into `ocx.lock`. They are different verbs with different targets, so do not reach for one expecting the other.
+[`ocx self update`][cmd-self-update] updates the installed OCX. [`ocx update`][cmd-update] re-resolves your toolchain's declared tags into `ocx.lock`. In a project with [`use-version`][guide-ocx-version], it also moves the release that the project names.
 :::
 
 Alternatively, re-run the installer. It always fetches the most recent release:
@@ -187,6 +187,7 @@ This removes all installed packages, the local index and OCX itself. To remove o
 [env-ocx-toolchain-update]: ../reference/environment.md#ocx-toolchain-update
 [value-duration]: ../reference/value-formats.md#duration
 [config-update]: ../reference/configuration.md#keys-update
+[guide-ocx-version]: ./choose-ocx-version.mdx
 [arg-frozen]: ../reference/command-line/index.md#arg-frozen
 [arg-remote]: ../reference/command-line/index.md#arg-remote
 [arg-offline]: ../reference/command-line/index.md#arg-offline

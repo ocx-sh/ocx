@@ -228,6 +228,9 @@ pub mod digest;
 pub use digest::Algorithm;
 pub use digest::Digest;
 
+pub mod ocx_version_spec;
+pub use ocx_version_spec::{OcxVersionSpec, OcxVersionSpecError};
+
 pub mod package_identity;
 pub use package_identity::{PackageIdentity, Pin, PinnedIdentity};
 

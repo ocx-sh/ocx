@@ -125,7 +125,7 @@ Read-only: it never writes a consent stamp, never repairs the state and never em
 
 The output is diagnostics for a human to read and is never valid shell source. It is deliberately not interchangeable with `ocx self activate`.
 
-Exits 0 in every reportable state, including an inert shell: the reason is the payload, not a failure. Exits 74 only when `$OCX_HOME` cannot be read.
+Exits 0 in every reportable state, including an inert shell: the reason is the payload, not a failure. Exits 74 when `$OCX_HOME` cannot be read.
 
 The text output is the answer and nothing else. It shows where `$OCX_HOME` is, which project is in effect, and whether the integration is active.
 

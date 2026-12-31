@@ -91,15 +91,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # wrong. WP-12's BUILD files are the subject, `bazel query` is the instrument,
 # and every value below is the answer one query gave on this tree:
 #
-#   kind(rust_library, //crates/...)          25
+#   kind(rust_library, //crates/...)          27
 #   kind(rust_proc_macro, //crates/...)        1   (`ocx_exit_derive`)
-#   kind(rust_test, //crates/...)             58
-#   kind(rust_binary, //crates/...)            4   (`ocx_cli:ocx`, `ocx_schema:ocx_schema_bin`,
-#                                                  `ocx_sdkgen:ocx_sdkgen_bin`, `ocx_shim:ocx_shim`)
-#   kind(rust_doc_test, //crates/...)         25
-#   kind("^rust_.*rule$", //crates/...)      113
-#   kind(filegroup, //crates/...)             36   (9 summands + 27 `:tree` filegroups)
-#   kind(rule, //crates/...)                 159   (floor 113: the 8 `sh_test` twins, the 2
+#   kind(rust_test, //crates/...)             60
+#   kind(rust_binary, //crates/...)            6   (`ocx_cli:ocx`, `ocx_cli:ocx_next`, `ocx_shim:ocx_shim`,
+#                                                  `ocx_schema:ocx_schema_bin`, `ocx_schema:ocx_schema_bin_next`,
+#                                                  `ocx_sdkgen:ocx_sdkgen_bin`)
+#   kind(rust_doc_test, //crates/...)         27
+#   kind("^rust_.*rule$", //crates/...)      121
+#   kind(filegroup, //crates/...)             37   (10 summands + 27 `:tree` filegroups)
+#   kind(rule, //crates/...)                 168   (floor 121: the 8 `sh_test` twins, the 2
 #                                                  genrules and the `:tree` filegroups are
 #                                                  not summands)
 #   kind(rule, //crates/...) --output=package 27
@@ -136,15 +137,15 @@ reaches one: the patched submodule crates arrive through rules_rs as
 ordinary `@crates//:oci-client-0.17.0` aliases, not as
 `//external/rust-oci-client:oci_client`."""
 
-CRATES_LIB_TARGETS = 25
-"""One `rust_library` per crate that has a lib — every member but `ocx_shim` and the proc-macro `ocx_exit_derive`."""
+CRATES_LIB_TARGETS = 27
+"""One `rust_library` per crate that has a lib — every member but `ocx_shim` and the proc-macro `ocx_exit_derive` — plus the two second-build libraries, `ocx_cli_next` and `ocx_schema_next`."""
 
 CRATES_PROC_MACRO_TARGETS = 1
 """`ocx_exit_derive:ocx_exit_derive`, a `rust_proc_macro`. It has no unit-test or doctest target of its own:
 its expansions are tested by `ocx_exit:derive_test` and the `compile_fail` doctests on `ocx_exit`."""
 
-CRATES_TEST_TARGETS = 58
-"""24 lib unit-test targets + 30 `crates/<name>/tests/*.rs` integration targets
+CRATES_TEST_TARGETS = 60
+"""24 lib unit-test targets + 32 `crates/<name>/tests/*.rs` integration targets
 + 2 `[[bin]]` unit-test targets (`ocx_cli:ocx_cli_bin_test`,
 `ocx_shim:ocx_shim_bin_test`).
 
@@ -172,7 +173,7 @@ poisoned `env`. The seven `<crate>_isolated` targets
 (`crates/ocx_test_support/isolated.bzl`) run the testcases a `rust_test`
 `--skip`s, each in a process of its own, with every crate's tree as `data`."""
 
-CRATES_DOC_TEST_TARGETS = 25
+CRATES_DOC_TEST_TARGETS = 27
 """One `rust_doc_test(name = "<crate>_doc_test")` per crate with a `src/lib.rs`
 — every member but `ocx_shim` (plan_bazel_cargo_port.md C-030). All 24, not only
 the crates carrying a fence today, so a crate's first doctest is run with no
@@ -182,15 +183,16 @@ no `crates/TEST_TARGET_MAP.toml` row either: the drift reader's row parity count
 `rust_test` and `sh_test` only, and `bazel_test_floor.py` gates them by exit status
 and by `CRATES_DOC_TEST_TARGETS` having run."""
 
-CRATES_BINARY_TARGETS = 4
+CRATES_BINARY_TARGETS = 6
 """`ocx_schema:ocx_schema_bin`, built so the schema consumers (its own
 `schema_outputs` test and two acceptance modules) never read cargo's `target/`
 (plan_test_speed_tiers.md C-020), `ocx_cli:ocx` + `ocx_shim:ocx_shim`, the
 acceptance suite's binary under test and launcher, which every `//test` target
-takes as `data`, and `ocx_sdkgen:ocx_sdkgen_bin`, the SDK generator's CLI."""
+takes as `data`, and `ocx_sdkgen:ocx_sdkgen_bin`, the SDK generator's CLI, and the second build the version-selection
+modules start, `ocx_cli:ocx_next` and `ocx_schema:ocx_schema_bin_next`."""
 
-CRATES_FILEGROUP_TARGETS = 9
-"""`ocx_cli:api_data`, `ocx_index:index_wire_fixtures`, `ocx_test_support:data`
+CRATES_FILEGROUP_TARGETS = 10
+"""`ocx_cli:api_data`, `ocx_cli:frozen_fixtures`, `ocx_index:index_wire_fixtures`, `ocx_test_support:data`
 — fixture trees named as `data`/`compile_data` by a sibling target —
 `ocx_store:shim_blobs`, the committed launcher blobs an acceptance module reads
 (C-020), and `ocx_schema:golden` + `ocx_schema:contract`, the published
@@ -207,12 +209,12 @@ CRATES_RULE_TARGETS = (
     + CRATES_TEST_TARGETS
     + CRATES_BINARY_TARGETS
     + CRATES_DOC_TEST_TARGETS
-)  # 113
+)  # 121
 """Every **Rust** rule target under `//crates/...` — the stage-1 tag-guard
 floor, which reads `kind("^rust_.*rule$", ...)` and so does not see filegroups."""
 
 DRIFT_PACKAGE_FLOOR = CRATE_PACKAGES + EXTERNAL_PACKAGES  # 27
-DRIFT_TARGET_FLOOR = CRATES_RULE_TARGETS + CRATES_FILEGROUP_TARGETS  # 122
+DRIFT_TARGET_FLOOR = CRATES_RULE_TARGETS + CRATES_FILEGROUP_TARGETS  # 131
 """`bazel:build:drift` reads `kind(rule, //crates/...)`, which is every rule
 target of every kind, so its target floor counts the filegroups too. The
 package floor keeps `+ EXTERNAL_PACKAGES` rather than dropping the term: the
@@ -252,10 +254,10 @@ rule targets to 87. The tag guard printed `143 rule targets read` against a
 floor of 101 and passed: 42 of headroom is a floor that has stopped
 discriminating, which is the state this constant exists to close."""
 
-ACCEPTANCE_MODULE_TARGETS = 254
+ACCEPTANCE_MODULE_TARGETS = 264
 """One `sh_test` per `test/tests/test_*.py` (C-024) — `bazel query
-'kind(sh_test, //test:all)'` answers 254 and `ls test/tests/test_*.py` answers
-254 (250 before the four cache modules `test_value_formats.py`, `test_cache_prune.py`, `test_cache_processes.py` and `test_cache_read_only.py`; 247 before `test_read_only_packages.py`, `test_read_only_removal.py` and `test_runner_cache.py`; 246 before `test_config_managed_paths.py`; 244 before the two interface-freeze phase 4 modules `test_json_cases.py` and `test_config_paths.py`; 237 before the seven interface-freeze modules `test_cli_parse_edges.py`, `test_root_flag_position.py`, `test_login_deprecated_probe.py`, `test_env_strict.py`, `test_patch_reports.py`, `test_deps_identity.py` and `test_index_list.py`; 236 before `test_telemetry_docs.py`; 227 before the nine config.v2 and patch.v2 modules; 223 before the four vendor modules; 222 before `test_index_signature_posture.py`; 218 before `test_index_signature.py`, `test_index_sign.py`, `test_sigstore_instances.py` and `test_package_sbom_dependencies.py`; 217 before `test_secret_reference.py`; 211 before the six export and import modules; 210 before `test_registry_guard.py`; 209 before `test_exec_registers_project.py`; 208 before `test_telemetry_collector.py`; 199 before the nine telemetry modules (`test_otlp_fixture.py`, `test_telemetry_*.py`, `test_config_list.py`); 198 before `test_user_file_publish.py`; 197 before `test_sign_idempotent.py`; 195 before `test_push_sign_order.py` and `test_self_candidate_switch.py`; 193 before `test_publisher_trust.py` and `test_publisher_trust_previous.py`; 192 before `test_pinned_project_vanished.py`; 187 before the five `test_hardening_*.py` modules; 179 before `test_shell_open.py`; 178 before `test_credential_helper_reentry.py`; 177 before `test_upgrade.py`; 176 before `test_toolchain_drift_notice.py`; 175 before `test_update_config.py`; 174 before `test_install_link.py`; 173 until `test_env_contract.py` was added; 172 until `test_error_document.py` was added; 181 until eight source-only sweep modules moved to the lint tier,
+'kind(sh_test, //test:all)'` answers 264 and `ls test/tests/test_*.py` answers
+264 (254 before the ten `test_use_version*.py` modules; 250 before the four cache modules `test_value_formats.py`, `test_cache_prune.py`, `test_cache_processes.py` and `test_cache_read_only.py`; 247 before `test_read_only_packages.py`, `test_read_only_removal.py` and `test_runner_cache.py`; 246 before `test_config_managed_paths.py`; 244 before the two interface-freeze phase 4 modules `test_json_cases.py` and `test_config_paths.py`; 237 before the seven interface-freeze modules `test_cli_parse_edges.py`, `test_root_flag_position.py`, `test_login_deprecated_probe.py`, `test_env_strict.py`, `test_patch_reports.py`, `test_deps_identity.py` and `test_index_list.py`; 236 before `test_telemetry_docs.py`; 227 before the nine config.v2 and patch.v2 modules; 223 before the four vendor modules; 222 before `test_index_signature_posture.py`; 218 before `test_index_signature.py`, `test_index_sign.py`, `test_sigstore_instances.py` and `test_package_sbom_dependencies.py`; 217 before `test_secret_reference.py`; 211 before the six export and import modules; 210 before `test_registry_guard.py`; 209 before `test_exec_registers_project.py`; 208 before `test_telemetry_collector.py`; 199 before the nine telemetry modules (`test_otlp_fixture.py`, `test_telemetry_*.py`, `test_config_list.py`); 198 before `test_user_file_publish.py`; 197 before `test_sign_idempotent.py`; 195 before `test_push_sign_order.py` and `test_self_candidate_switch.py`; 193 before `test_publisher_trust.py` and `test_publisher_trust_previous.py`; 192 before `test_pinned_project_vanished.py`; 187 before the five `test_hardening_*.py` modules; 179 before `test_shell_open.py`; 178 before `test_credential_helper_reentry.py`; 177 before `test_upgrade.py`; 176 before `test_toolchain_drift_notice.py`; 175 before `test_update_config.py`; 174 before `test_install_link.py`; 173 until `test_env_contract.py` was added; 172 until `test_error_document.py` was added; 181 until eight source-only sweep modules moved to the lint tier,
 plan_test_speed_tiers.md C-009; 173 until `test_schema_generation.py` was
 ported into `crates/ocx_schema/tests/schema_outputs.rs`, C-020; 172 until
 `test_pull_progress.py`, whose only assertions were on log message text, was
@@ -264,15 +266,16 @@ is an alias of this, and `test/BUILD.bazel` states no count at all — the `glob
 is the enumeration. Three spellings of one fact is how the tree carried 172,
 181 and "188" simultaneously."""
 
-ACCEPTANCE_SUPPORT_TARGETS = 9
-"""`:acceptance_runner` (`_acceptance_runner`), the three filegroups
-`:suite_anchor`, `:suite_inputs` and `:recording_inputs`, and the five
+ACCEPTANCE_SUPPORT_TARGETS = 10
+"""`:acceptance_runner` (`_acceptance_runner`), the four filegroups
+`:suite_anchor`, `:suite_inputs`, `:recording_inputs` and the one the version-selection modules
+added, and the five
 per-module groups that left `:suite_inputs` (`:bench_inputs`,
 `:recording_sources`, `:scenario_scripts`, `:suite_scripts`,
 `:vendored_specs`). No `sh_test`, but `kind(rule, ...)` counts them, so the
 floor has to."""
 
-ACCEPTANCE_RULE_TARGETS = ACCEPTANCE_MODULE_TARGETS + ACCEPTANCE_SUPPORT_TARGETS  # 263
+ACCEPTANCE_RULE_TARGETS = ACCEPTANCE_MODULE_TARGETS + ACCEPTANCE_SUPPORT_TARGETS  # 274
 
 GRAPH_TAIL_TARGETS = 8
 """What `//...` holds that no earlier stage's universe names: `//:all` (4 —
@@ -1649,21 +1652,21 @@ def prove_counts() -> int:
     """
     expect(CRATE_PACKAGES == 27, f"crate packages is {CRATE_PACKAGES}, the tree has 27")
     expect(EXTERNAL_PACKAGES == 0, f"external packages is {EXTERNAL_PACKAGES}, the tree has 0")
-    expect(CRATES_LIB_TARGETS == 25, f"crates lib targets is {CRATES_LIB_TARGETS}, the tree has 25")
-    expect(CRATES_TEST_TARGETS == 58, f"crates test targets is {CRATES_TEST_TARGETS}, the tree has 58")
-    expect(CRATES_BINARY_TARGETS == 4, f"crates binaries is {CRATES_BINARY_TARGETS}, the tree has 4")
+    expect(CRATES_LIB_TARGETS == 27, f"crates lib targets is {CRATES_LIB_TARGETS}, the tree has 27")
+    expect(CRATES_TEST_TARGETS == 60, f"crates test targets is {CRATES_TEST_TARGETS}, the tree has 60")
+    expect(CRATES_BINARY_TARGETS == 6, f"crates binaries is {CRATES_BINARY_TARGETS}, the tree has 6")
     expect(
-        CRATES_DOC_TEST_TARGETS == CRATES_LIB_TARGETS == 25,
+        CRATES_DOC_TEST_TARGETS == CRATES_LIB_TARGETS == 27,
         f"crates doctest targets is {CRATES_DOC_TEST_TARGETS}; C-030 puts one on each of the "
         f"{CRATES_LIB_TARGETS} crates with a src/lib.rs",
     )
     expect(
-        CRATES_FILEGROUP_TARGETS == 9,
-        f"crates filegroups is {CRATES_FILEGROUP_TARGETS}, the tree has 9",
+        CRATES_FILEGROUP_TARGETS == 10,
+        f"crates filegroups is {CRATES_FILEGROUP_TARGETS}, the tree has 10",
     )
-    expect(CRATES_RULE_TARGETS == 113, f"crates rule targets is {CRATES_RULE_TARGETS}, the tree has 113")
+    expect(CRATES_RULE_TARGETS == 121, f"crates rule targets is {CRATES_RULE_TARGETS}, the tree has 121")
     expect(DRIFT_PACKAGE_FLOOR == 27, f"package floor is {DRIFT_PACKAGE_FLOOR}, the tree has 27")
-    expect(DRIFT_TARGET_FLOOR == 122, f"target floor is {DRIFT_TARGET_FLOOR}, the tree has 122")
+    expect(DRIFT_TARGET_FLOOR == 131, f"target floor is {DRIFT_TARGET_FLOOR}, the tree has 131")
     expect(
         CAST_GENRULE_TARGETS == 40,
         f"cast genrules is {CAST_GENRULE_TARGETS}, the tree has 40 (39 casts + manifest_drift)",
@@ -1679,20 +1682,20 @@ def prove_counts() -> int:
     expect(GIF_SUPPORT_TARGETS == 3, f"gif support targets is {GIF_SUPPORT_TARGETS}, the tree has 3")
     expect(GIF_RULE_TARGETS == 42, f"gif rule targets is {GIF_RULE_TARGETS}, the tree has 42")
     expect(
-        STAGE_FLOORS["stage-3"].minimum == 209,
-        f"stage-3's floor is {STAGE_FLOORS['stage-3'].minimum}, the union universe has 209",
+        STAGE_FLOORS["stage-3"].minimum == 218,
+        f"stage-3's floor is {STAGE_FLOORS['stage-3'].minimum}, the union universe has 218",
     )
     expect(
-        ACCEPTANCE_MODULE_TARGETS == 254,
-        f"acceptance modules is {ACCEPTANCE_MODULE_TARGETS}, test/tests/ holds 254",
+        ACCEPTANCE_MODULE_TARGETS == 264,
+        f"acceptance modules is {ACCEPTANCE_MODULE_TARGETS}, test/tests/ holds 264",
     )
     expect(
-        ACCEPTANCE_RULE_TARGETS == 263,
-        f"acceptance rule targets is {ACCEPTANCE_RULE_TARGETS}, //test:all holds 263",
+        ACCEPTANCE_RULE_TARGETS == 274,
+        f"acceptance rule targets is {ACCEPTANCE_RULE_TARGETS}, //test:all holds 274",
     )
     expect(
-        STAGE_FLOORS["stage-4"].minimum == 480,
-        f"stage-4's floor is {STAGE_FLOORS['stage-4'].minimum}, `//...` has 480",
+        STAGE_FLOORS["stage-4"].minimum == 500,
+        f"stage-4's floor is {STAGE_FLOORS['stage-4'].minimum}, `//...` has 500",
     )
     expect(
         STAGE_FLOORS["stage-4"].minimum
@@ -1701,8 +1704,8 @@ def prove_counts() -> int:
         "read the acceptance modules and nothing else would clear it",
     )
     print(
-        "counts  OK : 27 = 27 + 0, 112 = 25 + 1 + 57 + 4 + 25, 120 = 112 + 8, 45 = 40 + 5, 42 = 39 + 3, "
-        "209 = 122 + 45 + 42, 263 = 254 + 9, 480 = 209 + 263 + 8 — internal consistency only; "
+        "counts  OK : 27 = 27 + 0, 121 = 27 + 1 + 60 + 6 + 27, 131 = 121 + 10, 45 = 40 + 5, 42 = 39 + 3, "
+        "218 = 131 + 45 + 42, 274 = 264 + 10, 500 = 218 + 274 + 8 — internal consistency only; "
         "WP-15/WP-16 must assert these against WP-12's generated table, which is the reality "
         "check"
     )

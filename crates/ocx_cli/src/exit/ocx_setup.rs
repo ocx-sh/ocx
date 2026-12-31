@@ -60,7 +60,7 @@ mod tests {
             source: std::io::Error::other("disk full"),
         };
         assert_detail(&io, "setup_io");
-        let spec = SetupError::InvalidVersionSpec {
+        let spec = ocx_oci::OcxVersionSpecError {
             input: "1.2.3@".to_string(),
             reason: "empty digest".to_string(),
         };

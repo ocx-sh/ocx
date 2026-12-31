@@ -35,6 +35,9 @@ impl Status {
         let (config_path, lock_path) = crate::app::project_context::resolve_project_paths(&context, None).await?;
 
         let config = ProjectConfig::from_path(&config_path).await?;
+        config
+            .refuse_global_use_version(&config_path, context.file_structure().root())
+            .await?;
 
         // A lock parse failure is reported, not propagated: it is one of the states status names.
         let lock = match ProjectLock::from_path(&lock_path).await {
@@ -182,6 +185,18 @@ mod seam {
         let outcome = drive(&["--format", "json", "status"], env).await;
         assert_eq!(outcome.code, ExitCode::SUCCESS, "status must exit 0: {}", outcome.err);
         serde_json::from_str(&outcome.out).expect("status prints one JSON document")
+    }
+
+    /// The global file belongs to no project, so no command takes a version from it.
+    #[tokio::test]
+    async fn the_global_file_refuses_use_version() {
+        let fixture = Fixture::new();
+        std::fs::write(fixture.home.join("ocx.toml"), "use-version = \"0.8\"\n").expect("write the global ocx.toml");
+
+        let outcome = drive(&["--global", "status"], &fixture.env(&fixture.root, &[])).await;
+
+        assert_eq!(outcome.code, ExitCode::from(78u8), "{}", outcome.err);
+        assert!(outcome.err.contains("ocx self update"), "{}", outcome.err);
     }
 
     /// No `ocx.lock` is a state, not a failure: exit 0, `present: false`, every

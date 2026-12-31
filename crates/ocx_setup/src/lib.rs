@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::profiles::{DedicatedShell, HomeEnv, Host, ProfileKind, ProfileTarget, WindowsEnv};
+use ocx_oci::OcxVersionSpec;
 use ocx_package_manager::PackageManager;
 use ocx_store::file_structure::FileStructure;
 
@@ -24,13 +25,11 @@ pub mod shell_config;
 pub mod shims;
 #[cfg(test)]
 mod tests_live_shell;
-pub mod version_spec;
 
 pub use bootstrap::{BootstrapOutcome, BootstrapStatus};
 pub use session_path::{
     SessionPathError, SessionPathFormat, SessionPathOutcome, register_session_path, session_path_stores,
 };
-pub use version_spec::VersionSpec;
 
 /// POSIX fence payload — sources the POSIX env shim.
 // `${OCX_HOME:-…}`, never bare `$OCX_HOME`: `env.sh` is what exports it, so a fresh login
@@ -121,7 +120,7 @@ pub struct SetupOptions {
     pub handoff: bool,
     /// Optional version spec — when `Some`, pins the bootstrap to a specific
     /// tag, digest, or `tag@digest` combination.
-    pub version: Option<VersionSpec>,
+    pub version: Option<OcxVersionSpec>,
     /// The already-resolved managed-config tier: `Some(ref)` adopts, `Some("")`
     /// clears, `None` leaves it untouched.
     pub managed_config: Option<String>,
