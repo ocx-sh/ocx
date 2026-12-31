@@ -401,7 +401,8 @@ pub enum Package {
         after a stop signal, and OCX itself being killed with SIGKILL. The directory then stays behind, \
         with the folders of the packages in it still read-only, until `ocx clean` removes it.\n\n\
         On Unix, OCX passes SIGINT, SIGTERM and SIGHUP on to a trailing command and waits until it \
-        ends. There is no time limit, so a command that ignores the signal keeps running.\n\n\
+        ends. There is no time limit, so a command that ignores the signal keeps running. On Linux, a \
+        SIGKILL of OCX also kills the command; on macOS the command keeps running.\n\n\
         A bare command name is looked up in the package's own directories before the host `PATH`, \
         and the package's copy of a name is never skipped. If the package ships an executable of \
         that name, it runs.\n\n\
@@ -493,7 +494,8 @@ pub enum Package {
         id. On Windows OCX spawns the command, waits, and forwards its exit code.\n\n\
         `--rm` is the exception on Unix: cleanup must run after the command, so OCX stays \
         resident as its parent. It passes SIGINT, SIGTERM and SIGHUP on and waits until the command \
-        ends. There is no time limit, so a command that ignores the signal keeps running.\n\n\
+        ends. There is no time limit, so a command that ignores the signal keeps running. On Linux, a \
+        SIGKILL of OCX also kills the command; on macOS the command keeps running.\n\n\
         The command is looked up once, before it starts. Only the composed packages' own \
         `PATH` contributions are searched, never the ambient `PATH` or the working directory. A match \
         that is itself an OCX launcher is refused. `--rm` runs the same lock-free store \

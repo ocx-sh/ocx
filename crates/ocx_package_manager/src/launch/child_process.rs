@@ -156,7 +156,8 @@ where
 ///
 /// On Unix a SIGINT, SIGTERM or SIGHUP sent to ocx is passed on to the child, and the wait goes on:
 /// the child decides how to end. The wait has no time limit, because a child that ignores the signal looks
-/// the same as one that is still shutting down. On Windows ocx ignores Ctrl-C and lets the child decide.
+/// the same as one that is still shutting down. On Linux the child is killed when ocx is. On Windows ocx
+/// ignores Ctrl-C and lets the child decide.
 ///
 /// # Errors
 ///
@@ -181,7 +182,8 @@ where
     #[cfg(unix)]
     let mut signals = ocx_util::termination_signals::TerminationSignals::new().map_err(spawn_error)?;
 
-    let mut child = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    command
         .args(args)
         .env_clear()
         .envs(env)
@@ -189,9 +191,9 @@ where
         .stdout(std::process::Stdio::inherit())
         .stderr(std::process::Stdio::inherit())
         // Or a cancelled task (timeout, abort) orphans the child process.
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(spawn_error)?;
+        .kill_on_drop(true);
+    ocx_util::child_process::end_with_parent(&mut command);
+    let mut child = command.spawn().map_err(spawn_error)?;
 
     let pid = child
         .id()

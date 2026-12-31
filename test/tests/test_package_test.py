@@ -1673,6 +1673,39 @@ def test_a_signal_ends_the_command_a_script_runs(
     assert list(_temp_test_dir(ocx).iterdir()) == []
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux ends a child with its parent")
+@pytest.mark.parametrize("form", ["command", "script"])
+def test_a_kill_of_ocx_ends_the_command(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, form: str
+) -> None:
+    """ocx cannot catch SIGKILL, so it cannot pass it on; the kernel ends the command instead."""
+    args, _ = _test_args(ocx, unique_repo, tmp_path)
+    pid_file, script = tmp_path / "pid", tmp_path / "script.star"
+    tool = f"trap '' INT TERM HUP; echo $$ > {pid_file}.new; mv {pid_file}.new {pid_file}; exec sleep 120"
+    script.write_text(f'ocx.run("sh", "-c", "{tool}")\n')
+    run = ["--", "sh", "-c", tool] if form == "command" else ["--script", str(script)]
+    proc = subprocess.Popen(
+        [str(ocx.binary), *args, *run],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ocx.env, start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while not pid_file.exists():
+            assert proc.poll() is None and time.monotonic() < deadline, "the command never started"
+            time.sleep(0.05)
+        proc.kill()
+        proc.wait(timeout=30)
+        stat_file = Path("/proc", pid_file.read_text().strip(), "stat")
+        deadline = time.monotonic() + 10
+        # A zombie is dead too: in a container nothing may reap it.
+        while stat_file.exists() and stat_file.read_text().rsplit(")", 1)[1].split()[0] != "Z":
+            assert time.monotonic() < deadline, "the command outlived ocx"
+            time.sleep(0.05)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 @pytest.mark.parametrize("ends", [False, True], ids=["computes-forever", "ends-in-time"])
 def test_a_signal_stops_a_script_run(
