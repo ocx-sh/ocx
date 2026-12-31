@@ -16,9 +16,7 @@ use ocx_console::{ColorModeConfig, Theme};
 use ocx_package::metadata::env::entry::Entry;
 use ocx_package::metadata::env::modifier::ModifierKind;
 use ocx_package::requires_gate::OcxRequiresGate;
-use ocx_package_manager::activation::{
-    self, Claim, Outcome, ProjectIdentity, SessionError, SessionInput, ShellProcess, StateWrite,
-};
+use ocx_package_manager::activation::{self, Claim, Outcome, ProjectIdentity, SessionInput, ShellProcess, StateWrite};
 use ocx_project::activate::ActivateMode;
 use ocx_shell::shell::Shell;
 use ocx_shell::shell::hook;
@@ -90,6 +88,13 @@ pub struct SelfActivate {
     /// as from an older emission, the hook runs token-less and never claims.
     #[clap(long = "shell-pid", hide = true, value_name = "PID")]
     shell_pid: Option<u32>,
+
+    /// Hold the messages of this reconcile until the next prompt.
+    ///
+    /// For a run that comes before the first prompt is drawn although an earlier run already recorded this
+    /// session. Hidden: only the Nushell hook passes it.
+    #[clap(long = "first-prompt", hide = true, requires = "reconcile")]
+    first_prompt: bool,
 }
 
 impl SelfActivate {
@@ -99,7 +104,10 @@ impl SelfActivate {
         crate::app::install_received_policy(&exec_state::Inherited::from_process_env());
         // The root `--global` marks the shell start's own reconcile; the prompt's never carries it.
         if self.reconcile && options.global {
-            self.record_shell_start(options, color_config).await?;
+            // A new terminal prints nothing, and this statement's stderr reaches it; the prompt says what broke.
+            if let Err(error) = self.record_shell_start(options, color_config).await {
+                log::debug!("shell start reconcile degraded, emitting nothing: {error:#}");
+            }
             return Ok(ExitCode::SUCCESS);
         }
         if self.reconcile {
@@ -436,7 +444,7 @@ impl SelfActivate {
         color_config: ColorModeConfig,
         file_structure: &FileStructure,
         received: Received<'_>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         let shell = self.target_shell()?;
         // Before any emission, stand-down included: a Windows host spells paths for the runtime on `PATH`.
         ocx_shell::shell::resolve_host_dialect(shell).await;
@@ -449,11 +457,15 @@ impl SelfActivate {
             Inherited::Unreadable { header, reason } => {
                 self.stand_down(options, file_structure, &header, reason, received)
                     .await?;
-                return Ok(());
+                return Ok(false);
             }
         };
         let shell_process = self.shell_process().await;
         let claim = activation::claim_session(&mut state, shell_process.as_ref());
+        if self.first_prompt {
+            // An empty fingerprint is what a first prompt is, so a due line is held.
+            state.session.fp.clear();
+        }
 
         let pinned = matches!(state.selection, Selection::Pinned(_));
         // Before consent only `stat` calls and the `ocx.lock` parse may read project bytes; `ocx.toml` is parsed later.
@@ -467,7 +479,7 @@ impl SelfActivate {
             // and a stale stamp retries.
             Walk::Indeterminate => {
                 log::debug!("the project walk was indeterminate; retaining the recorded scope unchanged");
-                return Ok(());
+                return Ok(false);
             }
         };
         let target = resolve_target(&state, cwd_project.as_ref()).await;
@@ -495,73 +507,84 @@ impl SelfActivate {
             } else {
                 emit(hook::checkpoint(shell));
             }
-            return Ok(());
+            return Ok(false);
         }
 
-        let context = crate::app::Context::try_init(
-            options,
-            color_config,
-            crate::app::ManagedConfigGate {
-                // A prompt neither refuses over a missing managed snapshot nor adopts a new one.
-                enforce_required: false,
-                onboarding: false,
-                tolerate_vanished_received_config: false,
-                tolerate_retired_snapshot: false,
-                ignore_patch_snapshot: false,
-            },
-            None,
-        )
-        .await?;
+        let composed: anyhow::Result<Outcome> = async {
+            let context = crate::app::Context::try_init(
+                options,
+                color_config,
+                crate::app::ManagedConfigGate {
+                    // A prompt neither refuses over a missing managed snapshot nor adopts a new one.
+                    enforce_required: false,
+                    onboarding: false,
+                    tolerate_vanished_received_config: false,
+                    tolerate_retired_snapshot: false,
+                    ignore_patch_snapshot: false,
+                },
+                None,
+            )
+            .await?;
 
-        // The ocx home is always consented, so the global tier resolves ahead of the session and its consent check.
-        let platform = crate::conventions::platform_or_default(None);
-        let (global, global_identities) = if target.composition.global {
-            global_prompt_entries(&context, &platform).await?
-        } else {
-            (Vec::new(), None)
-        };
-        let session = activation::session(SessionInput {
-            global,
-            global_identities,
-            manager: context.manager(),
-            local_index: context.local_index(),
-            concurrency: context.concurrency(),
-            file_structure: context.file_structure(),
-            config: context.config(),
-            target: &platform,
-            project: target.project.as_ref(),
-            composition: target.composition.clone(),
-            groups: target.groups.clone(),
-            pinned: target.pinned,
-            version: crate::app::version(),
-            previous: &state,
-            unanswered: state
-                .session
-                .unanswered
-                .as_deref()
-                .filter(|_| state.session.fp == fingerprint),
-        })
+            // The ocx home is always consented, so the global tier resolves ahead of the session and its consent check.
+            let platform = crate::conventions::platform_or_default(None);
+            let (global, global_identities) = if target.composition.global {
+                global_prompt_entries(&context, &platform).await?
+            } else {
+                (Vec::new(), None)
+            };
+            Ok(activation::session(SessionInput {
+                global,
+                global_identities,
+                manager: context.manager(),
+                local_index: context.local_index(),
+                concurrency: context.concurrency(),
+                file_structure: context.file_structure(),
+                config: context.config(),
+                target: &platform,
+                project: target.project.as_ref(),
+                composition: target.composition.clone(),
+                groups: target.groups.clone(),
+                pinned: target.pinned,
+                recorded: state.session.project.as_ref().map(|hint| hint.key.as_str()),
+                version: crate::app::version(),
+                previous: &state,
+                unanswered: state
+                    .session
+                    .unanswered
+                    .as_deref()
+                    .filter(|_| state.session.fp == fingerprint),
+            })
+            .await?)
+        }
         .await;
-        let mut outcome = match session {
+        // The gate is baked at emission, so `ws` advances only with a redefinition, or a stale gate is permanent.
+        let regated = (watch_fingerprint != state.session.ws).then_some(watch_fingerprint.as_str());
+        let gate = regated
+            .and_then(|_| hook::redefinition(shell, &ocx_binary_path(&file_structure.ocx_install_bin_path()), &watch));
+        let mut outcome = match composed {
             Ok(outcome) => outcome,
-            // Propagated, a lock error exits 65 into a discarded stderr and the project silently stops tracking.
-            Err(error @ SessionError::Lock(_)) => {
+            // Propagated, the error goes to a discarded stderr and the project silently stops tracking.
+            Err(error) => {
+                let mut messages = vec![activation::refusal_line(error.as_ref())];
+                messages.extend(target.notices);
                 if json_channel(options) {
                     // The shim parses stdout as a `Plan`; a shell line would fail `from json` and lose the write.
-                    let (plan, notices) = refusal_plan(&state, &error);
+                    let (plan, notices) = refusal_plan(&state, messages);
                     emit_plan_json(&plan);
                     for notice in notices {
                         eprintln!("{notice}");
                     }
                 } else {
-                    for line in refusal_lines(shell, &state, &error) {
+                    for line in refusal_lines(shell, &state, messages, regated) {
                         println!("{line}");
                     }
+                    // The hook must watch the files as they are now, or it misses the fix.
+                    emit(gate);
                 }
-                // No checkpoint: the stale stamp retries once the user regenerates the lock.
-                return Ok(());
+                // No checkpoint: the next prompt retries.
+                return Ok(true);
             }
-            Err(error) => return Err(error.into()),
         };
         // A revoke, an edit or a new record while another OCX was asked must show at the next prompt.
         if outcome.asked && fingerprint_of(watched, project_dir).await? != fingerprint {
@@ -594,49 +617,36 @@ impl SelfActivate {
         if json_channel(options) {
             // Nushell applies the `Plan` as data, so the binary's own writes ride it as ordinary entries.
             let next = activation::next_state(&state, &outcome, &current, &fingerprint);
-            let write = activation::write_state(&next);
+            let (write, held) = write_or_hold(&state, &next, owes_message(&state, &next, &outcome));
             let theme = Theme::new(color_config.stderr);
             // Before the writes join the plan: the summary names toolchain keys only, and says so for a plan it has seen.
-            let messages = message_texts(&outcome, &plan, &state, &next, write.notice.clone(), &theme);
+            let messages = if held {
+                Vec::new()
+            } else {
+                message_texts(&outcome, &plan, &state, &next, write.notice.clone(), &theme)
+            };
             let mut plan = plan;
             append_state_write(&mut plan, &write);
-            if !outcome.unsettled {
-                plan.sets.extend(gate_entry(self.shell_pid, &current).await);
-            }
+            plan.sets
+                .extend(closing_entry(self.shell_pid, &current, !held && outcome.finished()).await);
             emit_plan_json(&plan);
             for message in messages {
                 eprintln!("{message}");
             }
-            return Ok(());
+            return Ok(false);
         }
 
-        // The gate is baked at emission, so `ws` advances only with a redefinition, or a stale gate is permanent.
-        let regate = watch_fingerprint != state.session.ws;
-        let gate = regate
-            .then(|| hook::redefinition(shell, &ocx_binary_path(&file_structure.ocx_install_bin_path()), &watch))
-            .flatten();
         // `relayed`, not `stderr`: the hook captures this process's streams, so a tty probe would always read `false`.
         let theme = Theme::new(color_config.relayed);
-        for line in reconcile_lines(
-            shell,
-            &state,
-            &fingerprint,
-            regate.then_some(watch_fingerprint.as_str()),
-            &outcome,
-            &plan,
-            &current,
-            &theme,
-        ) {
+        let (lines, held) = reconcile_lines(shell, &state, &fingerprint, regated, &outcome, &plan, &current, &theme);
+        for line in lines {
             println!("{line}");
         }
         // Before the checkpoint: the redefined body is what the next prompt runs.
         emit(gate);
-        // Last: a degraded run returns early without it, so its stale stamp makes the next prompt retry. So does
-        // one whose watched files changed under it: the stamp would be newer than the change.
-        if !outcome.unsettled {
-            emit(hook::checkpoint(shell));
-        }
-        Ok(())
+        // Last: a degraded run returns early without it, so its stale stamp makes the next prompt retry.
+        emit(closing_line(shell, !held && outcome.finished()));
+        Ok(false)
     }
 }
 
@@ -734,36 +744,65 @@ fn stand_down_notice(header: &HeaderView, reason: UnreadableReason) -> String {
     )
 }
 
-/// What a prompt emits when the consenting project's lock is absent or stale: no plan, so the scope is retained.
+/// What a prompt emits when it cannot compose: no plan, so what is applied stays.
 ///
-/// The state changes only `messages_fp`, or the message reprints every prompt until `ocx lock` runs.
-fn refusal_lines(shell: Shell, previous: &ExecState, error: &SessionError) -> Vec<String> {
-    let (write, notices) = refusal_parts(previous, error);
+/// The state changes only its message fields and `ws`, or the message reprints every prompt.
+fn refusal_lines(shell: Shell, previous: &ExecState, messages: Vec<String>, regated: Option<&str>) -> Vec<String> {
+    let (write, notices) = refusal_parts(previous, messages, regated);
     let mut lines = state_lines(shell, &write);
     lines.extend(notices.into_iter().filter_map(|notice| shell.emit_message(notice)));
     lines
 }
 
 /// The refusal for nushell's channel: the state write as a `Plan` entry, and the notices for stderr.
-fn refusal_plan(previous: &ExecState, error: &SessionError) -> (Plan, Vec<String>) {
-    let (write, notices) = refusal_parts(previous, error);
+fn refusal_plan(previous: &ExecState, messages: Vec<String>) -> (Plan, Vec<String>) {
+    let (write, notices) = refusal_parts(previous, messages, None);
     let mut plan = empty_plan();
     append_state_write(&mut plan, &write);
     (plan, notices)
 }
 
-/// The state a refusal leaves and the printable notices it owes, whichever way the shell receives them.
-fn refusal_parts(previous: &ExecState, error: &SessionError) -> (StateWrite, Vec<String>) {
-    let message = format!("ocx: {error}");
-    let owed = !activation::already_announced(previous, std::slice::from_ref(&message));
-    let mut write = activation::write_state(&activation::announced(previous, std::slice::from_ref(&message)));
-    let notices = owed
-        .then_some(message)
-        .into_iter()
-        .chain(write.notice.take())
-        .map(|notice| activation::printable(&notice))
-        .collect();
+/// The state a refusal leaves and the printable notices it owes now, whichever way the shell receives them.
+fn refusal_parts(previous: &ExecState, mut messages: Vec<String>, regated: Option<&str>) -> (StateWrite, Vec<String>) {
+    messages.extend(activation::truncation_notice(previous.truncated, None));
+    let owed = !activation::already_announced(previous, &messages);
+    let mut next = activation::announced(previous, &messages);
+    if let Some(membership) = regated {
+        next.session.ws = membership.to_owned();
+    }
+    let (mut write, held) = write_or_hold(previous, &next, owed);
+    let notices = if held {
+        Vec::new()
+    } else {
+        if !owed {
+            messages.clear();
+        }
+        messages
+            .into_iter()
+            .chain(write.notice.take())
+            .map(|notice| activation::printable(&notice))
+            .collect()
+    };
     (write, notices)
+}
+
+/// Whether composing added a message the previous prompt has not said.
+fn owes_message(previous: &ExecState, next: &ExecState, outcome: &Outcome) -> bool {
+    !outcome.messages.is_empty() && next.session.messages_fp != previous.session.messages_fp
+}
+
+/// The write of `next`, and whether it is held back: a shell's first prompt prints nothing, so a line due
+/// there leaves the state owing it (`true`, and no checkpoint).
+fn write_or_hold(previous: &ExecState, next: &ExecState, due: bool) -> (StateWrite, bool) {
+    let write = activation::write_state(next);
+    // A state that loses its session cannot tell the next prompt a line is owed, so the line is printed at once.
+    if previous.session.fp.is_empty() && (due || write.notice.is_some()) {
+        let held = activation::write_state(&activation::hold_message(next.clone(), previous));
+        if held.session_kept {
+            return (held, true);
+        }
+    }
+    (write, false)
 }
 
 /// Every line one reconcile emits, in order; a `Vec` so a unit test can read the order.
@@ -780,26 +819,28 @@ fn reconcile_lines(
     plan: &Plan,
     current: &Env,
     theme: &Theme,
-) -> Vec<String> {
+) -> (Vec<String>, bool) {
     // `current` is the live shell before this prompt's plan applies; `next_state` derives the priors from it.
     let mut next = activation::next_state(previous, outcome, current, fingerprint);
     // `next_state` carries `ws` forward; overwrite it only when a redefined gate is emitted.
     if let Some(membership) = regated {
         next.session.ws = membership.to_owned();
     }
-    let write = activation::write_state(&next);
+    let (write, held) = write_or_hold(previous, &next, owes_message(previous, &next, outcome));
     let mut lines = plan_lines(shell, plan);
     lines.extend(state_lines(shell, &write));
-    lines.extend(message_lines(
-        shell,
-        outcome,
-        plan,
-        previous,
-        &next,
-        write.notice,
-        theme,
-    ));
-    lines
+    if !held {
+        lines.extend(message_lines(
+            shell,
+            outcome,
+            plan,
+            previous,
+            &next,
+            write.notice,
+            theme,
+        ));
+    }
+    (lines, held)
 }
 
 /// Render the `Plan` as shell code: sets, then restores, then removes.
@@ -897,7 +938,10 @@ fn message_texts(
     messages.extend(notice);
     let mut messages: Vec<String> = messages.iter().map(|message| activation::printable(message)).collect();
     // The summary is already a delta, `None` on a prompt that changed nothing.
-    messages.extend(reconcile::session_summary(plan, previous, next, theme));
+    // Leaving for a project that cannot compose says why, and nothing else.
+    if !outcome.refused {
+        messages.extend(reconcile::session_summary(plan, previous, next, theme));
+    }
     messages
 }
 
@@ -943,6 +987,26 @@ async fn global_activate_mode(home: &Path) -> ocx_project::activate::ActivateMod
         Ok(_) | Err(_) => ocx_project::ProjectConfig::default(),
     };
     activation::activate_mode(&config)
+}
+
+/// What closes a prompt's shell code: the checkpoint, or for a prompt that did not finish, the forgotten directory.
+///
+/// Without the latter the recorded directory stays the last applied one, and `cd` back to it passes the gate.
+fn closing_line(shell: Shell, finished: bool) -> Option<String> {
+    if finished {
+        hook::checkpoint(shell)
+    } else {
+        hook::forget_prompt(shell)
+    }
+}
+
+/// [`closing_line`] for nushell's `Plan`.
+async fn closing_entry(shell_pid: Option<u32>, current: &Env, finished: bool) -> Option<Entry> {
+    if finished {
+        gate_entry(shell_pid, current).await
+    } else {
+        Some(constant_entry(ocx_env::__OCX_ENV_PWD.name, String::new()))
+    }
 }
 
 /// Print one optional emitted line.
@@ -1883,8 +1947,8 @@ mod reconcile_tests {
     use ocx_shell::shell::coexistence::{Observation, Tool, Yield};
 
     use ocx_package_manager::activation::{
-        Outcome, ProjectIdentity, SessionError, SessionPath, next_state, plan_for_state, state_is_stat_only,
-        yield_messages,
+        self as activation, Outcome, ProjectIdentity, SessionError, SessionPath, next_state, plan_for_state,
+        state_is_stat_only, yield_messages,
     };
 
     use super::{ActivateMode, SelfActivate, activation_lines, ocx_binary_path, reconcile_lines};
@@ -1895,6 +1959,13 @@ mod reconcile_tests {
     /// it is built, in `shell::reconcile::plan`.
     fn plain() -> Theme {
         Theme::new(false)
+    }
+
+    /// The state of a shell past its first prompt, which alone prints.
+    fn later() -> ExecState {
+        let mut state = ExecState::default();
+        state.session.fp = "fp-0".to_owned();
+        state
     }
 
     const ALL_SHELLS: [Shell; 10] = [
@@ -1952,6 +2023,7 @@ mod reconcile_tests {
             unsettled: false,
             asked: false,
             unanswered: None,
+            refused: false,
         }
     }
 
@@ -2494,7 +2566,7 @@ mod reconcile_tests {
             plan.sets.iter().all(|entry| entry.key != "CARGO_HOME"),
             "a yielded prompt must not re-apply the project scope"
         );
-        let lines = reconcile_lines(Shell::Bash, &ledger, "fp-2", None, &yielded, &plan, &current, &plain());
+        let lines = reconcile_lines(Shell::Bash, &ledger, "fp-2", None, &yielded, &plan, &current, &plain()).0;
         assert!(
             lines.iter().any(|line| line.contains("direnv manages this directory")),
             "the yield line rides the reconcile run; got: {lines:#?}"
@@ -2546,22 +2618,13 @@ mod reconcile_tests {
 
             // Prompt 1 — the condition is new, so the line is owed.
             let current = Env::clean();
-            let first = plan_for_state(&ExecState::default(), &steady, &[Path::new("/tmp/ocx_home")], &current);
-            let announced = reconcile_lines(
-                Shell::Bash,
-                &ExecState::default(),
-                "fp-1",
-                None,
-                &steady,
-                &first,
-                &current,
-                &plain(),
-            );
+            let first = plan_for_state(&later(), &steady, &[Path::new("/tmp/ocx_home")], &current);
+            let announced = reconcile_lines(Shell::Bash, &later(), "fp-1", None, &steady, &first, &current, &plain()).0;
             assert!(
                 announced.iter().any(|line| line.contains(label)),
                 "{label}: the prompt that produced the condition must say so; got: {announced:#?}"
             );
-            let recorded = next_state(&ExecState::default(), &steady, &current, "fp-1");
+            let recorded = next_state(&later(), &steady, &current, "fp-1");
 
             // Prompt 2 — same condition, same message, nothing else moved.
             let mut settled = Env::clean();
@@ -2576,7 +2639,8 @@ mod reconcile_tests {
                 &second,
                 &settled,
                 &plain(),
-            );
+            )
+            .0;
             assert!(
                 !repeated.iter().any(|line| line.contains(label)),
                 "{label}: an unchanged condition is not a new event; got: {repeated:#?}"
@@ -2597,7 +2661,8 @@ mod reconcile_tests {
                 &third,
                 &settled,
                 &plain(),
-            );
+            )
+            .0;
             assert!(
                 announced_again.iter().any(|line| line.contains("and mise too")),
                 "{label}: a message that changed is news again; got: {announced_again:#?}"
@@ -2638,7 +2703,7 @@ mod reconcile_tests {
         let error = SessionError::from(LockCurrency::Stale {
             lock_path: PathBuf::from("/work/acme/ocx.lock"),
         });
-        let lines = super::refusal_lines(Shell::Bash, &ledger, &error);
+        let lines = super::refusal_lines(Shell::Bash, &ledger, refusal(&error), None);
 
         assert!(
             lines
@@ -2670,10 +2735,100 @@ mod reconcile_tests {
         assert_eq!(decoded.session.fp, ledger.session.fp, "a refusal moves no fingerprint");
 
         // Second prompt, same broken lock: the line has been said.
-        let repeated = super::refusal_lines(Shell::Bash, &decoded, &error);
+        let repeated = super::refusal_lines(Shell::Bash, &decoded, refusal(&error), None);
         assert!(
             !repeated.iter().any(|line| line.contains("ocx.lock is stale")),
             "an unchanged refusal is not a new event; got: {repeated:#?}"
+        );
+    }
+
+    /// The message list a refused composition hands `refusal_parts`.
+    fn refusal(error: &SessionError) -> Vec<String> {
+        vec![format!("ocx: {}", activation::error_line(error))]
+    }
+
+    /// A shell's first prompt prints nothing, and leaves the line owed to the second.
+    #[test]
+    fn a_first_prompt_holds_its_refusal_for_the_second() {
+        let error = SessionError::from(LockCurrency::Stale {
+            lock_path: PathBuf::from("/work/acme/ocx.lock"),
+        });
+        let first = super::refusal_lines(Shell::Bash, &ExecState::default(), refusal(&error), None);
+        assert!(!first.iter().any(|line| line.contains("stale")), "{first:#?}");
+
+        let held = decoded_carrier(&first);
+        assert!(!held.session.fp.is_empty(), "the next prompt is not a first one");
+        let second = super::refusal_lines(Shell::Bash, &held, refusal(&error), None);
+        assert!(second.iter().any(|line| line.contains("stale")), "{second:#?}");
+    }
+
+    /// The `+PATH` summary of the changes a held start applied is not news at the second prompt.
+    #[test]
+    fn a_held_first_prompt_applies_but_prints_neither_line_nor_summary() {
+        let mut applied = outcome(vec![constant("JAVA_HOME", "/global/java")], Vec::new(), None);
+        applied.messages.push("ocx: owed".to_owned());
+        let current = Env::clean();
+        let plan = activation::plan_for_state(&ExecState::default(), &applied, &[], &current);
+
+        let (first, held) = reconcile_lines(
+            Shell::Bash,
+            &ExecState::default(),
+            "fp-1",
+            None,
+            &applied,
+            &plan,
+            &current,
+            &plain(),
+        );
+        assert!(held);
+        assert!(first.iter().any(|line| line.contains("JAVA_HOME")), "{first:#?}");
+        assert!(!first.iter().any(|line| line.contains("ocx:")), "{first:#?}");
+
+        let state = decoded_carrier(&first);
+        let mut live = Env::clean();
+        live.set("JAVA_HOME", "/global/java");
+        live.set(
+            "PATH",
+            applied.session.install_bin.to_str().expect("an ASCII fixture path"),
+        );
+        let plan = activation::plan_for_state(&state, &applied, &[], &live);
+        let (second, held) = reconcile_lines(Shell::Bash, &state, "fp-1", None, &applied, &plan, &live, &plain());
+        assert!(!held);
+        let spoken: Vec<&String> = second.iter().filter(|line| line.contains("ocx:")).collect();
+        assert_eq!(spoken.len(), 1, "{second:#?}");
+        assert!(spoken[0].contains("ocx: owed"), "{second:#?}");
+    }
+
+    /// A first prompt that also outgrew the state's size limit owes both lines to the second.
+    #[test]
+    fn a_held_first_prompt_owes_the_size_limit_notice_too() {
+        // No two values share a byte pattern, so compression cannot bring the state under the limit.
+        let bulky: Vec<Entry> = (0..400u64)
+            .map(|index| {
+                let value: String = (0..4u64)
+                    .map(|part| format!("{:016x}", (index * 4 + part + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)))
+                    .collect();
+                constant(&format!("OCX_BULK_{index}"), &value)
+            })
+            .collect();
+        let crowded = next_state(
+            &ExecState::default(),
+            &outcome(bulky.clone(), bulky, Some(identity())),
+            &Env::clean(),
+            "",
+        );
+        let count = |lines: &[String], text: &str| lines.iter().filter(|line| line.contains(text)).count();
+
+        let first = super::refusal_lines(Shell::Bash, &crowded, vec!["ocx: owed".to_owned()], None);
+        assert_eq!(count(&first, "ocx: "), 0, "{first:#?}");
+
+        let held = decoded_carrier(&first);
+        assert_ne!(held.truncated, Truncation::None, "the fixture must exceed the limit");
+        let second = super::refusal_lines(Shell::Bash, &held, vec!["ocx: owed".to_owned()], None);
+        assert_eq!(
+            (count(&second, "ocx: owed"), count(&second, "outgrew its size limit")),
+            (1, 1),
+            "{second:#?}"
         );
     }
 
@@ -2686,7 +2841,9 @@ mod reconcile_tests {
             path: PathBuf::from("/work/\u{1b}]0;hostile-dir\u{7}\u{202e}/ocx.lock"),
         });
         for shell in ALL_SHELLS {
-            let lines = super::refusal_lines(shell, &ExecState::default(), &error);
+            let mut later = ExecState::default();
+            later.session.fp = "fp-1".to_owned();
+            let lines = super::refusal_lines(shell, &later, refusal(&error), None);
 
             if shell.emit_message("probe").is_some() {
                 assert!(
@@ -3052,7 +3209,7 @@ mod reconcile_tests {
                 .count()
         };
 
-        let first_previous = ExecState::default();
+        let first_previous = later();
         let plan = plan_for_state(&first_previous, &applied, &[Path::new("/tmp/ocx_home")], &Env::clean());
         let entry_lines = reconcile_lines(
             Shell::Bash,
@@ -3063,7 +3220,8 @@ mod reconcile_tests {
             &plan,
             &Env::clean(),
             &plain(),
-        );
+        )
+        .0;
         assert_eq!(
             announced(&entry_lines),
             1,
@@ -3087,7 +3245,8 @@ mod reconcile_tests {
             &plan,
             &Env::clean(),
             &plain(),
-        );
+        )
+        .0;
         assert_eq!(
             announced(&steady_lines),
             0,
@@ -3127,7 +3286,8 @@ mod reconcile_tests {
             &plan,
             &Env::clean(),
             &plain(),
-        );
+        )
+        .0;
 
         let decoded = decoded_carrier(&lines);
 
@@ -3179,6 +3339,7 @@ mod reconcile_tests {
                 &Env::clean(),
                 theme,
             )
+            .0
             .into_iter()
             // `ocx:` without the trailing space: under colour the theme closes
             // the dimmed prefix with a reset *before* the space, so a needle
@@ -3248,7 +3409,8 @@ mod reconcile_tests {
                 &plan,
                 &Env::clean(),
                 &Theme::new(true),
-            );
+            )
+            .0;
             let inked: Vec<&String> = lines.iter().filter(|line| line.contains('\u{1b}')).collect();
 
             let Some(probe) = shell.emit_message(PROBE) else {
@@ -3284,23 +3446,9 @@ mod reconcile_tests {
 
         let mut applied = outcome(Vec::new(), Vec::new(), Some(identity()));
         applied.messages = vec!["ocx: \u{1b}]0;hostile-project-name\u{7}\u{202e} skipped".to_owned()];
-        let plan = plan_for_state(
-            &ExecState::default(),
-            &applied,
-            &[Path::new("/tmp/ocx_home")],
-            &Env::clean(),
-        );
+        let plan = plan_for_state(&later(), &applied, &[Path::new("/tmp/ocx_home")], &Env::clean());
         for shell in ALL_SHELLS {
-            let lines = reconcile_lines(
-                shell,
-                &ExecState::default(),
-                "fp-1",
-                None,
-                &applied,
-                &plan,
-                &Env::clean(),
-                &plain(),
-            );
+            let lines = reconcile_lines(shell, &later(), "fp-1", None, &applied, &plan, &Env::clean(), &plain()).0;
 
             let carrying: Vec<&String> = lines
                 .iter()
@@ -3342,31 +3490,37 @@ mod reconcile_tests {
             ..ExecState::default()
         };
 
-        let carried = decoded_carrier(&reconcile_lines(
-            Shell::Bash,
-            &previous,
-            "fp-2",
-            None,
-            &applied,
-            &plan,
-            &Env::clean(),
-            &plain(),
-        ));
+        let carried = decoded_carrier(
+            &reconcile_lines(
+                Shell::Bash,
+                &previous,
+                "fp-2",
+                None,
+                &applied,
+                &plan,
+                &Env::clean(),
+                &plain(),
+            )
+            .0,
+        );
         assert_eq!(
             carried.session.ws, previous.session.ws,
             "a reconcile that did not redefine the gate must record the gate the shell still has"
         );
 
-        let regated = decoded_carrier(&reconcile_lines(
-            Shell::Bash,
-            &previous,
-            "fp-2",
-            Some("fedcba9876543210"),
-            &applied,
-            &plan,
-            &Env::clean(),
-            &plain(),
-        ));
+        let regated = decoded_carrier(
+            &reconcile_lines(
+                Shell::Bash,
+                &previous,
+                "fp-2",
+                Some("fedcba9876543210"),
+                &applied,
+                &plan,
+                &Env::clean(),
+                &plain(),
+            )
+            .0,
+        );
         assert_eq!(
             regated.session.ws, "fedcba9876543210",
             "the prompt that redefines the gate must record the membership it emitted"
@@ -3422,7 +3576,8 @@ mod reconcile_tests {
             &plan,
             &current,
             &plain(),
-        );
+        )
+        .0;
 
         assert!(
             !lines.iter().any(|line| line.contains("printf '%s\\n'")),
@@ -3820,11 +3975,11 @@ mod ordering_tests {
             )
             .await;
 
+        let refused = outcome.expect("a reconcile");
         assert!(
-            outcome.is_ok(),
+            !refused,
             "an unchanged fingerprint with a cached `inert` verdict must short-circuit before any \
-             config read; reaching the loader surfaces the deliberately-unparseable --config as: {:?}",
-            outcome.err()
+             config read; reaching the loader refuses the deliberately-unparseable --config"
         );
 
         // The tripwire must be live: the same call with a moved fingerprint has
@@ -3849,7 +4004,7 @@ mod ordering_tests {
             )
             .await;
         assert!(
-            reached.is_err(),
+            reached.as_ref().is_ok_and(|refused| *refused),
             "a moved fingerprint must fall through to the config read - otherwise the assertion \
              above is vacuous and cannot tell a short-circuit from a build that reads nothing"
         );
@@ -4225,6 +4380,7 @@ mod emitted_path_tests {
             unsettled: false,
             asked: false,
             unanswered: None,
+            refused: false,
         }
     }
 
@@ -5051,13 +5207,58 @@ mod session_tests {
         assert!(value_of(&sets(&plan), "__OCX_ENV_STOOD_DOWN").is_some());
     }
 
+    /// A prompt that did not finish forgets its directory, or `cd` back to the applied one passes the gate.
+    #[tokio::test]
+    async fn an_unfinished_prompt_forgets_its_directory_instead_of_checkpointing() {
+        for (shell, forgotten) in [
+            (Shell::Bash, Some("__ocx_pwd=''")),
+            (Shell::Zsh, Some("__ocx_pwd=''")),
+            (Shell::Fish, Some("set -g __ocx_pwd ''")),
+            (Shell::PowerShell, Some("$global:__ocxPwd = ''")),
+            (Shell::Elvish, Some("set-env __OCX_ENV_PWD ''")),
+            (Shell::Nushell, None),
+            (Shell::Dash, None),
+        ] {
+            assert_eq!(super::closing_line(shell, false).as_deref(), forgotten, "{shell:?}");
+            assert_eq!(super::closing_line(shell, true), hook::checkpoint(shell), "{shell:?}");
+        }
+        for pid in [Some(4242), None] {
+            let entry = super::closing_entry(pid, &Env::clean(), false).await.expect("an entry");
+            assert_eq!((entry.key.as_str(), entry.value.as_str()), ("__OCX_ENV_PWD", ""));
+        }
+    }
+
+    /// A state no payload fits reads back empty, so a held line would be held at every prompt.
+    #[test]
+    fn a_state_whose_session_does_not_survive_the_write_holds_nothing() {
+        let mut next = ExecState::default();
+        next.session.tiers = (0..2000u64)
+            .map(|index| {
+                PathBuf::from(format!(
+                    "/{:016x}{:016x}",
+                    (index * 2 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                    (index * 2 + 2).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+                ))
+            })
+            .collect();
+        let (write, held) = super::write_or_hold(&ExecState::default(), &next, true);
+        assert!(!held, "the next prompt could not know a line is owed");
+        assert!(
+            write
+                .notice
+                .is_some_and(|notice| notice.contains("outgrew its size limit"))
+        );
+    }
+
     /// Nushell parses stdout as a `Plan`, so a stale lock must reach it as data with the notice on stderr.
     #[test]
     fn a_stale_lock_refusal_for_nushell_is_a_plan_with_the_state_write_and_a_stderr_notice() {
-        let error = super::SessionError::from(ocx_project::LockCurrency::Stale {
+        let error = ocx_package_manager::activation::SessionError::from(ocx_project::LockCurrency::Stale {
             lock_path: PathBuf::from("/work/acme/ocx.lock"),
         });
-        let (plan, notices) = super::refusal_plan(&ExecState::default(), &error);
+        let mut later = ExecState::default();
+        later.session.fp = "fp-1".to_owned();
+        let (plan, notices) = super::refusal_plan(&later, vec![format!("ocx: {error}")]);
 
         let json = serde_json::to_value(&plan).expect("serialize");
         assert_eq!(json["v"], 1);
@@ -5077,6 +5278,7 @@ mod session_tests {
             &StateWrite {
                 value: Some("2;payload".to_owned()),
                 notice: None,
+                session_kept: true,
             },
         );
         assert_eq!(value_of(&sets(&plan), "__OCX_ENV_STATE").as_deref(), Some("2;payload"));
@@ -5087,6 +5289,7 @@ mod session_tests {
             &StateWrite {
                 value: None,
                 notice: None,
+                session_kept: false,
             },
         );
         let json = serde_json::to_value(&plan).expect("serialize");

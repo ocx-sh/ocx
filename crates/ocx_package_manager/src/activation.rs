@@ -157,6 +157,8 @@ pub struct SessionInput<'a> {
     pub previous: &'a ExecState,
     /// The hint of a query that got no report while the watched files were as they are now.
     pub unanswered: Option<&'a str>,
+    /// The key of the project whose layer the state records.
+    pub recorded: Option<&'a str>,
 }
 
 /// The two directories `ocx self setup` puts on the host's `PATH`, for programs no shell starts.
@@ -248,15 +250,24 @@ pub struct Outcome {
     pub spelled_for: Option<ocx_shell::shell::Shell>,
     /// Deferred diagnostics, in emission order.
     pub messages: Vec<String>,
-    /// A watched file changed while this prompt composed: no checkpoint, so the next prompt composes again.
+    /// A watched file changed while this prompt composed: the prompt does not finish, so the next one composes again.
     pub unsettled: bool,
     /// Another OCX was asked, which takes long enough for the watched files to change.
     pub asked: bool,
     /// The hint of a query that got no report, kept with the fingerprint so it is not repeated.
     pub unanswered: Option<String>,
+    /// The project could not be composed and is not the recorded one: the plan retires that one's layer,
+    /// no summary prints and the prompt does not finish.
+    pub refused: bool,
 }
 
 impl Outcome {
+    /// Whether this prompt may tell the shell that it need not run again until something changes.
+    #[must_use]
+    pub fn finished(&self) -> bool {
+        !self.refused && !self.unsettled
+    }
+
     /// What a shell start composes: the global tier alone, so a recorded project layer waits for the next prompt.
     #[must_use]
     pub fn shell_start(
@@ -281,6 +292,7 @@ impl Outcome {
             unsettled: false,
             asked: false,
             unanswered: None,
+            refused: false,
         }
     }
 
@@ -720,6 +732,15 @@ fn composed_groups(requested: &[String]) -> Vec<String> {
     }
 }
 
+/// What an `env`-mode project composes to.
+struct ProjectEntries {
+    entries: Vec<Entry>,
+    env_withheld: bool,
+    identities: Option<LaunchIdentities>,
+    /// Bindings whose package is not on this machine.
+    missing: Vec<String>,
+}
+
 /// Compose the consenting project's toolchain env, and report whether its own `[env]` was withheld.
 // Never `load_project_with_lock`: it re-reads `ocx.lock` and resolves the global tier itself, so composition could diverge from what consent decided.
 async fn project_entries(
@@ -730,9 +751,9 @@ async fn project_entries(
     lock: ProjectLock,
     // The vetted home from `owned_project_home`, never a second `project_home` call: its `Err` would no-op the hook in every project.
     home: Option<file_structure::ToolchainHome>,
-) -> Result<(Vec<Entry>, bool, Option<LaunchIdentities>), SessionError> {
+) -> Result<ProjectEntries, SessionError> {
     let groups = composed_groups(&input.groups);
-    let roots = local_roots(input, config, &lock, &groups).await?;
+    let (tools, roots) = local_roots(input, config, &lock, &groups).await?;
     let manager = input.manager.offline_view(input.local_index.clone());
     let (env, env_withheld) = authorized_project_env(consent, config, &project.config_path, &groups);
     // Heals exactly the groups it emits: the scope `compose_tool_set` was given.
@@ -757,7 +778,22 @@ async fn project_entries(
     reconcile_list_separators(entries.iter_mut())?;
     // The global tier's names are folded in by `next_state`, the one place both scopes are known.
     let identities = manager.launch_identities(&roots.roots, &no_patches);
-    Ok((entries, env_withheld, identities))
+    let missing = tools
+        .iter()
+        .filter(|tool| {
+            roots
+                .omitted
+                .iter()
+                .any(|omission| omission.identifier == tool.identifier)
+        })
+        .map(|tool| tool.binding.clone())
+        .collect();
+    Ok(ProjectEntries {
+        entries,
+        env_withheld,
+        identities,
+        missing,
+    })
 }
 
 /// Compose both scopes and decide the project slot.
@@ -795,6 +831,7 @@ pub async fn session(input: SessionInput<'_>) -> Result<Outcome, SessionError> {
         unsettled: false,
         asked: false,
         unanswered: None,
+        refused: false,
     };
 
     let shell_config = input.config.shell.as_ref();
@@ -830,7 +867,16 @@ pub async fn session(input: SessionInput<'_>) -> Result<Outcome, SessionError> {
         return Ok(outcome);
     };
     let lock_path = lock_path_for(&project.config_path);
-    project_contribution(&input, consent_proof, project, &lock_path, evaluated, &mut outcome).await?;
+    let contributed = project_contribution(&input, consent_proof, project, &lock_path, evaluated, &mut outcome).await;
+    if let Err(error) = contributed {
+        // Leaving means leaving: only the project the state records, and a pinned one, keep their layer.
+        if input.pinned || input.recorded == Some(project.key.as_str()) {
+            return Err(error);
+        }
+        outcome.messages.push(refusal_line(&error));
+        outcome.refused = true;
+        return Ok(outcome);
+    }
     outcome.slot = Some(project.clone());
     Ok(outcome)
 }
@@ -1173,7 +1219,7 @@ async fn other_identities(
     let identities = async {
         let config = ocx_project::ProjectConfig::from_path(&project.config_path).await.ok()?;
         let groups = composed_groups(&input.groups);
-        let roots = local_roots(input, &config, lock?, &groups).await.ok()?;
+        let (_, roots) = local_roots(input, &config, lock?, &groups).await.ok()?;
         input
             .manager
             .launch_identities(&roots.roots, &config.no_patches_repositories())
@@ -1188,13 +1234,13 @@ async fn other_identities(
     identities
 }
 
-/// The installed packages of the lock's tools in `groups`.
+/// The lock's tools in `groups` that this platform needs, and the installed packages among them.
 async fn local_roots(
     input: &SessionInput<'_>,
     config: &ocx_project::ProjectConfig,
     lock: &ProjectLock,
     groups: &[String],
-) -> Result<crate::composer::ComposeRoots, SessionError> {
+) -> Result<(Vec<ocx_project::ResolvedTool>, crate::composer::ComposeRoots), SessionError> {
     use crate::composer::{ComposeRequest, Materialization};
 
     let tools = ocx_project::compose_tool_set(config, Some(lock), groups, &[], input.target)?;
@@ -1210,7 +1256,7 @@ async fn local_roots(
     let roots = manager
         .compose_roots(&requests, input.target, Materialization::LocalOnly, input.concurrency)
         .await?;
-    Ok(roots)
+    Ok((tools, roots))
 }
 
 /// The hint for a `namespaces` grant, which covers packages only.
@@ -1265,11 +1311,13 @@ async fn running_version_contribution(
 
         ActivateMode::Env => {
             let lock = current_lock(lock, &config, lock_path)?;
-            let (entries, env_withheld, identities) =
-                project_entries(input, consent, project, &config, lock, home).await?;
-            outcome.project = entries;
-            outcome.project_identities = identities;
-            if env_withheld {
+            let composed = project_entries(input, consent, project, &config, lock, home).await?;
+            outcome.project = composed.entries;
+            outcome.project_identities = composed.identities;
+            outcome
+                .messages
+                .extend(not_installed_line(&project.config_path, composed.missing).await);
+            if composed.env_withheld {
                 outcome.messages.push(withheld_env_hint(&project.dir));
             }
         }
@@ -1751,6 +1799,10 @@ fn messages_fingerprint(messages: &[String]) -> String {
 
 // -- The pinned selection, and the execution state the hook records --------------------------
 
+/// The `session.fp` of a prompt that did not finish: no fold produces it, so the next prompt runs in full,
+/// and it is not empty, so that prompt is not a shell's first.
+const UNFINISHED_FINGERPRINT: &str = "refused";
+
 /// The project a pinned project tier names, probed without opening any file.
 ///
 /// The directory comes from the received state, so it is untrusted: consent has to run before
@@ -1893,6 +1945,8 @@ pub struct StateWrite {
     pub value: Option<String>,
     /// Set when this write truncated beyond what the state already carried.
     pub notice: Option<String>,
+    /// Whether the next prompt reads the session back; `false` means it passes for a shell's first one.
+    pub session_kept: bool,
 }
 
 /// Encode the state the hook leaves behind, through the codec's overflow ladder.
@@ -1903,6 +1957,7 @@ pub fn write_state(state: &ExecState) -> StateWrite {
         .then(|| truncation_notice(encoded.truncated, Some(encoded.value.as_ref().map_or(0, String::len))))
         .flatten();
     StateWrite {
+        session_kept: encoded.value.is_some() && encoded.truncated < exec_state::Truncation::PayloadDropped,
         value: encoded.value,
         notice,
     }
@@ -1920,11 +1975,150 @@ pub fn already_announced(state: &ExecState, messages: &[String]) -> bool {
 pub fn announced(previous: &ExecState, messages: &[String]) -> ExecState {
     let mut next = previous.clone();
     next.session.messages_fp = messages_fingerprint(messages);
-    // No fold produces this text, so the next prompt still runs in full; left empty, it would pass for the first one.
+    // Left empty, the next prompt would pass for the first one.
     if next.session.fp.is_empty() {
-        next.session.fp = "refused".to_owned();
+        UNFINISHED_FINGERPRINT.clone_into(&mut next.session.fp);
     }
     next
+}
+
+/// `next` with its message still owed: a first prompt prints nothing, so the next one says it.
+///
+/// Without the verdict the next prompt runs in full. The fingerprint stays, or that prompt would ask an OCX
+/// version that did not answer a second time.
+#[must_use]
+pub fn hold_message(mut next: ExecState, previous: &ExecState) -> ExecState {
+    next.session.messages_fp.clone_from(&previous.session.messages_fp);
+    next.session.verdict = None;
+    next
+}
+
+/// The line a prompt prints for a project it could not compose.
+#[must_use]
+pub fn refusal_line(error: &dyn std::error::Error) -> String {
+    format!("ocx: {}", error_line(error))
+}
+
+/// What a prompt would say about a consented `env`-mode project whose lock is current.
+#[derive(Debug)]
+pub enum ToolProbe {
+    /// The lock has no build for this host.
+    MissingHostBuild(String),
+    /// Several of the lock's builds fit this host, none preferred.
+    AmbiguousHostBuild(String),
+    /// Tools that are not on this machine.
+    NotInstalled(String),
+}
+
+/// The read-only half of composing a project: unlike a prompt's `compose_roots`, it writes no shim tree, launcher
+/// or link. `None` when there is nothing to say, or `ocx.toml` does not parse.
+pub async fn probe_project_tools(
+    manager: &crate::PackageManager,
+    local_index: &ocx_index::LocalIndex,
+    config_path: &Path,
+    lock: &ProjectLock,
+    platform: &ocx_oci::Platform,
+) -> Option<ToolProbe> {
+    let config = ocx_project::ProjectConfig::from_path(config_path).await.ok()?;
+    let groups = composed_groups(&[]);
+    let tools = match ocx_project::compose_tool_set(&config, Some(lock), &groups, &[], platform) {
+        Ok(tools) => tools,
+        Err(error) => {
+            use ocx_project::error::ProjectErrorKind;
+
+            let cause = match &error {
+                ocx_project::Error::Project(error) => match error.kind {
+                    ProjectErrorKind::NoHostLeaf { .. } => ToolProbe::MissingHostBuild,
+                    ProjectErrorKind::AmbiguousHostLeaf { .. } => ToolProbe::AmbiguousHostBuild,
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            return Some(cause(error_line(&SessionError::from(error))));
+        }
+    };
+
+    let manager = manager.offline_view(local_index.clone());
+    let mut missing = Vec::new();
+    for tool in tools {
+        let present = match ocx_project::lazy_mode_for_tool(&config, &tool.identifier, None, None) {
+            // shortcut: a broken package reads as not installed, where a prompt refuses; split them if one is reported.
+            ocx_project::lazy::LazyMode::Never => manager.local_root(&tool.identifier, platform).await.is_ok(),
+            // shortcut: dependency metadata is not read, because that walk stages blobs.
+            ocx_project::lazy::LazyMode::Always => match manager.resolve(&tool.identifier, platform.clone()).await {
+                Ok(resolved) => crate::tasks::common::load_config_metadata(
+                    manager.index(),
+                    &resolved.pinned,
+                    &resolved.final_manifest,
+                )
+                .await
+                .is_ok(),
+                Err(_) => false,
+            },
+        };
+        if !present {
+            missing.push(tool.binding);
+        }
+    }
+    let line = not_installed_line(config_path, missing).await?;
+    Some(ToolProbe::NotInstalled(line.trim_start_matches("ocx: ").to_owned()))
+}
+
+/// The line naming the tools in `missing` that are not on this machine, in the order `ocx.toml` declares them.
+pub async fn not_installed_line(config_path: &Path, mut missing: Vec<String>) -> Option<String> {
+    if missing.is_empty() {
+        return None;
+    }
+    // The parsed maps are sorted by name, so the order comes from the document. Unreadable: keep what came in.
+    if let Ok(source) = tokio::fs::read_to_string(config_path).await
+        && let Ok(document) = source.parse::<toml_edit::DocumentMut>()
+    {
+        let groups = document.get("group").and_then(toml_edit::Item::as_table_like);
+        let declared: Vec<&str> = std::iter::once(document.get("tools"))
+            .chain(groups.into_iter().flat_map(|groups| {
+                groups
+                    .iter()
+                    .map(|(_, group)| group.as_table_like().and_then(|group| group.get("tools")))
+            }))
+            .filter_map(|tools| tools.and_then(toml_edit::Item::as_table_like))
+            .flat_map(|tools| tools.iter().map(|(name, _)| name))
+            .collect();
+        missing.sort_by_key(|name| declared.iter().position(|declared| *declared == name.as_str()));
+    }
+    let verb = if missing.len() == 1 { "is" } else { "are" };
+    Some(format!(
+        "ocx: {} {verb} not installed; run `ocx pull`",
+        missing.join(", ")
+    ))
+}
+
+/// `error` and its causes as one line: each cause once, and no quoted source line of a TOML error.
+#[must_use]
+pub fn error_line(error: &dyn std::error::Error) -> String {
+    let mut line = String::new();
+    for cause in std::iter::successors(Some(error), |&error| error.source()) {
+        let text = cause
+            .to_string()
+            .lines()
+            .map(str::trim)
+            // `  |`, `1 | key = value`, `  |     ^`: the excerpt under a TOML parse error.
+            .filter(|part| {
+                !part.is_empty()
+                    && !part
+                        .trim_start_matches(|c: char| c.is_ascii_digit())
+                        .trim_start()
+                        .starts_with('|')
+            })
+            .collect::<Vec<_>>()
+            .join(": ");
+        if !line.contains(&text) {
+            if !line.is_empty() {
+                line.push_str(": ");
+            }
+            line.push_str(&text);
+        }
+    }
+    line
 }
 
 /// Whether the recorded project layer is left alone: nothing is removed and nothing is rewritten.
@@ -2046,6 +2240,12 @@ pub fn next_state(previous: &ExecState, outcome: &Outcome, current: &Env, finger
             .filter(|record| !held.contains(&record.digest)),
     );
 
+    // A refused prompt did not finish, so the next one runs in full.
+    let fingerprint = if outcome.refused {
+        UNFINISHED_FINGERPRINT
+    } else {
+        fingerprint
+    };
     next.session.fp = fingerprint.to_owned();
     next.session.messages_fp = messages_fingerprint(&outcome.messages);
     next.session.unanswered.clone_from(&outcome.unanswered);
@@ -2584,6 +2784,7 @@ mod session_path_tests {
             unsettled: false,
             asked: false,
             unanswered: None,
+            refused: false,
         }
     }
 
@@ -3177,6 +3378,7 @@ mod settle_defaults_tests {
             unsettled: false,
             asked: false,
             unanswered: None,
+            refused: false,
         }
     }
 
@@ -4067,6 +4269,7 @@ mod bin_mode_entry_tests {
                 version: env!("CARGO_PKG_VERSION"),
                 previous: &NO_STATE,
                 unanswered: None,
+                recorded: None,
             }
         }
     }
@@ -5163,6 +5366,7 @@ mod session_composition_tests {
                 version: env!("CARGO_PKG_VERSION"),
                 previous: &NO_STATE,
                 unanswered: None,
+                recorded: None,
             }
         }
     }
@@ -5201,6 +5405,199 @@ mod session_composition_tests {
             "{:?}",
             outcome.messages
         );
+    }
+
+    /// A broken project the state does not record is left out; the recorded and the pinned one stay errors,
+    /// which keeps their layer.
+    #[tokio::test]
+    async fn a_broken_project_is_left_out_only_when_the_state_records_another_or_none() {
+        let arena = Arena::new("env").await;
+        let project = ProjectIdentity::resolve(arena.dir.join("ocx.toml"))
+            .await
+            .expect("the fixture project resolves");
+        std::fs::remove_file(arena.dir.join("ocx.lock")).expect("break the project");
+        let global = vec![path_entry("/global/bin")];
+        let prompt = Prompt::new(&arena.file_structure, Some(&arena.dir));
+        let input = || prompt.input(&arena.file_structure, &global, Some(&project));
+
+        for recorded in [None, Some("another-project")] {
+            let outcome = session(SessionInput { recorded, ..input() }).await.expect("composes");
+            assert!(outcome.refused && outcome.project.is_empty() && outcome.slot.is_none());
+            assert_eq!(outcome.global.len(), 1);
+            assert_eq!(outcome.messages.len(), 1, "{:?}", outcome.messages);
+            assert!(outcome.messages[0].contains("ocx.lock"), "{:?}", outcome.messages);
+        }
+        let recorded = Some(project.key.as_str());
+        let same = session(SessionInput { recorded, ..input() }).await;
+        assert!(same.is_err(), "the same project");
+        let pinned = session(SessionInput {
+            pinned: true,
+            ..input()
+        })
+        .await;
+        assert!(pinned.is_err(), "a pinned shell");
+    }
+
+    async fn lock_pinning(dir: &Path, config: &ocx_project::ProjectConfig, leaves: &str) -> ocx_project::ProjectLock {
+        std::fs::write(
+            dir.join("ocx.lock"),
+            format!(
+                "[metadata]\nlock_version = 3\ndeclaration_hash_version = 1\ndeclaration_hash = \"{hash}\"\n\
+                 generated_by = \"ocx test\"\ngenerated_at = \"2026-01-01T00:00:00Z\"\n\n\
+                 [[tool]]\nname = \"cmake\"\ngroup = \"{DEFAULT_GROUP}\"\nrepository = \"{REGISTRY}/acme/cmake\"\n\n\
+                 [tool.platforms]\n{leaves}",
+                hash = config.declaration_hash_cached(),
+            ),
+        )
+        .expect("write ocx.lock");
+        ocx_project::ProjectLock::load(&dir.join("ocx.lock"))
+            .await
+            .expect("the fixture lock parses")
+    }
+
+    /// One case per answer `ocx shell state` draws from the probe.
+    #[tokio::test]
+    async fn the_probe_tells_installed_deferred_missing_and_unbuildable_apart() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let file_structure = FileStructure::with_root(tmp.path().join("home"));
+
+        let metadata = serde_json::json!({ "type": "bundle", "version": 1 }).to_string();
+        let config_digest = ocx_oci::Algorithm::Sha256.hash(metadata.as_bytes());
+        let manifest = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": ocx_oci::OCI_IMAGE_MEDIA_TYPE,
+            "artifactType": ocx_oci::media_type::MEDIA_TYPE_PACKAGE_V1,
+            "config": {
+                "mediaType": ocx_oci::media_type::MEDIA_TYPE_PACKAGE_METADATA_V1,
+                "digest": config_digest.to_string(),
+                "size": metadata.len(),
+            },
+            "layers": [],
+        })
+        .to_string();
+        let resolvable = ocx_oci::Algorithm::Sha256.hash(manifest.as_bytes());
+        for (digest, bytes) in [(&resolvable, &manifest), (&config_digest, &metadata)] {
+            file_structure
+                .blobs
+                .write_blob(REGISTRY, digest, bytes.as_bytes())
+                .await
+                .expect("write a blob");
+        }
+
+        let local_index = LocalIndex::new(LocalConfig {
+            index_store: ocx_index::IndexStore::machine_local(&file_structure),
+        });
+        let index = Index::from_chained_with_content_store(
+            local_index.clone(),
+            Vec::new(),
+            ChainMode::Offline,
+            file_structure.blobs.clone(),
+        );
+        let manager = PackageManager::new(file_structure.clone(), index, None, REGISTRY);
+
+        let installed = ocx_oci::PinnedPackageRef::try_from(
+            ocx_oci::PackageRef::new_registry("acme/cmake", REGISTRY)
+                .clone_with_digest(ocx_oci::Digest::Sha256(DIGEST.to_owned())),
+        )
+        .expect("pinned");
+        let package = file_structure.packages.path(&installed);
+        std::fs::create_dir_all(package.join("content")).expect("mkdir");
+        std::fs::write(package.join("metadata.json"), &metadata).expect("metadata");
+        std::fs::write(
+            package.join("resolve.json"),
+            serde_json::to_string(&ocx_package::resolved_package::ResolvedPackage::new()).expect("serialize"),
+        )
+        .expect("resolve.json");
+
+        let absent = format!("sha256:{}", "4".repeat(64));
+        let here = |digest: &str| format!("\"linux/amd64\" = \"{digest}\"\n");
+        let installed_leaf = here(&format!("sha256:{DIGEST}"));
+        let dual_libc: ocx_oci::Platform = "linux/amd64+libc.glibc,libc.musl".parse().expect("platform");
+        let tied = format!("\"linux/amd64+libc.glibc\" = \"{absent}\"\n\"linux/amd64+libc.musl\" = \"{absent}\"\n");
+
+        for (case, lazy, leaves, platform, expected) in [
+            ("installed", "never", installed_leaf.clone(), host(), "none"),
+            ("absent", "never", here(&absent), host(), "not installed"),
+            (
+                "deferred, resolvable",
+                "always",
+                here(&resolvable.to_string()),
+                host(),
+                "none",
+            ),
+            (
+                "deferred, unresolvable",
+                "always",
+                here(&absent),
+                host(),
+                "not installed",
+            ),
+            (
+                "no build",
+                "never",
+                format!("\"darwin/arm64\" = \"{absent}\"\n"),
+                host(),
+                "missing",
+            ),
+            ("tied builds", "never", tied, dual_libc, "ambiguous"),
+        ] {
+            let config_path = tmp.path().join("ocx.toml");
+            std::fs::write(
+                &config_path,
+                format!("lazy-mode = \"{lazy}\"\n\n[tools]\ncmake = \"{REGISTRY}/acme/cmake:3.28\"\n"),
+            )
+            .expect("write ocx.toml");
+            let config = ocx_project::ProjectConfig::from_path(&config_path)
+                .await
+                .expect("parses");
+            let lock = lock_pinning(tmp.path(), &config, &leaves).await;
+
+            let probe = super::probe_project_tools(&manager, &local_index, &config_path, &lock, &platform).await;
+
+            let answered = match &probe {
+                None => "none",
+                Some(super::ToolProbe::NotInstalled(_)) => "not installed",
+                Some(super::ToolProbe::MissingHostBuild(_)) => "missing",
+                Some(super::ToolProbe::AmbiguousHostBuild(_)) => "ambiguous",
+            };
+            assert_eq!(answered, expected, "{case}: {probe:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_is_not_installed_is_named() {
+        let arena = Arena::new("env").await;
+        let project = ProjectIdentity::resolve(arena.dir.join("ocx.toml"))
+            .await
+            .expect("the fixture project resolves");
+        let prompt = Prompt::new(&arena.file_structure, Some(&arena.dir));
+        let input = SessionInput {
+            target: &host(),
+            ..prompt.input(&arena.file_structure, &[], Some(&project))
+        };
+
+        let outcome = session(input).await.expect("a missing tool is not an error");
+
+        assert_eq!(outcome.messages, ["ocx: cmake is not installed; run `ocx pull`"]);
+        assert!(!outcome.refused);
+    }
+
+    #[tokio::test]
+    async fn not_installed_line_follows_the_order_of_ocx_toml() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = dir.path().join("ocx.toml");
+        std::fs::write(
+            &config,
+            "[tools]\nshfmt = \"a\"\njq = \"b\"\n[group.ci.tools]\nzz = \"c\"\n",
+        )
+        .expect("write");
+        let missing = ["jq", "zz", "shfmt"].map(str::to_owned).to_vec();
+
+        assert_eq!(
+            super::not_installed_line(&config, missing).await.as_deref(),
+            Some("ocx: shfmt, jq, zz are not installed; run `ocx pull`")
+        );
+        assert_eq!(super::not_installed_line(&config, Vec::new()).await, None);
     }
 
     /// **Composed by [`session`] rather than assembled by the
@@ -6066,6 +6463,7 @@ mod hook_state_tests {
             unsettled: false,
             asked: false,
             unanswered: None,
+            refused: false,
         }
     }
 
@@ -6879,6 +7277,22 @@ mod hook_state_tests {
         }
         let carried = truncation_notice(Truncation::PayloadDropped, None).expect("a carried loss is announced");
         assert!(!carried.contains("bytes"), "{carried}");
+    }
+
+    /// A TOML error is several lines with a quoted source line: one line, no excerpt, each cause once.
+    #[test]
+    fn error_line_is_one_line_without_excerpt_or_repeat() {
+        #[derive(Debug, thiserror::Error)]
+        #[error("{0}")]
+        struct Outer(#[source] Inner);
+        #[derive(Debug, thiserror::Error)]
+        #[error("TOML parse error at line 1, column 5\n  |\n1 | [env\n  |     ^\nunclosed table\n")]
+        struct Inner;
+
+        assert_eq!(
+            super::error_line(&Outer(Inner)),
+            "TOML parse error at line 1, column 5: unclosed table"
+        );
     }
 
     /// A message already announced is not announced again; a refused prompt records it without moving a scope.

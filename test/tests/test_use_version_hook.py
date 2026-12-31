@@ -140,6 +140,14 @@ class World:
         self.shell = {}
 
     def prompt(self, project: Path, env: Mapping[str, str] | None = None) -> Answer:
+        """One prompt of an open shell. A new shell's first one prints nothing, so it runs outside every project."""
+        if _STATE not in self.shell:
+            elsewhere = self.tmp / "elsewhere"
+            elsewhere.mkdir(exist_ok=True)
+            self.next_prompt(elsewhere)
+        return self.next_prompt(project, env)
+
+    def next_prompt(self, project: Path, env: Mapping[str, str] | None = None) -> Answer:
         shell = {**self.ocx.env, **self.shell}
         result = run_limited(
             [self.ocx.binary, *_PROMPT, f"--shell-pid={os.getpid()}"],
@@ -148,7 +156,7 @@ class World:
         )
         assert result.returncode == 0, result.stderr
         plan = json.loads(result.stdout)
-        self.checkpointed = any(entry["key"] == _CHECKPOINT for entry in plan["sets"])
+        self.checkpointed = any(entry["key"] == _CHECKPOINT and entry["value"] for entry in plan["sets"])
         _apply(shell, plan)
         self.shell = {key: value for key, value in shell.items() if self.ocx.env.get(key) != value}
         owned = (project, self.ocx.ocx_home / "packages")
@@ -657,6 +665,25 @@ def test_hook_hints_once_when_the_version_hangs(world: World) -> None:
     assert world.prompt(project).hints == []
 
 
+def test_a_new_shell_does_not_ask_a_version_without_an_answer_twice(world: World) -> None:
+    """The first prompt prints nothing and the second gives the hint, without the wait for a second query."""
+    control = world.reporting_version("0.9.3")
+    (control / "report").write_text("no report", encoding="utf-8")
+    project = world.project("app", version="0.9.3", activate="env")
+    world.pull(project)
+
+    assert world.next_prompt(project).hints == []
+    assert not world.checkpointed, "the hint is still owed"
+    asked = world.asked()
+    assert len(asked) == 1, asked
+
+    hints = world.next_prompt(project).hints
+    assert len(hints) == 1 and "cannot be read" in hints[0], hints
+    assert world.checkpointed
+    assert world.next_prompt(project).hints == []
+    assert world.asked() == asked
+
+
 def test_a_version_without_its_program_names_the_way_out(world: World) -> None:
     """No pull mends a damaged package, so the hint says how the installed OCX takes over."""
     project = world.project("app", activate="env")
@@ -670,6 +697,9 @@ def test_a_version_without_its_program_names_the_way_out(world: World) -> None:
 
     answer = world.prompt(project, {"OCX_USE_VERSION": "none"})
     assert answer.hints == [] and world.shell["PROJECT_VAR"] == "from the file", answer
+
+    answer = world.prompt(project)
+    assert len(answer.hints) == 1 and "PROJECT_VAR" not in world.shell, "what the prompt before applied is removed"
 
 
 def test_report_of_a_version_is_applied(world: World) -> None:
@@ -795,14 +825,16 @@ def test_lock_changed_during_the_query(world: World) -> None:
     (control / "swap").write_text(f"{newer}\n{lock}\n")
     manifest = project / "ocx.toml"
 
-    # A shell that takes code writes its stamp in the same code, so a dropped answer must leave that out too.
+    # A shell that takes code writes its stamp in the same code, so a dropped answer must clear it there too.
     bash = run_limited(
         [world.ocx.binary, "self", "activate", "--reconcile", "--shell=bash"],
         env={**world.ocx.env, **world.log.env},
         cwd=project,
     )
     assert bash.returncode == 0, bash.stderr
-    assert "FROM_REPORT" not in bash.stdout and "__ocx_pwd=" not in bash.stdout, bash.stdout
+    assert "FROM_REPORT" not in bash.stdout, bash.stdout
+    stamps = [line for line in bash.stdout.splitlines() if line.startswith("__ocx_pwd=")]
+    assert stamps == ["__ocx_pwd=''"], bash.stdout
 
     lock.write_bytes(consented)
     answer = world.prompt(project)
@@ -919,7 +951,7 @@ def test_signal_to_the_hook_ends_the_version_it_asks(world: World, number: signa
     assert out or sys.platform == "win32"
     if out:
         plan = json.loads(out)
-        assert all(entry["key"] != _CHECKPOINT for entry in plan["sets"]), "the next prompt asks again"
+        assert all(entry["key"] != _CHECKPOINT or not entry["value"] for entry in plan["sets"]), "the next prompt asks again"
 
 
 def test_default_of_a_reported_package_stays(world: World, second_build: SecondBuild, unique_repo: str) -> None:

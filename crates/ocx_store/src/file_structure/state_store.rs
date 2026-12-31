@@ -576,6 +576,12 @@ impl StateStore {
         self.root.join("patch-state.stamp")
     }
 
+    /// Zero-byte file each install into the package store touches, so an open shell picks the tool up:
+    /// `<state>/packages.stamp`.
+    pub fn packages_stamp(&self) -> PathBuf {
+        self.root.join("packages.stamp")
+    }
+
     pub fn host_capabilities_file(&self) -> PathBuf {
         self.root.join("host").join("capabilities.json")
     }
@@ -856,6 +862,12 @@ mod tests {
     fn patch_state_stamp_is_patch_state_stamp_in_the_state_root() {
         let store = StateStore::new("/ocx/state");
         assert_eq!(store.patch_state_stamp(), PathBuf::from("/ocx/state/patch-state.stamp"));
+    }
+
+    #[test]
+    fn packages_stamp_is_packages_stamp_in_the_state_root() {
+        let store = StateStore::new("/ocx/state");
+        assert_eq!(store.packages_stamp(), PathBuf::from("/ocx/state/packages.stamp"));
     }
 
     /// C-022 — the consent stamp is `consent.json` inside the project's state dir.

@@ -3,7 +3,7 @@ lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2027-01-01T02:01:48Z"
+generated_at = "2027-01-01T12:29:58Z"
 
 [[skill]]
 name = "assess"
@@ -459,7 +459,7 @@ id = "./ux-quality-reference:0"
 [[rule]]
 name = "arch-principles"
 path = "./agentic/rules/arch-principles.md"
-hash = "sha256:a714317987a1c590aa756114716b0ceccdc31d5a3740a3492a30fdc964f0fcb4"
+hash = "sha256:a4eda559d372a1ef690c5bb31b70d95c04ef392ae11cee71c922adfae41ccb04"
 
 [[rule]]
 name = "bazel-quality"
@@ -662,7 +662,7 @@ hash = "sha256:21499a6606b49904dc4c5060ebbdd994665044b7d1b5389bc8e1ee6da90a6148"
 [[rule]]
 name = "subsystem-cli"
 path = "./agentic/rules/subsystem-cli.md"
-hash = "sha256:73c51e05b0d1add8e0954a8e4b8282ebbe72116b5bc7f7f5afc354d441d4d23d"
+hash = "sha256:ad1bd5777e6513a26213ce3555e5c37f06864037f103a31224f343f5950a83b4"
 
 [[rule]]
 name = "subsystem-cli-api"
@@ -682,7 +682,7 @@ hash = "sha256:299262c07cde6e4df30e0b056c137607bc2dfa55dc28d156ab628b4d4bbe8ab9"
 [[rule]]
 name = "subsystem-file-structure"
 path = "./agentic/rules/subsystem-file-structure.md"
-hash = "sha256:73ac59ffae0a2e99c9c72224198a88d16199bde59bf245022c011e908d55a2d6"
+hash = "sha256:b0210c0a23aed697758a6c684ea589b49bed0a12c0915e13c1983946aa71e276"
 
 [[rule]]
 name = "subsystem-interface-contract"

@@ -10,12 +10,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Parser;
-use ocx_config::exec_state::Inherited;
+use ocx_config::exec_state::{Inherited, PinnedTier, Selection};
 use ocx_config::shell::ShellConsent;
 use ocx_config::shell::consent_entry_defect;
 use ocx_config::shell::consent_path_matches;
 use ocx_config::shell::effective_consent;
-use ocx_package_manager::activation::{self, ProjectIdentity};
+use ocx_package_manager::activation::{self, ProjectIdentity, ToolProbe};
 use ocx_project::consent::{Decision, Reason};
 use ocx_shell::shell::coexistence;
 use ocx_shell::shell::reconcile;
@@ -23,8 +23,8 @@ use ocx_util::fs::path::AbsolutePath;
 use ocx_util::size::ByteSize;
 
 use crate::api::data::shell_state::{
-    BinaryPinReport, EnvStateReport, FingerprintStatus, HookEnabled, HookStatus, Note, ShellStateReport,
-    VerboseShellState, WatchMember,
+    BinaryPinReport, EnvStateReport, FingerprintStatus, HookEnabled, HookStatus, Note, PinnedStanding, RefusalCause,
+    ShellStateReport, VerboseShellState, WatchMember,
 };
 use crate::app::project_context::{self, ProjectContextError};
 use crate::options::hook::{Hook, Rung};
@@ -148,6 +148,18 @@ async fn derive(context: &crate::app::Context) -> anyhow::Result<ShellStateRepor
     notes.extend(binary_pin.note());
     let toolchain = toolchain_state(context, project).await?;
     notes.extend(toolchain.note);
+    let (refusal, pinned_standing) = composition(
+        context.manager(),
+        context.local_index(),
+        project,
+        toolchain.activate,
+        &inherited,
+        &yielded_to,
+        &mut notes,
+    )
+    .await;
+    let (refusal_cause, lock_refusal) =
+        refusal.map_or((RefusalCause::default(), None), |(cause, text)| (cause, Some(text)));
 
     Ok(ShellStateReport {
         ocx_home,
@@ -157,7 +169,13 @@ async fn derive(context: &crate::app::Context) -> anyhow::Result<ShellStateRepor
         toolchain_bin: toolchain.bin,
         activate: toolchain.activate,
         pinned: toolchain.pinned,
-        lock_refusal: project.and_then(|project| project.lock_refusal.clone()),
+        lock_refusal,
+        refusal_cause,
+        pinned_standing,
+        recorded_project: match &inherited {
+            Inherited::Readable(state) => state.session.project.as_ref().map(|hint| hint.key.clone()),
+            Inherited::Absent | Inherited::Unreadable { .. } => None,
+        },
         carrier_present,
         carrier_bytes,
         env_state,
@@ -178,6 +196,88 @@ async fn derive(context: &crate::app::Context) -> anyhow::Result<ShellStateRepor
         inert_reason,
         notes,
     })
+}
+
+/// What a prompt would refuse or leave out here: the refusal and its cause, with the tools that are not installed
+/// pushed as a note. Empty for a project no prompt composes.
+async fn composition(
+    manager: &ocx_package_manager::PackageManager,
+    local_index: &ocx_index::LocalIndex,
+    project: Option<&ResolvedProject>,
+    activate: ocx_project::activate::ActivateMode,
+    inherited: &Inherited,
+    yielded_to: &[coexistence::Observation],
+    notes: &mut Vec<Note>,
+) -> (Option<(RefusalCause, String)>, PinnedStanding) {
+    use ocx_project::activate::ActivateMode;
+
+    let standing = pinned_standing(inherited, project).await;
+    let composes = |project: &&ResolvedProject| {
+        matches!(project.decision, Decision::Activate(_))
+            && yielded_to.is_empty()
+            && standing != PinnedStanding::Elsewhere
+    };
+    let Some(project) = project.filter(composes) else {
+        return (None, standing);
+    };
+    // A pinned session composes the environment whatever `activate` says.
+    let activate = if standing == PinnedStanding::Here {
+        ActivateMode::Env
+    } else {
+        activate
+    };
+    // The prompt parses `ocx.toml` before it knows the mode, so that refusal ignores it.
+    if let Some((RefusalCause::Manifest, _)) = &project.lock_refusal {
+        return (project.lock_refusal.clone(), standing);
+    }
+    if activate == ActivateMode::None {
+        return (None, standing);
+    }
+    if project.lock_refusal.is_some() || activate != ActivateMode::Env {
+        return (project.lock_refusal.clone(), standing);
+    }
+    let Some(lock) = &project.lock else {
+        return (None, standing);
+    };
+    let probe = activation::probe_project_tools(
+        manager,
+        local_index,
+        &project.identity.config_path,
+        lock,
+        &crate::conventions::platform_or_default(None),
+    )
+    .await;
+    let refusal = match probe {
+        Some(ToolProbe::MissingHostBuild(refusal)) => Some((RefusalCause::MissingHostBuild, refusal)),
+        Some(ToolProbe::AmbiguousHostBuild(refusal)) => Some((RefusalCause::AmbiguousHostBuild, refusal)),
+        Some(ToolProbe::NotInstalled(message)) => {
+            notes.push(Note::ToolsNotInstalled { message });
+            None
+        }
+        None => None,
+    };
+    (refusal, standing)
+}
+
+/// Whether the shell is a pinned session, and if so whether `project` is the one it pins.
+async fn pinned_standing(inherited: &Inherited, project: Option<&ResolvedProject>) -> PinnedStanding {
+    let Inherited::Readable(state) = inherited else {
+        return PinnedStanding::Unpinned;
+    };
+    let Selection::Pinned(pinned) = &state.selection else {
+        return PinnedStanding::Unpinned;
+    };
+    let PinnedTier::Project { dir } = &pinned.tier else {
+        return PinnedStanding::Elsewhere;
+    };
+    let own = activation::pinned_identity(&pinned.tier)
+        .await
+        .map_or_else(|| dir.clone(), |identity| identity.dir);
+    if project.is_some_and(|project| project.identity.dir == own) {
+        PinnedStanding::Here
+    } else {
+        PinnedStanding::Elsewhere
+    }
 }
 
 /// The toolchain facts the report adds, plus the note an unparseable manifest owes.
@@ -330,8 +430,10 @@ struct ResolvedProject {
     stamp_written_at: Option<ocx_util::time::Timestamp>,
     /// The activation predicate's answer.
     decision: Decision,
-    /// Why this project's `ocx.lock` refuses composition, as `compose` reports it.
-    lock_refusal: Option<String>,
+    /// Why composition refuses this project's `ocx.toml` or `ocx.lock`, in the prompt's words.
+    lock_refusal: Option<(RefusalCause, String)>,
+    /// The lock consent decided on.
+    lock: Option<ocx_project::ProjectLock>,
 }
 
 /// What the project-tier resolution produced; an unparseable `ocx.toml` is `Failed`, never "no project".
@@ -375,20 +477,32 @@ async fn resolve_project(context: &crate::app::Context, whitelist: &ShellConsent
         stamp_written_at: evaluated.stamp().map(|stamp| stamp.stamped_at),
         decision: evaluated.decision().clone(),
         lock_refusal: lock_refusal(&identity, evaluated.lock()).await,
+        lock: evaluated.lock().cloned(),
         identity,
     }))
 }
 
 /// The refusal `compose` would return, in its words, asked of the lock consent decided on: a second read can differ.
 ///
-/// An unparseable `ocx.toml` yields `None`: staleness against an uncomputable hash would be a guess.
-async fn lock_refusal(project: &ProjectIdentity, lock: Option<&ocx_project::ProjectLock>) -> Option<String> {
-    let lock_path = ocx_project::lock::lock_path_for(&project.config_path);
-    let Some(lock) = lock else {
-        return Some(ocx_project::LockCurrency::Missing { path: lock_path }.to_string());
+/// The manifest comes first, as in the prompt: one that does not parse leaves nothing to compare the lock with.
+async fn lock_refusal(
+    project: &ProjectIdentity,
+    lock: Option<&ocx_project::ProjectLock>,
+) -> Option<(RefusalCause, String)> {
+    let config = match ocx_project::ProjectConfig::from_path(&project.config_path).await {
+        Ok(config) => config,
+        Err(error) => {
+            let error = activation::SessionError::from(error);
+            return Some((RefusalCause::Manifest, activation::error_line(&error)));
+        }
     };
-    let config = ocx_project::ProjectConfig::from_path(&project.config_path).await.ok()?;
-    (!lock.is_current(&config)).then(|| ocx_project::LockCurrency::Stale { lock_path }.to_string())
+    let lock_path = ocx_project::lock::lock_path_for(&project.config_path);
+    let currency = match lock {
+        None => ocx_project::LockCurrency::Missing { path: lock_path },
+        Some(lock) if !lock.is_current(&config) => ocx_project::LockCurrency::Stale { lock_path },
+        Some(_) => return None,
+    };
+    Some((RefusalCause::Lock, currency.to_string()))
 }
 
 /// Whether the CWD walk, not an explicit selector, decided the project; `OCX_PROJECT=""` counts as unset.
@@ -665,6 +779,7 @@ mod tests {
             stamp_written_at: evaluated.stamp().map(|stamp| stamp.stamped_at),
             decision: evaluated.decision().clone(),
             lock_refusal: None,
+            lock: None,
         };
         assert_eq!(
             inert_reason(&auto_hook(), &[], Some(&resolved), &readable()),
@@ -743,6 +858,101 @@ mod tests {
             stamp_written_at: None,
             decision,
             lock_refusal: None,
+            lock: None,
+        }
+    }
+
+    /// What `composition` reports for a consented-or-not project whose one tool is not installed.
+    #[tokio::test]
+    async fn the_not_installed_note_needs_consent_an_env_toolchain_and_no_foreign_pin() {
+        use ocx_config::exec_state::Pinned;
+        use ocx_project::activate::ActivateMode;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        // A resolved identity is canonical, and a temp directory can sit behind a link.
+        let root = dunce::canonicalize(temp.path()).expect("canonical");
+        let home = ocx_store::file_structure::FileStructure::with_root(root.join("home"));
+        let local_index = ocx_index::LocalIndex::new(ocx_index::LocalConfig {
+            index_store: ocx_index::IndexStore::machine_local(&home),
+        });
+        let index = ocx_index::Index::from_chained(local_index.clone(), Vec::new(), ocx_index::ChainMode::Offline);
+        let manager = ocx_package_manager::PackageManager::new(home, index, None, "ocx.sh");
+
+        let config_path = root.join(PROJECT_FILE);
+        std::fs::write(&config_path, "[tools]\ncmake = \"ocx.sh/acme/cmake:3.28\"\n").expect("write ocx.toml");
+        let config = ocx_project::ProjectConfig::from_path(&config_path)
+            .await
+            .expect("parses");
+        std::fs::write(
+            root.join("ocx.lock"),
+            format!(
+                "[metadata]\nlock_version = 3\ndeclaration_hash_version = 1\ndeclaration_hash = \"{hash}\"\n\
+                 generated_by = \"ocx test\"\ngenerated_at = \"2026-01-01T00:00:00Z\"\n\n\
+                 [[tool]]\nname = \"cmake\"\ngroup = \"default\"\nrepository = \"ocx.sh/acme/cmake\"\n\n\
+                 [tool.platforms]\n\"any\" = \"sha256:{digest}\"\n",
+                hash = config.declaration_hash_cached(),
+                digest = "3".repeat(64),
+            ),
+        )
+        .expect("write ocx.lock");
+        let lock = ocx_project::ProjectLock::load(&root.join("ocx.lock"))
+            .await
+            .expect("lock parses");
+        let elsewhere = Inherited::Readable(ExecState {
+            selection: Selection::Pinned(Pinned {
+                tier: PinnedTier::Global,
+                groups: Vec::new(),
+                with_names: Vec::new(),
+                env_keys: Vec::new(),
+                invocation_digest: "0".repeat(64),
+                pinned_paths: None,
+            }),
+            ..ExecState::default()
+        });
+        let consented = Decision::Activate(Grant::Stamp);
+        // A pinned session composes the environment whatever `activate` says.
+        let here = Inherited::Readable(ExecState {
+            selection: Selection::Pinned(Pinned {
+                tier: PinnedTier::Project { dir: root.clone() },
+                groups: Vec::new(),
+                with_names: Vec::new(),
+                env_keys: Vec::new(),
+                invocation_digest: "0".repeat(64),
+                pinned_paths: None,
+            }),
+            ..ExecState::default()
+        });
+        let inert = Decision::Inert(Reason::SourceSetDrift {
+            new_sources: std::collections::BTreeSet::new(),
+        });
+
+        for (decision, activate, inherited, noted) in [
+            (&consented, ActivateMode::Env, readable(), true),
+            (&inert, ActivateMode::Env, readable(), false),
+            (&consented, ActivateMode::Bin, readable(), false),
+            (&consented, ActivateMode::None, readable(), false),
+            (&consented, ActivateMode::Env, elsewhere, false),
+            (&consented, ActivateMode::None, here, true),
+        ] {
+            let mut project = resolved(&root.display().to_string(), decision.clone());
+            project.lock = Some(lock.clone());
+            let mut notes = Vec::new();
+            let (refusal, _) = composition(
+                &manager,
+                &local_index,
+                Some(&project),
+                activate,
+                &inherited,
+                &[],
+                &mut notes,
+            )
+            .await;
+            assert_eq!(refusal, None);
+            assert_eq!(
+                !notes.is_empty(),
+                noted,
+                "{decision:?} {activate:?} {inherited:?}: {notes:?}"
+            );
         }
     }
 
@@ -815,7 +1025,7 @@ mod tests {
             key: "0123456789abcdef".to_owned(),
         };
 
-        let absent = lock_refusal(&identity, None).await;
+        let absent = lock_refusal(&identity, None).await.map(|(_, text)| text);
         assert!(
             absent.as_deref().is_some_and(|text| text.contains("not found")),
             "an absent lock refuses composition, and a paths grant makes that reachable: {absent:?}"
@@ -828,7 +1038,7 @@ mod tests {
         )
         .expect("parse lock");
 
-        let stale = lock_refusal(&identity, Some(&lock)).await;
+        let stale = lock_refusal(&identity, Some(&lock)).await.map(|(_, text)| text);
         assert!(
             stale.as_deref().is_some_and(|text| text.contains("stale")),
             "a lock recording a hash the config no longer has is stale: {stale:?}"
@@ -842,6 +1052,28 @@ mod tests {
             lock_refusal(&identity, Some(&lock)).await,
             None,
             "a lock that still describes its ocx.toml composes, and must not be reported as a refusal"
+        );
+    }
+
+    /// The prompt refuses a consented project whose `ocx.toml` does not parse, so the probe must say so.
+    #[tokio::test]
+    async fn the_lock_probe_refuses_a_manifest_that_does_not_parse() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let dir = temp.path().to_path_buf();
+        let config_path = dir.join(PROJECT_FILE);
+        std::fs::write(&config_path, "[tools\n").expect("write ocx.toml");
+        let identity = ProjectIdentity {
+            config_path,
+            dir,
+            key: "0123456789abcdef".to_owned(),
+        };
+
+        let refusal = lock_refusal(&identity, None).await;
+        assert!(
+            refusal
+                .as_ref()
+                .is_some_and(|(cause, text)| *cause == RefusalCause::Manifest && text.contains("TOML")),
+            "{refusal:?}"
         );
     }
 
@@ -872,7 +1104,7 @@ mod tests {
         ))
         .expect("parse lock");
 
-        let refusal = lock_refusal(&identity, Some(&lock)).await;
+        let refusal = lock_refusal(&identity, Some(&lock)).await.map(|(_, text)| text);
         assert!(
             refusal.as_deref().is_some_and(|text| text.contains("run `ocx lock`")),
             "a lock entry naming another repository refuses composition: {refusal:?}"

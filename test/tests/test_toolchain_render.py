@@ -2073,7 +2073,9 @@ def test_a_managed_config_tier_relocates_every_project_tree_under_the_fleet_root
 _BIN_MODE = {"OCX_TOOLCHAIN_ACTIVATE": "bin"}
 
 
-def _path_segments(ocx: OcxRunner, cwd: Path) -> tuple[list[str], str]:
+def _path_segments(
+    ocx: OcxRunner, cwd: Path, carrier: str | None = None
+) -> tuple[list[str], str]:
     """The ``PATH`` segments a prompt would apply for ``cwd``, and the whole
     stream they came out of.
 
@@ -2107,8 +2109,10 @@ def _path_segments(ocx: OcxRunner, cwd: Path) -> tuple[list[str], str]:
     diagnostics travel inside it as ``printf … >&2`` rather than on the binary's
     own stderr, which the hook discards unconditionally (A-21).
     """
+    # `carrier` is the state an earlier prompt exported; without one this is a shell's first prompt.
+    env_extra = _BIN_MODE | ({"__OCX_ENV_STATE": carrier} if carrier else {})
     result = run_in(
-        ocx, cwd, "self", "activate", "--reconcile", "--shell=bash", env_extra=_BIN_MODE
+        ocx, cwd, "self", "activate", "--reconcile", "--shell=bash", env_extra=env_extra
     )
     assert result.returncode == EXIT_SUCCESS, (
         f"the emitter must succeed before its output means anything; "
@@ -3051,7 +3055,7 @@ def test_a_repointed_active_withholds_the_project_from_the_prompt(
     remove_link(active_link(project.home))
     make_link(f"{SHELLS_DIR}/other", active_link(project.home))
 
-    segments, emitted = _path_segments(ocx, project.directory)
+    segments, first = _path_segments(ocx, project.directory)
     assert posix_shell_path(path_facing_bin(project.home)) not in segments, (
         f"row 30 — a repointed `active` withholds the project; segments {segments}"
     )
@@ -3061,7 +3065,12 @@ def test_a_repointed_active_withholds_the_project_from_the_prompt(
         "C-080 — …and the prompt healed nothing on its way there: a prompt is "
         "read-only, and the render is what repairs this"
     )
-    assert f"ocx: {project.directory}: " in emitted, (
+    hint = f"ocx: {project.directory}: "
+    assert hint not in first, f"a first prompt prints nothing. Emitted:\n{first}"
+    carrier = re.search(r"__OCX_ENV_STATE='([^']*)'", first)
+    assert carrier, f"the first prompt must export its state. Emitted:\n{first}"
+    _, emitted = _path_segments(ocx, project.directory, carrier.group(1))
+    assert hint in emitted, (
         f"…and the user is told which project went quiet. The hint travels as a "
         f"`printf … >&2` inside the emitted stream, not on the binary's own "
         f"stderr — the hook discards that (A-21). Emitted:\n{emitted}"

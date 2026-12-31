@@ -3217,7 +3217,7 @@ def measure_clause_two(
     What the timed run therefore cannot show is that a namespaces grant reaches
     its own lock. This runs the **same derived reconcile command**, in the same
     arena, with the paths grant swapped for a namespaces grant, and reads back
-    the one message only ``Decision::Activate(Grant::Namespace)`` can emit
+    at the second prompt the one message only ``Decision::Activate(Grant::Namespace)`` can emit
     (:data:`NAMESPACE_GRANT_MARKER`).
 
     ``locked_tools`` is counted from the lock **on disk**, not from the constant,
@@ -3235,19 +3235,25 @@ def measure_clause_two(
     # reads the stamp and never reaches clause 2. Safe: this runs last.
     key = matrix.project_key(ocx, cwd, dict(env))
     (matrix.stamp_dir(Path(env["OCX_HOME"]), key) / "consent.json").unlink()
-    result = subprocess.run(
-        list(reconcile),
-        cwd=str(cwd),
-        env=child,
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"the clause-2 probe exited {result.returncode}; the hook path exits 0 in every state "
-            f"(C-051), so this is not an inert arena but a broken one\nstderr:\n{result.stderr}"
+    # A shell's first prompt stays silent and owes the message to the second, so
+    # the probe carries the state the first one exported into a second run.
+    for _prompt in range(2):
+        result = subprocess.run(
+            list(reconcile),
+            cwd=str(cwd),
+            env=child,
+            capture_output=True,
+            check=False,
+            text=True,
         )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"the clause-2 probe exited {result.returncode}; the hook path exits 0 in every state "
+                f"(C-051), so this is not an inert arena but a broken one\nstderr:\n{result.stderr}"
+            )
+        carrier = re.search(r"__OCX_ENV_STATE='([^']*)'", result.stdout)
+        if carrier:
+            child["__OCX_ENV_STATE"] = carrier.group(1)
     locked_tools = float((cwd / "ocx.lock").read_text(encoding="utf-8").count("[[tool]]"))
     granted = NAMESPACE_GRANT_MARKER in result.stdout
     return {"locked_tools": locked_tools, "granted_tools": locked_tools if granted else 0.0}

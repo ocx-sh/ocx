@@ -219,6 +219,7 @@ __all__ = [
     "NoteRelaxingPolicy",
     "NoteSymlinkedCandidateSkipped",
     "NoteToolchainManifestUnparsed",
+    "NoteToolsNotInstalled",
     "Observation",
     "OciIdentifier",
     "OcxChange",
@@ -9723,6 +9724,26 @@ def _decode_NoteToolchainManifestUnparsed(obj: dict[str, JsonValue]) -> NoteTool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class NoteToolsNotInstalled(Note):
+    """Tools of the project that are not on this machine; the others apply."""
+
+    message: str
+    """Which tools, and what installs them."""
+
+    def to_json(self) -> JsonValue:
+        """The document, by wire names; an unset optional is absent."""
+        out: dict[str, JsonValue] = {"type": "tools_not_installed"}
+        out["message"] = _dump(self.message)
+        return out
+
+
+def _decode_NoteToolsNotInstalled(obj: dict[str, JsonValue]) -> NoteToolsNotInstalled:
+    return NoteToolsNotInstalled(
+        message=get(obj, "message", expect_str),
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class NoteEnvStateUnreadable(Note):
     """`__OCX_ENV_STATE` is set and cannot be read, so its payload is ignored."""
 
@@ -9877,6 +9898,8 @@ def _decode_Note(value: JsonValue) -> Note | UnknownVariant:
             return _arm(tag, _decode_NotePathsDefect, obj)
         case "toolchain_manifest_unparsed":
             return _arm(tag, _decode_NoteToolchainManifestUnparsed, obj)
+        case "tools_not_installed":
+            return _arm(tag, _decode_NoteToolsNotInstalled, obj)
         case "env_state_unreadable":
             return _arm(tag, _decode_NoteEnvStateUnreadable, obj)
         case "env_state_stood_down":
@@ -14236,10 +14259,10 @@ class ShellStateReport:
     it follows the rendered links, so an `ocx update` takes effect with no re-render.
     """
     lock_refusal: str | None = None
-    """Why the project's `ocx.lock` refuses composition, when it does, as text.
+    """Why composition refuses the project, when it does, as text.
 
-    Set when consent activates over a lock composition refuses, such as a `paths` grant over an unreadable or stale
-    lock. Every prompt then exits 65 and the scope never reaches the state.
+    Set for a project consent allows, when its `ocx.toml` does not parse, or its `ocx.lock` is missing, stale or
+    without a single build for this host. A prompt then prints the same words and does not apply the project.
     """
     carrier_present: bool
     """Whether the `__OCX_ENV_STATE` carrier is set at all.
@@ -16662,10 +16685,10 @@ class VerboseShellState:
     it follows the rendered links, so an `ocx update` takes effect with no re-render.
     """
     lock_refusal: str | None = None
-    """Why the project's `ocx.lock` refuses composition, when it does, as text.
+    """Why composition refuses the project, when it does, as text.
 
-    Set when consent activates over a lock composition refuses, such as a `paths` grant over an unreadable or stale
-    lock. Every prompt then exits 65 and the scope never reaches the state.
+    Set for a project consent allows, when its `ocx.toml` does not parse, or its `ocx.lock` is missing, stale or
+    without a single build for this host. A prompt then prints the same words and does not apply the project.
     """
     carrier_present: bool
     """Whether the `__OCX_ENV_STATE` carrier is set at all.

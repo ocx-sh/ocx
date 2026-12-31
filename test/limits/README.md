@@ -12,7 +12,7 @@ ceiling updates its row in the same commit.
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
 | `macos` | 597 | 4 | `verify-deep.yml` run 52916043981, `Acceptance (macOS) / merged`: 584 skipped, plus 13 cases added since |
-| `windows` | 2309 | 2 | `verify-deep.yml` run 51502789827, `Acceptance (Windows) / merged`: 2271 skipped, plus 38 cases added since |
+| `windows` | 2399 | 2 | `verify-deep.yml` run 53154474588, `Acceptance (Windows) / merged` |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -114,3 +114,8 @@ that signal case, `test_a_named_project_counts_in_a_deleted_directory` and two c
 `test_the_first_download_shows_progress` and `test_a_terminal_says_ocx_moved`. 607 cases start a second OCX through a
 testing seam, so release bytes skip them, and the three release ceilings each rose by 607. The release numbers are
 counted on Linux with `OCX_TEST_RELEASE_BINARY` set and are not measured by a run.
+
+`test_shell_notices.py` drives a live shell, and all 90 of its cases that run on macOS skip on `win32`. One new case of
+`test_use_version_hook.py` starts a second OCX through a testing seam, so release bytes skip it. The `windows` ceiling
+rose by 90, the `windows-release` ceiling by 91 and the `macos-release` ceiling by one. The release numbers are not
+measured by a run.

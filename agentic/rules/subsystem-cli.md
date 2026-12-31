@@ -203,6 +203,22 @@ Two toolchain-tier settings resolve through one ladder, `ocx_project::ladder::La
 - **`pinned`**: `ocx.toml` key plus paired `--pinned` / `--no-pinned` (`options::Pinned`, `overrides_with`, last-wins), declared by `ocx exec` and `ocx env` and nothing else. `--pinned` selects digest paths (the exact packages `ocx.lock` pins now, consulting no `links/<group>/<entry>` link); `--no-pinned` selects the rendered links, so a later `ocx update` takes effect with no re-render. Following the links is the floor (`PINNED_FLOOR`). `Pinned::pinned()` returns `Option<bool>`; `None` = neither flag, so file and environment tiers still speak: never collapse it to `false`. The resolved value also reaches `ocx pull` (`RenderRequest.pinned`, deciding what the render writes) and `ocx shell state` (reporting), neither of which declares the flag: `ocx pull` omits it on purpose (RUL-72), because it would be inert on the tree it renders and accepting it would read as if it changed something.
 - **`toolchain-dir`**: `config.toml` root-level key (not `ocx.toml`) relocating every **project** toolchain home under one contained root: `<root>/<project-key>/toolchain`, keyed by the same 16-hex `name_for_path` the `projects/` ledger and `state/projects/<key>/` use (`ocx_project::toolchain_home::resolve_toolchain_home`). The global home ignores the key (C-016). Validation is `ToolchainRoot::resolve` (`ocx_config`) at the `config.toml` seam: a relative root, a path that exists and is not a directory, and an insufficiently contained one are refused there. `ToolchainRoot` is constructible only by that call, so an unvalidated path cannot reach the resolver.
 
+## Cross-Cutting: Shell Startup and Prompt Output
+
+**A new terminal prints nothing** (owner ruling 2026-12-31), whatever state the project is in: healthy, stale lock, not consented, no host build, not installed. Prompt themes that draw early (powerlevel10k instant prompt) report any byte printed before the first prompt is drawn, and the hook's **first** run is still inside that window ([#874](https://github.com/ocx-sh/ocx/issues/874)).
+
+Applies to every change that adds, moves or rewords output reachable from `ocx self activate` (with or without `--reconcile`), `$OCX_HOME/env.*` or the emitted hook body. Code: `command/self_group/activate.rs`, `ocx_package_manager/src/activation.rs`, `crates/ocx_shell/src/shell/{hook.rs,reconcile/}`, the shims in `ocx_setup`.
+
+- **Startup stream and first prompt: zero bytes** on the terminal, stdout and stderr. A notice due there waits for the second prompt; never drop it, because someone who always opens the terminal inside the project would not see it. `cd` into a project later prints at once.
+- **Channel:** `Shell::emit_message`, code on stdout that prints to stderr when eval'd. The shims and the hook discard the binary's own stderr, so `log::warn!` or `eprintln!` is a message nobody sees; plain text on stdout is run as shell code.
+- **Once per change of message**, never on every prompt (`activation::announced` / `already_announced`).
+- **Never silent on failure:** an error the user must act on reaches a line and `ocx shell state`, not only `log::debug!` ([#906](https://github.com/ocx-sh/ocx/issues/906)). The exit code stays 0.
+- **A composed prompt that refuses a project the shell just entered, or holds a line, clears the shell's recorded directory:** it may have removed another project's environment, so returning there must reconcile.
+- **Test per new message:** open a shell inside the triggering project and assert zero bytes through the first prompt, then the line exactly once.
+- **Nushell runs the hook twice before it draws:** once from `env.nu`, once more when `config.nu` changed directory. The second run passes `--first-prompt`, which holds its line.
+
+Three exceptions are left. The "ocx stopped updating this shell" line (stand-down, for a state an older or newer `ocx` wrote) still prints at the first prompt ([#910](https://github.com/ocx-sh/ocx/issues/910)). A state too large to carry the owed line prints it at once. In bash, zsh, fish and PowerShell a startup file that runs `ocx` after activation uses up the quiet first run.
+
 ## Cross-Cutting: Background Checks
 
 Three checks ride along with a command: self update check, `[managed]` refresh tick, toolchain drift notice. All best-effort. None may fail a command or write to stdout.

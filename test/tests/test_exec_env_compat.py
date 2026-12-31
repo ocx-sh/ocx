@@ -358,7 +358,7 @@ def test_a_nested_exec_past_the_cap_drops_the_outer_records_first_and_warns_once
 def test_a_hook_state_past_the_cap_drops_every_record_and_a_later_spawn_keeps_the_mark(
     arena: Arena,
 ) -> None:
-    """Rung 2: the hook's records go (it has no replay to keep), one notice; a spawn stays marked."""
+    """Rung 2: the hook's records go (it has no replay to keep), one notice at the second prompt; a spawn stays marked."""
     huge = arena.project("huge", _constants("HUGE", 12, 1000, 200))
     small = arena.project("small", 'SMALL_VAR = "small-fixture-value"')
     spawned = (
@@ -366,7 +366,8 @@ def test_a_hook_state_past_the_cap_drops_every_record_and_a_later_spawn_keeps_th
         f"exec '{arena.ocx}' --offline --format json shell state > '{arena.out / 'report.json'}'"
     )
     script = (
-        f"{_reconcile(arena.ocx)}; "
+        f"{_reconcile(arena.ocx)}; echo '@@PROMPT@@' >&2; "
+        f"{_reconcile(arena.ocx)}; echo '@@PROMPT@@' >&2; {_reconcile(arena.ocx)}; "
         f"printenv {CARRIER} > '{arena.out / 'hook'}'; printenv HUGE_0 > '{arena.out / 'huge0'}'; "
         f"'{arena.ocx}' --offline --project '{small}' exec -- {_SH} -c {shlex.quote(spawned)}"
     )
@@ -387,14 +388,16 @@ def test_a_hook_state_past_the_cap_drops_every_record_and_a_later_spawn_keeps_th
         f"rung 2 is reached and recorded{ctx}"
     )
     assert hook_state["applied"] == [], "rung 2 drops every applied record"
-    notices = _lines_with(result.stdout + result.stderr, _SIZE_LIMIT)
-    assert len(notices) == 1, (
-        f"one notice from the hook, none from the spawn that only carried it{ctx}"
+    assert not _lines_with(result.stdout, _SIZE_LIMIT), ctx
+    notices = [
+        _lines_with(prompt, _SIZE_LIMIT) for prompt in result.stderr.split("@@PROMPT@@")
+    ]
+    assert [len(lines) for lines in notices] == [0, 1, 0], (
+        f"silent first prompt, one notice at the second, none later or from the spawn{ctx}"
     )
-    assert (
-        f"({len(hook_text)} bytes)" in notices[0]
-        and "every applied record was dropped" in notices[0]
-    ), f"the notice names the encoded size and the rung words: {notices[0]!r}"
+    assert "every applied record was dropped" in notices[1][0], (
+        f"the notice names the rung words: {notices[1][0]!r}"
+    )
     spawn_state = _decoded(arena.read("spawn"), "the spawn's state")
     assert spawn_state["truncated"] == "all_applied_dropped", (
         "a later spawn keeps the received mark"

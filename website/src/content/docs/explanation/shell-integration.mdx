@@ -101,10 +101,44 @@ An unreadable value, whether from another major version or garbled, is never an 
 | fish (also under MSYS2 and Cygwin) | `--on-event fish_prompt` | global + project |
 | PowerShell | wraps `prompt`, restoring the previous definition | global + project |
 | nushell | `pre_prompt` hook, appended to your own | global + project — nushell cannot evaluate text, so OCX hands the hook a data plan that it applies; the guard is the same as elvish's, directory and signal variables only |
-| elvish | `$edit:before-readline` append | global + project — guard is carrier-and-`$pwd` only; unlike the presence guard of the other shells, it neither compares watch-set mtimes nor notices a deleted file |
+| elvish | `$edit:before-readline` append | global + project — guard is carrier-and-`$pwd` only; unlike the presence guard of the other shells, it neither compares watch-set mtimes nor notices a file that disappears or appears |
 | ash, dash, ksh, Batch | none — no append-safe prompt-hook point exists | shell start only, both scopes |
 
 The four shells in the last row still activate correctly the moment the shell starts, because the initial compose is unaffected. Nothing re-checks after that. If you add a global package or `cd` into a consented project mid-session in such a shell, open a new one to see it. Nushell and elvish reconcile both scopes at every prompt, same as bash, zsh, fish, and PowerShell, but with a narrower guard. See [Elvish's guard][ts-repair].
+
+### When the hook prints a line \{#activation-messages\}
+
+Shell start prints no reason and no error. A new terminal prints nothing before its first prompt, and a line due there comes at the second prompt. That keeps prompt themes that draw early, such as [powerlevel10k][p10k], free of warnings. A later `cd` prints at once.
+
+Three cases print before the first prompt:
+
+- A state too large to be stored prints its line at once.
+- The line saying `ocx` stopped updating this shell prints there ([#910][ocx-910]).
+- A startup file that runs `ocx` after activation uses up the quiet first run. This applies to bash, zsh, fish and PowerShell.
+
+A project that cannot be composed prints one `ocx:` line with the reason. Examples are an unreadable `ocx.toml` or `config.toml`, a missing or stale `ocx.lock`, and no build for this host. The line prints once, and again only when its text changes. The next prompt retries, so a fix made in place applies without a `cd`.
+
+What stays on `PATH` depends on where you come from:
+
+| Situation | Tools and variables of the project |
+|---|---|
+| You enter a project that cannot be composed | the previous project's are removed |
+| The project breaks while you are in it | kept |
+| The project [names an OCX release][guide-ocx-version] that cannot answer | removed, until the release can answer |
+| A pinned [`ocx shell`][cmd-shell] | kept |
+
+A stale `ocx.lock` counts as such a break and always keeps them. A missing or unreadable `ocx.lock` keeps them only under a [`[shell.consent] paths`][consent] grant. With a consent stamp or a namespace grant, the project is inactive: its tools are removed and the line says `<dir> is not activated`.
+
+The global toolchain stays in every case. An unreadable `config.toml` or global toolchain is not the project's error, so nothing is removed for it.
+
+A locked tool that is not on this machine is named, and the other tools apply:
+
+```text
+ocx: shfmt is not installed; run `ocx pull`
+ocx: shfmt, jq are not installed; run `ocx pull`
+```
+
+Tools skipped in the global toolchain print nothing. In bash, zsh, fish and PowerShell, an install in another terminal reaches your shell at its next prompt. [`ocx shell state`][ts-diagnostics] gives most reasons later, but not the unrendered `bin`-mode toolchain line. It fails on a `config.toml` that does not parse.
 
 ### Nested projects switch, they do not stack \{#activation-nested-projects\}
 
@@ -213,6 +247,8 @@ With no publisher list in the root document and no `[[trust.policy]]` configured
 :::
 
 [mise-security]: https://mise.jdx.dev/
+[p10k]: https://github.com/romkatv/powerlevel10k
+[ocx-910]: https://github.com/ocx-sh/ocx/issues/910
 [mise-ghsa]: https://github.com/jdx/mise/security/advisories/GHSA-436v-8fw5-4mj8
 [direnv]: https://direnv.net/
 [direnv-82]: https://github.com/direnv/direnv/issues/82
@@ -247,6 +283,7 @@ With no publisher list in the root document and no `[[trust.policy]]` configured
 [user-guide-cleanup]: ../guides/clean-up.mdx#cleanup
 [user-guide-session-path]: ../guides/global-toolchain.mdx#global-toolchain-session-path
 [user-guide-isolation]: ../guides/global-toolchain.mdx#global-toolchain-isolation
+[guide-ocx-version]: ../guides/choose-ocx-version.mdx
 [ts-top]: ../troubleshooting/shell.mdx
 [ts-commands]: ../troubleshooting/shell.mdx#commands
 [ts-repair]: ../troubleshooting/shell.mdx#repair

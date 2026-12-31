@@ -139,7 +139,7 @@ public final class VerboseShellState extends Model {
     }
 
     /**
-     * Why the project's <code>ocx.lock</code> refuses composition, when it does, as text.
+     * Why composition refuses the project, when it does, as text.
      */
     public @Nullable String getLockRefusal() {
         return lockRefusal;

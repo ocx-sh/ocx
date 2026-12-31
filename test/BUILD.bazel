@@ -324,6 +324,7 @@ acceptance_suite(
         "tests/test_session_path.py": _PROJECT_TOOLCHAIN,
         "tests/test_shell_activation.py": _PROJECT_TOOLCHAIN,
         "tests/test_shell_hook.py": _PROJECT_TOOLCHAIN,
+        "tests/test_shell_notices.py": _PROJECT_TOOLCHAIN,
         "tests/test_shell_reconcile.py": _PROJECT_TOOLCHAIN,
         # `src/previous_release.py` asks `ocx --project <root>/ocx.toml env -g test`
         # for the pinned previous-release binary, which reads the lock beside it.

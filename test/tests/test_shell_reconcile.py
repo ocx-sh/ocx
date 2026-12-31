@@ -137,6 +137,21 @@ def _locked_project(arena: Arena, name: str, env_block: str) -> Path:
     return project
 
 
+def _second_prompt(arena: Arena, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Two prompts of one new shell: the first prints nothing, so a line due there comes with the second.
+
+    ``stdout`` holds both streams, so an absence assertion covers both prompts.
+    """
+    first = matrix.reconcile(arena.ocx, "bash", cwd, env)
+    assert first.returncode == 0, f"stderr:\n{first.stderr}"
+    assert "ocx: " not in first.stdout, f"a first prompt prints nothing:\n{first.stdout}"
+    carrier = re.search(rf"export {matrix.CARRIER}='([^']+)'", first.stdout)
+    assert carrier, f"the first prompt records its state:\n{first.stdout}"
+    second = matrix.reconcile(arena.ocx, "bash", cwd, env, carrier=carrier.group(1))
+    second.stdout = first.stdout + second.stdout
+    return second
+
+
 def _clone_of(project: Path, destination: Path) -> Path:
     """Copy a locked project to a new directory — a fresh clone, with no stamp.
 
@@ -1290,6 +1305,35 @@ def test_the_nushell_arm_applies_the_global_scope_from_the_emitted_snippet(arena
     )
 
 
+def test_the_nushell_first_prompt_marker_reaches_no_child_and_skips_no_later_prompt(arena: Arena) -> None:
+    """The first hook run does nothing; after it a child sees no marker and a later `cd` still applies,
+    across a re-source too.
+    """
+    shell_abs = _require("nushell")
+    _self_setup(arena, "nu")
+    project = _locked_project(arena, "marker", 'WPN_MARKER = "on"\n')
+    source = f"source {matrix.quote('nushell', str(arena.ocx_home / 'env.nu'))}"
+    child = "print ('@@child@@' + (^sh -c 'echo ${__ocx_first_prompt-none}' | str trim))"
+
+    output = matrix.pty_session(
+        [shell_abs, "--no-config-file", "--execute", source],
+        [
+            child,
+            source,
+            child.replace("child", "resourced"),
+            f"cd {matrix.quote('nushell', str(project))}",
+            matrix.probe("nushell", "var", "WPN_MARKER"),
+        ],
+        cwd=arena.projects,
+        env=arena.env(shell_abs, TERM="dumb"),
+        controlling_tty=True,
+    )
+
+    found = matrix.probes(output)
+    assert (found.get("child"), found.get("resourced")) == ("none", "none"), output
+    assert found.get("var") == "on", f"the prompt after the `cd` must reconcile:\n{output}"
+
+
 def test_the_shipped_env_nu_registers_a_reconcile_call(arena: Arena) -> None:
     """C-048 / S-040 — the nushell hook must invoke the reconciler, like every other arm."""
     _self_setup(arena, "nu")
@@ -1729,13 +1773,13 @@ def test_a_fresh_clone_is_inert(arena: Arena) -> None:
         f"a fresh clone must be inert; got {state['inert_reason']}"
     )
 
-    emitted = matrix.reconcile(arena.ocx, "bash", clone, arena.env())
+    emitted = _second_prompt(arena, clone, arena.env())
     assert emitted.returncode == 0
     assert "export WP14_CONST=" not in emitted.stdout, (
         f"an inert project must apply ZERO env change:\n{emitted.stdout}"
     )
     assert "is not activated" in emitted.stdout, (
-        f"exactly one hint line must be emitted by the FIRST --reconcile run:\n{emitted.stdout}"
+        f"exactly one hint line must be emitted by the second prompt of a new shell:\n{emitted.stdout}"
     )
     assert not matrix.stamp_dir(arena.ocx_home, state["project_key"]).exists(), (
         "the activation path must never write a stamp (A-26/A-29)"
@@ -1962,7 +2006,7 @@ def test_the_inert_hint_names_the_command_that_grants(arena: Arena) -> None:
     (source / "binA").mkdir()
     clone = _clone_of(source, arena.projects / "clone")
 
-    emitted = matrix.reconcile(arena.ocx, "bash", clone, arena.env())
+    emitted = _second_prompt(arena, clone, arena.env())
     assert "is not activated" in emitted.stdout, f"the clone must be refused:\n{emitted.stdout}"
     assert "ocx shell allow" in emitted.stdout, (
         f"the hint must name the command that grants consent:\n{emitted.stdout}"
@@ -2578,7 +2622,7 @@ def test_direnv_live_for_this_directory_yields_the_project_scope(arena: Arena) -
     # The format `shell::coexistence::detect` compares against: a bare path.
     env = arena.env(DIRENV_DIR=str(project.resolve()))
 
-    emitted = matrix.reconcile(arena.ocx, "bash", project, env)
+    emitted = _second_prompt(arena, project, env)
     assert emitted.returncode == 0
     assert "export WP14_CONST=" not in emitted.stdout, (
         f"the project scope must be yielded, not applied:\n{emitted.stdout}"
@@ -2603,7 +2647,7 @@ def test_direnv_yields_for_the_dash_prefixed_dir_real_direnv_exports(arena: Aren
     (project / "binA").mkdir()
     env = arena.env(DIRENV_DIR="-" + str(project.resolve()))
 
-    emitted = matrix.reconcile(arena.ocx, "bash", project, env)
+    emitted = _second_prompt(arena, project, env)
     assert emitted.returncode == 0
     assert "direnv manages this directory" in emitted.stdout, (
         f"a real direnv session must be observed as live:\n{emitted.stdout}"
@@ -2643,7 +2687,7 @@ def test_both_direnv_and_mise_live_produce_one_line_each(arena: Arena) -> None:
     (project / "binA").mkdir()
     env = arena.env(DIRENV_DIR=str(project.resolve()), MISE_SHELL="bash")
 
-    emitted = matrix.reconcile(arena.ocx, "bash", project, env)
+    emitted = _second_prompt(arena, project, env)
     assert "direnv manages this directory" in emitted.stdout, f"missing direnv line:\n{emitted.stdout}"
     assert "mise manages this directory" in emitted.stdout, f"missing mise line:\n{emitted.stdout}"
 
@@ -2652,7 +2696,7 @@ def test_mise_alone_yields_the_project_scope(arena: Arena) -> None:
     """S-018 — `MISE_SHELL` on its own is a live session signal."""
     project = _locked_project(arena, "alpha", _ENV_BLOCK_A)
     (project / "binA").mkdir()
-    emitted = matrix.reconcile(arena.ocx, "bash", project, arena.env(MISE_SHELL="bash"))
+    emitted = _second_prompt(arena, project, arena.env(MISE_SHELL="bash"))
     assert "export WP14_CONST=" not in emitted.stdout
     assert "mise manages this directory" in emitted.stdout
 

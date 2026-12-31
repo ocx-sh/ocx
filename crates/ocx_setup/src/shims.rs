@@ -256,7 +256,12 @@ if (($_ocx_bin | path join $_ocx_exe) | path exists) {
     try {
         $env.config.hooks = ($env.config.hooks? | default {})
         let _ocx_pre = ($env.config.hooks.pre_prompt? | default [])
-        $env.config.hooks.pre_prompt = (((if ($_ocx_pre | describe | str starts-with 'list') { $_ocx_pre } else { [$_ocx_pre] }) | where {|h| not (($h | describe) == 'closure' and (view source $h | str contains '__ocx_prompt_hook')) }) ++ [{|| let __ocx_prompt_hook = 1; let _ocx_state = ($env.__OCX_ENV_STATE? | default ""); let _ocx_stood = ($env.__OCX_ENV_STOOD_DOWN? | default ""); let _ocx_gate = ([$nu.pid $env.PWD ($env.DIRENV_DIR? | default "") ($env.MISE_SHELL? | default "") ($env.__MISE_ORIG_PATH? | default "") ($env.OCX_CONSENT_PATHS? | default "") ($env.OCX_CONSENT_NAMESPACES? | default "") ($env.OCX_USE_VERSION? | default "")] | str join " "); if (($_ocx_stood == "") or ($_ocx_state != $_ocx_stood)) and (($_ocx_state == "") or (($env.__OCX_ENV_PWD? | default "") != $_ocx_gate)) { try { let _ocx_plan = (^($_ocx_bin | path join $_ocx_exe) --offline --format json self activate --reconcile --shell=nushell --shell-pid $nu.pid | from json); if ($_ocx_plan.v? | default 0) == 1 { let _ocx_fold = ($nu.os-info.name == 'windows'); let _ocx_res = {|k| if $k in ($env | columns) or not $_ocx_fold { $k } else { $env | columns | where {|c| ($c | str length) == ($k | str length) and ($c | str contains --ignore-case $k) } | get 0? | default $k } }; for _ocx_e in ($_ocx_plan.sets? | default []) { let _ocx_k = (do $_ocx_res $_ocx_e.key); let _ocx_c = (if ($_ocx_k in ($env | columns)) { $env | get $_ocx_k } else { "" }); let _ocx_cur = (if ($_ocx_c | describe) == "string" { $_ocx_c } else { $_ocx_c | str join (char esep) }); if $_ocx_e.type == "path" { let _ocx_v = ($_ocx_e.value | split row (char esep)); load-env {($_ocx_k): ($_ocx_v ++ ($_ocx_cur | split row (char esep) | where {|p| $p != "" and not ($p in $_ocx_v) }) | where {|p| $p != "" } | str join (char esep))} } else if $_ocx_e.type == "list" { let _ocx_s = ($_ocx_e.separator? | default " "); let _ocx_p = ($_ocx_s + $_ocx_e.value + $_ocx_s); mut _ocx_l = (if $_ocx_cur == "" { $_ocx_s } else { $_ocx_s + $_ocx_cur + $_ocx_s }); while ($_ocx_l | str contains $_ocx_p) { $_ocx_l = ($_ocx_l | str replace --all $_ocx_p $_ocx_s) }; load-env {($_ocx_k): (($_ocx_l | str replace $_ocx_s "") + $_ocx_e.value)} } else if $_ocx_e.type == "constant" { load-env {($_ocx_k): $_ocx_e.value} } }; for _ocx_r in ($_ocx_plan.restores? | default []) { let _ocx_k = (do $_ocx_res $_ocx_r.0); if $_ocx_r.1 == null { hide-env -i $_ocx_k } else { load-env {($_ocx_k): $_ocx_r.1} } }; for _ocx_r in ($_ocx_plan.removes? | default []) { let _ocx_k = (do $_ocx_res $_ocx_r.0); if ($_ocx_k in ($env | columns)) { let _ocx_c = ($env | get $_ocx_k); let _ocx_cur = (if ($_ocx_c | describe) == "string" { $_ocx_c } else { $_ocx_c | str join (char esep) }); if $_ocx_r.2 == null { load-env {($_ocx_k): ($_ocx_cur | split row (char esep) | where {|p| $p != $_ocx_r.1 and $p != "" } | str join (char esep))} } else { let _ocx_s = $_ocx_r.2; let _ocx_p = ($_ocx_s + $_ocx_r.1 + $_ocx_s); mut _ocx_l = (if $_ocx_cur == "" { $_ocx_s } else { $_ocx_s + $_ocx_cur + $_ocx_s }); while ($_ocx_l | str contains $_ocx_p) { $_ocx_l = ($_ocx_l | str replace --all $_ocx_p $_ocx_s) }; load-env {($_ocx_k): ($_ocx_l | split row $_ocx_s | skip 1 | drop 1 | str join $_ocx_s)} } } } } } catch { } } }])
+        $env.config.hooks.pre_prompt = (((if ($_ocx_pre | describe | str starts-with 'list') { $_ocx_pre } else { [$_ocx_pre] }) | where {|h| not (($h | describe) == 'closure' and (view source $h | str contains '__ocx_prompt_hook')) }) ++ [{|| let __ocx_prompt_hook = 1; let _ocx_first = ($env.__ocx_first_prompt? | default ""); hide-env -i __ocx_first_prompt; if $_ocx_first != $env.PWD { let _ocx_state = ($env.__OCX_ENV_STATE? | default ""); let _ocx_stood = ($env.__OCX_ENV_STOOD_DOWN? | default ""); let _ocx_gate = ([$nu.pid $env.PWD ($env.DIRENV_DIR? | default "") ($env.MISE_SHELL? | default "") ($env.__MISE_ORIG_PATH? | default "") ($env.OCX_CONSENT_PATHS? | default "") ($env.OCX_CONSENT_NAMESPACES? | default "") ($env.OCX_USE_VERSION? | default "")] | str join " "); if (($_ocx_stood == "") or ($_ocx_state != $_ocx_stood)) and (($_ocx_state == "") or (($env.__OCX_ENV_PWD? | default "") != $_ocx_gate)) { try { let _ocx_plan = (^($_ocx_bin | path join $_ocx_exe) --offline --format json self activate --reconcile --shell=nushell --shell-pid $nu.pid ...(if $_ocx_first == "" { [] } else { ['--first-prompt'] }) | from json); if ($_ocx_plan.v? | default 0) == 1 { let _ocx_fold = ($nu.os-info.name == 'windows'); let _ocx_res = {|k| if $k in ($env | columns) or not $_ocx_fold { $k } else { $env | columns | where {|c| ($c | str length) == ($k | str length) and ($c | str contains --ignore-case $k) } | get 0? | default $k } }; for _ocx_e in ($_ocx_plan.sets? | default []) { let _ocx_k = (do $_ocx_res $_ocx_e.key); let _ocx_c = (if ($_ocx_k in ($env | columns)) { $env | get $_ocx_k } else { "" }); let _ocx_cur = (if ($_ocx_c | describe) == "string" { $_ocx_c } else { $_ocx_c | str join (char esep) }); if $_ocx_e.type == "path" { let _ocx_v = ($_ocx_e.value | split row (char esep)); load-env {($_ocx_k): ($_ocx_v ++ ($_ocx_cur | split row (char esep) | where {|p| $p != "" and not ($p in $_ocx_v) }) | where {|p| $p != "" } | str join (char esep))} } else if $_ocx_e.type == "list" { let _ocx_s = ($_ocx_e.separator? | default " "); let _ocx_p = ($_ocx_s + $_ocx_e.value + $_ocx_s); mut _ocx_l = (if $_ocx_cur == "" { $_ocx_s } else { $_ocx_s + $_ocx_cur + $_ocx_s }); while ($_ocx_l | str contains $_ocx_p) { $_ocx_l = ($_ocx_l | str replace --all $_ocx_p $_ocx_s) }; load-env {($_ocx_k): (($_ocx_l | str replace $_ocx_s "") + $_ocx_e.value)} } else if $_ocx_e.type == "constant" { load-env {($_ocx_k): $_ocx_e.value} } }; for _ocx_r in ($_ocx_plan.restores? | default []) { let _ocx_k = (do $_ocx_res $_ocx_r.0); if $_ocx_r.1 == null { hide-env -i $_ocx_k } else { load-env {($_ocx_k): $_ocx_r.1} } }; for _ocx_r in ($_ocx_plan.removes? | default []) { let _ocx_k = (do $_ocx_res $_ocx_r.0); if ($_ocx_k in ($env | columns)) { let _ocx_c = ($env | get $_ocx_k); let _ocx_cur = (if ($_ocx_c | describe) == "string" { $_ocx_c } else { $_ocx_c | str join (char esep) }); if $_ocx_r.2 == null { load-env {($_ocx_k): ($_ocx_cur | split row (char esep) | where {|p| $p != $_ocx_r.1 and $p != "" } | str join (char esep))} } else { let _ocx_s = $_ocx_r.2; let _ocx_p = ($_ocx_s + $_ocx_r.1 + $_ocx_s); mut _ocx_l = (if $_ocx_cur == "" { $_ocx_s } else { $_ocx_s + $_ocx_cur + $_ocx_s }); while ($_ocx_l | str contains $_ocx_p) { $_ocx_l = ($_ocx_l | str replace --all $_ocx_p $_ocx_s) }; load-env {($_ocx_k): ($_ocx_l | split row $_ocx_s | skip 1 | drop 1 | str join $_ocx_s)} } } } } } catch { } } } }])
+        # The load above was the first prompt, which prints nothing; nushell runs the hook again before it
+        # draws that prompt. That run does nothing unless `config.nu` changed directory since; it then applies
+        # the new project and `--first-prompt` holds its message. Signals are not compared: a tool loaded after
+        # this file must not make ocx run twice at startup. A re-source precedes no first prompt.
+        if ($env.config.hooks.pre_prompt | length) > ($_ocx_pre | append [] | length) { $env.__ocx_first_prompt = $env.PWD }
     } catch { }
 }
 "#;
@@ -950,6 +955,20 @@ mod tests {
         );
     }
 
+    /// The first firing is skipped only in the directory `env.nu` loaded in: a `cd` in `config.nu` after it
+    /// would otherwise leave that project unapplied at the first prompt. It runs before that prompt is drawn,
+    /// so it passes `--first-prompt`.
+    #[test]
+    fn env_nu_skips_the_first_firing_only_where_it_loaded() {
+        let code = code_only(ENV_NU);
+        assert!(code.contains("$env.__ocx_first_prompt = $env.PWD"));
+        assert!(code.contains(
+            "let _ocx_first = ($env.__ocx_first_prompt? | default \"\"); hide-env -i __ocx_first_prompt; \
+             if $_ocx_first != $env.PWD { let _ocx_state"
+        ));
+        assert!(code.contains("--shell-pid $nu.pid ...(if $_ocx_first == \"\" { [] } else { ['--first-prompt'] }) |"));
+    }
+
     /// A re-source replaces its own closure instead of stacking another, and keeps the user's hooks.
     #[test]
     fn env_nu_registers_one_marked_prompt_hook() {
@@ -1463,11 +1482,11 @@ mod tests {
     // prompt hook), so raising the constant is a deliberate act in the commit
     // that grows the body, with the new measurement written into this table:
     // 2900 -> 5450 when the shim began applying the plan in-shell, 5450 -> 5550 for
-    // the exact-match path arm, 5550 -> 5750 for the Windows lookup (`env.elv` 550 -> 875), 5750 -> 6400 for the case-folded env key, 6450 for the version gate. At 6430.
+    // the exact-match path arm, 5550 -> 5750 for the Windows lookup (`env.elv` 550 -> 875), 5750 -> 6400 for the case-folded env key, 6400 -> 6650 for the first-prompt skip, 6650 -> 6700 for its flag, 6700 -> 6750 for the version gate. Measured at 6737.
     const CEILING_ENV_SH: usize = 950;
     const CEILING_ENV_FISH: usize = 600;
     const CEILING_ENV_PS1: usize = 1250;
-    const CEILING_ENV_NU: usize = 6450;
+    const CEILING_ENV_NU: usize = 6750;
     const CEILING_ENV_ELV: usize = 875;
     const CEILING_FISH_CONF: usize = 250;
 
@@ -1768,6 +1787,44 @@ mod tests {
         );
         if let Some(out) = run_with_store("nu", &["--no-config-file", "-c", &command], root.path(), &store) {
             assert_eq!(out.trim(), "1", "the nushell shim did not run the stub ocx: {out}");
+        }
+    }
+
+    /// The first-prompt marker is gone once the hook has run, reaches no child after that, and a re-source
+    /// does not set it again. The hook is run by hand: `nu -c` draws no prompt.
+    #[cfg(unix)]
+    #[test]
+    fn env_nu_first_prompt_marker_lasts_one_hook_run() {
+        let root = tempfile::tempdir().unwrap();
+        let store = stub_store(root.path(), r#"{"v":1}"#);
+        let env_nu = store.join("env.nu").display().to_string();
+        let marker = "($env.__ocx_first_prompt? | default 'none')";
+        let child = "(^sh -c 'echo ${__ocx_first_prompt-none}' | str trim)";
+        let fire = "do --env ($env.config.hooks.pre_prompt | last)";
+        let command = format!(
+            "source '{env_nu}'; print ({marker} == $env.PWD); {fire}; print {marker}; print {child}; source '{env_nu}'; \
+             print {marker}"
+        );
+        if let Some(out) = run_with_store("nu", &["--no-config-file", "-c", &command], root.path(), &store) {
+            assert_eq!(out.lines().collect::<Vec<_>>(), ["true", "none", "none", "none"]);
+        }
+    }
+
+    /// The first firing does nothing where `env.nu` loaded, and runs the hook after a `cd`.
+    #[cfg(unix)]
+    #[test]
+    fn env_nu_first_firing_runs_only_after_a_directory_change() {
+        let root = tempfile::tempdir().unwrap();
+        let plan = r#"{"v":1,"sets":[{"key":"STORE_FOUND","type":"constant","value":"1"}]}"#;
+        let store = stub_store(root.path(), plan);
+        let env_nu = store.join("env.nu").display().to_string();
+        let fire = "do --env ($env.config.hooks.pre_prompt | last)";
+        let found = "print ($env.STORE_FOUND? | default 'no')";
+        for (change, expected) in [("", "no"), ("cd /; ", "1")] {
+            let command = format!("source '{env_nu}'; hide-env STORE_FOUND; {change}{fire}; {found}");
+            if let Some(out) = run_with_store("nu", &["--no-config-file", "-c", &command], root.path(), &store) {
+                assert_eq!(out.trim(), expected, "after {change:?}");
+            }
         }
     }
 
