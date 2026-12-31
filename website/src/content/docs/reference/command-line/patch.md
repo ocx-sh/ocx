@@ -125,6 +125,8 @@ Nothing is published and `$OCX_HOME` is not modified. With `--script`, a Starlar
 
 On Unix, OCX passes SIGINT, SIGTERM and SIGHUP on to a trailing command and waits until it ends. There is no time limit, so a command that ignores the signal keeps running.
 
+On Linux, a SIGKILL of OCX also kills the command; on macOS the command keeps running.
+
 ```text
 ocx patch test [OPTIONS] --base <BASE-ID> <FILE> [-- <COMMAND>...]
 ```

@@ -156,7 +156,8 @@ SUITE = REPO_ROOT / "test"
 #: skipped 192 -> 193: one `win32` `skipif` marker in `test_plugin_dispatch.py`, a case on POSIX signals.
 #: skipped 193 -> 195: two new cases skip on `win32` from the start: a cache without write permission needs POSIX
 #: modes, and a cache entry name with control characters cannot exist there.
-PINNED = {"tests": 3806, "skipped": 195, "xfailed": 2, "parametrized": 268}
+#: skipped 195 -> 196: one marker on a new case of `test_package_test.py` that needs a Linux kernel setting.
+PINNED = {"tests": 3806, "skipped": 196, "xfailed": 2, "parametrized": 268}
 
 #: Which way each number may move on its own. DEC-38 pinned all four to
 #: equality for the duration of the crate split, so that a refactor could not

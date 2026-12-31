@@ -598,6 +598,8 @@ The directory then stays behind, with the folders of the packages in it still re
 
 On Unix, OCX passes SIGINT, SIGTERM and SIGHUP on to a trailing command and waits until it ends. There is no time limit, so a command that ignores the signal keeps running.
 
+On Linux, a SIGKILL of OCX also kills the command; on macOS the command keeps running.
+
 A bare command name is looked up in the package's own directories before the host `PATH`, and the package's copy of a name is never skipped. If the package ships an executable of that name, it runs.
 
 If it ships the name but the file is not executable, the command fails with exit 65 naming the path and its permission bits. It does not fall back to a same-named host binary and report a pass for something the package does not contain.

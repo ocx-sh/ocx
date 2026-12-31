@@ -87,7 +87,8 @@ fn spawn_capture(
     let stdin_cfg = if stdin.is_some() { Stdio::piped() } else { Stdio::null() };
 
     // The overlay's `.envs` must come second so its keys win.
-    let spawn_res = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    command
         .args(args)
         .env_clear()
         .envs(host.env.iter())
@@ -96,10 +97,12 @@ fn spawn_capture(
         .stdin(stdin_cfg)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn();
+        .kill_on_drop(true);
+    ocx_util::child_process::end_with_parent(&mut command);
 
-    let mut child = spawn_res.map_err(|e| format!("failed to spawn '{}': {e}", program.display()))?;
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("failed to spawn '{}': {e}", program.display()))?;
 
     if let Some(input) = stdin {
         use tokio::io::AsyncWriteExt;

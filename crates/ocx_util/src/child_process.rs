@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Turns a finished child's exit status into an exit code; platform conditionals stay inside each helper.
+//! Helpers for child processes: how one ends with ocx, and its exit code; platform conditionals stay inside each helper.
 
 use std::process::ExitStatus;
 
@@ -28,6 +28,40 @@ pub fn propagate_exit_code(status: ExitStatus) -> std::process::ExitCode {
     // Saturate, not truncate: a wrapped code can turn a failure into `0`.
     let code = exit_code_from_status(status);
     std::process::ExitCode::from(u8::try_from(code).unwrap_or(255))
+}
+
+/// Makes the kernel kill the child when ocx dies, on Linux; elsewhere the child lives on.
+///
+/// A SIGKILL ends ocx at once, so ocx cannot pass it on. Processes the child starts are not covered.
+///
+/// Spawn from a thread that outlives the child: the kernel watches that thread, not the process.
+#[expect(
+    clippy::disallowed_types,
+    reason = "prepares a command its caller starts; launches nothing itself"
+)]
+pub fn end_with_parent(command: &mut tokio::process::Command) {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: only reads a process id.
+        let parent = unsafe { libc::getpid() };
+        let watch_parent = move || {
+            // SAFETY: both are plain system calls, safe between fork and exec.
+            let orphaned = unsafe {
+                // Best effort: a sandbox may refuse it, and the command still has to run.
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
+                libc::getppid() != parent
+            };
+            // ocx died before the call above, so no signal will come.
+            if orphaned {
+                return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        };
+        // SAFETY: `watch_parent` allocates nothing and takes no lock.
+        unsafe { command.pre_exec(watch_parent) };
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
 }
 
 #[cfg(test)]

@@ -810,6 +810,10 @@ mod firewall_tests {
             "the installed-version probe is hermetic (`env_clear` plus the resolved package env, nothing inherited)",
         ),
         (
+            "ocx_util/src/child_process.rs",
+            "prepares a command its caller starts; launches nothing itself",
+        ),
+        (
             "ocx_util/src/fs/publish.rs",
             "test-only Windows junction proof running a copy of a system exe to hold it open",
         ),
