@@ -99,7 +99,9 @@ pub enum PatchGroup {
         registry); an unresolvable required companion fails the command. An optional companion \
         that cannot be resolved is warned about and skipped, matching production fail-open.\n\n\
         Nothing is published and `$OCX_HOME` is not modified. With `--script`, a Starlark test \
-        script runs against the composed environment.")]
+        script runs against the composed environment.\n\n\
+        On Unix, OCX passes SIGINT, SIGTERM and SIGHUP on to a trailing command and waits until it \
+        ends. There is no time limit, so a command that ignores the signal keeps running.")]
     Test(super::patch_test::PatchTestArgs),
 
     /// Show which companion contributes each patched env var to a base, and

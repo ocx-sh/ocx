@@ -155,7 +155,8 @@ where
 /// Spawn `program` with `args` and exactly `env`, wait, and return its [`ExitStatus`].
 ///
 /// On Unix a SIGINT, SIGTERM or SIGHUP sent to ocx is passed on to the child, and the wait goes on:
-/// the child decides how to end. On Windows ocx ignores Ctrl-C and lets the child decide.
+/// the child decides how to end. The wait has no time limit, because a child that ignores the signal looks
+/// the same as one that is still shutting down. On Windows ocx ignores Ctrl-C and lets the child decide.
 ///
 /// # Errors
 ///

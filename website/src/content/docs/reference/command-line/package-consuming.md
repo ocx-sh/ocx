@@ -87,7 +87,9 @@ Stdin is always inherited, so piped input reaches the command unchanged. On Unix
 
 On Windows OCX spawns the command, waits, and forwards its exit code.
 
-`--rm` is the exception on Unix: cleanup must run after the command, so OCX stays resident as its parent.
+`--rm` is the exception on Unix: cleanup must run after the command, so OCX stays resident as its parent. It passes SIGINT, SIGTERM and SIGHUP on and waits until the command ends.
+
+There is no time limit, so a command that ignores the signal keeps running.
 
 The command is looked up once, before it starts. Only the composed packages' own `PATH` contributions are searched, never the ambient `PATH` or the working directory.
 

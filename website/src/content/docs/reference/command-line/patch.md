@@ -123,6 +123,8 @@ Required companion packages must be resolvable (installed locally or pulled from
 
 Nothing is published and `$OCX_HOME` is not modified. With `--script`, a Starlark test script runs against the composed environment.
 
+On Unix, OCX passes SIGINT, SIGTERM and SIGHUP on to a trailing command and waits until it ends. There is no time limit, so a command that ignores the signal keeps running.
+
 ```text
 ocx patch test [OPTIONS] --base <BASE-ID> <FILE> [-- <COMMAND>...]
 ```
