@@ -327,7 +327,9 @@ class Run:
         return f"rc={self.result.returncode}\nstdout:\n{self.result.stdout}\nstderr:\n{self.result.stderr}"
 
 
-def _session(shell: str, arena: Arena, steps: list[list[str]], *, cwd: Path) -> Run:
+def _session(
+    shell: str, arena: Arena, steps: list[list[str]], *, cwd: Path, **extra: str
+) -> Run:
     """Run the shell start, then ``steps``; a marker ends each step, and step 0 includes the start."""
     shell_abs = _require(shell)
     body = [matrix.header(shell, arena.candidate), _startup(shell)]
@@ -338,7 +340,7 @@ def _session(shell: str, arena: Arena, steps: list[list[str]], *, cwd: Path) -> 
         shell_abs,
         "\n".join(body),
         cwd=cwd,
-        env=arena.env(shell_abs),
+        env=arena.env(shell_abs, **extra),
         script_dir=arena.scripts,
     )
     run = Run(result)
@@ -944,6 +946,7 @@ def _nushell_session(
     cwd: Path,
     then: str = "",
     fed_mark: str = "",
+    **extra: str,
 ) -> str:
     """Load the real ``env.nu`` (and run ``then``) before the first prompt, then feed ``lines``."""
     load = f"source {matrix.quote('nushell', str(arena.ocx_home / 'env.nu'))}{then}"
@@ -951,7 +954,7 @@ def _nushell_session(
         [shell_abs, "--no-config-file", "--execute", load],
         lines,
         cwd=cwd,
-        env=arena.env(shell_abs, TERM="dumb"),
+        env=arena.env(shell_abs, TERM="dumb", **extra),
         timeout=90,
         controlling_tty=True,
         fed_mark=fed_mark,
@@ -1035,6 +1038,29 @@ def test_nushell_is_silent_until_the_second_drawn_prompt(
         assert matrix.probes(output).get("var") == "on", (
             f"the environment must be applied:\n{output}"
         )
+
+
+def test_nushell_shows_no_raw_ocx_error_at_a_prompt(arena: Arena) -> None:
+    """A reconcile that fails prints nothing, as in every other shell; the next ``ocx`` command says why."""
+    shell_abs = _require("nushell")
+    arena.setup(shell_abs)
+
+    output = _nushell_session(
+        shell_abs,
+        arena,
+        ["print one", "print two", "^ocx version"],
+        cwd=arena.projects,
+        fed_mark="@@FED@@",
+        OCX_NO_MODIFY_PATH="zz",
+    )
+
+    chunks = output.split("@@FED@@")
+    assert len(chunks) >= 4, f"every line must have been fed:\n{output}"
+    counts = [chunk.count("OCX_NO_MODIFY_PATH") for chunk in chunks[:3]]
+    assert counts == [0, 0, 0], f"errors per drawn prompt were {counts}:\n{output}"
+    assert "OCX_NO_MODIFY_PATH" in chunks[3], (
+        f"the fixture must break ocx, or the silence proves nothing:\n{output}"
+    )
 
 
 # ---------------------------------------------------------------------------

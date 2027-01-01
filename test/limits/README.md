@@ -12,7 +12,7 @@ ceiling updates its row in the same commit.
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
 | `macos` | 597 | 4 | `verify-deep.yml` run 52916043981, `Acceptance (macOS) / merged`: 584 skipped, plus 13 cases added since |
-| `windows` | 2399 | 2 | `verify-deep.yml` run 53154474588, `Acceptance (Windows) / merged` |
+| `windows` | 2400 | 2 | `verify-deep.yml` run 53172088228, `Acceptance (Windows) / merged`: 2399 skipped, plus 1 case added since |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -119,3 +119,6 @@ counted on Linux with `OCX_TEST_RELEASE_BINARY` set and are not measured by a ru
 `test_use_version_hook.py` starts a second OCX through a testing seam, so release bytes skip it. The `windows` ceiling
 rose by 90, the `windows-release` ceiling by 91 and the `macos-release` ceiling by one. The release numbers are not
 measured by a run.
+
+`test_nushell_shows_no_raw_ocx_error_at_a_prompt` in `test_shell_notices.py` skips on `win32` because its module does.
+The `windows` and `windows-release` ceilings each rose by one. The release number is not measured by a run.
