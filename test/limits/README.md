@@ -134,3 +134,7 @@ the host enforces, so they skip on `win32`. The `windows` and `windows-release` 
 POSIX lock, so they skip on `win32`. The `windows` and `windows-release` ceilings each rose by two. Three cases of
 `test_referrer_storage_mixed.py` run against a registry without the Referrers API, which needs Docker, so the same two
 ceilings and the `macos` and `macos-release` ceilings each rose by three.
+
+Windows arm64 has its own release profile, `windows-arm64-release`, because signing cases skip there: `cosign` has no build
+for that platform. `release-readiness.yml` run 51627422696 skipped 2711 cases on arm64 and 2578 on x64, so its ceiling is
+the `windows-release` ceiling plus 133. The release numbers are not measured by a run.

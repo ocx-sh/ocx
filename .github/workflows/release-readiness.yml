@@ -194,7 +194,7 @@ jobs:
           - { name: macOS arm64, target: aarch64-apple-darwin, os: macos-latest, limits: test/limits/macos-release, no-docker: true, toolchain-group: '' }
           - { name: macOS x64, target: x86_64-apple-darwin, os: macos-15-intel, limits: test/limits/macos-release, no-docker: true, toolchain-group: 'test' }
           - { name: Windows x64, target: x86_64-pc-windows-gnullvm, os: windows-latest, limits: test/limits/windows-release, no-docker: true, toolchain-group: '' }
-          - { name: Windows arm64, target: aarch64-pc-windows-gnullvm, os: windows-11-arm, limits: test/limits/windows-release, no-docker: true, toolchain-group: 'test' }
+          - { name: Windows arm64, target: aarch64-pc-windows-gnullvm, os: windows-11-arm, limits: test/limits/windows-arm64-release, no-docker: true, toolchain-group: 'test' }
     uses: ./.github/workflows/acceptance.yml
     with:
       os: ${{ matrix.os }}
