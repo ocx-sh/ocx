@@ -5,8 +5,8 @@
 //!
 //! The loaders never register the project in `ProjectRegistry`: they are shared by read-only callers.
 //! Registration lives at the lock-write sites that already hold the flock, `ProjectLock::save` and
-//! `MutationGuard::commit`, and in `ocx exec` (`toolchain_exec.rs`), which fetches the lock's tools and
-//! would otherwise leave a fresh clone's tools unrooted (#759). The ledger is one symlink per project, so
+//! `MutationGuard::commit`, and in `ocx pull` and `ocx exec` (`toolchain_exec.rs`), which fetch the lock's
+//! tools and would otherwise leave a fresh clone's tools unrooted (#759). The ledger is one symlink per project, so
 //! `ocx exec` pays one `read_link` and writes only when the entry is absent (`register_if_absent`).
 
 use std::path::{Path, PathBuf};

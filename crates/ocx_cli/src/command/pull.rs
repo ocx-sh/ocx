@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use crate::api;
-use crate::app::project_context::{load_project_with_lock_consenting, record_activation_consent, refuse_skipped_names};
+use crate::app::project_context::{load_project_with_lock_consenting, refuse_skipped_names};
 use crate::conventions;
 use crate::options;
 
@@ -17,9 +17,9 @@ use crate::options;
 /// group only, and `-g all` selects every group. Naming bindings narrows the
 /// pull to those entries. Unlike `ocx package pull`
 /// it is project-tier (driven by the lock file) and never touches the
-/// candidate or current symlink namespace. A successful pull re-saves
-/// `ocx.lock` byte-identically so direnv's `watch_file` fires, except under
-/// `--dry-run`.
+/// candidate or current symlink namespace. A successful pull sets the
+/// modification time of `ocx.lock` so direnv's `watch_file` fires, except under
+/// `--dry-run`, and never writes its content.
 #[derive(Parser, Clone)]
 pub struct Pull {
     /// Preview which locked packages are unchanged vs. would be pulled.
@@ -148,23 +148,28 @@ impl Pull {
             warmed.push(entry);
         }
 
-        // Re-saved byte-identical to advance the mtime so direnv re-fires; never under `--dry-run`.
-        let saved = ctx
-            .lock
-            .save(
-                &ctx.lock_path,
-                Some(&ctx.lock),
-                context.file_structure().root(),
-                &ctx.config_path,
-            )
-            .await?;
-        // The save may spell the file differently, and the stamp names the bytes on disk.
-        if saved != ctx.lock_digests {
-            record_activation_consent(&ctx.config_path, &ctx.lock, &saved, self.consent.explicit()).await;
+        // Only the mtime, so direnv re-fires; writing the content would undo a commit made during the downloads.
+        if let Err(error) = touch(ctx.lock_path.clone()).await {
+            log::debug!("Could not touch {}: {error}", ctx.lock_path.display());
         }
+        // The GC root for what was just pulled.
+        ocx_project::registry::register_project_dir_best_effort(&ctx.config_path, context.file_structure().root())
+            .await;
 
-        // After the lock re-save, so the render stamp is the last thing written.
-        render_and_warn(&context, &ctx, &render_groups, &platform, false).await;
+        // No mutation lock: writers do not hold it over their renders either, so compare before and after.
+        if lock_unchanged(&ctx).await {
+            // The render stamp is the last thing written.
+            render_and_warn(&context, &ctx, &render_groups, &platform, false).await;
+            if !lock_unchanged(&ctx).await {
+                context.ui().warn(
+                    "ocx.lock changed during the render, so the toolchain home may not match it; run `ocx pull` again",
+                );
+            }
+        } else {
+            context
+                .ui()
+                .warn("ocx.lock changed during the pull, so the toolchain home was not rendered; run `ocx pull` again");
+        }
 
         let paths = api::data::warmed_paths::WarmedPaths::new(warmed)
             .with_advisories(api::data::env::LazyAdvisoryReport::from_advisories(&advisories));
@@ -172,6 +177,23 @@ impl Pull {
 
         Ok(ExitCode::SUCCESS)
     }
+}
+
+/// Sets the modification time of `path` to now and writes nothing.
+async fn touch(path: std::path::PathBuf) -> std::io::Result<()> {
+    tokio::task::spawn_blocking(move || {
+        // Unix takes a read-only handle; Windows needs one that may write attributes.
+        let file = std::fs::File::options().read(true).write(cfg!(windows)).open(path)?;
+        ocx_util::fs::touch_now(&file)
+    })
+    .await
+    .map_err(std::io::Error::other)?
+}
+
+/// Whether `ocx.lock` on disk still holds the bytes this pull read.
+async fn lock_unchanged(project: &crate::app::project_context::ProjectContext) -> bool {
+    let on_disk = ocx_project::ProjectLock::from_path_hashed(&project.lock_path).await;
+    matches!(on_disk, Ok(Some(loaded)) if loaded.digests == project.lock_digests)
 }
 
 /// The report key: the pulled identifier without its advisory tag, as documented for `--format json`.

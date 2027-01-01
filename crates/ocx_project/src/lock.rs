@@ -1313,7 +1313,7 @@ generated_at = "2026-04-19T00:00:00Z"
         let other = lock.locked_self.as_ref().expect("usable").other.clone();
         assert_eq!(other.len(), 5, "{other:?}");
 
-        // What `ocx pull` does: save the loaded lock over itself.
+        // Save the loaded lock over itself.
         let tmp = tempfile::tempdir().expect("tempdir");
         let path = tmp.path().join("ocx.lock");
         std::fs::write(&path, &text).expect("write lock");

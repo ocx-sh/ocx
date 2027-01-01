@@ -374,7 +374,7 @@ pub enum Command {
     /// Every package comes from the digest-pinned `ocx.lock`, never from the index, which makes
     /// this the primitive for reproducible CI setups; use `ocx package pull` for OCI identifiers.
     /// `ocx pull` never changes the lock's content: re-resolution is `ocx update`, rewriting from the
-    /// config is `ocx lock`. After a successful pull it re-saves the file to advance its mtime.
+    /// config is `ocx lock`. After a successful pull it sets the file's modification time.
     #[command(long_about = "\
         Pre-warm the object store, then render the project toolchain.\n\n\
         Fetches the digest-pinned `ocx.lock` entries of the selected groups into the local \
@@ -392,8 +392,8 @@ pub enum Command {
         Every package comes from the digest-pinned `ocx.lock`, never from the index, which makes \
         this the primitive for reproducible CI setups; use `ocx package pull` for OCI \
         identifiers. It never changes the lock's content: re-resolution is `ocx update`, rewriting \
-        from the config is `ocx lock`. After a successful pull it re-saves the file to advance \
-        its mtime.")]
+        from the config is `ocx lock`. After a successful pull it sets the file's modification \
+        time.")]
     Pull(pull::Pull),
     /// Remove one or more package bindings from ocx.toml.
     #[command(long_about = "\

@@ -374,7 +374,7 @@ The `candidate` and `current` symlinks are left alone: those move only when you 
 
 Every package comes from the digest-pinned `ocx.lock`, never from the index, which makes this the primitive for reproducible CI setups; use `ocx package pull` for OCI identifiers. It never changes the lock's content: re-resolution is `ocx update`, rewriting from the config is `ocx lock`.
 
-After a successful pull it re-saves the file to advance its mtime.
+After a successful pull it sets the file's modification time.
 
 ```text
 ocx pull [OPTIONS] [NAMES]...
