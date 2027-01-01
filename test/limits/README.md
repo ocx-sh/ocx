@@ -11,8 +11,8 @@ ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
-| `macos` | 597 | 4 | `verify-deep.yml` run 52916043981, `Acceptance (macOS) / merged`: 584 skipped, plus 13 cases added since |
-| `windows` | 2400 | 2 | `verify-deep.yml` run 53172088228, `Acceptance (Windows) / merged`: 2399 skipped, plus 1 case added since |
+| `macos` | 599 | 4 | `verify-deep.yml` run 53172088228, `Acceptance (macOS) / merged`: 597 skipped, plus 2 cases added since |
+| `windows` | 2408 | 2 | `verify-deep.yml` run 53172088228, `Acceptance (Windows) / merged`: 2399 skipped, plus 9 cases added since |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -120,5 +120,7 @@ counted on Linux with `OCX_TEST_RELEASE_BINARY` set and are not measured by a ru
 rose by 90, the `windows-release` ceiling by 91 and the `macos-release` ceiling by one. The release numbers are not
 measured by a run.
 
-`test_nushell_shows_no_raw_ocx_error_at_a_prompt` in `test_shell_notices.py` skips on `win32` because its module does.
-The `windows` and `windows-release` ceilings each rose by one. The release number is not measured by a run.
+Nine more cases of `test_shell_notices.py` cover a state another ocx version wrote and a failing reconcile on nushell. All
+nine skip on `win32` because the module does. Two of them drive elvish, which no runner has, and two drive zsh, which the
+Linux runner lacks. The `windows` and `windows-release` ceilings each rose by nine, the `macos` and `macos-release`
+ceilings by two, and the Linux and `linux-release` ceilings by four. The release numbers are not measured by a run.

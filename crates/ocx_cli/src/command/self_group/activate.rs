@@ -114,6 +114,7 @@ impl SelfActivate {
             // Always exit 0 so the prompt renders; failures log at debug, and the emitted body discards stderr anyway.
             let carrier = ocx_env::__OCX_ENV_STATE.get_raw();
             let stood_down = ocx_env::__OCX_ENV_STOOD_DOWN.get_raw();
+            let checkpoint = ocx_env::__OCX_ENV_PWD.get_raw();
             if let Err(error) = self
                 .run_reconcile(
                     options,
@@ -122,6 +123,7 @@ impl SelfActivate {
                     Received {
                         carrier: carrier.as_deref(),
                         stood_down: stood_down.as_deref(),
+                        checkpoint: checkpoint.as_deref(),
                     },
                 )
                 .await
@@ -645,11 +647,13 @@ impl SelfActivate {
     }
 }
 
-/// What the process environment handed one reconcile: the state, and the stood-down copy a shell may have exported.
+/// What the process environment handed one reconcile: the state, and what elvish and nushell export beside it, the
+/// stood-down copy and the checkpoint.
 #[derive(Clone, Copy)]
 struct Received<'a> {
     carrier: Option<&'a OsStr>,
     stood_down: Option<&'a OsStr>,
+    checkpoint: Option<&'a OsStr>,
 }
 
 impl Received<'_> {
@@ -659,6 +663,27 @@ impl Received<'_> {
     fn notice_owed(&self) -> bool {
         !matches!((self.carrier, self.stood_down), (Some(state), Some(copy)) if state == copy)
     }
+
+    /// Whether shell `pid` is still at its first prompt: it holds no notice and recorded no checkpoint yet.
+    ///
+    /// Both values name their shell, because elvish and nushell export them and a child inherits its parent's.
+    fn at_first_prompt(&self, pid: u32) -> bool {
+        let held = self
+            .stood_down
+            .is_some_and(|value| value == OsStr::new(&held_marker(pid)));
+        let prompted = self
+            .checkpoint
+            .and_then(OsStr::to_str)
+            .and_then(|value| value.split(' ').next())
+            .is_some_and(|owner| owner == pid.to_string());
+        !held && !prompted
+    }
+}
+
+/// What [`ocx_env::__OCX_ENV_STOOD_DOWN`] holds while shell `pid` owes the notice; never equal to a state, so the
+/// gate stays open.
+fn held_marker(pid: u32) -> String {
+    format!("held {pid}")
 }
 
 impl SelfActivate {
@@ -667,6 +692,8 @@ impl SelfActivate {
     /// The emitted code copies the live value by reference and re-emits the gate, whose first clause skips the hook
     /// while the state equals that copy, so the notice prints once. `unset __OCX_ENV_STATE` re-arms it. Nushell
     /// has no code to emit, so its copy, checkpoint and notice ride the `Plan`.
+    ///
+    /// A shell's first prompt does none of that and prints nothing, and the next one runs this again.
     async fn stand_down(
         &self,
         options: &ContextOptions,
@@ -676,13 +703,29 @@ impl SelfActivate {
         received: Received<'_>,
     ) -> anyhow::Result<()> {
         let notice_owed = received.notice_owed();
+        // Without a pid the shell cannot be told from the one it inherited from, so the notice prints now.
+        let held = self
+            .shell_pid
+            .filter(|pid| notice_owed && (self.first_prompt || received.at_first_prompt(*pid)))
+            .map(held_marker);
         if json_channel(options) {
+            if let Some(marker) = held {
+                let mut plan = empty_plan();
+                plan.sets
+                    .push(constant_entry(ocx_env::__OCX_ENV_STOOD_DOWN.name, marker));
+                emit_plan_json(&plan, &[]);
+                return Ok(());
+            }
             let gate = gate_entry(self.shell_pid, &Env::new()).await;
             let notice = notice_owed.then(|| activation::printable(&stand_down_notice(header, reason)));
             emit_plan_json(&stand_down_plan(received.carrier, gate), notice.as_slice());
             return Ok(());
         }
         let shell = self.target_shell()?;
+        if let (Shell::Elvish, Some(marker)) = (shell, held) {
+            emit(shell.export_constant(ocx_env::__OCX_ENV_STOOD_DOWN.name, marker));
+            return Ok(());
+        }
         let binary = ocx_binary_path(&file_structure.ocx_install_bin_path());
         let watch = sample_watch(reconcile::watch_paths(file_structure, None, None, None)).await?;
         for line in stand_down_lines(shell, &binary, &watch, header, reason, notice_owed) {
@@ -693,6 +736,8 @@ impl SelfActivate {
 }
 
 /// The stood-down copy and checkpoint, then the notice when it is owed.
+///
+/// An owed notice waits for the second prompt: the shells that can decide that themselves get all of it in a branch.
 fn stand_down_lines(
     shell: Shell,
     binary: &Path,
@@ -704,6 +749,9 @@ fn stand_down_lines(
     let mut lines: Vec<String> = hook::stand_down(shell, binary, watch).into_iter().collect();
     if notice_owed {
         lines.extend(shell.emit_message(activation::printable(&stand_down_notice(header, reason))));
+        if let Some(guarded) = hook::after_first_prompt(shell, &lines.join("\n")) {
+            return vec![guarded];
+        }
     }
     lines
 }
@@ -3983,6 +4031,7 @@ mod ordering_tests {
                 super::Received {
                     carrier: Some(OsStr::new(&carrier)),
                     stood_down: None,
+                    checkpoint: None,
                 },
             )
             .await;
@@ -4012,6 +4061,7 @@ mod ordering_tests {
                 super::Received {
                     carrier: Some(OsStr::new(&stale)),
                     stood_down: None,
+                    checkpoint: None,
                 },
             )
             .await;
@@ -4956,7 +5006,7 @@ mod session_tests {
 
     use super::{
         Login, PlanDocument, Received, SelfActivate, append_state_write, checkpoint_plan, claim_login, empty_plan,
-        gate_entry, gate_entry_at, logical_pwd, login_applies_env, stand_down_lines, stand_down_notice,
+        gate_entry, gate_entry_at, held_marker, logical_pwd, login_applies_env, stand_down_lines, stand_down_notice,
         stand_down_plan,
     };
 
@@ -5097,6 +5147,7 @@ mod session_tests {
         let received = Received {
             carrier: carrier.map(OsStr::new),
             stood_down: stood_down.map(OsStr::new),
+            checkpoint: None,
         };
         stand_down_lines(
             Shell::Elvish,
@@ -5143,6 +5194,68 @@ mod session_tests {
             lines.join("\n").contains("set-env __OCX_ENV_PWD "),
             "the checkpoint is still emitted, or the closure re-runs every prompt: {lines:?}"
         );
+    }
+
+    /// Elvish and nushell export both values, so a child shell inherits its parent's and must not take them for its own.
+    #[test]
+    fn a_shell_is_at_its_first_prompt_until_it_holds_a_notice_or_records_a_checkpoint_itself() {
+        let at_first_prompt = |stood_down: Option<&str>, checkpoint: Option<&str>| {
+            Received {
+                carrier: Some(OsStr::new(STALE_STATE)),
+                stood_down: stood_down.map(OsStr::new),
+                checkpoint: checkpoint.map(OsStr::new),
+            }
+            .at_first_prompt(42)
+        };
+        assert!(at_first_prompt(None, None), "a new terminal");
+        assert!(at_first_prompt(None, Some("")), "elvish empties it at every start");
+        assert!(at_first_prompt(Some("held 7"), Some("7 /w   ")), "a parent's values");
+        assert!(at_first_prompt(Some("held 421"), Some("421 /w   ")), "a longer pid");
+        assert!(!at_first_prompt(Some("held 42"), None), "the second prompt");
+        assert!(
+            !at_first_prompt(None, Some("42 /w   ")),
+            "broken after a prompt finished"
+        );
+    }
+
+    #[test]
+    fn a_held_marker_keeps_the_notice_owed() {
+        let marker = held_marker(42);
+        let received = Received {
+            carrier: Some(OsStr::new(STALE_STATE)),
+            stood_down: Some(OsStr::new(&marker)),
+            checkpoint: None,
+        };
+        assert!(received.notice_owed());
+    }
+
+    /// The shells that hold the notice themselves get the copy inside the branch too, or the second prompt never runs.
+    #[test]
+    fn a_shell_that_decides_the_first_prompt_gets_the_whole_stand_down_in_one_branch() {
+        for shell in [Shell::Bash, Shell::Zsh, Shell::Fish, Shell::PowerShell] {
+            let lines = |owed| {
+                stand_down_lines(
+                    shell,
+                    std::path::Path::new("/h/.ocx/bin/ocx"),
+                    &WatchSet::default(),
+                    &header(Some(1)),
+                    UnreadableReason::OtherMajor,
+                    owed,
+                )
+            };
+            let owed = lines(true);
+            assert_eq!(owed.len(), 1, "{shell}: {owed:?}");
+            assert!(owed[0].starts_with("if "), "{shell}: {owed:?}");
+            assert!(prints_notice(&owed), "{shell}: {owed:?}");
+            assert!(
+                owed[0].to_ascii_lowercase().contains("stood"),
+                "{shell}: the copy is in the branch: {owed:?}"
+            );
+            assert!(
+                !lines(false)[0].starts_with("if "),
+                "{shell}: with nothing to print there is nothing to hold"
+            );
+        }
     }
 
     /// An `env.nu` from before the field reads the same plan, so a plan without messages must not grow a key.

@@ -221,6 +221,28 @@ fn stand_down_as(dialect: Dialect, shell: Shell, binary: &Path, watch_paths: &Wa
     })
 }
 
+/// `body` held back until the shell has shown a prompt, or `None` where the shell cannot decide that itself.
+///
+/// A shell with no recorded directory is at its first prompt, which prints nothing. It records a word no directory
+/// equals instead, so the next prompt's gate opens and runs `body`. Elvish and nushell keep that record in the
+/// environment, where the binary reads it.
+pub fn after_first_prompt(shell: Shell, body: &str) -> Option<String> {
+    Some(match shell {
+        Shell::Bash | Shell::Zsh => {
+            format!("if [ -n \"${{__ocx_pwd-}}\" ]; then\n{body}\nelse\n__ocx_pwd=held\nfi")
+        }
+        Shell::Fish => format!("if test -n \"$__ocx_pwd\"\n{body}\nelse\nset -g __ocx_pwd held\nend"),
+        Shell::PowerShell => format!(
+            "if (-not [string]::IsNullOrEmpty($ExecutionContext.SessionState.PSVariable.GetValue('__ocxPwd'))) {{\n\
+             {body}\n\
+             }} else {{\n\
+             $global:__ocxPwd = 'held'\n\
+             }}"
+        ),
+        Shell::Elvish | Shell::Ash | Shell::Ksh | Shell::Dash | Shell::Nushell | Shell::Batch => return None,
+    })
+}
+
 /// Testing-only latency fault for the shell-latency gate, in milliseconds from `__OCX_TESTING_LATENCY_INJECT_MS`.
 ///
 /// In [`registration`], not `main`, so a gate aimed at a command that emits no hook cannot fake its red.
@@ -2327,6 +2349,23 @@ mod tests {
                     "{shell}: the stood-down clause must come before any binary call: {text}"
                 );
             }
+        }
+    }
+
+    /// Exactly the shells that keep the recorded directory in an unexported variable decide the first prompt themselves.
+    #[test]
+    fn the_first_prompt_records_a_word_no_directory_equals_and_skips_the_body() {
+        for shell in Shell::value_variants() {
+            let held = after_first_prompt(*shell, "BODY");
+            assert_eq!(
+                held.is_some(),
+                guard_kind(*shell) == GuardKind::WatchGuarded,
+                "{shell}: {held:?}"
+            );
+            let Some(text) = held else { continue };
+            let (run, hold) = text.split_once("else").expect("a branch per case");
+            assert!(run.contains("BODY") && !hold.contains("BODY"), "{shell}: {text}");
+            assert!(hold.contains("held"), "{shell}: {text}");
         }
     }
 

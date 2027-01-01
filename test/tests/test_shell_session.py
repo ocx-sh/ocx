@@ -360,8 +360,12 @@ def _prompt(
     pid: int | None = _PID,
     login: bool = False,
     shell: str = "bash",
+    later: bool = False,
 ) -> Prompt:
-    """Run the hook (or the login stream) once from ``cwd`` and evaluate its output."""
+    """Run the hook (or the login stream) once from ``cwd`` and evaluate its output.
+
+    ``later`` evaluates it as a prompt after the shell's first, which is where a stood-down hook speaks.
+    """
     argv = [str(arena.ocx), "--offline", "self", "activate"]
     if not login:
         argv.append("--reconcile")
@@ -380,7 +384,8 @@ def _prompt(
     assert process.returncode == 0, (
         f"the hook path exits 0 in every state:\nstderr:\n{process.stderr}"
     )
-    after, eval_stderr = _evaluate(env, process.stdout, cwd)
+    code = f"__ocx_pwd=held\n{process.stdout}" if later else process.stdout
+    after, eval_stderr = _evaluate(env, code, cwd)
     return Prompt(process=process, env=after, eval_stderr=eval_stderr)
 
 
@@ -713,8 +718,10 @@ def test_a_legacy_state_stands_the_hook_down_with_one_notice_and_no_write(
     """A ``1.`` value: one notice, the value never rewritten, nothing applied or reverted."""
     legacy = exec_state.craft_other_major(1)
     env = {**world.arena.env(), matrix.CARRIER: legacy}
-    result = _prompt(world.arena, env, world.p, pid=None)
-    assert result.env[matrix.CARRIER] == legacy, (
+    first = _prompt(world.arena, env, world.p, pid=None)
+    assert first.eval_stderr == "", "the first prompt prints nothing"
+    result = _prompt(world.arena, env, world.p, pid=None, later=True)
+    assert first.env[matrix.CARRIER] == result.env[matrix.CARRIER] == legacy, (
         "an unreadable state is never written over"
     )
     assert not [key for key in result.env if key.startswith("OCXS_")], (
@@ -756,6 +763,7 @@ def test_every_unreadable_state_stands_down_without_writing(
         {**world.arena.env(), matrix.CARRIER: value},
         world.outside,
         pid=None,
+        later=True,
     )
     assert result.env[matrix.CARRIER] == value, (
         f"{label}: the value must stay as it was"

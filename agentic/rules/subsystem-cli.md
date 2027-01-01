@@ -210,14 +210,14 @@ Two toolchain-tier settings resolve through one ladder, `ocx_project::ladder::La
 Applies to every change that adds, moves or rewords output reachable from `ocx self activate` (with or without `--reconcile`), `$OCX_HOME/env.*` or the emitted hook body. Code: `command/self_group/activate.rs`, `ocx_package_manager/src/activation.rs`, `crates/ocx_shell/src/shell/{hook.rs,reconcile/}`, the shims in `ocx_setup`.
 
 - **Startup stream and first prompt: zero bytes** on the terminal, stdout and stderr. A notice due there waits for the second prompt; never drop it, because someone who always opens the terminal inside the project would not see it. `cd` into a project later prints at once.
-- **Channel:** `Shell::emit_message`, code on stdout that prints to stderr when eval'd. The shims and the hook discard the binary's own stderr, so `log::warn!` or `eprintln!` is a message nobody sees; plain text on stdout is run as shell code.
+- **Channel:** `Shell::emit_message`, code on stdout that prints to stderr when eval'd. The shims and the hook discard the binary's own stderr, so `log::warn!` or `eprintln!` is a message nobody sees; plain text on stdout is run as shell code. Nushell cannot run code, so its lines ride the plan's `messages` (`emit_plan_json`).
 - **Once per change of message**, never on every prompt (`activation::announced` / `already_announced`).
 - **Never silent on failure:** an error the user must act on reaches a line and `ocx shell state`, not only `log::debug!` ([#906](https://github.com/ocx-sh/ocx/issues/906)). The exit code stays 0.
 - **A composed prompt that refuses a project the shell just entered, or holds a line, clears the shell's recorded directory:** it may have removed another project's environment, so returning there must reconcile.
 - **Test per new message:** open a shell inside the triggering project and assert zero bytes through the first prompt, then the line exactly once.
 - **Nushell runs the hook twice before it draws:** once from `env.nu`, once more when `config.nu` changed directory. The second run passes `--first-prompt`, which holds its line.
 
-Three exceptions are left. The "ocx stopped updating this shell" line (stand-down, for a state an older or newer `ocx` wrote) still prints at the first prompt ([#910](https://github.com/ocx-sh/ocx/issues/910)). A state too large to carry the owed line prints it at once. In bash, zsh, fish and PowerShell a startup file that runs `ocx` after activation uses up the quiet first run.
+Two exceptions are left. A state too large to carry the owed line prints it at once. In bash, zsh, fish and PowerShell a startup file that runs `ocx` after activation uses up the quiet first run.
 
 ## Cross-Cutting: Background Checks
 
