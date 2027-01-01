@@ -300,8 +300,11 @@ def assert_refused(
 
 
 def index_warnings(result: subprocess.CompletedProcess[str]) -> list[str]:
-    """The stderr lines that are the index-signature WARN: they name the `index_signature` setting."""
-    return [line for line in result.stderr.splitlines() if "index_signature" in line]
+    """The stderr lines that are the index-signature WARN: they say how to set `index_signature`.
+
+    The bare name also matches a path: Bazel's temp directory is named after the module.
+    """
+    return [line for line in result.stderr.splitlines() if "set index_signature = " in line]
 
 
 def assert_retired_table_refused(ocx: OcxRunner) -> None:
