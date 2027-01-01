@@ -662,7 +662,9 @@ class ImportArgs:
     groups: Sequence[str] = ()
     """Restrict to the named group(s)"""
     platforms: Sequence[str] = ()
-    """Import only this platform; repeat for several. Defaults to the host platform"""
+    """Import only this platform; repeat for several. Defaults to the host platform. The project toolchain is rendered
+    for the host either way
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""

@@ -155,8 +155,7 @@ impl Add {
                 platform.clone(),
             )
             .await?;
-            let locked = existing.for_platform(Some(staged.config()), &platform);
-            render_and_warn(&context, &render_manager, &existing, &locked, pinned, &scope, &platform).await;
+            render_and_warn(&context, &render_manager, &existing, staged.config(), pinned, &scope).await;
             report_lock(&context, &existing, &platform)?;
             return Ok(ExitCode::SUCCESS);
         }
@@ -210,7 +209,6 @@ impl Add {
                 ocx_package_manager::ToolchainRender {
                     scope: &scope,
                     toolchain_root: context.toolchain_root(),
-                    platform: &platform,
                 },
             )
             .await?;
@@ -250,10 +248,9 @@ async fn render_and_warn(
     context: &crate::app::Context,
     manager: &ocx_package_manager::PackageManager,
     lock: &ocx_project::ProjectLock,
-    locked: &ocx_project::PlatformLock,
+    config: &ocx_project::ProjectConfig,
     pinned: bool,
     scope: &ocx_store::file_structure::RenderStampScope,
-    platform: &ocx_oci::Platform,
 ) {
     let mut groups: Vec<String> = vec![ocx_project::DEFAULT_GROUP.to_owned()];
     for tool in &lock.tools {
@@ -265,10 +262,9 @@ async fn render_and_warn(
     let render = ocx_package_manager::ToolchainRender {
         scope,
         toolchain_root: context.toolchain_root(),
-        platform,
     };
 
-    match manager.render_home(locked, pinned, &render, &groups, false).await {
+    match manager.render_home(lock, config, pinned, &render, &groups, false).await {
         Ok(report) => {
             for line in ocx_package_manager::skipped_render_warnings(&report) {
                 context.ui().warn(line);

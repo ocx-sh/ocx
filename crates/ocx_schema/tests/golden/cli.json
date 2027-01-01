@@ -15951,7 +15951,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Import only this platform; repeat for several. Defaults to the host platform"
+            "help": "Import only this platform; repeat for several. Defaults to the host platform. The project toolchain is rendered for the host either way"
           }
         ],
         "groups": [],

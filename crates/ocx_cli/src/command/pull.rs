@@ -88,7 +88,7 @@ impl Pull {
 
         // After the staleness gate, so a stale lock exits 65 before any preview prints.
         if self.dry_run {
-            render_and_warn(&context, &ctx, &render_groups, &platform, true).await;
+            render_and_warn(&context, &ctx, &render_groups, true).await;
             return run_dry_run(&context, &pinned, platform).await;
         }
 
@@ -159,7 +159,7 @@ impl Pull {
         // No mutation lock: writers do not hold it over their renders either, so compare before and after.
         if lock_unchanged(&ctx).await {
             // The render stamp is the last thing written.
-            render_and_warn(&context, &ctx, &render_groups, &platform, false).await;
+            render_and_warn(&context, &ctx, &render_groups, false).await;
             if !lock_unchanged(&ctx).await {
                 context.ui().warn(
                     "ocx.lock changed during the render, so the toolchain home may not match it; run `ocx pull` again",
@@ -255,7 +255,6 @@ pub(super) async fn render_and_warn(
     context: &crate::app::Context,
     project: &crate::app::project_context::ProjectContext,
     groups: &[String],
-    platform: &ocx_oci::Platform,
     dry_run: bool,
 ) {
     let rendered = async {
@@ -263,19 +262,12 @@ pub(super) async fn render_and_warn(
         let render = ocx_package_manager::ToolchainRender {
             scope: &scope,
             toolchain_root: context.toolchain_root(),
-            platform,
         };
         let pinned = ocx_package_manager::pinned_for_project(None, &project.config);
         anyhow::Ok(
             context
                 .manager()
-                .render_home(
-                    &project.lock.for_platform(Some(&project.config), platform),
-                    pinned,
-                    &render,
-                    groups,
-                    dry_run,
-                )
+                .render_home(&project.lock, &project.config, pinned, &render, groups, dry_run)
                 .await?,
         )
     }

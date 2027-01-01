@@ -35,6 +35,8 @@ Walks up from the working directory to the nearest `ocx.toml` and fails with exi
 
 Re-renders the project toolchain into `<project>/.ocx/toolchain/` - or under the `toolchain_dir` root, when one is configured. That directory carries its own `.gitignore`, so `git status` stays clean.
 
+The rendered toolchain is always this machine's, whatever `--platform` names.
+
 Several identifiers may be given at once. They are staged together and committed atomically: if one is invalid, or its name is bound to a different identifier, nothing is written.
 
 `--group` applies to every identifier in the batch, and `--platform` only picks which platform's leaf to fetch - the lock stays host-agnostic.
@@ -215,7 +217,7 @@ ocx export [OPTIONS] --output <PATH>
 
 Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or `$OCX_HOME/ocx.lock` under `--global`) and assembles the locked packages of the selected groups from the directory or archive file `ocx export` wrote (the `PATH` argument), with no registry traffic. Without `-g` that is the default group, as for `ocx pull`; `--platform` defaults to the host platform, and a tool whose `platforms` list leaves it out is skipped.
 
-Then it renders the project toolchain and registers the project, as `ocx pull` does. It changes no tag in the local index.
+Then it renders the project toolchain for the host and registers the project, as `ocx pull` does. It changes no tag in the local index.
 
 Signatures are verified from what the export carries. A missing `ocx.toml` exits 64 and a missing or stale `ocx.lock` exits 78 or 65.
 
@@ -228,7 +230,7 @@ ocx import [OPTIONS] <PATH>
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
-| `--platform`, `-p` | `PLATFORM` | Import only this platform; repeat for several. Defaults to the host platform |
+| `--platform`, `-p` | `PLATFORM` | Import only this platform; repeat for several. Defaults to the host platform. The project toolchain is rendered for the host either way |
 
 ## `ocx init` {#init}
 
@@ -305,7 +307,7 @@ When no binding's resolved content changed, `generated_at` is preserved so diffs
 
 Re-renders the project toolchain into `<project>/.ocx/toolchain/`, or under the `toolchain_dir` root when one is configured. The `links/<group>/<entry>` tree and the launchers in the `shells/default-<hash>/bin` directory the `active` link names match the lock just written.
 
-That directory carries its own `.gitignore`, so `git status` stays clean.
+That directory carries its own `.gitignore`, so `git status` stays clean. The rendered toolchain is always this machine's, whatever `--platform` names.
 
 ```text
 ocx lock [OPTIONS]
@@ -368,7 +370,7 @@ A tool whose `platforms` list leaves the target platform out is skipped: one lin
 
 That is one link per `links/<group>/<entry>`, plus the launchers for the default group in the `shells/default-<hash>/bin` directory the `active` link names. That directory carries its own `.gitignore`, so `git status` stays clean.
 
-This is the primary way a project toolchain is rendered; `--dry-run` reports the delta and writes nothing.
+This is the primary way a project toolchain is rendered; `--dry-run` reports the delta and writes nothing. The rendered toolchain is always this machine's: `--platform` only chooses which builds are downloaded.
 
 The `candidate` and `current` symlinks are left alone: those move only when you install or select a package.
 
@@ -473,7 +475,7 @@ Those that held still are summarized behind a hint line unless `--verbose` lists
 
 Re-renders the project toolchain into `<project>/.ocx/toolchain/`, or under the `toolchain_dir` root when one is configured. The `links/<group>/<entry>` tree and the launchers in the `shells/default-<hash>/bin` directory the `active` link names follow the advanced lock.
 
-That directory carries its own `.gitignore`, so `git status` stays clean.
+That directory carries its own `.gitignore`, so `git status` stays clean. The rendered toolchain is always this machine's, whatever `--platform` names.
 
 ```text
 ocx update [OPTIONS] [NAMES]...
