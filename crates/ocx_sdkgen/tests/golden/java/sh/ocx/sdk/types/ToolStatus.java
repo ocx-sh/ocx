@@ -13,12 +13,15 @@ import org.jspecify.annotations.Nullable;
 public final class ToolStatus extends Model {
     private final @Nullable String declared;
     private final java.util.@Nullable Map<String, String> platformDigests;
+    private final Boolean skipped;
 
     private ToolStatus(
             @Nullable String declared,
-            java.util.@Nullable Map<String, String> platformDigests) {
+            java.util.@Nullable Map<String, String> platformDigests,
+            Boolean skipped) {
         this.declared = declared;
         this.platformDigests = platformDigests;
+        this.skipped = skipped;
     }
 
     /**
@@ -37,13 +40,22 @@ public final class ToolStatus extends Model {
     }
 
     /**
+     * Whether the binding's <code>platforms</code> list leaves this host out, so no command uses it
+     * here.
+     */
+    public Boolean getSkipped() {
+        return skipped;
+    }
+
+    /**
      * Decodes the value; <code>JsonException</code> names the first property that does not fit.
      */
     public static ToolStatus fromJson(sh.ocx.sdk.json.JsonValue json) {
         sh.ocx.sdk.json.JsonObject o = Wire.object(json);
         return new ToolStatus(
                 Wire.optional(o, "declared", Wire::string),
-                Wire.optional(o, "platform_digests", Wire.map(Wire::string)));
+                Wire.optional(o, "platform_digests", Wire.map(Wire::string)),
+                Wire.required(o, "skipped", Wire::bool));
     }
 
     @Override
@@ -51,6 +63,7 @@ public final class ToolStatus extends Model {
         return Wire.build()
                 .putOptional("declared", declared)
                 .putOptional("platform_digests", platformDigests)
+                .put("skipped", skipped)
                 .done();
     }
 

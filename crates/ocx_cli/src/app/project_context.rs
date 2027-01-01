@@ -15,7 +15,8 @@ use ocx_oci::OcxVersionSpec;
 use ocx_package_manager::tasks::use_version::{ChoiceSource, Lookup, known_ocx, refuse_too_old};
 use ocx_project::lock::{LockDigests, LockedSelf};
 use ocx_project::{
-    MutationGuard, Origin, ProjectConfig, ProjectLock, SelectedTool, acquire_project_lock_for_file, lock::lock_path_for,
+    MutationGuard, Origin, ProjectConfig, ProjectLock, SelectedTool, SkippedTool, acquire_project_lock_for_file,
+    lock::lock_path_for,
 };
 use ocx_store::file_structure::FileStructure;
 
@@ -220,6 +221,49 @@ pub async fn load_project_with_lock(context: &crate::app::Context) -> Result<Pro
     })
 }
 
+/// Refuses the first of `names` that `skipped` holds. `skipped` must list only bindings no selected entry provides.
+///
+/// # Errors
+///
+/// A `tool_skipped_on_platform` refusal (exit 78) naming what the `platforms` lists admit.
+pub(crate) fn refuse_skipped_names(
+    names: &[String],
+    skipped: &[SkippedTool],
+    config: &ProjectConfig,
+    platform: &ocx_oci::Platform,
+) -> anyhow::Result<()> {
+    let Some(name) = names
+        .iter()
+        .find(|name| skipped.iter().any(|skip| &skip.binding == *name))
+    else {
+        return Ok(());
+    };
+    // Every selected group that skips the tool, or the message hides a list the user could extend.
+    let mut listed: Vec<String> = Vec::new();
+    for skip in skipped.iter().filter(|skip| &skip.binding == name) {
+        let platforms = if skip.group == ocx_project::DEFAULT_GROUP {
+            Some(&config.platforms)
+        } else {
+            config.groups.get(&skip.group).map(|group| &group.platforms)
+        };
+        for filter in platforms
+            .and_then(|platforms| platforms.get(name))
+            .into_iter()
+            .flatten()
+        {
+            let filter = filter.to_string();
+            if !listed.contains(&filter) {
+                listed.push(filter);
+            }
+        }
+    }
+    Err(crate::app::CliRefusal::ToolSkippedOnPlatform(format!(
+        "tool '{name}' is not used on {platform}: `platforms` in ocx.toml lists only {}",
+        listed.join(", ")
+    ))
+    .into())
+}
+
 /// The toolchain tree a project-tier composing emitter may follow.
 ///
 /// `groups` is the caller's already-expanded `-g` set, passed verbatim, or `ocx exec`, `ocx env`,
@@ -236,6 +280,7 @@ pub async fn toolchain_links(
     lock: &ocx_project::ProjectLock,
     groups: &[String],
     pinned_cli: Option<bool>,
+    platform: &ocx_oci::Platform,
 ) -> anyhow::Result<ocx_package_manager::ToolchainLinks> {
     let scope = context.toolchain_render_scope(config_path).await?;
     let home = context.manager().toolchain_home(&scope, context.toolchain_root())?;
@@ -243,7 +288,7 @@ pub async fn toolchain_links(
         pinned: ocx_package_manager::pinned_for_project(pinned_cli, config),
         home,
         scope,
-        lock: lock.clone(),
+        lock: lock.for_platform(Some(config), platform),
         groups: groups.to_vec(),
     })
 }

@@ -176,7 +176,7 @@ impl ToolchainEnv {
 
             let expanded = self.groups.effective(&ctx.config)?;
 
-            let mut selected = select_tool_set(&ctx.config, Some(&ctx.lock), &expanded, &[])?;
+            let mut selected = select_tool_set(&ctx.config, Some(&ctx.lock), &expanded, &[], Some(&target))?.tools;
             // As `ocx exec` does, before the duplicate check and host-leaf resolution, or `env` refuses a
             // same-repository override that `exec` runs.
             options::With::drop_overridden(&with_packages, &mut selected);
@@ -220,6 +220,7 @@ impl ToolchainEnv {
                 &ctx.lock,
                 &expanded,
                 self.pinned.pinned(),
+                &target,
             )
             .await?;
             let no_patches = ctx.config.no_patches_repositories();
@@ -421,13 +422,19 @@ async fn resolve_global_env(
                     pinned,
                     home,
                     scope: ocx_store::file_structure::RenderStampScope::Global,
-                    lock: followable,
+                    lock: followable.for_platform(parsed_config.as_ref().ok(), target),
                     groups: selected_groups.clone(),
                 })
             });
         // A stale lock or an unparseable `ocx.toml` still emits its tools, untagged.
         for (tool, identifier) in lock.lenient_host_identifiers(parsed_config.as_ref().ok(), target) {
             if !selected_groups.iter().any(|g| g == &tool.group) {
+                continue;
+            }
+            if parsed_config
+                .as_ref()
+                .is_ok_and(|config| !config.needs(&tool.group, &tool.name, target))
+            {
                 continue;
             }
             // An absent or ambiguous host leaf is skipped: the login exporter cannot disambiguate.

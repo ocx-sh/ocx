@@ -8616,7 +8616,7 @@
         },
         "declaration_hash_expected": {
           "type": "string",
-          "description": "The hash recomputed from `ocx.toml` — what the lock's stored hash would\nhave to be for `current` to be `current`, so a consumer sees *why* it is\n`stale` without recomputing the project's canonicalization.\n\nBoth hashes cover `[tools]` and `[group.*]` only — `[env]` and\n`[package.*]` are excluded by design, so an edit to either leaves\n`current` unchanged. Neither covers `use-version`: a `[self]` table that\ndoes not fit it makes `current` `stale` while the two hashes are equal."
+          "description": "The hash recomputed from `ocx.toml` — what the lock's stored hash would\nhave to be for `current` to be `current`, so a consumer sees *why* it is\n`stale` without recomputing the project's canonicalization.\n\nBoth hashes cover `[tools]`, `[group.*]`, each tool's `platforms` list\nand `required-platforms`. `[env]` and `[package.*]` are excluded by\ndesign, so an edit to either leaves `current` unchanged. Neither covers\n`use-version`: a `[self]` table that does not fit it makes `current`\n`stale` while the two hashes are equal."
         },
         "generated_by": {
           "type": "string",
@@ -8690,8 +8690,15 @@
             "$ref": "#/$defs/Digest"
           },
           "description": "EVERY platform leaf the lock records, not the host's, keyed by the\ncanonical platform string; `ocx inspect` picks the host leaf."
+        },
+        "skipped": {
+          "type": "boolean",
+          "description": "Whether the binding's `platforms` list leaves this host out, so no command uses it here."
         }
       },
+      "required": [
+        "skipped"
+      ],
       "description": "One tool binding, as the two files describe it.\n\nAbsence is the signal, matching the `binaries` convention in the inspect\nclosure (\"key absent on the wire means undeclared\"):\n\n- both keys — declared in `ocx.toml` and locked.\n- no `platform_digests` — declared but not yet locked (added since the last\n  `ocx lock`).\n- no `declared` — locked but no longer declared (orphaned in a stale lock)."
     },
     "EnvValueOut": {

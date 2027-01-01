@@ -491,7 +491,7 @@ fn collect_work(config: &ProjectConfig, selected: &Option<Vec<String>>) -> Vec<(
 }
 
 /// The identifier `ocx.toml` declares for `(group, name)`; `None` once undeclared.
-pub(crate) fn declared_identifier<'c>(config: &'c ProjectConfig, group: &str, name: &str) -> Option<&'c PackageRef> {
+pub fn declared_identifier<'c>(config: &'c ProjectConfig, group: &str, name: &str) -> Option<&'c PackageRef> {
     if group == super::internal::DEFAULT_GROUP {
         config.tools.get(name)
     } else {

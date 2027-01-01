@@ -35,9 +35,11 @@ from uuid import uuid4
 
 import pytest
 
+from src import conformance
 from src.assertions import assert_not_exists
 from src.helpers import make_package, write_ocx_toml
-from src.runner import OcxRunner, current_platform, registry_dir
+from src.registry import fetch_manifest_raw, put_manifest
+from src.runner import OcxRunner, PackageInfo, current_platform, registry_dir
 from src.toolchain_fixtures import packages_present_count, run_in
 
 pytestmark = pytest.mark.command("lock")
@@ -1862,3 +1864,212 @@ b = "{ocx.registry}/{repo_b}:latest"
     assert _tool_leaf_digests(second_text, "b") != first_b, (
         "a drifted v3 lock proves no pin unchanged, so the untouched binding 'b' re-resolves too"
     )
+
+
+# ---------------------------------------------------------------------------
+# `required-platforms`: no command writes a lock that misses a build for one
+# ---------------------------------------------------------------------------
+
+EXIT_STALE = 88
+
+
+def _other() -> str:
+    """A platform whose OS is never the host's."""
+    return "linux/arm64" if current_platform().startswith("darwin/") else "darwin/arm64"
+
+
+def _publish_for(ocx: OcxRunner, tmp_path: Path, *platforms: str, repo: str = "", tag: str = "1.0.0") -> PackageInfo:
+    repo = repo or f"t_{uuid4().hex[:8]}_req"
+    for platform in platforms:
+        pkg = make_package(ocx, repo, tag, tmp_path / uuid4().hex[:8], cascade=False, platform=platform)
+    return pkg
+
+
+def _project_toml(tools: dict[str, str], required: list[str] | None = None, group: str = "tools") -> str:
+    head = f"required-platforms = {json.dumps(required)}\n\n" if required is not None else ""
+    return head + f"[{group}]\n" + "".join(f"{name} = {value}\n" for name, value in tools.items())
+
+
+def _listed(pkg: PackageInfo, *values: str) -> str:
+    return f'{{ package = "{pkg.fq}", platforms = {json.dumps(list(values))} }}'
+
+
+def _plain(pkg: PackageInfo) -> str:
+    return f'"{pkg.fq}"'
+
+
+def _locked(ocx: OcxRunner, tmp_path: Path, body: str) -> Path:
+    project = tmp_path / "proj"
+    project.mkdir()
+    write_ocx_toml(project, body)
+    _succeeds(ocx, project, "lock", "--no-pull")
+    return project
+
+
+def _succeeds(ocx: OcxRunner, project: Path, *args: str) -> None:
+    result = run_in(ocx, project, *args)
+    assert result.returncode == EXIT_SUCCESS, f"{args}: rc={result.returncode}\n{result.stderr}{result.stdout}"
+
+
+def _refused(ocx: OcxRunner, project: Path, *args: str, names: tuple[str, ...]) -> None:
+    """``args`` exits 78 ``required_platform_missing``, names ``names`` and writes neither file."""
+    before = ((project / "ocx.toml").read_bytes(), _read_lock_bytes(project))
+
+    result = run_in(ocx, project, "--format", "json", *args)
+
+    conformance.observe(("--format", "json", *args), result.stdout, result.returncode)
+    output = result.stdout + result.stderr
+    assert result.returncode == EXIT_CONFIG, f"{args}: rc={result.returncode}\n{output}"
+    assert json.loads(result.stdout)["error"]["detail"] == "required_platform_missing", output
+    for name in names:
+        assert name in output, output
+    # The terminal boundary writes a newline inside a message as a literal `\u{a}`.
+    assert "\\u{" not in output, output
+    assert ((project / "ocx.toml").read_bytes(), _read_lock_bytes(project)) == before, f"{args} wrote a file"
+
+
+def _drop_recorded_platform(project: Path, name: str, platform: str) -> None:
+    # Edited by hand because no command writes this state; a clean git merge of two lock files can.
+    text = _read_lock_text(project)
+    start = text.index(f'name = "{name}"')
+    head, tail = text[:start], text[start:]
+    tail, count = re.subn(rf'(?m)^"{re.escape(platform)}" = "sha256:[0-9a-f]+"\n', "", tail, count=1)
+    assert count == 1, f"no {platform} leaf to drop for {name}:\n{text}"
+    (project / "ocx.lock").write_text(head + tail)
+
+
+def _gapped_project(ocx: OcxRunner, tmp_path: Path, group: str = "tools") -> Path:
+    """A lock whose hash matches but which lacks ``gappy``'s build for the required platform."""
+    pkg = _publish_for(ocx, tmp_path, current_platform(), _other())
+    project = _locked(ocx, tmp_path, _project_toml({"gappy": _plain(pkg)}, [_other()], group))
+    _drop_recorded_platform(project, "gappy", _other())
+    return project
+
+
+def test_lock_refuses_a_required_platform_without_a_build(ocx: OcxRunner, tmp_path: Path) -> None:
+    pkg = _publish_for(ocx, tmp_path, current_platform())
+    project = _locked(ocx, tmp_path, _project_toml({"hostonly": _plain(pkg)}))
+    write_ocx_toml(project, _project_toml({"hostonly": _plain(pkg)}, [_other()]))
+
+    _refused(ocx, project, "lock", names=("hostonly", _other()))
+
+
+def test_add_refuses_a_required_platform_without_a_build(ocx: OcxRunner, tmp_path: Path) -> None:
+    covered = _publish_for(ocx, tmp_path, current_platform(), _other())
+    project = _locked(ocx, tmp_path, _project_toml({"covered": _plain(covered)}, [_other()]))
+    hostonly = _publish_for(ocx, tmp_path, current_platform())
+
+    _refused(ocx, project, "add", hostonly.fq, names=(hostonly.repo, _other()))
+
+
+@pytest.mark.parametrize("flags", [[], ["--check"]], ids=["write", "check"])
+def test_update_refuses_a_tag_that_lost_a_required_platform(
+    ocx: OcxRunner, tmp_path: Path, flags: list[str]
+) -> None:
+    pkg = _publish_for(ocx, tmp_path, current_platform(), _other())
+    project = _locked(ocx, tmp_path, _project_toml({"moving": _plain(pkg)}, [_other()]))
+    body, _ = fetch_manifest_raw(ocx.registry, pkg.repo, pkg.tag)
+    index = json.loads(body)
+    index["manifests"] = [
+        m for m in index["manifests"]
+        if f"{m['platform']['os']}/{m['platform']['architecture']}" == current_platform()
+    ]
+    assert len(index["manifests"]) == 1, body
+    put_manifest(ocx.registry, pkg.repo, pkg.tag, json.dumps(index).encode(), index["mediaType"])
+
+    _refused(ocx, project, "update", *flags, names=("moving", _other()))
+
+
+@pytest.mark.parametrize("flags", [[], ["--check"]], ids=["write", "check"])
+def test_upgrade_refuses_a_release_that_lost_a_required_platform(
+    ocx: OcxRunner, tmp_path: Path, flags: list[str]
+) -> None:
+    pkg = _publish_for(ocx, tmp_path, current_platform(), _other())
+    project = _locked(ocx, tmp_path, _project_toml({"released": _plain(pkg)}, [_other()]))
+    _publish_for(ocx, tmp_path, current_platform(), repo=pkg.repo, tag="1.1.0")
+
+    _refused(ocx, project, "upgrade", *flags, names=("released", _other()))
+
+
+def test_add_refuses_while_an_unselected_group_has_a_gap(ocx: OcxRunner, tmp_path: Path) -> None:
+    project = _gapped_project(ocx, tmp_path, "group.ci.tools")
+    covered = _publish_for(ocx, tmp_path, current_platform(), _other())
+
+    _refused(ocx, project, "add", covered.fq, names=("gappy", _other()))
+
+
+def test_remove_of_the_tool_with_the_gap_succeeds(ocx: OcxRunner, tmp_path: Path) -> None:
+    project = _gapped_project(ocx, tmp_path)
+
+    _succeeds(ocx, project, "remove", "gappy")
+
+    assert 'name = "gappy"' not in _read_lock_text(project)
+    _succeeds(ocx, project, "--offline", "lock", "--check")
+
+
+@pytest.mark.parametrize(("required", "refused"), [("linux/arm64", True), ("darwin/arm64", False)])
+def test_a_tools_list_narrows_the_required_platforms(
+    ocx: OcxRunner, tmp_path: Path, required: str, refused: bool
+) -> None:
+    pkg = _publish_for(ocx, tmp_path, "linux/amd64")
+    tools = {"linuxtool": _listed(pkg, "linux")}
+    project = _locked(ocx, tmp_path, _project_toml(tools))
+    write_ocx_toml(project, _project_toml(tools, [required]))
+
+    if refused:
+        _refused(ocx, project, "lock", "--no-pull", names=("linuxtool", required))
+    else:
+        _succeeds(ocx, project, "lock", "--no-pull")
+
+
+def test_an_any_build_covers_every_required_platform(ocx: OcxRunner, tmp_path: Path) -> None:
+    pkg = _publish_for(ocx, tmp_path, "any")
+    required = ["linux/amd64+libc.glibc", "linux/arm64", "darwin/arm64", "windows/amd64"]
+
+    _locked(ocx, tmp_path, _project_toml({"anywhere": _plain(pkg)}, required))
+
+
+def test_a_required_value_without_the_builds_libc_is_refused_with_a_hint(ocx: OcxRunner, tmp_path: Path) -> None:
+    pkg = _publish_for(ocx, tmp_path, "linux/amd64+libc.glibc")
+    project = _locked(ocx, tmp_path, _project_toml({"libctool": _plain(pkg)}))
+    write_ocx_toml(project, _project_toml({"libctool": _plain(pkg)}, ["linux/amd64"]))
+
+    _refused(ocx, project, "lock", "--no-pull", names=("libctool", "linux/amd64+libc.glibc"))
+
+
+def test_lock_check_reports_edits_of_either_list_but_not_their_order(ocx: OcxRunner, tmp_path: Path) -> None:
+    pkg = _publish_for(ocx, tmp_path, current_platform(), _other())
+    host_os, other_os = (value.split("/")[0] for value in (current_platform(), _other()))
+    required = [current_platform(), _other()]
+    values = [host_os, "windows"]
+    project = _locked(ocx, tmp_path, _project_toml({"checked": _listed(pkg, *values)}, required))
+
+    def check(tool_values: list[str], required_values: list[str]) -> int:
+        write_ocx_toml(project, _project_toml({"checked": _listed(pkg, *tool_values)}, required_values))
+        return run_in(ocx, project, "--offline", "lock", "--check").returncode
+
+    assert check(values, required) == EXIT_SUCCESS
+    assert check(values[::-1], [*required[::-1], required[0]]) == EXIT_SUCCESS, "order and duplicates"
+    assert check([*values, other_os], required) == EXIT_STALE, "tool list edited"
+    assert check(values, required[:1]) == EXIT_STALE, "required-platforms edited"
+
+
+def test_lock_check_refuses_a_gap_behind_a_matching_hash_offline(ocx: OcxRunner, tmp_path: Path) -> None:
+    project = _gapped_project(ocx, tmp_path)
+
+    _refused(ocx, project, "--offline", "lock", "--check", names=("gappy", _other()))
+
+
+def test_adding_a_platforms_list_changes_only_the_declaration_hash(ocx: OcxRunner, tmp_path: Path) -> None:
+    pkg = _publish_for(ocx, tmp_path, current_platform(), _other())
+    project = _locked(ocx, tmp_path, _project_toml({"filtered": _plain(pkg)}))
+    before = _read_lock_text(project).splitlines()
+    # The list excludes the other platform, whose recorded digest has to stay all the same.
+    write_ocx_toml(project, _project_toml({"filtered": _listed(pkg, current_platform())}))
+
+    _succeeds(ocx, project, "lock", "--no-pull")
+
+    after = _read_lock_text(project).splitlines()
+    assert len(after) == len(before), after
+    changed = [new.split("=")[0].strip() for old, new in zip(before, after, strict=True) if old != new]
+    assert changed == ["declaration_hash"], changed

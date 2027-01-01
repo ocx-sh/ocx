@@ -296,6 +296,36 @@ impl RawProjectLock {
     }
 }
 
+/// A lock as one target platform sees it: the tools used there, without those a `platforms` list skips.
+///
+/// Renderers take this instead of a [`ProjectLock`]; [`ProjectLock::for_platform`] is the only way to build one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatformLock {
+    tools: Vec<LockedTool>,
+    skipped: Vec<SkippedTool>,
+}
+
+impl PlatformLock {
+    /// The locked tools used on the target, in lock order.
+    #[must_use]
+    pub fn tools(&self) -> &[LockedTool] {
+        &self.tools
+    }
+
+    /// The bindings skipped on the target, in lock order.
+    #[must_use]
+    pub fn skipped(&self) -> &[SkippedTool] {
+        &self.skipped
+    }
+}
+
+/// One binding a `platforms` list skips on the target platform.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedTool {
+    pub group: String,
+    pub binding: String,
+}
+
 /// A [`ProjectLock`] joined to the `ocx.toml` it was locked from, by
 /// [`ProjectLock::bind`].
 #[derive(Debug, Clone)]
@@ -540,10 +570,29 @@ impl ProjectLock {
             .collect()
     }
 
+    /// Split this lock by the `platforms` lists in `config` for `target`. A stale lock is filtered
+    /// all the same; without a `config` nothing is skipped.
+    #[must_use]
+    pub fn for_platform(&self, config: Option<&crate::ProjectConfig>, target: &Platform) -> PlatformLock {
+        let mut tools = Vec::with_capacity(self.tools.len());
+        let mut skipped = Vec::new();
+        for tool in &self.tools {
+            if config.is_none_or(|config| config.needs(&tool.group, &tool.name, target)) {
+                tools.push(tool.clone());
+            } else {
+                skipped.push(SkippedTool {
+                    group: tool.group.clone(),
+                    binding: tool.name.clone(),
+                });
+            }
+        }
+        PlatformLock { tools, skipped }
+    }
+
     /// The `(group, host leaf)` of every entry `previous` does not already pin, for `platform`.
     ///
     /// An entry is changed when `previous` lacks its `(group, name)` or pins different content; with no
-    /// `previous` every entry is. Tagged as [`Self::lenient_host_identifiers`] tags.
+    /// `previous` every entry is. Entries skipped on `platform` are left out. Tagged as [`Self::lenient_host_identifiers`] tags.
     ///
     /// # Errors
     ///
@@ -556,6 +605,7 @@ impl ProjectLock {
     ) -> Result<Vec<(&str, PinnedPackageRef)>, super::Error> {
         self.lenient_host_identifiers(Some(config), platform)
             .into_iter()
+            .filter(|(tool, _)| config.needs(&tool.group, &tool.name, platform))
             .filter(|(tool, _)| {
                 !previous.is_some_and(|previous| {
                     previous.tools.iter().any(|old| {

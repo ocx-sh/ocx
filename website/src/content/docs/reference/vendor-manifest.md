@@ -97,7 +97,7 @@ Under `copy`, one package's link copies together hold at most 8 times its own en
 | A link flag is combined with `--manifest-only` | 64 | usage error |
 | The home or the output directory is not valid UTF-8 | 65 | `vendor_path_unrepresentable` |
 | A launcher or link target breaks the path rules, a symlink dangles or leaves its package, two package digests share a `<HEX16>`, or a tool name ends in `.launch` | 65 | `vendor_path_unrepresentable` |
-| `ocx vendor`: `-p` names a platform for which a selected binding has no build | 78 | existing resolution slug |
+| `ocx vendor`: a selected binding has no build for the target platform, or its `platforms` list skips a named one there | 78 | existing resolution slug, or `tool_skipped_on_platform` |
 | `ocx package vendor`: `-p` names a platform for which an identifier has no build | 79 | existing resolution slug |
 
 Exit codes shared with every command are in [Exit codes][exit-codes].

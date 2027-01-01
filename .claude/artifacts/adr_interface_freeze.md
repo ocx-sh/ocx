@@ -446,9 +446,9 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 ### Pin K4
 
 **`ocx.toml` hyphen keys**
-- Kept: `lazy-mode`, `lazy-report`, `no-patches`, `use-version`. Against JDOC-NAME-01, SEAM-03.
+- Kept: `lazy-mode`, `lazy-report`, `no-patches`, `required-platforms`, `use-version`. Against JDOC-NAME-01, SEAM-03.
 - New keys: a new key of `ocx.toml` uses hyphens too, and is spelled like its flag when it has one. Its values stay snake_case, and so do the keys of a block shared with `config.toml` (`[[trust.policy]]`). `config.toml`, `ocx.lock` and JSON stay snake_case.
-- Why: the first three are in the v0.6.8 golden; published keys stay (R11). `use-version` (added 2026-12-30) follows their spelling. TOML itself prefers neither form, and the project files next to `ocx.toml` mostly use hyphens: Cargo, `pyproject.toml`, uv, Ruff, Poetry, Pixi and cargo-deny do, mise uses underscores (checked 2026-12-31).
+- Why: the first three are in the v0.6.8 golden; published keys stay (R11). `use-version` (added 2026-12-30) and `required-platforms` (added 2026-12-31) follow their spelling. TOML itself prefers neither form, and the project files next to `ocx.toml` mostly use hyphens: Cargo, `pyproject.toml`, uv, Ruff, Poetry, Pixi and cargo-deny do, mise uses underscores (checked 2026-12-31).
 - Lift: no. The owner ruled for hyphens on 2026-12-31, before the freeze of 0.7.0.
 
 ### Pin K5

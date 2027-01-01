@@ -594,7 +594,8 @@ class ExecArgs:
     names: Sequence[str] = ()
     """Binding names to compose into the child env. Each name must resolve unambiguously inside the selected scope. Only
     the named tools are resolved to a host leaf, so an unrelated tool in scope that ships no leaf for this host does
-    not block the run. An empty list means "every binding in scope"; then every tool must resolve
+    not block the run. An empty list means "every binding in scope", except tools whose `platforms` list leaves the
+    host out; then every other tool must resolve
     """
 
     def push(self, argv: Argv) -> None:

@@ -22,14 +22,16 @@ pub mod mutate;
 pub mod mutation;
 mod project_lock;
 pub mod registry;
+mod required_platforms;
 pub mod resolve;
 pub mod toolchain_home;
 mod trust_keys;
 pub mod use_version;
 
 pub use compose::{
-    Origin, PositionalPackage, ResolvedTool, SelectedTool, ToolSource, check_duplicate_selection, compose_tool_set,
-    expand_all_keyword, parse_positional, project_env_entries, resolve_selected_tools, select_tool_set,
+    Origin, PositionalPackage, ResolvedTool, SelectedTool, ToolSelection, ToolSource, check_duplicate_selection,
+    compose_tool_set, expand_all_keyword, parse_positional, project_env_entries, resolve_selected_tools,
+    select_tool_set,
 };
 pub use config::{Group, PackageSettings, ProjectConfig, lazy_mode_for_tool, lazy_mode_ladder_for_tool};
 pub use env::{EnvValue, ProjectEnv};
@@ -37,8 +39,8 @@ pub use error::{Error, ProjectError, ProjectErrorKind};
 pub use hash::{DECLARATION_HASH_VERSION, declaration_hash};
 pub use hook::{MissingState, ProjectState, load_project_state};
 pub use lock::{
-    Binding, BoundTool, LockCurrency, LockDrift, LockMetadata, LockVersion, LockedSelf, LockedTool, ProjectLock,
-    eager_per_content, first_per_content, lazy_pull_set, locked_tool_content_equal,
+    Binding, BoundTool, LockCurrency, LockDrift, LockMetadata, LockVersion, LockedSelf, LockedTool, PlatformLock,
+    ProjectLock, SkippedTool, eager_per_content, first_per_content, lazy_pull_set, locked_tool_content_equal,
 };
 pub use mutate::{
     add_binding_in_memory, binding_key, init_project, init_project_at_default, remove_binding_in_memory,
@@ -47,6 +49,7 @@ pub use mutate::{
 pub use mutation::{ManifestSnapshot, MutationCommit, MutationGuard, StagedMutation};
 pub use project_lock::{acquire_project_lock, acquire_project_lock_for_file};
 pub use registry::{ProjectRegistry, Registered, register_project_dir_if_absent_best_effort};
+pub use required_platforms::ensure_required_builds;
 pub use resolve::{
     ResolveLockOptions, expand_touched, lookup_host_leaf, resolve_lock, resolve_lock_reconcile, resolve_lock_touched,
 };

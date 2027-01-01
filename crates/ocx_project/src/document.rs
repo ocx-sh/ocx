@@ -9,12 +9,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use toml_edit::{DocumentMut, Item, Table, TableLike, value};
+use toml_edit::{Array, DocumentMut, Item, Table, TableLike, value};
 
 use crate::Error;
 use crate::config::{ProjectConfig, parse_tool_value};
 use crate::error::{ProjectError, ProjectErrorKind};
-use ocx_oci::PackageRef;
+use ocx_oci::{PackageRef, PlatformFilter};
+
+/// Platform lists by tool name, as [`ProjectConfig::platforms`] holds them.
+type Platforms = BTreeMap<String, Vec<PlatformFilter>>;
 
 /// Render `candidate` as `ocx.toml` text, keeping `original`'s comments, key
 /// order, spacing and table style; `path` is for error context only.
@@ -25,10 +28,14 @@ use ocx_oci::PackageRef;
 /// - [`ProjectErrorKind::ManifestEditDiverged`] — the edit does not describe
 ///   `candidate`; fail-closed, never a lossy whole-file rewrite.
 pub fn render_preserving(original: &str, candidate: &ProjectConfig, path: &Path) -> Result<String, Error> {
-    let mut document: DocumentMut = original
-        .parse()
-        .map_err(|source| ProjectError::new(path.to_path_buf(), ProjectErrorKind::ManifestEditParse(source)))?;
-    let header = take_header(&mut document);
+    let parse = |text: &str| -> Result<DocumentMut, Error> {
+        text.parse()
+            .map_err(|source| ProjectError::new(path.to_path_buf(), ProjectErrorKind::ManifestEditParse(source)).into())
+    };
+    // Through the parser first: it drops a BOM and turns CRLF into LF.
+    let text = parse(original)?.to_string();
+    let lead = file_lead(&text);
+    let mut document = parse(&text[lead.len()..])?;
 
     if apply(&mut document, candidate).is_none() {
         log::error!(
@@ -38,7 +45,17 @@ pub fn render_preserving(original: &str, candidate: &ProjectConfig, path: &Path)
         return Err(diverged(path));
     }
 
-    let rendered = format!("{header}{document}");
+    let body = document.to_string();
+    let rendered = if lead.is_empty() {
+        body
+    } else if lead.ends_with("\n\n") {
+        format!("{lead}{}", body.trim_start_matches('\n'))
+    } else if lead.ends_with('\n') {
+        format!("{lead}{body}")
+    } else {
+        // Without a final newline a created table glues onto the last line, commenting it out.
+        format!("{lead}\n{body}")
+    };
     match ProjectConfig::from_toml_str(&rendered) {
         Ok(reparsed) if reparsed == *candidate => Ok(rendered),
         Ok(_) => {
@@ -59,20 +76,23 @@ fn diverged(path: &Path) -> Error {
     ProjectError::new(path.to_path_buf(), ProjectErrorKind::ManifestEditDiverged).into()
 }
 
-/// Detach a table-less document's trivia: `toml_edit` files it as trailing, so
-/// a created `[tools]` would push `#:schema` off line 1.
-fn take_header(document: &mut DocumentMut) -> String {
-    if !document.as_table().is_empty() {
-        return String::new();
+/// The text that belongs to the file, not to its first item: everything up to the last blank
+/// line above that item, `#:` directives, and all of a file without items. `toml_edit` files it
+/// on that item or as trailing text, so an edit there would remove `#:schema` or push it off line 1.
+fn file_lead(text: &str) -> String {
+    let mut lead = 0;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            return text[..lead].to_owned();
+        }
+        offset += line.len();
+        if trimmed.is_empty() || trimmed.starts_with("#:") {
+            lead = offset;
+        }
     }
-    let mut header = document.trailing().as_str().unwrap_or_default().to_owned();
-    document.set_trailing("");
-    // Without a final newline the created table glues onto the last line,
-    // commenting it out.
-    if !header.is_empty() && !header.ends_with('\n') {
-        header.push('\n');
-    }
-    header
+    text.to_owned()
 }
 
 /// Apply `candidate`'s binding surfaces; `None` is a shape the sync cannot express.
@@ -81,7 +101,7 @@ fn take_header(document: &mut DocumentMut) -> String {
 fn apply(document: &mut DocumentMut, candidate: &ProjectConfig) -> Option<()> {
     let root: &mut dyn TableLike = document.as_table_mut();
     sync_activate(root, candidate.activate);
-    sync_section(root, "tools", &candidate.tools, &BTreeSet::new())?;
+    sync_section(root, "tools", &candidate.tools, &BTreeSet::new(), &candidate.platforms)?;
 
     if candidate.groups.is_empty() {
         // A bare `[group]` header parses to no groups and stays; one with
@@ -101,7 +121,15 @@ fn apply(document: &mut DocumentMut, candidate: &ProjectConfig) -> Option<()> {
     }
     for (name, group) in &candidate.groups {
         let group_table = ensure_table(groups, name, true)?;
-        sync_section(group_table, "tools", &group.tools, &group.inherited)?;
+        sync_section(group_table, "tools", &group.tools, &group.inherited, &group.platforms)?;
+        // Removing the last `[group.<g>.tools.<name>]` leaves only implicit tables,
+        // which render as nothing and would drop the group.
+        if group.tools.is_empty()
+            && let Some(tools) = group_table.get_mut("tools").and_then(Item::as_table_mut)
+        {
+            tools.set_implicit(false);
+            tools.set_dotted(false);
+        }
     }
     Some(())
 }
@@ -123,18 +151,26 @@ fn sync_section(
     key: &str,
     bindings: &BTreeMap<String, PackageRef>,
     inherited: &BTreeSet<String>,
+    platforms: &Platforms,
 ) -> Option<()> {
     if bindings.is_empty() && !parent.contains_key(key) {
         return Some(());
     }
-    sync_bindings(ensure_table(parent, key, false)?, bindings, inherited);
+    sync_bindings(ensure_table(parent, key, false)?, bindings, inherited, platforms);
     Some(())
 }
 
 /// Bring `table` in line with `bindings`, leaving an unchanged binding's line
 /// untouched. Compared parsed, not as text: `parse_tool_value` injects
 /// `:latest`, so a text compare rewrites untargeted lines and drops their comments.
-fn sync_bindings(table: &mut dyn TableLike, bindings: &BTreeMap<String, PackageRef>, inherited: &BTreeSet<String>) {
+/// A tool table keeps its own `platforms`; a list that differs from `platforms`
+/// is left for the round-trip check to refuse.
+fn sync_bindings(
+    table: &mut dyn TableLike,
+    bindings: &BTreeMap<String, PackageRef>,
+    inherited: &BTreeSet<String>,
+    platforms: &Platforms,
+) {
     let stale: Vec<String> = table
         .iter()
         .map(|(key, _)| key.to_owned())
@@ -149,15 +185,44 @@ fn sync_bindings(table: &mut dyn TableLike, bindings: &BTreeMap<String, PackageR
         if inherited.contains(key) && table.get(key).is_some_and(is_from_default) {
             continue;
         }
-        let declared = table
-            .get(key)
-            .and_then(Item::as_str)
-            .and_then(|declared| parse_tool_value(declared).ok());
-        if declared.as_ref() == Some(identifier) {
-            continue;
+        // The decor of an inline table is its spacing; only a `[…]` table holds comments.
+        let has_comments = table.get(key).is_some_and(Item::is_table);
+        match table.get_mut(key).and_then(Item::as_table_like_mut) {
+            Some(entry) if !entry.contains_key("from") => {
+                if !declares(entry.get("package"), identifier) {
+                    write_binding(entry, "package", identifier.to_string());
+                }
+                continue;
+            }
+            // A `from` line that lost its `[tools]` source: the list has to move here.
+            Some(entry) if platforms.contains_key(key) => {
+                let list: Array = platforms[key].iter().map(ToString::to_string).collect();
+                let mut package = toml_edit::Value::from(identifier.to_string());
+                let key_decor = entry.key("from").map(|from| from.leaf_decor().clone());
+                if has_comments && let Some(from) = entry.get("from").and_then(Item::as_value) {
+                    *package.decor_mut() = from.decor().clone();
+                }
+                entry.remove("from");
+                entry.insert("package", value(package));
+                if has_comments && let (Some(mut package), Some(decor)) = (entry.key_mut("package"), key_decor) {
+                    *package.leaf_decor_mut() = decor;
+                }
+                entry.insert("platforms", value(list));
+                continue;
+            }
+            _ => {}
         }
-        write_binding(table, key, identifier.to_string());
+        if !declares(table.get(key), identifier) {
+            write_binding(table, key, identifier.to_string());
+        }
     }
+}
+
+fn declares(item: Option<&Item>, identifier: &PackageRef) -> bool {
+    item.and_then(Item::as_str)
+        .and_then(|declared| parse_tool_value(declared).ok())
+        .as_ref()
+        == Some(identifier)
 }
 
 fn is_from_default(item: &Item) -> bool {
@@ -196,7 +261,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::mutate::{add_binding_in_memory, remove_binding_in_memory};
+    use crate::mutate::{add_binding_in_memory, remove_binding_in_memory, retag_binding_in_memory};
 
     fn path() -> PathBuf {
         PathBuf::from("ocx.toml")
@@ -346,7 +411,7 @@ mod tests {
     #[test]
     fn retagging_the_default_pin_updates_every_from_user_implicitly() {
         let mut candidate = ProjectConfig::from_toml_str(FROM_FORM).expect("fixture parses");
-        crate::mutate::retag_binding_in_memory(&mut candidate, &path(), "uv", "lint", "0.10.0").expect("retag");
+        retag_binding_in_memory(&mut candidate, &path(), "uv", "lint", "0.10.0").expect("retag");
         let rendered = render_preserving(FROM_FORM, &candidate, &path()).expect("render succeeds");
         assert!(rendered.contains("uv = \"example.com/uv:0.10.0\""), "{rendered}");
         assert!(rendered.contains("uv = { from = \"default\" } # follows"), "{rendered}");
@@ -656,5 +721,186 @@ mod tests {
             ),
             "expected ManifestEditParse, got {error:?}"
         );
+    }
+
+    // ── tool tables ──────────────────────────────────────────────────────────
+
+    /// `(section, group)` for `[tools]` and a named group.
+    const SECTIONS: [(&str, &str); 2] = [("tools", "default"), ("group.ci.tools", "ci")];
+
+    /// One tool table as `(file, the file without it)`, inline or as a `[<section>.jq]` sub-table.
+    fn tool_table(section: &str, sub_table: bool, list: bool) -> (String, String) {
+        let head = format!("# top\n[{section}]\nother = \"example.com/other:1\"\n");
+        let table = if sub_table {
+            let list = if list {
+                "platforms = [ \"windows\",  \"linux\" ] # why\n"
+            } else {
+                ""
+            };
+            format!(
+                "\n# about jq\n[{section}.jq] # header\n{list}# pin\npackage    =    \"example.com/jq:1\"  # trail\n"
+            )
+        } else {
+            let list = if list {
+                "platforms = [\"windows\",  \"linux\"], "
+            } else {
+                ""
+            };
+            format!("# about jq\njq    =    {{ {list}package = \"example.com/jq:1\" }}  # trail\n")
+        };
+        (format!("{head}{table}"), head)
+    }
+
+    fn each_tool_table(check: impl Fn(&str, &str, &str, &str)) {
+        for (section, group) in SECTIONS {
+            for sub_table in [false, true] {
+                for list in [false, true] {
+                    let (original, without) = tool_table(section, sub_table, list);
+                    check(section, group, &original, &without);
+                }
+            }
+        }
+    }
+
+    fn render_mutated(original: &str, mutate: impl FnOnce(&mut ProjectConfig)) -> String {
+        let mut candidate = ProjectConfig::from_toml_str(original).expect("fixture parses");
+        mutate(&mut candidate);
+        render_preserving(original, &candidate, &path()).expect("render succeeds")
+    }
+
+    #[test]
+    fn retagging_a_tool_table_changes_only_the_package_value() {
+        each_tool_table(|_, group, original, _| {
+            let rendered = render_mutated(original, |config| {
+                retag_binding_in_memory(config, &path(), "jq", group, "2").expect("retag");
+            });
+            assert_eq!(rendered, original.replace("jq:1\"", "jq:2\""));
+        });
+    }
+
+    #[test]
+    fn adding_another_tool_leaves_a_tool_table_byte_identical() {
+        each_tool_table(|section, group, original, without| {
+            let group = (section != "tools").then_some(group);
+            let rendered = render_after_add(original, "shellcheck", "0.11", group);
+            let table = &original[without.len()..];
+            assert!(rendered.contains(table), "{rendered}");
+            assert!(
+                rendered.contains("shellcheck = \"example.com/shellcheck:0.11\""),
+                "{rendered}"
+            );
+        });
+    }
+
+    #[test]
+    fn removing_a_tool_removes_its_table_and_nothing_else() {
+        each_tool_table(|_, group, original, without| {
+            let rendered = render_mutated(original, |config| {
+                remove_binding_in_memory(config, &path(), "jq", Some(group)).expect("remove");
+            });
+            assert_eq!(rendered, without);
+        });
+    }
+
+    /// `toml_edit` hangs everything above the first header on that table.
+    #[test]
+    fn removing_the_first_sub_table_keeps_the_file_header() {
+        let jq = "[tools.jq]\npackage = \"example.com/jq:1\"\n";
+        let uv = "\n# python\n[tools.uv]\npackage = \"example.com/uv:1\"\n";
+        for (header, own) in [
+            (format!("{SCHEMA}\n# ask before editing\n\n"), "# only jq\n"),
+            (format!("{SCHEMA}\n"), ""),
+            (format!("{SCHEMA}\n"), "# only jq\n"),
+        ] {
+            for rest in [uv, ""] {
+                let rendered = render_after_remove(&format!("{header}{own}{jq}{rest}"), "jq");
+                let rest = if header.ends_with("\n\n") {
+                    rest.trim_start()
+                } else {
+                    rest
+                };
+                assert_eq!(rendered, format!("{header}{rest}"));
+            }
+            let crlf = format!("{header}{own}{jq}{uv}").replace('\n', "\r\n");
+            assert!(render_after_remove(&crlf, "jq").starts_with(&header));
+        }
+    }
+
+    #[test]
+    fn removing_the_only_sub_table_of_a_group_keeps_the_group() {
+        let original = "[group.ci.tools.jq]\npackage = \"example.com/jq:1\"\n";
+        let rendered = render_after_remove(original, "jq");
+        assert_eq!(rendered.trim(), "[group.ci.tools]");
+    }
+
+    #[test]
+    fn a_binding_that_loses_its_source_becomes_a_literal_table() {
+        let source = "[tools]\nuv = { package = \"example.com/uv:1\", platforms = [\"windows\", \"linux\"] }\n";
+        for follower in [
+            "\n[group.ci.tools]\nuv = { from = \"default\" } # follows\n",
+            "\n[group.ci.tools.uv] # follows\nfrom = \"default\"\n",
+        ] {
+            let original = format!("{source}{follower}");
+            let rendered = render_mutated(&original, |config| {
+                remove_binding_in_memory(config, &path(), "uv", Some("default")).expect("remove");
+            });
+            assert!(rendered.contains("# follows"), "{rendered}");
+            assert!(!rendered.contains("from"), "{rendered}");
+            assert!(rendered.contains("package = \"example.com/uv:1\""), "{rendered}");
+            assert!(rendered.contains("platforms = [\"windows\", \"linux\"]"), "{rendered}");
+        }
+    }
+
+    /// The implicit `[tools]` becomes visible above `[tools.jq]` and must not get in front of the file header.
+    #[test]
+    fn adding_a_tool_above_a_sub_table_keeps_the_schema_on_line_one() {
+        for gap in ["", "\n"] {
+            let body = "[tools.jq]\npackage = \"example.com/jq:1\"\nplatforms = [\"linux\"]\n";
+            let rendered = render_after_add(&format!("{SCHEMA}\n{gap}{body}"), "ninja", "1", None);
+            assert!(
+                rendered.starts_with(&format!("{SCHEMA}\n{gap}")),
+                "rendered: {rendered}"
+            );
+            assert_eq!(rendered.matches(SCHEMA).count(), 1, "rendered: {rendered}");
+            assert!(rendered.contains(body), "rendered: {rendered}");
+        }
+    }
+
+    #[test]
+    fn a_follower_that_loses_its_source_keeps_its_comments() {
+        let original = "[tools]\njq = { package = \"example.com/jq:1\", platforms = [\"linux\"] }\n\n\
+                        [group.ci.tools.jq]\n# the release needs it\nfrom = \"default\" # keep\n";
+        let rendered = render_mutated(original, |config| {
+            remove_binding_in_memory(config, &path(), "jq", Some("default")).expect("remove");
+        });
+        assert!(
+            rendered
+                .contains("# the release needs it\npackage = \"example.com/jq:1\" # keep\nplatforms = [\"linux\"]\n"),
+            "rendered: {rendered}"
+        );
+    }
+
+    #[test]
+    fn removing_the_last_dotted_tool_of_a_group_keeps_the_group() {
+        for value in [
+            "\"example.com/jq:1\"",
+            "{ package = \"example.com/jq:1\", platforms = [\"linux\"] }",
+        ] {
+            let rendered = render_mutated(&format!("group.ci.tools.jq = {value}\n"), |config| {
+                config.groups.get_mut("ci").expect("group ci").tools.clear();
+                config.groups.get_mut("ci").expect("group ci").platforms.clear();
+            });
+            assert!(rendered.contains("[group.ci.tools]"), "rendered: {rendered}");
+        }
+    }
+
+    #[test]
+    fn a_list_that_differs_from_the_document_fails_closed() {
+        let listed = "[tools]\njq = { package = \"example.com/jq:1\", platforms = [\"linux\"] }\n";
+        let plain = "[tools]\njq = \"example.com/jq:1\"\n";
+        for (original, other) in [(listed, plain), (plain, listed)] {
+            let candidate = ProjectConfig::from_toml_str(other).expect("fixture parses");
+            render_preserving(original, &candidate, &path()).expect_err("must fail closed");
+        }
     }
 }

@@ -15,7 +15,7 @@ use ocx_project::{SelectedTool, ToolSource, check_duplicate_selection, resolve_s
 
 use ocx_package::report::{InspectReport, PackageInspect};
 
-use crate::app::project_context::{filter_by_names, load_project_with_lock};
+use crate::app::project_context::{filter_by_names, load_project_with_lock, refuse_skipped_names};
 use crate::{conventions, options};
 use ocx_package_manager::report::{env_entries, package_inspect, package_inspect_locked};
 
@@ -82,8 +82,14 @@ impl Inspect {
         let expanded = self.groups.effective(&ctx.config)?;
 
         // Filter before duplicate validation: a disagreeing binding fails only when it is in the narrowed set.
-        let selected = select_tool_set(&ctx.config, Some(&ctx.lock), &expanded, &[])?;
-        let filtered = filter_by_names(selected, &expanded, &self.names)?;
+        // `-p` selects a platform only where a platform is selected at all.
+        let selects_platform = self.resolve || self.closure;
+        let platform = conventions::platform_or_default(self.platform.platform.clone());
+
+        let target = selects_platform.then_some(&platform);
+        let selection = select_tool_set(&ctx.config, Some(&ctx.lock), &expanded, &[], target)?;
+        refuse_skipped_names(&self.names, &selection.skipped, &ctx.config, &platform)?;
+        let filtered = filter_by_names(selection.tools, &expanded, &self.names)?;
         check_duplicate_selection(&filtered)?;
 
         let declared: Vec<ocx_oci::PackageRef> = filtered
@@ -93,10 +99,6 @@ impl Inspect {
                 ToolSource::Explicit(identifier) => identifier.clone(),
             })
             .collect();
-
-        // `-p` selects a platform only where a platform is selected at all.
-        let selects_platform = self.resolve || self.closure;
-        let platform = conventions::platform_or_default(self.platform.platform.clone());
 
         let packages = if selects_platform {
             self.resolved_packages(&context, &filtered, &declared, &platform)

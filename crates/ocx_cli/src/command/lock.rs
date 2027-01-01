@@ -26,13 +26,11 @@ use crate::options;
 pub struct Lock {
     /// Verify `ocx.lock` is current relative to `ocx.toml` and exit.
     ///
-    /// Reads `ocx.toml` and `ocx.lock` from disk, compares the lock's
-    /// stored `declaration_hash` against the current config's hash,
-    /// and exits 0 if they match (lock is current) or 88 if they
-    /// drift (lock is stale). No re-resolution, no writes, no network
-    /// calls - strictly a CI primitive for "is the lock committed and
-    /// current?" verification. When the lock file is absent, exits 78
-    /// (the canonical "lock missing" code shared with `ocx pull`).
+    /// Compares the `declaration_hash` stored in the lock against the current
+    /// config's hash and exits 88 when they differ (the lock is stale). When
+    /// they match, exits 78 if the lock records no build for one of the
+    /// `required-platforms`, else 0. No re-resolution, no writes, no network
+    /// calls. Exits 78 when the lock file is absent, as `ocx pull` does.
     #[arg(long = "check", default_value_t = false)]
     pub check: bool,
 
@@ -150,10 +148,13 @@ pub(crate) fn warn_v3_re_resolve(
 }
 
 /// `ocx lock --check`: the staleness (88) and missing-lock (78) gates `ocx exec` and `ocx pull`
-/// enforce, with no network and no write.
+/// enforce, then the required platforms (78), with no network and no write.
 async fn run_check(context: &crate::app::Context) -> anyhow::Result<ExitCode> {
     match load_project_with_lock(context).await {
-        Ok(_) => Ok(ExitCode::SUCCESS),
+        Ok(project) => {
+            ocx_project::ensure_required_builds(&project.config_path, &project.config, &project.lock)?;
+            Ok(ExitCode::SUCCESS)
+        }
         // Drift is the answer `--check` asks for, not a failure; a missing lock stays an error (78).
         // Same verdict in JSON: `lock --check` has no report, so stdout stays empty and no error document is printed.
         Err(ProjectContextError::Lock(ocx_project::LockCurrency::Stale { .. })) => Ok(

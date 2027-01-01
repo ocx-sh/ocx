@@ -32,8 +32,9 @@ pub struct Update {
     /// Re-resolves the selected scope (the default group, or the bindings
     /// named by `-g`/positional names), prints the bindings that
     /// would move, and exits 0 (nothing would move) or 88 (`PendingWork`, a pin
-    /// or the OCX version would change). No writes, no installs, no commit. When the predecessor lock is
-    /// absent, exits 78 (`ConfigError`).
+    /// or the OCX version would change). No writes, no installs, no commit. Exits 78 (`ConfigError`) when
+    /// the predecessor lock is absent, or when the candidate lock misses a build for one of the
+    /// `required-platforms`.
     #[arg(long = "check", default_value_t = false)]
     pub check: bool,
 
@@ -206,6 +207,7 @@ impl Update {
         let guard_path = guard.config_path().to_path_buf();
         // Reported before the exit-88 diagnostic, so a refusal names what moved.
         if self.check {
+            guard.ensure_required_builds(&staged, &new_lock)?;
             if let Some(key) = key.as_deref().filter(|_| moves_ocx) {
                 let choice: OcxVersionSpec = key.parse()?;
                 let digest = context

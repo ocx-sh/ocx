@@ -222,6 +222,7 @@ pub mod platform;
 pub use platform::Architecture;
 pub use platform::OperatingSystem;
 pub use platform::Platform;
+pub use platform::PlatformFilter;
 pub use platform::{Selection, compatibility_score, is_compatible, render_native_platform, select_best};
 
 pub mod digest;

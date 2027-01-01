@@ -3,6 +3,9 @@
 
 //! Declaration hash: RFC 8785 JCS canonicalization + SHA-256.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use ocx_oci::{PackageRef, PlatformFilter};
 use sha2::{Digest, Sha256};
 
 use super::ProjectConfig;
@@ -15,27 +18,31 @@ const SHA256_PREFIX: &str = "sha256:";
 
 /// `sha256:<hex>` of the RFC 8785 JCS form of
 /// `{"default": [[name, identifier], ...], "group.<name>": [...]}`, pairs sorted by name.
+///
+/// A tool with a `platforms` list is `[name, identifier, [values]]`, and
+/// `required-platforms` adds a root key of that name; values are canonical
+/// spellings, sorted and unique.
 pub fn declaration_hash(config: &ProjectConfig) -> String {
     let mut map = serde_json::Map::new();
 
-    let mut default_pairs: Vec<(&String, String)> = config.tools.iter().map(|(n, id)| (n, id.to_string())).collect();
-    default_pairs.sort();
-    let default_json: Vec<serde_json::Value> = default_pairs
-        .into_iter()
-        .map(|(n, t)| serde_json::json!([n, t]))
-        .collect();
     map.insert(
         super::internal::DEFAULT_GROUP.to_string(),
-        serde_json::Value::Array(default_json),
+        entries(&config.tools, &config.platforms),
     );
 
-    // Only `.tools` is hashed: an `[env]` edit must not stale `ocx.lock`, and
-    // hashing more needs a DECLARATION_HASH_VERSION bump.
+    // Besides these two, only `required-platforms` is hashed: an `[env]` edit must not
+    // stale `ocx.lock`, and hashing more needs a DECLARATION_HASH_VERSION bump.
     for (group_name, group) in &config.groups {
-        let mut pairs: Vec<(&String, String)> = group.tools.iter().map(|(n, id)| (n, id.to_string())).collect();
-        pairs.sort();
-        let json: Vec<serde_json::Value> = pairs.into_iter().map(|(n, t)| serde_json::json!([n, t])).collect();
-        map.insert(format!("group.{group_name}"), serde_json::Value::Array(json));
+        map.insert(format!("group.{group_name}"), entries(&group.tools, &group.platforms));
+    }
+
+    // Absent when unset, so a file without the key hashes as before. No group key can
+    // collide with it: each is `default` or starts with `group.`.
+    if !config.required_platforms.is_empty() {
+        map.insert(
+            "required-platforms".to_string(),
+            canonical_set(&config.required_platforms),
+        );
     }
 
     let value = serde_json::Value::Object(map);
@@ -47,6 +54,25 @@ pub fn declaration_hash(config: &ProjectConfig) -> String {
     format!("{SHA256_PREFIX}{}", hex::encode(digest))
 }
 
+fn entries(
+    tools: &BTreeMap<String, PackageRef>,
+    platforms: &BTreeMap<String, Vec<PlatformFilter>>,
+) -> serde_json::Value {
+    // `BTreeMap` iteration keeps the pairs sorted by name.
+    tools
+        .iter()
+        .map(|(name, identifier)| match platforms.get(name) {
+            Some(list) => serde_json::json!([name, identifier.to_string(), canonical_set(list)]),
+            None => serde_json::json!([name, identifier.to_string()]),
+        })
+        .collect()
+}
+
+fn canonical_set(values: &[impl ToString]) -> serde_json::Value {
+    let set: BTreeSet<String> = values.iter().map(ToString::to_string).collect();
+    set.into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
     //! FROZEN CORPUS — these hashes are the permanent contract for
@@ -56,10 +82,7 @@ mod tests {
     //! hash by updating the expected value; fix the algorithm or
     //! document why the algorithm changed.
 
-    use std::collections::BTreeMap;
-
     use super::*;
-    use ocx_oci::PackageRef;
 
     // --- Helpers ------------------------------------------------------------
 
@@ -351,5 +374,50 @@ mod tests {
         let a = declaration_hash(&config);
         let b = declaration_hash(&config);
         assert_eq!(a, b, "special-char tags must hash deterministically");
+    }
+
+    // --- Platform lists ---------------------------------------------------
+
+    fn hash_of(toml: &str) -> String {
+        declaration_hash(&ProjectConfig::from_toml_str(toml).expect("parse"))
+    }
+
+    #[test]
+    fn platform_lists_hash_their_canonical_set() {
+        let plain = "[tools]\na = \"ocx.sh/a:1\"\n[group.g.tools]\nb = \"ocx.sh/b:1\"\n";
+        let listed = |values: &str| {
+            hash_of(&format!(
+                "[tools]\na = {{ package = \"ocx.sh/a:1\", platforms = [{values}] }}\n[group.g.tools]\nb = \"ocx.sh/b:1\"\n"
+            ))
+        };
+        assert_ne!(listed("\"linux\""), hash_of(plain));
+        assert_ne!(listed("\"linux\""), listed("\"darwin\""));
+        assert_eq!(
+            listed("\"linux\", \"darwin\""),
+            listed("\"darwin\", \"linux\", \"darwin\"")
+        );
+        assert_ne!(
+            hash_of("[group.g.tools]\nb = { package = \"ocx.sh/b:1\", platforms = [\"linux\"] }\n"),
+            hash_of("[group.g.tools]\nb = \"ocx.sh/b:1\"\n")
+        );
+    }
+
+    #[test]
+    fn required_platforms_hash_their_canonical_set() {
+        let required = |values: &str| hash_of(&format!("required-platforms = [{values}]\n"));
+        assert_ne!(required("\"linux/amd64\""), hash_of(""));
+        assert_eq!(
+            required("\"linux/amd64+libc.musl,libc.glibc\", \"darwin/arm64\""),
+            required("\"darwin/arm64\", \"linux/amd64+libc.glibc,libc.musl\", \"darwin/arm64\"")
+        );
+    }
+
+    #[test]
+    fn platform_keys_extend_the_canonical_form() {
+        let got = hash_of(
+            "required-platforms = [\"linux/amd64\"]\n[tools]\na = { package = \"ocx.sh/a:1\", platforms = [\"linux\"] }\n",
+        );
+        let canonical = r#"{"default":[["a","ocx.sh/a:1",["linux"]]],"required-platforms":["linux/amd64"]}"#;
+        assert_eq!(got, format!("sha256:{}", hex::encode(Sha256::digest(canonical))));
     }
 }

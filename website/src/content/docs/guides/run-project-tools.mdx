@@ -26,7 +26,7 @@ The argument shape is:
 ocx exec [-g GROUP[,GROUP,...]]... [NAME...] -- ARGV...
 ```
 
-`--` is mandatory, and at least one token must follow it. Every token after `--` is forwarded unchanged to the child. `ocx exec node` without `--` exits 64. `ocx exec -- echo hi` with no `NAME` composes every binding in the default scope. Pass `-g` to scope to a named group:
+`--` is mandatory, and at least one token must follow it. Every token after `--` is forwarded unchanged to the child. `ocx exec node` without `--` exits 64. `ocx exec -- echo hi` with no `NAME` composes every binding in the default scope, except tools a [`platforms` list][project-platforms] skips. Pass `-g` to scope to a named group:
 
 <ShellSession>
 
@@ -77,7 +77,7 @@ The name must resolve unambiguously in the selected scope. `ocx exec` exits 64 i
 | 64 | `--` is missing, argv is empty, a `-g` segment is empty or unknown, no `ocx.toml` was found, or a name is unknown or ambiguous. |
 | 65 | `ocx.lock` is stale (run `ocx lock`), or the command did not resolve in the composed environment. |
 | 69 | The registry was unreachable during auto-install. |
-| 78 | `ocx.lock` is missing (run `ocx lock`), or `ocx.toml` has a parse error. |
+| 78 | `ocx.lock` is missing (run `ocx lock`), `ocx.toml` has a parse error, a named tool is skipped on this platform, or a tool has no locked build for it. |
 | 79 | A package was not found in the registry during auto-install. |
 | 80 | Authentication failed during auto-install. |
 
@@ -163,5 +163,6 @@ ocx env --ci=gitlab --export-file="${{ export_file }}"
 [cmd-pull]: ../reference/command-line/commands.md#pull
 [arg-pinned]: ../reference/project-file.md#project-config-pinned
 [in-depth-environments]: ../explanation/environments.mdx
+[project-platforms]: ./project-toolchain.mdx#project-platforms
 [in-depth-project-running]: ../explanation/project-toolchain.md#running
 [in-depth-ci]: ../integration/github-actions.mdx

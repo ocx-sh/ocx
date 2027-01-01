@@ -7,6 +7,7 @@ use ocx_exit::{Pick, Row};
 use ocx_oci::PackageRef;
 use ocx_oci::client::error::ClientError;
 use ocx_oci::package_ref::error::IdentifierError;
+use ocx_oci::platform::PlatformError;
 
 /// Project-tier errors; [`ProjectError`] attaches the file path at I/O boundaries.
 #[derive(Debug, thiserror::Error, ocx_exit::Classify)]
@@ -240,7 +241,7 @@ pub enum ProjectErrorKind {
     /// A lock entry ships no leaf for the host (nor `"any"`) at the locked
     /// version; decided from lock bytes, before any network.
     #[error(
-        "no '{platform}' leaf for binding '{name}' at the locked version; run `ocx update` to re-resolve if it has since been added"
+        "no '{platform}' leaf for binding '{name}' at the locked version; run `ocx update` if it has since been added, or limit the tool with `platforms` in ocx.toml"
     )]
     #[exit(
         ConfigError,
@@ -248,6 +249,18 @@ pub enum ProjectErrorKind {
         summary = "ocx.lock pins no platform this host can run"
     )]
     NoHostLeaf { name: String, platform: String },
+
+    /// A locked tool records no build for a required platform it is needed on.
+    #[error(
+        "no locked build for a required platform: {}; pin a version that has the build, give the tool a `platforms` list, or shorten `required-platforms`",
+        gaps.join("; ")
+    )]
+    #[exit(
+        ConfigError,
+        slug = "required_platform_missing",
+        summary = "A tool has no build for a required platform"
+    )]
+    RequiredPlatformMissing { gaps: Vec<String> },
 
     /// Two or more lock leaves tie for the host (e.g. a dual-libc host); `ocx
     /// update` would tie again, so the remedy is `--platform`.
@@ -524,6 +537,66 @@ pub enum ProjectErrorKind {
         name: String,
         reason: String,
     },
+
+    /// A tool value is neither a string nor a well-formed table.
+    #[error("[{scope}] binding '{name}': {reason}")]
+    #[exit(
+        ConfigError,
+        slug = "binding_table_invalid",
+        summary = "A binding's value is not a string or a well-formed table"
+    )]
+    BindingTableInvalid {
+        scope: String,
+        name: String,
+        reason: String,
+    },
+
+    /// A value of a binding's `platforms` list is not a platform filter.
+    // Boxed source: inline it pushes this enum past clippy's `result_large_err` limit.
+    #[error("[{scope}] binding '{name}': '{value}' is not a valid entry of `platforms`")]
+    #[exit(
+        ConfigError,
+        slug = "binding_platform_invalid",
+        summary = "A binding's platforms list holds an invalid platform filter"
+    )]
+    BindingPlatformInvalid {
+        scope: String,
+        name: String,
+        value: String,
+        #[source]
+        source: Box<PlatformError>,
+    },
+
+    /// A `required-platforms` value is not a platform.
+    #[error("'{value}' is not a valid entry of `required-platforms`")]
+    #[exit(
+        ConfigError,
+        slug = "required_platform_invalid",
+        summary = "required-platforms holds an invalid platform"
+    )]
+    RequiredPlatformInvalid {
+        value: String,
+        #[source]
+        source: Box<PlatformError>,
+    },
+
+    /// A `required-platforms` value names a system only; the lock records whole platforms.
+    #[error("`required-platforms` entry '{value}' names no architecture; write it as os/arch, for example {example}")]
+    #[exit(
+        ConfigError,
+        slug = "required_platform_without_arch",
+        summary = "A required platform names no architecture"
+    )]
+    RequiredPlatformWithoutArch { value: String, example: String },
+
+    /// `required-platforms = []`, which would read as a check that checks nothing.
+    #[error("`required-platforms` is empty; remove the key to check no platform")]
+    #[exit(
+        ConfigError,
+        slug = "required_platforms_empty",
+        summary = "required-platforms is an empty list"
+    )]
+    RequiredPlatformsEmpty,
 
     /// A `[package."<key>"]` key lacks a registry, as the `[tools]` rule requires.
     #[error("package key '{key}' is missing a registry; expected 'registry/repo[:tag]' (e.g. 'ocx.sh/nodejs/node')")]

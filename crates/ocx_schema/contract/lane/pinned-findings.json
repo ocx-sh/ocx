@@ -40,6 +40,12 @@
       "JDOC-NAME-01",
       "ocx",
       "project.json",
+      "/properties/required-platforms"
+    ],
+    [
+      "JDOC-NAME-01",
+      "ocx",
+      "project.json",
       "/properties/use-version"
     ]
   ],
@@ -197,6 +203,12 @@
       "ocx",
       "project.json",
       "/properties/lazy-report"
+    ],
+    [
+      "SEAM-03",
+      "ocx",
+      "project.json",
+      "/properties/required-platforms"
     ],
     [
       "SEAM-03",

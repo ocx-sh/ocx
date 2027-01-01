@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import difflib
 import os
+import tomllib
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
 from src.helpers import PackageInfo, make_package
-from src.runner import OcxRunner
+from src.runner import OcxRunner, current_platform
 from src.toolchain_fixtures import run_in
 
 EXIT_SUCCESS = 0
@@ -481,3 +482,81 @@ def test_global_add_preserves_comments(ocx: OcxRunner, tmp_path: Path) -> None:
         f"the #:schema directive must remain the first line; got:\n{content}"
     )
     _assert_contains_all(content, ["# global toolchain", added.repo], "ocx --global add")
+
+
+# ---------------------------------------------------------------------------
+# A tool declared as a table with a `platforms` list
+# ---------------------------------------------------------------------------
+
+
+def _host_os() -> str:
+    return current_platform().split("/")[0]
+
+
+def _table_project(ocx: OcxRunner, tmp_path: Path, form: str) -> tuple[Path, str, PackageInfo]:
+    """A locked project whose one tool, on tag ``3.28``, is an inline table or a sub-table with comments."""
+    repo = f"t_{uuid4().hex[:8]}_table"
+    pkg = make_package(ocx, repo, "3.28.0", tmp_path)
+    package = f"{ocx.registry}/{repo}:3.28"
+    if form == "inline":
+        tool = (
+            "[tools]\n# only where it is built\n"
+            f'kept = {{ package = "{package}", platforms = ["{_host_os()}"] }}  # trailing note\n'
+        )
+    else:
+        tool = (
+            "[tools.kept]  # trailing note\n# only where it is built\n"
+            f'package = "{package}"\nplatforms = ["{_host_os()}"]\n'
+        )
+    body = f"{SCHEMA_DIRECTIVE}\n\n{tool}"
+    project_dir = _project(tmp_path, body)
+    locked = run_in(ocx, project_dir, "lock")
+    assert locked.returncode == EXIT_SUCCESS, f"setup: ocx lock failed:\n{locked.stderr}"
+    return project_dir, body, pkg
+
+
+def _run_ok(ocx: OcxRunner, project_dir: Path, *args: str) -> str:
+    result = run_in(ocx, project_dir, *args)
+    assert result.returncode == EXIT_SUCCESS, f"{args}: rc={result.returncode}\n{result.stderr}"
+    return (project_dir / "ocx.toml").read_text()
+
+
+@pytest.mark.parametrize("form", ["inline", "sub-table"])
+def test_add_remove_and_update_keep_a_tool_table(ocx: OcxRunner, tmp_path: Path, form: str) -> None:
+    project_dir, body, _ = _table_project(ocx, tmp_path, form)
+    other = _publish(ocx, tmp_path, "other")
+    table = body.removeprefix(f"{SCHEMA_DIRECTIVE}\n\n").rstrip("\n").splitlines()
+
+    added = _run_ok(ocx, project_dir, "add", other.fq)
+    _assert_contains_all(added, [*table, other.repo], "ocx add")
+    removed = _run_ok(ocx, project_dir, "remove", other.repo)
+    _assert_contains_all(removed, table, "ocx remove")
+    assert other.repo not in removed, removed
+    before_update = removed
+    assert _run_ok(ocx, project_dir, "update") == before_update
+
+
+@pytest.mark.parametrize("form", ["inline", "sub-table"])
+def test_upgrade_changes_only_the_package_of_a_tool_table(ocx: OcxRunner, tmp_path: Path, form: str) -> None:
+    project_dir, body, pkg = _table_project(ocx, tmp_path, form)
+    make_package(ocx, pkg.repo, "3.29.0", tmp_path)
+
+    upgraded = _run_ok(ocx, project_dir, "upgrade")
+
+    assert upgraded == body.replace(f'{pkg.repo}:3.28"', f'{pkg.repo}:3.29"')
+
+
+def test_remove_of_a_source_leaves_the_follower_its_list(ocx: OcxRunner, tmp_path: Path) -> None:
+    """A ``from = "default"`` entry that loses its source becomes a literal table with the same list."""
+    pkg = _publish(ocx, tmp_path, "source")
+    project_dir = _project(
+        tmp_path,
+        f'[tools]\nkept = {{ package = "{pkg.fq}", platforms = ["{_host_os()}"] }}\n'
+        '\n[group.ci.tools]\nkept = { from = "default" }\n',
+    )
+    _run_ok(ocx, project_dir, "lock")
+
+    removed = _run_ok(ocx, project_dir, "remove", "--group", "default", "kept")
+
+    follower = tomllib.loads(removed)["group"]["ci"]["tools"]["kept"]
+    assert follower == {"package": pkg.fq, "platforms": [_host_os()]}, removed

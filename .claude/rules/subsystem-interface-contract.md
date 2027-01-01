@@ -79,7 +79,7 @@ A pin keeps a deviation from the installed rule sets; the lint lane cites its an
 | K1 | one-pass hard rename of released report fields, no dual emission; against JDOC-EVO-08 | [K1](../artifacts/adr_interface_freeze.md#pin-k1) |
 | K2 | the 11 `error.kind` values and the exit codes; against JDOC-SHAPE-26 | [K2](../artifacts/adr_interface_freeze.md#pin-k2) |
 | K3 | the execution record: camelCase envelope, string `schemaVersion`, millisecond `recordedAt`; against JDOC-NAME-01, JDOC-NAME-12, JDOC-EVO-01 | [K3](../artifacts/adr_interface_freeze.md#pin-k3) |
-| K4 | `ocx.toml` hyphen keys: `lazy-mode`, `lazy-report`, `no-patches`, `use-version`, and every new one, which joins this list and the lane's `pinned-findings.json`; against JDOC-NAME-01, SEAM-03 | [K4](../artifacts/adr_interface_freeze.md#pin-k4) |
+| K4 | `ocx.toml` hyphen keys: `lazy-mode`, `lazy-report`, `no-patches`, `required-platforms`, `use-version`, and every new one, which joins this list and the lane's `pinned-findings.json`; against JDOC-NAME-01, SEAM-03 | [K4](../artifacts/adr_interface_freeze.md#pin-k4) |
 | K5 | `kind` as a category field in 12 report types; `type` stays the union tag; against FAM-VOC-16 | [K5](../artifacts/adr_interface_freeze.md#pin-k5) |
 | K6 | `package` and `reference` as provenance fields; against the FAM-VOC-14 term row | [K6](../artifacts/adr_interface_freeze.md#pin-k6) |
 | K7 | `LockStatus.declaration_hash` and `ShellStateReport.pinned`; against the FAM-VOC-03 term row | [K7](../artifacts/adr_interface_freeze.md#pin-k7) |

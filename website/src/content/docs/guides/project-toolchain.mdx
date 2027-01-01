@@ -22,7 +22,7 @@ node       = "ocx.sh/nodejs/node:24"
 shellcheck = "ocx.sh/shellcheck/shellcheck:0.11"
 ```
 
-Each line of the `[tools]` table is a *binding*. The name on the left is the local name the package answers to. The value on the right is a fully qualified [identifier][oci-identifier], `registry/repo[:tag][@digest]`. Bare-tag forms like `node = "24"` are rejected, so the file is unambiguous whatever the default-registry config says.
+Each line of the `[tools]` table is a *binding*. The name on the left is the local name the package answers to. The value on the right is a fully qualified [identifier][oci-identifier], `registry/repo[:tag][@digest]`. Bare-tag forms like `node = "24"` are rejected, so the file is unambiguous whatever the default-registry config says. A value may also be a table that [limits the tool to some platforms](#project-platforms).
 
 An identifier with no tag at all is the one form OCX completes for you. [`ocx add ocx.sh/nodejs/node`][cmd-add] writes `node = "ocx.sh/nodejs/node:latest"`, the same default [`docker pull`][docker-images] applies. The written entry is always explicit, so the file never leaves a reader guessing which tag it meant. The schema is published at [`https://ocx.sh/schemas/project/v1.json`][schema-project] and wired through [taplo][taplo] for editor autocompletion.
 
@@ -89,7 +89,7 @@ uv = "ocx.sh/astral-sh/uv:0.12.5"
 uv = { from = "default" }
 ```
 
-`ocx.lock` is identical to the repeated-literal form. `ocx update` and `ocx upgrade` move the `[tools]` pin and every `from` binding follows. A `from` with no matching `[tools]` entry, or any value other than `"default"`, exits 78.
+`ocx.lock` is identical to the repeated-literal form. `ocx update` and `ocx upgrade` move the `[tools]` pin and every `from` binding follows. A `from` binding also takes over the entry's [`platforms` list](#project-platforms). A `from` with no matching `[tools]` entry, any value other than `"default"`, or a `platforms` key beside `from` exits 78.
 
 ### Binding names \{#project-add-names\}
 
@@ -126,7 +126,7 @@ ocx remove shellcheck             # error 64: ambiguous, use --group
 
 ## Read the project state \{#project-state\}
 
-[`ocx status`][cmd-status] reports what `ocx.toml` and `ocx.lock` say without resolving anything. It is offline and read-only. No registry is contacted, no platform is selected and no package metadata is read.
+[`ocx status`][cmd-status] reports what `ocx.toml` and `ocx.lock` say without resolving anything. It is offline and read-only. No registry is contacted and no package metadata is read. It marks each tool that [`platforms`](#project-platforms) skips on this host, as `skipped: true` under `--format json`.
 
 It answers on projects other commands refuse. A missing `ocx.lock` exits 78 for `pull` and `exec`, and a drifted one exits 65. `status` reports both as payload and exits 0. That makes it the command to reach for when a project is broken.
 
@@ -232,7 +232,7 @@ goreleaser = "ocx.sh/goreleaser/goreleaser:2.0"
 
 The same binding name may appear in `[tools]` and any `[group.*.tools]` table, because identity is `(group, name)`. A project can pin one `shfmt` for daily use and a different one in `ci` without conflict.
 
-Each named group is a table with exactly two optional sub-tables. `tools` is the same binding-name-to-identifier map as the top-level `[tools]`, and `env` is covered in [Environment variables][env-section]. A group with neither is a valid, empty group. A binding declared directly under `[group.<name>]` and not inside `tools` is a parse error (exit 78) that names the group and points at the fix. An unrecognized sub-table such as `[group.ci.tolos]` is rejected the same way:
+Each named group is a table with exactly two optional sub-tables. `tools` takes the same bindings as the top-level `[tools]`, and `env` is covered in [Environment variables][env-section]. A group with neither is a valid, empty group. A binding declared directly under `[group.<name>]` and not inside `tools` is a parse error (exit 78) that names the group and points at the fix. An unrecognized sub-table such as `[group.ci.tolos]` is rejected the same way:
 
 ```text
 error: group `ci` declares bindings directly
@@ -248,6 +248,35 @@ error: group `ci` declares bindings directly
 A group also accepts an optional `lazy-mode` scalar. It overrides the [`lazy-mode` ladder][in-depth-lazy-loading-ladder] for every binding under the group, as in `[group.ci] lazy-mode = "always"`. There is no group-level `lazy-report`, for the reason given in [Per-package settings][package-section]. The `[tools]`, `[group.<name>]`, `[env]` and `[package."<id>"]` declarations parse the same way in the `--global` file at `$OCX_HOME/ocx.toml`.
 
 `ocx.toml` is a different file from `config.toml`, with a different lifecycle. Two personal sections are refused in it by name, `[shell]` and `[update]`, and either one fails the parse. `toolchain_dir` and `extra_ca_certs` are `config.toml` keys, so writing them in `ocx.toml` fails too.
+
+## Platforms \{#project-platforms\}
+
+One `ocx.toml` serves every machine that checks the project out, but not every tool is wanted, or published, everywhere. Two keys cover this, and only one of them skips.
+
+- `platforms` on a tool **skips** that tool on every platform the list does not name, even where a build exists.
+- `required-platforms` at the root of the file skips nothing. It makes OCX refuse to write an `ocx.lock` that misses a build for one of these [platforms][reference-platforms].
+
+```toml title="ocx.toml"
+required-platforms = ["linux/amd64+libc.glibc", "darwin/arm64"]
+
+[tools]
+jq  = "ocx.sh/jqlang/jq:1.8.1"
+agg = { package = "ocx.sh/asciinema/agg:1.7.0", platforms = ["linux", "darwin"] }
+```
+
+Here `agg` is skipped on Windows. `jq` is used everywhere, and both tools need a locked build for Linux and for Apple silicon.
+
+A `platforms` value is `os[/arch][+feature,…]`, such as `linux`, `windows/amd64` or `linux+libc.glibc`. A part you leave out matches anything, and a variant such as `linux/arm64/v8` is refused. A `required-platforms` value is a full platform as `ocx.lock` writes it, so `linux` alone is refused. The features are `libc.glibc` and `libc.musl`, both for `linux` only, and macOS is spelled `darwin`. An unknown name or an empty list exits 78.
+
+A tool is checked only against the required platforms its own list admits. With the same tool in two selected groups, it is used when either entry admits the platform. The platform is the one a command targets: `--platform` where the command has it, else the host. `ocx export` without `--platform` writes every locked platform and applies no list.
+
+On a skipped platform:
+
+- [`ocx pull`][cmd-pull] prints one line that names the skipped tools. [`ocx status`](#project-state) marks them.
+- Asking for a skipped tool by name, as in `ocx exec agg -- agg`, exits 78. A command that is not found still exits 65, and the message lists the skipped tools.
+- A tool that is not skipped and has no build for the platform still fails.
+
+You write either list by hand, and [`ocx add`][cmd-add], [`ocx remove`][cmd-remove], `ocx update` and `ocx upgrade` keep the table as written. After editing a list, run [`ocx lock`][cmd-lock]; no tag is resolved again for that edit. When a command is refused for a missing build, see [When a required build is missing][lock-missing-build].
 
 ## Names and reserved words \{#project-names\}
 
@@ -472,6 +501,9 @@ The strict-POSIX shells (`ash`, `dash`, `ksh`) and Windows Batch have no append-
 [in-depth-lazy-loading]: ../explanation/deferred-packages.mdx
 [in-depth-lazy-loading-ladder]: ../explanation/deferred-packages.mdx#deferred-tools-ladder
 [lock-guide]: ./lock-and-reproduce.mdx
+[lock-missing-build]: ./lock-and-reproduce.mdx#lock-missing-build
+[reference-platforms]: ../reference/platforms.md
+[cmd-lock]: ../reference/command-line/commands.md#lock
 [update-guide]: ./update-tools.mdx
 [managed-config-guide]: ./manage-config-centrally.mdx#managed-config
 [global-shell]: ./global-toolchain.mdx#global-toolchain-shell

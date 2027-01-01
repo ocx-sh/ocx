@@ -1,6 +1,6 @@
 ---
 title: "Platform selection problems"
-description: "Find why a package offers no platform that matches the host or the --platform you passed, and pick one that fits."
+description: "Find why a package or a project tool offers no platform that matches the host or the --platform you passed, and pick one that fits."
 ---
 {/* doc_type: troubleshooting */}
 
@@ -31,3 +31,17 @@ no manifest for platform windows/arm64; available platforms: linux/amd64+libc.gl
 ```
 
 When the package offers no platform at all, the list is omitted from both messages.
+
+## Error: a project tool does not fit the platform (exit 78) \{#project-tool-platform\}
+
+This issue occurs when `ocx.toml` and `ocx.lock` do not offer a tool on the platform a command targets. The `error.detail` value of [`--format json`](/docs/integration/scripts-and-json/) tells the three cases apart.
+
+**`tool_skipped_on_platform`.** You named a tool whose `platforms` list leaves the platform out. Add the platform to the [list](/docs/guides/project-toolchain/#project-platforms) and run `ocx lock`, or do not name the tool there:
+
+```text
+tool 'agg' is not used on windows/amd64: `platforms` in ocx.toml lists only linux, darwin
+```
+
+**`no_host_platform_manifest`.** The tool is wanted on the platform, but the locked version has no build for it. Pin a version that has one, or limit the tool with a `platforms` list.
+
+**`required_platform_missing`.** The new lock misses a build for a platform in `required-platforms`, so nothing was written. See [When a required build is missing](/docs/guides/lock-and-reproduce/#lock-missing-build).

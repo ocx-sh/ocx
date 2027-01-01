@@ -55,6 +55,8 @@ pub struct ToolStatus {
     /// `ocx pull` and `ocx exec` use. `None` when unlocked. Plain view only.
     #[serde(skip)]
     host_leaf: Option<Selection<(String, String)>>,
+    /// Whether the binding's `platforms` list leaves this host out, so no command uses it here.
+    skipped: bool,
 }
 
 /// One group's declarations. `default` is a group like any other: the
@@ -115,10 +117,11 @@ pub struct LockStatus {
     /// have to be for `current` to be `current`, so a consumer sees *why* it is
     /// `stale` without recomputing the project's canonicalization.
     ///
-    /// Both hashes cover `[tools]` and `[group.*]` only — `[env]` and
-    /// `[package.*]` are excluded by design, so an edit to either leaves
-    /// `current` unchanged. Neither covers `use-version`: a `[self]` table that
-    /// does not fit it makes `current` `stale` while the two hashes are equal.
+    /// Both hashes cover `[tools]`, `[group.*]`, each tool's `platforms` list
+    /// and `required-platforms`. `[env]` and `[package.*]` are excluded by
+    /// design, so an edit to either leaves `current` unchanged. Neither covers
+    /// `use-version`: a `[self]` table that does not fit it makes `current`
+    /// `stale` while the two hashes are equal.
     declaration_hash_expected: String,
     /// The ocx version that wrote the lock.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -183,7 +186,7 @@ fn env_out(env: &ProjectEnv) -> BTreeMap<String, EnvValueOut> {
 impl StatusReport {
     /// Project config and lock into the report; `lock` is `Ok(None)` when absent, `Err` when unparseable.
     ///
-    /// `host` only feeds the plain view's coverage mark; the JSON keeps every platform.
+    /// `host` feeds `skipped` and the plain view's coverage mark; the JSON keeps every platform.
     pub fn new(
         project: &std::path::Path,
         config: &ProjectConfig,
@@ -192,7 +195,7 @@ impl StatusReport {
     ) -> Self {
         let lock = match lock {
             Ok(lock) => lock,
-            Err(error) => return Self::unreadable_lock(project, config, error),
+            Err(error) => return Self::unreadable_lock(project, config, error, host),
         };
         let config_hash = config.declaration_hash_cached().to_string();
 
@@ -225,6 +228,7 @@ impl StatusReport {
                 declared: None,
                 platform_digests: None,
                 host_leaf: None,
+                skipped: false,
             });
             tool.host_leaf = Some(owned(ocx_project::lookup_host_leaf(&locked.platforms, host)));
             tool.platform_digests = Some(locked.platforms.clone());
@@ -257,6 +261,8 @@ impl StatusReport {
             },
         };
 
+        mark_skipped(&mut groups, config, host);
+
         Self {
             project: project.display().to_string(),
             lock: lock_status,
@@ -279,7 +285,7 @@ impl StatusReport {
     }
 
     /// The lock did not parse: report the declaration in full and the lock as present, unreadable.
-    fn unreadable_lock(project: &std::path::Path, config: &ProjectConfig, error: String) -> Self {
+    fn unreadable_lock(project: &std::path::Path, config: &ProjectConfig, error: String, host: &Platform) -> Self {
         let mut groups: BTreeMap<String, GroupStatus> = BTreeMap::new();
         groups.insert(
             ocx_project::DEFAULT_GROUP.to_owned(),
@@ -297,6 +303,8 @@ impl StatusReport {
                 },
             );
         }
+
+        mark_skipped(&mut groups, config, host);
 
         Self {
             project: project.display().to_string(),
@@ -348,10 +356,20 @@ fn declared_tools(tools: &BTreeMap<String, ocx_oci::PackageRef>) -> BTreeMap<Str
                     declared: Some(identifier.to_string()),
                     platform_digests: None,
                     host_leaf: None,
+                    skipped: false,
                 },
             )
         })
         .collect()
+}
+
+/// Sets [`ToolStatus::skipped`] for `host`; needs no lock.
+fn mark_skipped(groups: &mut BTreeMap<String, GroupStatus>, config: &ProjectConfig, host: &Platform) {
+    for (group, status) in groups {
+        for (binding, tool) in &mut status.tools {
+            tool.skipped = !config.needs(group, binding, host);
+        }
+    }
 }
 
 /// A plain-text tree node for `print_plain`.
@@ -410,7 +428,12 @@ impl ToolStatus {
         if self.declared.is_none() {
             notes.push("orphaned in ocx.lock".to_owned());
         }
+        if self.skipped {
+            notes.push("skipped on this platform".to_owned());
+        }
         match &self.host_leaf {
+            // The host leaf of a skipped tool is never used.
+            Some(_) if self.skipped => {}
             None if lock_readable => notes.push("not locked".to_owned()),
             None => {}
             Some(Selection::None) => notes.push("not locked for this platform".to_owned()),
@@ -653,6 +676,19 @@ mod tests {
         assert_eq!(report.lock.current, LockVerdict::NoLock);
         let json = serde_json::to_value(&report.lock).expect("serialize");
         assert_eq!(json["current"], "no_lock");
+    }
+
+    #[test]
+    fn a_tool_listed_for_another_platform_is_marked_skipped_without_a_lock() {
+        let config = ProjectConfig::from_toml_str(
+            "[tools]\ncmake = { package = \"ocx.sh/cmake:3.28\", platforms = [\"darwin\"] }\nninja = \"ocx.sh/ninja:1\"\n",
+        )
+        .expect("parse ocx.toml");
+        let host: Platform = "linux/amd64".parse().expect("platform");
+        let report = StatusReport::new(std::path::Path::new("/project"), &config, Ok(None), &host);
+        let json = serde_json::to_value(&report.groups).expect("serialize");
+        assert_eq!(json["default"]["tools"]["cmake"]["skipped"], true);
+        assert_eq!(json["default"]["tools"]["ninja"]["skipped"], false);
     }
 
     #[test]

@@ -3178,6 +3178,21 @@ repository = "localhost:5000/cmake"
             .unwrap();
     }
 
+    /// Garbage collection reads these: the companions of a skipped tool must keep their root.
+    #[test]
+    fn lock_bases_still_returns_a_skipped_tool() {
+        let text = "[tools]\ncmake = { package = \"localhost:5000/cmake:3.28\", platforms = [\"windows\"] }\n";
+        let config = ocx_project::ProjectConfig::from_toml_str(text).expect("parse ocx.toml");
+        let lock = ocx_project::ProjectLock::from_toml_str(&base_lock(config.declaration_hash_cached()))
+            .expect("parse ocx.lock");
+        assert!(
+            lock.for_platform(Some(&config), &linux()).tools().is_empty(),
+            "precondition"
+        );
+
+        assert_eq!(super::lock_bases(&lock, Some(&config), &linux()).len(), 1);
+    }
+
     /// A lock bound to its `ocx.toml` yields `repo:tag@leaf`, the identifier `ocx lock` discovered.
     #[tokio::test]
     async fn project_patch_bases_carry_the_declared_tag_on_the_lock_leaf() {

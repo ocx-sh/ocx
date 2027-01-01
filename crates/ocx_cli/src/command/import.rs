@@ -38,7 +38,7 @@ impl Import {
         } else {
             self.platforms.clone()
         };
-        let lock_pins = super::export::lock_pins(&project.lock.tools, &groups, &platforms)?;
+        let lock_pins = super::export::lock_pins(&project.config, &project.lock.tools, &groups, &platforms)?;
         // `--global` renders `$OCX_HOME`'s toolchain and registers no project.
         let project_dir = if context.global() {
             None

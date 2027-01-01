@@ -8,7 +8,9 @@ use ocx_package_manager::{VendorPatches, VendorRequest, VendorSelection};
 use ocx_project::{check_duplicate_selection, select_tool_set};
 
 use crate::api::data::vendor::VendorReport;
-use crate::app::project_context::{ensure_group_segments_nonempty, filter_by_names, load_project_with_lock};
+use crate::app::project_context::{
+    ensure_group_segments_nonempty, filter_by_names, load_project_with_lock, refuse_skipped_names,
+};
 use crate::{conventions, options};
 
 /// Writes the project's tools, entry points and a manifest to a relocatable directory.
@@ -38,8 +40,10 @@ impl Vendor {
         let project = load_project_with_lock(&context).await?;
         let groups = self.groups.effective(&project.config)?;
         // The selection `ocx exec` makes, to the letter: select, narrow by name, then refuse a conflict.
-        let selected = select_tool_set(&project.config, Some(&project.lock), &groups, &[])?;
-        let selected = filter_by_names(selected, &groups, &self.names)?;
+        let platform = conventions::platform_or_default(self.platform.platform.clone());
+        let selection = select_tool_set(&project.config, Some(&project.lock), &groups, &[], Some(&platform))?;
+        refuse_skipped_names(&self.names, &selection.skipped, &project.config, &platform)?;
+        let selected = filter_by_names(selection.tools, &groups, &self.names)?;
         check_duplicate_selection(&selected)?;
         // Reported in the manifest as `ocx inspect` reports it; no vendored launcher applies it.
         let env = ocx_project::project_env_entries(&project.config, &project.config_path, &groups);
@@ -54,7 +58,7 @@ impl Vendor {
             .manager()
             .vendor(VendorRequest {
                 output: conventions::absolute_dir(&self.output.output)?,
-                platform: conventions::platform_or_default(self.platform.platform.clone()),
+                platform,
                 env,
                 selection: VendorSelection::Project { selected, groups },
                 manifest_only: self.output.manifest_only,
