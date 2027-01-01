@@ -38,7 +38,7 @@ import pytest
 from src import conformance
 from src.assertions import assert_not_exists
 from src.helpers import make_package, write_ocx_toml
-from src.registry import fetch_manifest_raw, put_manifest
+from src.registry import fetch_manifest_digest, fetch_manifest_raw, put_manifest
 from src.runner import OcxRunner, PackageInfo, current_platform, registry_dir
 from src.toolchain_fixtures import packages_present_count, run_in
 
@@ -50,6 +50,7 @@ pytestmark = pytest.mark.command("lock")
 
 EXIT_SUCCESS = 0
 EXIT_USAGE = 64       # no ocx.toml / dropped flag (--group, -g, --upgrade)
+EXIT_DATA = 65        # stale ocx.lock
 EXIT_UNAVAILABLE = 69
 EXIT_CONFIG = 78      # corrupt ocx.lock
 EXIT_NOT_FOUND = 79   # tag unresolvable
@@ -462,6 +463,80 @@ a = "{ocx.registry}/{declared}:1.0.0"
         f"ocx lock must repair the entry; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert locked in _read_lock_text(project), "the entry names the declared repository again"
+
+
+def test_lock_entry_with_an_older_declared_tag_is_not_current(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """A merge that keeps the new ``declaration_hash`` and an old tool entry
+    leaves a stale lock: ``lock --check`` exits 88, ``exec``, ``pull`` and
+    ``upgrade`` exit 65, ``upgrade`` names both spellings, and ``ocx lock``
+    repairs it.
+    """
+    repo = f"t_{uuid4().hex[:8]}_retag"
+    for tag in ("1.0.0", "2.0.0"):
+        make_package(ocx, repo, tag, tmp_path, cascade=False)
+    old_spelling = f"{ocx.registry}/{repo}:1.0.0"
+    new_spelling = f"{ocx.registry}/{repo}:2.0.0"
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    lock_path = project / "ocx.lock"
+    write_ocx_toml(project, f'[tools]\na = "{old_spelling}"\n')
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    old_lock = lock_path.read_text()
+    write_ocx_toml(project, f'[tools]\na = "{new_spelling}"\n')
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+
+    new_hash = re.search(r"^declaration_hash = .*$", lock_path.read_text(), re.MULTILINE)
+    assert new_hash
+    lock_path.write_text(re.sub(r"^declaration_hash = .*$", new_hash[0], old_lock, flags=re.MULTILINE))
+
+    assert run_in(ocx, project, "lock", "--check").returncode == EXIT_STALE
+    for args in (("exec", "--", "true"), ("pull",), ("upgrade", "--check")):
+        result = run_in(ocx, project, *args)
+        assert result.returncode == EXIT_DATA, f"{args}: {result.returncode}\n{result.stderr}"
+    # `exec` and `pull` print the one stale-lock line; `upgrade` prints the drift.
+    assert f"'{new_spelling}' in ocx.toml" in result.stderr, result.stderr
+    assert f"ocx.lock records '{old_spelling}'" in result.stderr, result.stderr
+
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert f'declared = "{new_spelling}"' in lock_path.read_text()
+    assert run_in(ocx, project, "lock", "--check").returncode == EXIT_SUCCESS
+
+
+def test_lock_written_by_ocx_is_current_for_every_spelling(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """No lock that ``ocx`` writes itself is refused, whatever the spelling."""
+    repo = f"t_{uuid4().hex[:8]}_spell"
+    make_package(ocx, repo, "1.0.0", tmp_path, cascade=True)
+    full = f"{ocx.registry}/{repo}"
+    digest = fetch_manifest_digest(ocx.registry, repo, "1.0.0")
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    write_ocx_toml(
+        project,
+        f"""\
+[tools]
+tagged = "{full}:1.0.0"
+tagless = "{full}"
+both = "{full}:1.0.0@{digest}"
+digest = "{full}@{digest}"
+listed = {{ package = "{full}:1.0.0", platforms = ["{current_platform()}"] }}
+
+[group.ci.tools]
+tagged = {{ from = "default" }}
+""",
+    )
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock", "--check").returncode == EXIT_SUCCESS
+    # A short form on the command line takes the default registry.
+    added = run_in(ocx, project, "add", "--group", "short", f"{repo}:1.0.0")
+    assert added.returncode == EXIT_SUCCESS, added.stderr
+    result = run_in(ocx, project, "lock", "--check")
+    assert result.returncode == EXIT_SUCCESS, result.stderr
 
 
 # ---------------------------------------------------------------------------
