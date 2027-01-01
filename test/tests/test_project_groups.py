@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 from uuid import uuid4
 
@@ -401,6 +402,8 @@ def test_no_ocx_lock_sentinel_after_lock(
 # ---------------------------------------------------------------------------
 
 EXIT_CONFIG = 78
+EXIT_DATA = 65  # stale ocx.lock
+EXIT_STALE = 88  # `lock --check`
 
 
 def test_group_from_without_a_default_entry_is_a_config_error(
@@ -432,6 +435,50 @@ def test_group_from_other_than_default_is_a_config_error(
     result = run_in(ocx, project, "lock")
 
     assert result.returncode == EXIT_CONFIG, result.stderr
+
+
+def test_switching_to_from_default_drops_the_group_pin(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """A group binding locked on its own, then changed to ``{ from = "default" }``, takes the
+    default pin on the next ``ocx lock``; a group that stays literal keeps its own."""
+    repo = f"t_{uuid4().hex[:8]}_from_switch"
+    make_package(ocx, repo, "1.0.0", tmp_path, cascade=True)
+    project = tmp_path / "proj"
+    project.mkdir()
+    ref = f'"{ocx.registry}/{repo}:latest"'
+    default = f"[tools]\nuv = {ref}\n"
+
+    def lock(text: str) -> dict[str, list[str]]:
+        (project / "ocx.toml").write_text(text)
+        result = run_in(ocx, project, "lock", "--no-pull")
+        assert result.returncode == EXIT_SUCCESS, result.stderr
+        tools = tomllib.loads((project / "ocx.lock").read_text())["tool"]
+        return {t["group"]: sorted(t["platforms"].values()) for t in tools}
+
+    lock(default)
+    make_package(ocx, repo, "2.0.0", tmp_path, cascade=True)
+    ci = f"\n[group.ci.tools]\nuv = {ref}\n"
+    before = lock(f"{default}\n[group.lint.tools]\nuv = {ref}\n{ci}")
+    assert before["lint"] != before["default"], "the setup needs two pins of one tag"
+
+    switched = f'{default}\n[group.lint.tools]\nuv = {{ from = "default" }}\n{ci}'
+    (project / "ocx.toml").write_text(switched)
+    check = run_in(ocx, project, "lock", "--check")
+    assert check.returncode == EXIT_STALE, check.stderr
+    # `upgrade` has nothing to move here and still refuses, naming the group tool.
+    for args in (("exec", "--", "true"), ("pull",), ("upgrade", "--check"), ("upgrade",)):
+        result = run_in(ocx, project, *args)
+        assert result.returncode == EXIT_DATA, f"{args}: {result.returncode}\n{result.stderr}"
+    assert "binding 'uv' in group 'lint' follows [tools]" in result.stderr, result.stderr
+    assert "run `ocx lock`" in result.stderr, result.stderr
+
+    after = lock(switched)
+    assert run_in(ocx, project, "lock", "--check").returncode == EXIT_SUCCESS
+
+    assert after["default"] == before["default"], "the default pin must not move"
+    assert after["lint"] == after["default"], "the follower must take the default pin"
+    assert after["ci"] == before["ci"], "a literal binding keeps its own pin"
 
 
 def test_add_to_named_group_pulls_the_package(ocx: OcxRunner, tmp_path: Path) -> None:

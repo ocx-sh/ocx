@@ -350,6 +350,7 @@ pub async fn resolve_lock_reconcile(
 
 /// Carry forward each predecessor entry not just resolved and still declared in
 /// `candidate` (so a `remove` drops its binding), then append `resolved` and sort.
+/// A `{ from = "default" }` follower ends on its source's pin, even one carried with another.
 fn merge_carry_forward(
     previous: &[LockedTool],
     resolved: Vec<LockedTool>,
@@ -365,6 +366,23 @@ fn merge_carry_forward(
             .collect()
     };
     tools.extend(resolved);
+
+    // A literal turned follower spells the same `declared`, so no change check ever sees it.
+    for index in 0..tools.len() {
+        let follower = &tools[index];
+        if !is_follower(candidate, &follower.group, &follower.name) {
+            continue;
+        }
+        let source = tools
+            .iter()
+            .find(|tool| tool.group == super::internal::DEFAULT_GROUP && tool.name == follower.name);
+        if let Some(source) = source {
+            tools[index] = LockedTool {
+                group: follower.group.clone(),
+                ..source.clone()
+            };
+        }
+    }
 
     tools.sort_by(|a, b| (a.group.as_str(), a.name.as_str()).cmp(&(b.group.as_str(), b.name.as_str())));
 
@@ -2917,6 +2935,78 @@ gamma = "{r}/gamma:1"
         assert_eq!(pin_of(&lock, "lint"), Digest::Sha256("a".repeat(64)));
         assert_eq!(locked(&lock, "default", "uv"), locked(&source_only, "default", "uv"));
         assert!(touched.contains(&("lint".to_string(), "uv".to_string())));
+    }
+
+    /// `uv` declared as `source` in `[tools]`, followed by `lint` and repeated as a literal in `ci`,
+    /// with a lock where both groups hold another pin than the default.
+    fn diverged_follower(source: &str) -> (ProjectConfig, ProjectLock) {
+        let config = ProjectConfig::from_toml_str(&format!(
+            "[tools]\nuv = {source}\n\n[group.lint.tools]\nuv = {{ from = \"default\" }}\n\n\
+             [group.ci.tools]\nuv = \"{TEST_REGISTRY}/uv:1\"\n"
+        ))
+        .expect("config parses");
+        let default = LockedTool {
+            declared: Some(format!("{TEST_REGISTRY}/uv:1")),
+            ..locked_tool_fixture("uv", "a")
+        };
+        let other = |group: &str| LockedTool {
+            group: group.to_string(),
+            platforms: locked_tool_fixture("uv", "b").platforms,
+            ..default.clone()
+        };
+        let previous = predecessor_lock(&config, vec![other("ci"), default.clone(), other("lint")]);
+        (config, previous)
+    }
+
+    /// A binding that becomes a follower drops its own pin, without a registry call.
+    #[tokio::test]
+    async fn reconcile_existing_follower_takes_the_source_pin() {
+        let plain = format!("\"{TEST_REGISTRY}/uv:1\"");
+        let table = format!("{{ package = \"{TEST_REGISTRY}/uv:1\", platforms = [\"linux\"] }}");
+        for source in [plain, table] {
+            let (config, previous) = diverged_follower(&source);
+            let index = Index::from_impl(PanicMock);
+            let (lock, _) = resolve_lock_reconcile(&config, Some(&previous), &index, &[], fast_options())
+                .await
+                .expect("reconcile resolves");
+            assert_eq!(pin_of(&lock, "lint"), Digest::Sha256("a".repeat(64)), "{source}");
+            assert_eq!(pin_of(&lock, "default"), Digest::Sha256("a".repeat(64)), "{source}");
+            assert_eq!(
+                pin_of(&lock, "ci"),
+                Digest::Sha256("b".repeat(64)),
+                "a literal keeps its pin"
+            );
+        }
+    }
+
+    /// The `add` / `remove` / scoped `update` path carries no diverged follower forward either.
+    #[tokio::test]
+    async fn resolve_lock_touched_does_not_carry_a_diverged_follower() {
+        let (config, previous) = diverged_follower(&format!("\"{TEST_REGISTRY}/uv:1\""));
+        let index = Index::from_impl(PanicMock);
+        let lock = resolve_lock_touched(&config, &config, &previous, &index, &[], fast_options())
+            .await
+            .expect("nothing to resolve");
+        assert_eq!(pin_of(&lock, "lint"), Digest::Sha256("a".repeat(64)));
+        assert_eq!(pin_of(&lock, "ci"), Digest::Sha256("b".repeat(64)));
+    }
+
+    /// A diverged follower leaves the declarations current, so a version 3 lock re-resolves nothing.
+    #[tokio::test]
+    async fn reconcile_repairs_a_diverged_v3_follower_without_re_resolving() {
+        let (config, mut previous) = diverged_follower(&format!("\"{TEST_REGISTRY}/uv:1\""));
+        previous.metadata.lock_version = LockVersion::V3;
+        for tool in &mut previous.tools {
+            tool.declared = None;
+        }
+        let index = Index::from_impl(PanicMock);
+        let (lock, touched) = resolve_lock_reconcile(&config, Some(&previous), &index, &[], fast_options())
+            .await
+            .expect("reconcile resolves nothing");
+        assert!(touched.is_empty(), "{touched:?}");
+        assert_eq!(pin_of(&lock, "lint"), Digest::Sha256("a".repeat(64)));
+        assert_eq!(pin_of(&lock, "ci"), Digest::Sha256("b".repeat(64)));
+        assert!(lock.is_current(&config));
     }
 
     // ── resolve_one: candidate fan-out edge cases ───────────────────────────
