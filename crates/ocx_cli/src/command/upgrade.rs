@@ -5,20 +5,26 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use futures::StreamExt;
+use ocx_oci::OcxVersionSpec;
 use ocx_package::upgrade_target::{SkipReason, newest_beyond_major, tracked_version, upgrade_target};
 use ocx_package::version::Version;
+use ocx_package_manager::tasks::use_version::Lookup;
 use ocx_project::{
     DEFAULT_GROUP, ProjectConfig, ProjectLock, ResolveLockOptions, expand_touched, resolve_lock_touched,
     retag_binding_in_memory,
 };
 
-use crate::api::data::update::UpdateReport;
-use crate::api::data::upgrade::{BeyondMajor, SkippedBinding, TagUpgrade, UpgradeReport, VerboseUpgradeReport};
-use crate::app::project_context::{
-    load_project_for_mutate, materialize_lock, purge_unpinned, record_activation_consent,
+use crate::api::data::update::{OcxChange, UpdateReport};
+use crate::api::data::upgrade::{
+    BeyondMajor, OcxUpgrade, SkippedBinding, TagUpgrade, UpgradeReport, VerboseUpgradeReport,
 };
+use crate::app::project_context::{
+    load_project_for_mutate, locked_self, materialize_lock, purge_unpinned, record_activation_consent,
+};
+use crate::app::use_version::choose::hand_over_resolved;
+use crate::app::use_version::{DecisionError, Running};
 use crate::command::index_common::policy_blocked;
-use crate::command::update::{concrete_versions, missing_lock, print_verdict, select_touched};
+use crate::command::update::{checked_ocx, concrete_versions, missing_lock, newer_ocx, print_verdict, select_touched};
 use crate::conventions;
 use crate::options;
 
@@ -49,6 +55,17 @@ pub struct Upgrade {
     #[arg(short, long)]
     pub verbose: bool,
 
+    /// Move only `use-version`, the OCX version of the project.
+    ///
+    /// No tool moves unless `-g` or a binding name selects it. Needs `use-version`
+    /// (exit 64 without it, and with `--global`).
+    #[arg(long = "self", overrides_with = "no_self")]
+    pub upgrade_self: bool,
+
+    /// Move the tools only; `use-version` stays.
+    #[arg(long = "no-self", overrides_with = "upgrade_self")]
+    pub no_self: bool,
+
     /// Upgrade every binding in the named group(s); leave the rest.
     ///
     /// Repeatable and comma-separated: `-g ci,lint -g release`. The reserved
@@ -73,7 +90,16 @@ pub struct Upgrade {
 
 impl Upgrade {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
+        // Before the load: the global file may be missing or broken, and `--self` never applies to it.
+        if self.upgrade_self && context.global() {
+            return Err(DecisionError::UpdateSelfGlobal.into());
+        }
         let guard = load_project_for_mutate(&context).await?;
+        let key = guard.config().use_version.clone();
+        if self.upgrade_self && key.is_none() {
+            let manifest = guard.config_path().to_path_buf();
+            return Err(DecisionError::NotDeclared { manifest }.into());
+        }
 
         // Every guard runs before the first registry read, so a refusal never depends on the network.
         let Some(previous) = guard.previous_lock().cloned() else {
@@ -85,11 +111,35 @@ impl Upgrade {
         if context.frozen() {
             return Err(policy_blocked("ocx upgrade").into());
         }
-        let selected = select_touched(guard.config(), &self.groups, &self.names)?;
+        let unscoped = self.groups.is_empty() && self.names.is_empty();
+        let selected = if self.upgrade_self && unscoped {
+            Vec::new()
+        } else {
+            select_touched(guard.config(), &self.groups, &self.names)?
+        };
         previous.bind_current(guard.config())?;
 
         // Live tag listings, never committed to the local index, as for `ocx update`.
         let index = context.update_index();
+
+        // A command that names tools or groups leaves OCX alone, unless `--self` asks.
+        let ocx = match key.filter(|_| !self.no_self && (self.upgrade_self || unscoped)) {
+            Some(key) => Some(plan_ocx(&index, &key, self.major).await?),
+            None => None,
+        };
+        let new_key = ocx.as_ref().and_then(|ocx| ocx.to_tag.clone());
+        // The newer OCX writes the lock, as for `ocx update`; it plans the tools, so this one does not.
+        if !self.check
+            && matches!(context.running(), Running::Project(None))
+            && let Some(new_key) = &new_key
+            && let Some((choice, selected)) = newer_ocx(&context, guard.config_path(), new_key, Some(&previous)).await?
+        {
+            let manifest = guard.config_path().to_path_buf();
+            // Released before the handover: Windows waits for the child, which takes this lock.
+            drop(guard);
+            return Err(hand_over_resolved(&context, &choice, &selected, manifest).await);
+        }
+
         let plans = futures::stream::iter(selected)
             .map(|(group, name)| {
                 let binding = declared(guard.config(), &group, &name).cloned();
@@ -160,11 +210,12 @@ impl Upgrade {
         beyond_major.sort_by_key(|row: &BeyondMajor| by_key(&row.group, &row.name));
 
         // Nothing moves: no resolve and no write, so both files stay byte-identical.
-        if upgrades.is_empty() {
+        if upgrades.is_empty() && new_key.is_none() {
             let lock = UpdateReport::diff(Some(&previous), &previous, guard.config(), Some(&[]))?;
             self.emit(
                 &context,
                 UpgradeReport {
+                    ocx,
                     upgrades,
                     skipped,
                     beyond_major,
@@ -175,6 +226,9 @@ impl Upgrade {
         }
 
         let staged = guard.stage(|config| {
+            if new_key.is_some() {
+                config.use_version.clone_from(&new_key);
+            }
             for upgrade in &upgrades {
                 retag_binding_in_memory(
                     config,
@@ -192,7 +246,7 @@ impl Upgrade {
             .collect();
         // A retag moves every `{ from = "default" }` follower of the binding with it.
         let retagged = expand_touched(staged.config(), Some(&previous), &retagged);
-        let new_lock = resolve_lock_touched(
+        let mut new_lock = resolve_lock_touched(
             staged.config(),
             guard.config(),
             &previous,
@@ -202,8 +256,23 @@ impl Upgrade {
         )
         .await?;
 
-        let lock = lock_report(&index, &previous, &new_lock, guard.config(), staged.config(), &retagged).await?;
+        let mut lock = lock_report(&index, &previous, &new_lock, guard.config(), staged.config(), &retagged).await?;
+        if let Some(new_key) = &new_key {
+            lock.ocx = if self.check {
+                Some(checked_ocx(&context, &index, guard.config_path(), new_key, Some(&previous)).await?)
+            } else {
+                let path = guard.config_path();
+                new_lock.locked_self =
+                    locked_self(&context, path, staged.config(), Some(&previous), Lookup::Live, true).await?;
+                let was = previous.locked_self.as_ref();
+                new_lock
+                    .locked_self
+                    .as_ref()
+                    .map(|table| OcxChange::new(&table.declared, was, &table.digest, Some(table.version.clone())))
+            };
+        }
         let report = UpgradeReport {
+            ocx,
             upgrades,
             skipped,
             beyond_major,
@@ -212,7 +281,7 @@ impl Upgrade {
 
         if self.check {
             guard.ensure_required_builds(&staged, &new_lock)?;
-            let count = report.upgrades.len();
+            let count = report.upgrades.len() + usize::from(new_key.is_some());
             let tags = if count == 1 { "tag" } else { "tags" };
             self.emit(&context, report)?;
             return Ok(print_verdict(&format!(
@@ -280,6 +349,30 @@ fn plan_for(current: &Version, tags: &[String], allow_major: bool) -> Plan {
         to: target.as_ref().map(Version::to_string),
         beyond: newest_beyond_major(landed, tags).map(|version| version.to_string()),
     }
+}
+
+/// What `use-version` does: its tag is planned as the tag of a tool is.
+async fn plan_ocx(index: &ocx_index::Index, key: &str, allow_major: bool) -> anyhow::Result<OcxUpgrade> {
+    let spec: OcxVersionSpec = key.parse()?;
+    let package = spec.apply(ocx_oci::ocx_cli_identifier());
+    let plan = match tracked_version(&package) {
+        Err(reason) => Plan::Skip(reason),
+        Ok(current) => {
+            let tags = index.list_tags(&package).await?.unwrap_or_default();
+            plan_for(&current, &tags, allow_major)
+        }
+    };
+    let (to_tag, reason, newest_tag) = match plan {
+        Plan::Skip(reason) => (None, Some(reason), None),
+        Plan::Track { to: None, beyond } => (None, Some(SkipReason::UpToDate), beyond),
+        Plan::Track { to, beyond } => (to, None, beyond),
+    };
+    Ok(OcxUpgrade {
+        from_tag: spec.tag().map(str::to_owned),
+        to_tag,
+        reason,
+        newest_tag,
+    })
 }
 
 fn declared<'c>(config: &'c ProjectConfig, group: &str, name: &str) -> Option<&'c ocx_oci::PackageRef> {
@@ -385,5 +478,14 @@ mod tests {
         assert!(!upgrade.verbose);
         assert!(upgrade.groups.is_empty());
         assert!(upgrade.names.is_empty());
+        assert!(!upgrade.upgrade_self && !upgrade.no_self);
+    }
+
+    #[test]
+    fn the_last_of_the_self_pair_wins() {
+        let upgrade = parse(&["upgrade", "--self", "--no-self"]);
+        assert!(!upgrade.upgrade_self && upgrade.no_self);
+        let upgrade = parse(&["upgrade", "--no-self", "--self"]);
+        assert!(upgrade.upgrade_self && !upgrade.no_self);
     }
 }

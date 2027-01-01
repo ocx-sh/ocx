@@ -592,7 +592,7 @@ mod tests {
         let ir = crate::ir::load(&crate::ir::tests::documents()).expect("the IR loads");
         let files = files();
         let pairs = pair_fields(&ir);
-        assert_eq!(pairs.len(), 46);
+        assert_eq!(pairs.len(), 47);
         for (class, arg) in pairs {
             let negative = names::setter(&format!("no_{}", arg.id));
             assert!(

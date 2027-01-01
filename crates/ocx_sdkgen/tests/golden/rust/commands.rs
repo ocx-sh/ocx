@@ -6993,6 +6993,10 @@ pub struct UpgradeArgs {
     major: bool,
     /// List the bindings that were left alone as well as the ones that moved
     verbose: bool,
+    /// Move only `use-version`, the OCX version of the project. `true` passes `--self`. `false`
+    /// passes `--no-self`. Move the tools only; `use-version` stays. `None` passes neither flag and
+    /// leaves the choice to ocx.
+    upgrade_self: Option<bool>,
     /// Upgrade every binding in the named group(s); leave the rest
     groups: Vec<String>,
     /// Binding names to upgrade; leave every other binding as declared
@@ -7031,6 +7035,15 @@ impl UpgradeArgs {
         self
     }
 
+    /// Move only `use-version`, the OCX version of the project. `true` passes `--self`. `false`
+    /// passes `--no-self`. Move the tools only; `use-version` stays. Without this call, neither
+    /// flag is passed and ocx decides.
+    #[must_use]
+    pub fn with_upgrade_self(mut self, value: bool) -> Self {
+        self.upgrade_self = Some(value);
+        self
+    }
+
     /// Upgrade every binding in the named group(s); leave the rest
     #[must_use]
     pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
@@ -7059,6 +7072,8 @@ impl UpgradeArgs {
         argv.switch("check", self.check);
         argv.switch("major", self.major);
         argv.switch("verbose", self.verbose);
+        argv.switch("self", self.upgrade_self == Some(true));
+        argv.switch("no-self", self.upgrade_self == Some(false));
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.positional("names", &self.names, Presence::Optional, Hyphen::Refuse);
         argv.switch("purge", self.purge == Some(true));

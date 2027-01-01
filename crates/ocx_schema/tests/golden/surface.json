@@ -3332,6 +3332,46 @@
             }
           },
           {
+            "id": "upgrade_self",
+            "long": "--self",
+            "value_type": "bool",
+            "arity": {
+              "min": 0,
+              "max": 0
+            },
+            "overrides": [
+              "no_self"
+            ],
+            "help": "Move only `use-version`, the OCX version of the project",
+            "provenance": {
+              "long": "native",
+              "value_type": "native",
+              "arity": "native",
+              "overrides": "native",
+              "help": "native"
+            }
+          },
+          {
+            "id": "no_self",
+            "long": "--no-self",
+            "value_type": "bool",
+            "arity": {
+              "min": 0,
+              "max": 0
+            },
+            "overrides": [
+              "upgrade_self"
+            ],
+            "help": "Move the tools only; `use-version` stays",
+            "provenance": {
+              "long": "native",
+              "value_type": "native",
+              "arity": "native",
+              "overrides": "native",
+              "help": "native"
+            }
+          },
+          {
             "id": "groups",
             "long": "--group",
             "short": "-g",

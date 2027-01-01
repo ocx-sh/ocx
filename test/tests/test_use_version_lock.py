@@ -186,6 +186,7 @@ _WRITERS: dict[str, _Line] = {
     "update name": lambda tools: ["update", "first"],
     "update group": lambda tools: ["update", "-g", "default"],
     "upgrade": lambda tools: ["upgrade"],
+    "upgrade self": lambda tools: ["upgrade", "--self"],
     "add": lambda tools: ["add", tools["third"].fq],
     "add again": lambda tools: ["add", f"first={tools['first'].fq}"],
     "remove": lambda tools: ["remove", "second"],
@@ -279,7 +280,15 @@ def test_a_table_that_fits_the_key_is_kept(
         assert b":1.1.0" in project.files()[0]
 
 
-_REFUSING = ["update name", "update group", "upgrade", "add", "add again", "remove"]
+_REFUSING = [
+    "update name",
+    "update group",
+    "upgrade",
+    "upgrade self",
+    "add",
+    "add again",
+    "remove",
+]
 
 
 @pytest.mark.parametrize(
@@ -339,7 +348,14 @@ def test_a_missing_lock_is_created_with_self(
 
 @pytest.mark.parametrize(
     "writer",
-    ["update name", "update group", "upgrade", "update self", "update self name"],
+    [
+        "update name",
+        "update group",
+        "upgrade",
+        "upgrade self",
+        "update self",
+        "update self name",
+    ],
 )
 def test_a_missing_lock_is_not_created(
     ocx: OcxRunner,
@@ -969,6 +985,157 @@ def test_update_starts_three_versions_at_most(
     assert written["digest"] in [answer.digest for answer in answers]
     assert f"@{written['digest']} " in starts[2].marker, starts[2].marker
     assert len({start.program for start in starts}) == 3, log.lines()
+
+
+# ---------------------------------------------------------------------------
+# `ocx upgrade` moves the tag of `use-version`
+# ---------------------------------------------------------------------------
+
+_OLD_KEY = "0.8"
+
+
+def _upgradable(
+    ocx: OcxRunner, directory: Path, unique_repo: str, tmp_path: Path, holds: Published, key: str = _OLD_KEY
+) -> Project:
+    """``first`` and ``second`` in ``[tools]``, ``third`` in a group, each with a newer release; the key is old too."""
+    declared = {}
+    for name in _FLOATING:
+        repo = f"{unique_repo}_{name}"
+        held = make_package(ocx, repo, "1.0.0", tmp_path / name, cascade=False)
+        make_package(ocx, repo, "1.1.0", tmp_path / f"next-{name}", cascade=False, index=False)
+        declared[name] = f'{name} = "{held.fq}"\n'
+    body = f"[tools]\n{declared['first']}{declared['second']}[group.extra.tools]\n{declared['third']}"
+    table = self_table(key, SECOND_VERSION, holds.digest)
+    write_project(ocx, directory, use_version=key, lock_self=table, body=body)
+    return Project(ocx, directory)
+
+
+@pytest.mark.parametrize(
+    ("args", "moves_ocx", "tools_moved"),
+    [
+        ([], True, {"first", "second"}),
+        (["--self"], True, set()),
+        (["--no-self"], False, {"first", "second"}),
+        (["first"], False, {"first"}),
+        (["-g", "extra"], False, {"third"}),
+        (["--self", "first"], True, {"first"}),
+        (["--self", "-g", "extra"], True, {"third"}),
+    ],
+    ids=lambda value: " ".join(value) if isinstance(value, list) else "",
+)
+def test_upgrade_moves_exactly_the_named_entries(
+    ocx: OcxRunner,
+    tmp_path: Path,
+    offered: Newer,
+    unique_repo: str,
+    args: list[str],
+    moves_ocx: bool,
+    tools_moved: set[str],
+) -> None:
+    project = _upgradable(ocx, tmp_path / "app", unique_repo, tmp_path, offered.kept)
+    manifest = project.files()[0].decode()
+    _install_first(ocx, offered.image, offered.kept)
+    log = StartLog(tmp_path / "starts")
+
+    _ok(project.run("upgrade", *args, env=log.env))
+
+    for name in tools_moved:
+        manifest = manifest.replace(f"_{name}:1.0.0", f"_{name}:1.1.0")
+    if moves_ocx:
+        manifest = manifest.replace(f'"{_OLD_KEY}"', f'"{_KEY}"')
+    assert project.files()[0].decode() == manifest
+    held = {"declared": _OLD_KEY, "version": SECOND_VERSION, "digest": offered.kept.digest}
+    assert project.lock()["self"] == (_written(offered.tagged) if moves_ocx else held)
+    # The version that the new tag stands for writes the lock.
+    states = [None, "locked", "resolved"] if moves_ocx else [None, "locked"]
+    assert [start.state for start in log.starts()] == states, log.lines()
+    _ok(project.run("lock", "--check"))
+
+
+def test_upgrade_check_reports_ocx_and_writes_nothing(
+    ocx: OcxRunner, tmp_path: Path, offered: Newer, unique_repo: str
+) -> None:
+    project = _upgradable(ocx, tmp_path / "app", unique_repo, tmp_path, offered.kept)
+    _ok(project.run("version"))
+    files = project.files()
+    packages = Path(ocx.env["OCX_HOME"]) / "packages"
+    installed = sorted(packages.glob("*/*/*/*"))
+    log = StartLog(tmp_path / "starts")
+
+    checked = project.run("--format", "json", "upgrade", "--self", "--check", env=log.env)
+
+    assert (checked.returncode, project.files()) == (88, files), checked.stderr
+    assert installed and sorted(packages.glob("*/*/*/*")) == installed
+    assert len(log.starts()) == 2, log.lines()
+    report = json.loads(checked.stdout)
+    assert report["ocx"] == {"from_tag": _OLD_KEY, "to_tag": _KEY}
+    assert report["upgrades"] == []
+    moved = _ocx_change(offered.image, offered.kept, offered.tagged)
+    # The tag ``0.9`` lists no full release, so the newer version has no number yet.
+    del moved["to_version"]
+    assert report["lock"]["ocx"] == moved
+    plain = project.run("upgrade", "--self", "--check")
+    assert re.search(rf"^OCX +- +{_OLD_KEY} +{_KEY}$", plain.stdout, re.MULTILINE), plain.stdout
+    assert "1 tag would move; run `ocx upgrade` to apply" in plain.stderr
+
+
+def test_upgrade_crosses_a_major_of_ocx_only_when_asked(
+    ocx: OcxRunner, tmp_path: Path, image: OcxImage, second_build: SecondBuild
+) -> None:
+    held = image.publish(_KEY, program_files(second_build.program), also=["1.0"])
+    table = self_table(_KEY, SECOND_VERSION, held.digest)
+    project = _project(ocx, tmp_path / "app", {}, lock_self=table)
+    files = project.files()
+
+    stays = _report(project, "upgrade")
+    assert stays["ocx"] == {"from_tag": _KEY, "reason": "up_to_date", "newest_tag": "1.0"}
+    assert "ocx" not in stays["lock"]
+    assert project.files() == files
+    hint = project.run("upgrade")
+    assert f"OCX {_KEY}: 1.0 is available; re-run with --major to move to it" in hint.stdout + hint.stderr
+
+    crosses = _report(project, "upgrade", "--major", "--check", code=88)
+    assert crosses["ocx"] == {"from_tag": _KEY, "to_tag": "1.0"}
+
+
+def test_upgrade_leaves_a_pinned_ocx(
+    ocx: OcxRunner, tmp_path: Path, offered: Newer
+) -> None:
+    _install_first(ocx, offered.image, offered.kept)
+    digest = offered.kept.digest
+    for number, (key, tag) in enumerate(((digest, {}), (f"0.8@{digest}", {"from_tag": "0.8"}))):
+        table = self_table(key, SECOND_VERSION, digest)
+        project = _project(ocx, tmp_path / f"app{number}", {}, key=key, lock_self=table)
+        files = project.files()
+        assert _report(project, "upgrade", "--self")["ocx"] == {**tag, "reason": "digest_pinned"}
+        assert project.files() == files
+
+
+def test_upgrade_under_a_call_choice_never_hands_over(
+    ocx: OcxRunner, tmp_path: Path, offered: Newer
+) -> None:
+    table = self_table(_OLD_KEY, SECOND_VERSION, offered.kept.digest)
+    project = _project(ocx, tmp_path / "app", {}, key=_OLD_KEY, lock_self=table)
+    log = StartLog(tmp_path / "starts")
+
+    _ok(project.run("--use-version", "none", "upgrade", env=log.env))
+
+    assert len(log.starts()) == 1, log.lines()
+    assert tomllib.loads(project.files()[0].decode())["use-version"] == _KEY
+    assert project.lock()["self"] == _written(offered.tagged)
+
+
+def test_upgrade_self_needs_a_project_with_the_key(
+    ocx: OcxRunner, tmp_path: Path, offered: Newer
+) -> None:
+    project = _project(ocx, tmp_path / "app", {}, key=None)
+    for args, slug in (
+        (["upgrade", "--self"], "use_version_not_declared"),
+        (["--global", "upgrade", "--self"], "use_version_not_applicable"),
+    ):
+        refused = project.run("--format", "json", *args)
+        assert (refused.returncode, _detail(refused)) == (64, slug), refused.stderr
+    assert "ocx" not in _report(project, "upgrade")
 
 
 def test_a_refusal_after_the_second_handover_names_the_installed_ocx(

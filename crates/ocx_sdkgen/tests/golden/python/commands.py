@@ -2753,6 +2753,10 @@ class UpgradeArgs:
     """Allow a tag to move to a newer major version"""
     verbose: bool = False
     """List the bindings that were left alone as well as the ones that moved"""
+    upgrade_self: bool | None = None
+    """Move only `use-version`, the OCX version of the project. `True` passes `--self`. `False` passes `--no-self`. Move
+    the tools only; `use-version` stays. `None` passes neither flag and leaves the choice to ocx.
+    """
     groups: Sequence[str] = ()
     """Upgrade every binding in the named group(s); leave the rest"""
     names: Sequence[str] = ()
@@ -2768,6 +2772,8 @@ class UpgradeArgs:
         argv.switch("check", self.check)
         argv.switch("major", self.major)
         argv.switch("verbose", self.verbose)
+        argv.switch("self", self.upgrade_self is True)
+        argv.switch("no-self", self.upgrade_self is False)
         argv.flag("group", self.groups, Presence.OPTIONAL)
         argv.positional("names", self.names, Presence.OPTIONAL, Hyphen.REFUSE)
         argv.switch("purge", self.purge is True)

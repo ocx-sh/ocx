@@ -9092,6 +9092,10 @@
     "UpgradeReport": {
       "type": "object",
       "properties": {
+        "ocx": {
+          "description": "The `use-version` of the project; absent when the command leaves it alone, or without the key.",
+          "$ref": "#/$defs/OcxUpgrade"
+        },
         "upgrades": {
           "type": "array",
           "items": {
@@ -9125,6 +9129,55 @@
         "lock"
       ],
       "description": "Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 88).\n\nRows are ordered by `(group, name)`. `lock` is the `ocx update` report of the re-lock the\nretagged bindings caused."
+    },
+    "OcxUpgrade": {
+      "type": "object",
+      "properties": {
+        "from_tag": {
+          "type": "string",
+          "description": "The tag `use-version` named before the upgrade; absent when it is a digest alone."
+        },
+        "to_tag": {
+          "type": "string",
+          "description": "The tag `use-version` names after the upgrade; absent when it stays."
+        },
+        "reason": {
+          "description": "Why `use-version` stays; absent when it moved.",
+          "$ref": "#/$defs/SkipReason"
+        },
+        "newest_tag": {
+          "type": "string",
+          "description": "The newest tag at the same precision in a higher major, which only `--major` moves to."
+        }
+      },
+      "description": "What `ocx upgrade` did with `use-version`, the OCX version of the project."
+    },
+    "SkipReason": {
+      "description": "Why `ocx upgrade` leaves a binding's tag where it is; a report row, never an error.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "digest_pinned",
+          "description": "The binding names a digest, so there is no tag to move."
+        },
+        {
+          "value": "latest",
+          "description": "The binding tracks `latest`, which already follows every release."
+        },
+        {
+          "value": "not_a_version",
+          "description": "The tag is not a version (`nightly`, a bare variant name)."
+        },
+        {
+          "value": "prerelease_or_build",
+          "description": "The tag carries a prerelease or build suffix, which pins one exact artifact."
+        },
+        {
+          "value": "up_to_date",
+          "description": "No newer release exists within the policy."
+        }
+      ],
+      "x-extensible-enum": true
     },
     "TagUpgrade": {
       "type": "object",
@@ -9181,33 +9234,6 @@
       ],
       "description": "One binding `ocx upgrade` left alone."
     },
-    "SkipReason": {
-      "description": "Why `ocx upgrade` leaves a binding's tag where it is; a report row, never an error.",
-      "type": "string",
-      "x-ocx-enum": [
-        {
-          "value": "digest_pinned",
-          "description": "The binding names a digest, so there is no tag to move."
-        },
-        {
-          "value": "latest",
-          "description": "The binding tracks `latest`, which already follows every release."
-        },
-        {
-          "value": "not_a_version",
-          "description": "The tag is not a version (`nightly`, a bare variant name)."
-        },
-        {
-          "value": "prerelease_or_build",
-          "description": "The tag carries a prerelease or build suffix, which pins one exact artifact."
-        },
-        {
-          "value": "up_to_date",
-          "description": "No newer release exists within the policy."
-        }
-      ],
-      "x-extensible-enum": true
-    },
     "BeyondMajor": {
       "type": "object",
       "properties": {
@@ -9239,6 +9265,10 @@
     "VerboseUpgradeReport": {
       "type": "object",
       "properties": {
+        "ocx": {
+          "description": "The `use-version` of the project; absent when the command leaves it alone, or without the key.",
+          "$ref": "#/$defs/OcxUpgrade"
+        },
         "upgrades": {
           "type": "array",
           "items": {
@@ -12215,6 +12245,10 @@
           "type": "integer",
           "const": 2
         },
+        "ocx": {
+          "description": "The `use-version` of the project; absent when the command leaves it alone, or without the key.",
+          "$ref": "#/$defs/OcxUpgrade"
+        },
         "upgrades": {
           "type": "array",
           "items": {
@@ -12257,6 +12291,10 @@
           "description": "The version of this root's shape; a breaking change increments it.",
           "type": "integer",
           "const": 2
+        },
+        "ocx": {
+          "description": "The `use-version` of the project; absent when the command leaves it alone, or without the key.",
+          "$ref": "#/$defs/OcxUpgrade"
         },
         "upgrades": {
           "type": "array",

@@ -8,7 +8,7 @@ use ocx_package::upgrade_target::SkipReason;
 use serde::Serialize;
 
 use crate::api::Printable;
-use crate::api::data::update::UpdateReport;
+use crate::api::data::update::{ABSENT, OCX, UpdateReport};
 
 /// One binding whose declared tag moved in `ocx.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
@@ -50,12 +50,32 @@ pub struct BeyondMajor {
     pub newest_tag: String,
 }
 
+/// What `ocx upgrade` did with `use-version`, the OCX version of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+pub struct OcxUpgrade {
+    /// The tag `use-version` named before the upgrade; absent when it is a digest alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_tag: Option<String>,
+    /// The tag `use-version` names after the upgrade; absent when it stays.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_tag: Option<String>,
+    /// Why `use-version` stays; absent when it moved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<SkipReason>,
+    /// The newest tag at the same precision in a higher major, which only `--major` moves to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub newest_tag: Option<String>,
+}
+
 /// Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 88).
 ///
 /// Rows are ordered by `(group, name)`. `lock` is the `ocx update` report of the re-lock the
 /// retagged bindings caused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct UpgradeReport {
+    /// The `use-version` of the project; absent when the command leaves it alone, or without the key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ocx: Option<OcxUpgrade>,
     /// Bindings whose declared tag moved (or, under `--check`, would move).
     pub upgrades: Vec<TagUpgrade>,
     /// Bindings left alone, each with its reason.
@@ -67,16 +87,23 @@ pub struct UpgradeReport {
 }
 
 impl UpgradeReport {
-    /// Whether any declared tag moved, which `--check` turns into exit 88.
-    pub fn upgraded(&self) -> bool {
-        !self.upgrades.is_empty()
-    }
-}
-
-impl UpgradeReport {
     /// The shared plain rendering; `verbose` appends the skipped rows instead of a hint.
     fn render(&self, printer: &DataInterface, verbose: bool) {
         let mut rows: [Vec<Cell>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        let held_ocx = self.ocx.as_ref().and_then(|ocx| ocx.reason);
+        if let Some(ocx) = &self.ocx
+            && (verbose || ocx.to_tag.is_some())
+        {
+            let to = match (&ocx.to_tag, ocx.reason) {
+                (Some(to), _) => to.clone(),
+                (None, Some(reason)) => format!("skipped: {reason}"),
+                (None, None) => ABSENT.to_owned(),
+            };
+            rows[0].push(Cell::from(OCX));
+            rows[1].push(Cell::from(ABSENT));
+            rows[2].push(Cell::from(ocx.from_tag.clone().unwrap_or_else(|| ABSENT.to_owned())));
+            rows[3].push(Cell::from(to));
+        }
         for upgrade in &self.upgrades {
             rows[0].push(Cell::from(upgrade.name.clone()));
             rows[1].push(Cell::from(upgrade.group.clone()));
@@ -93,11 +120,19 @@ impl UpgradeReport {
             }
         }
         printer.print_table(&["Binding".into(), "Group".into(), "From".into(), "To".into()], &rows);
-        if !verbose && !self.skipped.is_empty() {
-            let count = self.skipped.len();
+        let count = self.skipped.len() + usize::from(held_ocx.is_some());
+        if !verbose && count > 0 {
             let noun = if count == 1 { "binding" } else { "bindings" };
             printer.print_hint(&format!(
                 "{count} skipped {noun} not shown; re-run with --verbose to list them with the reason"
+            ));
+        }
+        if let Some(ocx) = &self.ocx
+            && let Some(newest) = &ocx.newest_tag
+            && let Some(tag) = ocx.to_tag.as_ref().or(ocx.from_tag.as_ref())
+        {
+            printer.print_hint(&format!(
+                "{OCX} {tag}: {newest} is available; re-run with --major to move to it"
             ));
         }
         for beyond in &self.beyond_major {
@@ -156,6 +191,7 @@ mod tests {
     #[test]
     fn verbose_wrapper_serializes_as_the_report() {
         let report = UpgradeReport {
+            ocx: None,
             upgrades: vec![TagUpgrade {
                 name: "cmake".into(),
                 group: "default".into(),

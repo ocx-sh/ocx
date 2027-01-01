@@ -223,6 +223,7 @@ __all__ = [
     "Observation",
     "OciIdentifier",
     "OcxChange",
+    "OcxUpgrade",
     "OpaqueJson",
     "OriginReport",
     "OwnerEntry",
@@ -10019,6 +10020,60 @@ def _decode_OcxChange(value: JsonValue) -> OcxChange:
     )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OcxUpgrade:
+    """What `ocx upgrade` did with `use-version`, the OCX version of the project."""
+
+    from_tag: str | None = None
+    """The tag `use-version` named before the upgrade; absent when it is a digest alone."""
+    to_tag: str | None = None
+    """The tag `use-version` names after the upgrade; absent when it stays."""
+    reason: "SkipReason | Unknown[str] | None" = None
+    """Why `use-version` stays; absent when it moved."""
+    newest_tag: str | None = None
+    """The newest tag at the same precision in a higher major, which only `--major` moves to."""
+
+    @classmethod
+    def from_json(cls, value: JsonValue) -> "OcxUpgrade":
+        """Decodes `value` as a `OcxUpgrade` document.
+
+        Raises:
+            DecodeError: `value` is not one, or a field of it is malformed.
+        """
+        return _decoded(_decode_OcxUpgrade, value)
+
+    def unknowns(self) -> list[str]:
+        """The sorted JSON pointers of every value that landed in an `Unknown` arm."""
+        return unknown_pointers(self)
+
+    def collect_unknowns(self, pointer: str, out: list[str]) -> None:
+        """Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`."""
+        field(pointer, out, "reason", self.reason)
+
+    def to_json(self) -> JsonValue:
+        """The document, by wire names; an unset optional is absent."""
+        out: dict[str, JsonValue] = {}
+        if self.from_tag is not None:
+            out["from_tag"] = _dump(self.from_tag)
+        if self.to_tag is not None:
+            out["to_tag"] = _dump(self.to_tag)
+        if self.reason is not None:
+            out["reason"] = _dump(self.reason)
+        if self.newest_tag is not None:
+            out["newest_tag"] = _dump(self.newest_tag)
+        return out
+
+
+def _decode_OcxUpgrade(value: JsonValue) -> OcxUpgrade:
+    obj = expect_object(value)
+    return OcxUpgrade(
+        from_tag=get_optional(obj, "from_tag", expect_str),
+        to_tag=get_optional(obj, "to_tag", expect_str),
+        reason=get_optional(obj, "reason", _decode_SkipReason),
+        newest_tag=get_optional(obj, "newest_tag", expect_str),
+    )
+
+
 type OpaqueJson = JsonValue
 """Publisher-supplied JSON, passed through unchanged."""
 
@@ -16163,6 +16218,8 @@ class UpgradeReport:
     caused.
     """
 
+    ocx: OcxUpgrade | None = None
+    """The `use-version` of the project; absent when the command leaves it alone, or without the key."""
     upgrades: Sequence[TagUpgrade]
     """Bindings whose declared tag moved (or, under `--check`, would move)."""
     skipped: Sequence[SkippedBinding]
@@ -16187,6 +16244,7 @@ class UpgradeReport:
 
     def collect_unknowns(self, pointer: str, out: list[str]) -> None:
         """Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`."""
+        field(pointer, out, "ocx", self.ocx)
         field(pointer, out, "upgrades", self.upgrades)
         field(pointer, out, "skipped", self.skipped)
         field(pointer, out, "beyond_major", self.beyond_major)
@@ -16195,6 +16253,8 @@ class UpgradeReport:
     def to_json(self) -> JsonValue:
         """The document, by wire names; an unset optional is absent."""
         out: dict[str, JsonValue] = {}
+        if self.ocx is not None:
+            out["ocx"] = _dump(self.ocx)
         out["upgrades"] = _dump(self.upgrades)
         out["skipped"] = _dump(self.skipped)
         out["beyond_major"] = _dump(self.beyond_major)
@@ -16205,6 +16265,7 @@ class UpgradeReport:
 def _decode_UpgradeReport(value: JsonValue) -> UpgradeReport:
     obj = expect_object(value)
     return UpgradeReport(
+        ocx=get_optional(obj, "ocx", _decode_OcxUpgrade),
         upgrades=get(obj, "upgrades", lambda value: items(value, _decode_TagUpgrade)),
         skipped=get(obj, "skipped", lambda value: items(value, _decode_SkippedBinding)),
         beyond_major=get(obj, "beyond_major", lambda value: items(value, _decode_BeyondMajor)),
@@ -16911,6 +16972,8 @@ class VerboseUpgradeReport:
     caused.
     """
 
+    ocx: OcxUpgrade | None = None
+    """The `use-version` of the project; absent when the command leaves it alone, or without the key."""
     upgrades: Sequence[TagUpgrade]
     """Bindings whose declared tag moved (or, under `--check`, would move)."""
     skipped: Sequence[SkippedBinding]
@@ -16935,6 +16998,7 @@ class VerboseUpgradeReport:
 
     def collect_unknowns(self, pointer: str, out: list[str]) -> None:
         """Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`."""
+        field(pointer, out, "ocx", self.ocx)
         field(pointer, out, "upgrades", self.upgrades)
         field(pointer, out, "skipped", self.skipped)
         field(pointer, out, "beyond_major", self.beyond_major)
@@ -16943,6 +17007,8 @@ class VerboseUpgradeReport:
     def to_json(self) -> JsonValue:
         """The document, by wire names; an unset optional is absent."""
         out: dict[str, JsonValue] = {}
+        if self.ocx is not None:
+            out["ocx"] = _dump(self.ocx)
         out["upgrades"] = _dump(self.upgrades)
         out["skipped"] = _dump(self.skipped)
         out["beyond_major"] = _dump(self.beyond_major)
@@ -16953,6 +17019,7 @@ class VerboseUpgradeReport:
 def _decode_VerboseUpgradeReport(value: JsonValue) -> VerboseUpgradeReport:
     obj = expect_object(value)
     return VerboseUpgradeReport(
+        ocx=get_optional(obj, "ocx", _decode_OcxUpgrade),
         upgrades=get(obj, "upgrades", lambda value: items(value, _decode_TagUpgrade)),
         skipped=get(obj, "skipped", lambda value: items(value, _decode_SkippedBinding)),
         beyond_major=get(obj, "beyond_major", lambda value: items(value, _decode_BeyondMajor)),

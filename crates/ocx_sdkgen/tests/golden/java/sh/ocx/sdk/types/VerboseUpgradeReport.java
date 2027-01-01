@@ -12,20 +12,31 @@ import org.jspecify.annotations.Nullable;
  */
 @Generated
 public final class VerboseUpgradeReport extends Model {
+    private final @Nullable OcxUpgradeType ocx;
     private final java.util.List<TagUpgrade> upgrades;
     private final java.util.List<SkippedBinding> skipped;
     private final java.util.List<BeyondMajor> beyondMajor;
     private final UpdateReport lock;
 
     private VerboseUpgradeReport(
+            @Nullable OcxUpgradeType ocx,
             java.util.List<TagUpgrade> upgrades,
             java.util.List<SkippedBinding> skipped,
             java.util.List<BeyondMajor> beyondMajor,
             UpdateReport lock) {
+        this.ocx = ocx;
         this.upgrades = upgrades;
         this.skipped = skipped;
         this.beyondMajor = beyondMajor;
         this.lock = lock;
+    }
+
+    /**
+     * The <code>use-version</code> of the project; absent when the command leaves it alone, or
+     * without the key.
+     */
+    public @Nullable OcxUpgradeType getOcx() {
+        return ocx;
     }
 
     /**
@@ -62,6 +73,7 @@ public final class VerboseUpgradeReport extends Model {
     public static VerboseUpgradeReport fromJson(sh.ocx.sdk.json.JsonValue json) {
         sh.ocx.sdk.json.JsonObject o = Wire.object(json);
         return new VerboseUpgradeReport(
+                Wire.optional(o, "ocx", OcxUpgradeType::fromJson),
                 Wire.required(o, "upgrades", Wire.list(TagUpgrade::fromJson)),
                 Wire.required(o, "skipped", Wire.list(SkippedBinding::fromJson)),
                 Wire.required(o, "beyond_major", Wire.list(BeyondMajor::fromJson)),
@@ -71,6 +83,7 @@ public final class VerboseUpgradeReport extends Model {
     @Override
     public sh.ocx.sdk.json.JsonObject toJson() {
         return Wire.build()
+                .putOptional("ocx", ocx)
                 .put("upgrades", upgrades)
                 .put("skipped", skipped)
                 .put("beyond_major", beyondMajor)
@@ -80,6 +93,7 @@ public final class VerboseUpgradeReport extends Model {
 
     @Override
     void walk(Unknowns u) {
+        u.field("ocx", this.ocx);
         u.field("skipped", this.skipped);
     }
 

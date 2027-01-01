@@ -513,6 +513,8 @@ Without `-g` only the default group is considered; `-g ci` selects a group and `
 
 `--check` writes nothing and exits 88 when a tag would move.
 
+With `use-version` in `ocx.toml`, a bare upgrade also moves that tag by the same rules, and the newer OCX writes the lock. `--no-self` leaves it, `--self` moves it and no tool, and `-g` or binding names leave it alone unless `--self` is given.
+
 Needs an existing `ocx.lock` (exit 78), refuses a drifted `ocx.toml` (exit 65), rejects an unknown group or name (exit 64), and is refused under `--frozen` or `--offline` (exit 81). With `required-platforms` set, exits 78 and writes nothing when the new lock misses a build for one of them.
 
 Each binding keeps its variant: a `debug-3.28` binding considers only `debug-*` tags, and the new tag must be strictly newer than the declared one. A binding that cannot move is a report row with its reason, never an error.
@@ -533,7 +535,9 @@ ocx upgrade [OPTIONS] [NAMES]...
 | `--group`, `-g` | `GROUP` | Upgrade every binding in the named group(s); leave the rest |
 | `--major` |  | Allow a tag to move to a newer major version |
 | `--no-purge` |  | Leave unlinked packages on disk for `ocx clean`. The default |
+| `--no-self` |  | Move the tools only; `use-version` stays |
 | `--purge` |  | Also delete each package this command unlinks, when nothing else references it |
+| `--self` |  | Move only `use-version`, the OCX version of the project |
 | `--verbose`, `-v` |  | List the bindings that were left alone as well as the ones that moved |
 
 ## `ocx vendor` {#vendor}

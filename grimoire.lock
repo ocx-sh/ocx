@@ -3,7 +3,7 @@ lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2027-01-01T19:51:53Z"
+generated_at = "2027-01-01T20:36:34Z"
 
 [[skill]]
 name = "assess"
@@ -687,7 +687,7 @@ hash = "sha256:b0210c0a23aed697758a6c684ea589b49bed0a12c0915e13c1983946aa71e276"
 [[rule]]
 name = "subsystem-interface-contract"
 path = "./agentic/rules/subsystem-interface-contract.md"
-hash = "sha256:b8596fec7bb27fc60aa6dbd2231c0e7c35befd146a3e9c6fe3ab5c8c74276417"
+hash = "sha256:9521d9569e0ac133975b6cd6837f986dad1df1f9c48e10e0d44d8cfce474c757"
 
 [[rule]]
 name = "subsystem-launcher"
