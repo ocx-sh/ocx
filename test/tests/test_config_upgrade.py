@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The OCX Authors
-"""Acceptance tests for the successor offer, ``ocx config upgrade`` and the config publish guards.
+"""Acceptance tests for the successor offer, ``ocx config upgrade``, ``ocx config history undo`` and the config publish guards.
 
 Design record: ``.claude/artifacts/adr_patch_config_v2.md`` sections 7.8 (successor,
 gate, move), 7.10.1 (``config push``), 7.14 (CLI surface), 9.7 (slugs and exit
@@ -26,7 +26,7 @@ from src import chains, documents
 from src.registry import push_raw_config_package
 from src.runner import OcxRunner
 
-pytestmark = pytest.mark.command("config_upgrade")
+pytestmark = pytest.mark.command("config_upgrade", "config_history_undo")
 
 #: A range no released binary meets, for "the chain needs a newer ocx".
 UNMET = ">=99.0.0"
@@ -230,7 +230,7 @@ def test_update_skips_unknown_kind_candidate(ocx: OcxRunner, line: Line) -> None
 
 
 # ---------------------------------------------------------------------------
-# check, upgrade, revert
+# check, upgrade, undo
 # ---------------------------------------------------------------------------
 
 
@@ -412,7 +412,7 @@ def test_upgrade_moves_without_rewriting_seed(ocx: OcxRunner, line: Line) -> Non
         "the seed fence is never rewritten"
     )
     assert _legacy_snapshot(ocx).read_bytes() == snapshot, (
-        "the legacy snapshot stays for a 0.6.x binary and --revert"
+        "the legacy snapshot stays for a 0.6.x binary and config history undo"
     )
     assert "next.example" in _effective_default(ocx), (
         "the moved root is the applied configuration"
@@ -425,7 +425,8 @@ def test_upgrade_moves_without_rewriting_seed(ocx: OcxRunner, line: Line) -> Non
     assert again.returncode == 0
 
 
-def test_upgrade_revert_returns_to_flat_line(ocx: OcxRunner, line: Line) -> None:
+@pytest.mark.smoke
+def test_undo_returns_to_flat_line(ocx: OcxRunner, line: Line) -> None:
     successor = line.v2("next", _default_registry("next.example"))
     ref = line.legacy("flat", [successor], extra=_default_registry("flat.example"))
     _seed_env(ocx, ref)
@@ -433,22 +434,37 @@ def test_upgrade_revert_returns_to_flat_line(ocx: OcxRunner, line: Line) -> None
     assert ocx.run("config", "upgrade").returncode == 0
     assert "next.example" in _effective_default(ocx)
 
-    result = ocx.run("config", "upgrade", "--revert")
+    result = ocx.run("config", "history", "undo")
 
     assert result.returncode == 0, result.stderr
-    assert _payload(result)["status"] == "reverted"
+    assert _payload(result)["status"] == "undone"
     assert not (_chain_dir(ocx) / "current.toml").exists(), "the pointer goes first"
     assert not (_chain_dir(ocx) / "documents").exists()
     assert _legacy_snapshot(ocx).exists()
     effective = _effective_default(ocx)
     assert "flat.example" in effective and "next.example" not in effective
 
-    again = ocx.run("config", "upgrade", "--revert")
+    again = ocx.run("config", "history", "undo")
     assert _payload(again)["status"] == "unchanged"
     assert again.returncode == 0
 
 
-def test_upgrade_revert_on_directly_seeded_host_refreshes_seed_chain(
+def test_undo_after_two_moves_returns_to_the_seed(ocx: OcxRunner, line: Line) -> None:
+    """Undo has one level: it goes back to the seed, not to the move before the last."""
+    newest = line.v2("newest", _default_registry("newest.example"))
+    newer = line.v2("newer", _default_registry("newer.example") + _successors(newest))
+    _seed_env(ocx, line.legacy("flat", [newer], extra=_default_registry("flat.example")))
+    assert ocx.run("config", "update").returncode == 0
+    for root in (newer, newest):
+        assert _payload(ocx.run("config", "upgrade"))["to"] == root
+
+    assert _payload(ocx.run("config", "history", "undo"))["status"] == "undone"
+
+    assert "flat.example" in _effective_default(ocx)
+    assert _payload(ocx.run("config", "history", "undo"))["status"] == "unchanged"
+
+
+def test_undo_on_directly_seeded_host_refreshes_seed_chain(
     ocx: OcxRunner, line: Line
 ) -> None:
     newer = line.v2("newer", _default_registry("newer.example"))
@@ -462,17 +478,17 @@ def test_upgrade_revert_on_directly_seeded_host_refreshes_seed_chain(
     assert _pointer(ocx)["root"] == newer
     assert "newer.example" in _effective_default(ocx)
 
-    reverted = ocx.run("config", "upgrade", "--revert")
+    undone = ocx.run("config", "history", "undo")
 
-    assert reverted.returncode == 0, reverted.stderr
-    assert _payload(reverted)["status"] == "reverted"
+    assert undone.returncode == 0, undone.stderr
+    assert _payload(undone)["status"] == "undone"
     pointer = _pointer(
         ocx
     )  # the pointer is replaced, not removed: the seed's own chain is live again
     assert pointer["root"] == seed
     assert not pointer.get("moved", False)
     assert "seed.example" in _effective_default(ocx)
-    assert ocx.env["OCX_MANAGED_CONFIG"] == seed, "revert never reseeds"
+    assert ocx.env["OCX_MANAGED_CONFIG"] == seed, "undo never reseeds"
 
 
 def test_offer_and_move_agree_when_the_original_seed_no_longer_loads(
@@ -543,7 +559,7 @@ def test_upgrade_env_seed_ci_flow(ocx: OcxRunner, line: Line) -> None:
     assert not _home_config(ocx).exists() or "[managed]" not in _home_config(
         ocx
     ).read_text(encoding="utf-8")
-    assert _payload(ocx.run("config", "upgrade", "--revert"))["status"] == "reverted"
+    assert _payload(ocx.run("config", "history", "undo"))["status"] == "undone"
     assert ocx.env["OCX_MANAGED_CONFIG"] == ref
 
 
@@ -569,15 +585,15 @@ def test_upgrade_with_no_successor_reports_none(ocx: OcxRunner, line: Line) -> N
         result = ocx.run("config", *args)
         assert result.returncode == 0, result.stderr
         assert _payload(result)["status"] == "no_successor"
-    revert = ocx.run("config", "upgrade", "--revert")
-    assert revert.returncode == 0 and _payload(revert)["status"] == "unchanged"
+    undo = ocx.run("config", "history", "undo")
+    assert undo.returncode == 0 and _payload(undo)["status"] == "unchanged"
 
 
 def test_upgrade_without_managed_seed_reports_none(ocx: OcxRunner) -> None:
     for args, status in (
         (("upgrade",), "no_successor"),
         (("upgrade", "--check"), "no_successor"),
-        (("upgrade", "--revert"), "unchanged"),
+        (("history", "undo"), "unchanged"),
     ):
         result = ocx.run("config", *args)
         assert result.returncode == 0, result.stderr

@@ -1731,9 +1731,7 @@
                   "false"
                 ],
                 "requires": [],
-                "conflicts": [
-                  "revert"
-                ],
+                "conflicts": [],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -1741,40 +1739,47 @@
                 "trailing_var_arg": false,
                 "stdin_secret": false,
                 "help": "Report the offered successor without moving"
-              },
-              {
-                "id": "revert",
-                "long": "revert",
-                "value": {
-                  "type": "switch"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 0,
-                  "max": 0
-                },
-                "global": false,
-                "hidden": false,
-                "stability": "stable",
-                "default": [
-                  "false"
-                ],
-                "requires": [],
-                "conflicts": [
-                  "check"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Forget the recorded move and return to the previous configuration"
               }
             ],
             "groups": [],
             "commands": []
+          },
+          {
+            "path": [
+              "config",
+              "history"
+            ],
+            "version": 0,
+            "summary": "Go back to an earlier configuration of this host",
+            "hidden": false,
+            "stability": "stable",
+            "external_subcommands": false,
+            "output": [],
+            "args": [],
+            "groups": [],
+            "commands": [
+              {
+                "path": [
+                  "config",
+                  "history",
+                  "undo"
+                ],
+                "version": 1,
+                "summary": "Forget the move `ocx config upgrade` recorded",
+                "hidden": false,
+                "stability": "stable",
+                "external_subcommands": false,
+                "output": [
+                  {
+                    "type": "report",
+                    "root": "ConfigHistoryUndoReport"
+                  }
+                ],
+                "args": [],
+                "groups": [],
+                "commands": []
+              }
+            ]
           },
           {
             "path": [

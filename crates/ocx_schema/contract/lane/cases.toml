@@ -44,6 +44,11 @@ type = "usage"
 argv = ["--format", "json", "--offline", "config", "upgrade", "--not-a-flag"]
 
 [[case]]
+command = "config history undo"
+type = "usage"
+argv = ["--format", "json", "--offline", "config", "history", "undo", "--not-a-flag"]
+
+[[case]]
 command = "config why"
 type = "usage"
 argv = ["--format", "json", "--offline", "config", "why", "--not-a-flag"]
@@ -377,6 +382,11 @@ argv = ["--format", "json", "--offline", "config", "update"]
 command = "config upgrade"
 type = "success"
 argv = ["--format", "json", "--offline", "config", "upgrade"]
+
+[[case]]
+command = "config history undo"
+type = "success"
+argv = ["--format", "json", "--offline", "config", "history", "undo"]
 
 [[case]]
 command = "config why"

@@ -82,11 +82,8 @@ pub enum ConfigGroup {
         The seed and `OCX_MANAGED_CONFIG` are never rewritten. Accepting a successor hands it the \
         seed's authority over the keys it sets.\n\n\
         `--check` reports the offer and who signed the candidate root, and writes nothing. \
-        `--revert` forgets the recorded move: on a host seeded with a package it removes the \
-        recorded chain, with no network access; on a host seeded directly with a `config.v2` \
-        document it refreshes the seed's own chain. Rule-set pins stay.\n\n\
-        The `status` is `moved`, `would_move` (`--check`), `no_successor`, `blocked`, \
-        `reverted` or `unchanged`. `blocked` means every candidate needs a newer OCX: the move fails with exit \
+        `ocx config history undo` forgets the recorded move.\n\n\
+        The `status` is `moved`, `would_move` (`--check`), `no_successor` or `blocked`. `blocked` means every candidate needs a newer OCX: the move fails with exit \
         82, and `--check` prints the report and exits 82. A named successor that cannot be reached, read or \
         verified fails the move and `--check` alike with the exit code of its cause (79, 65, 75, 69, 80 or 81) and an \
         error document, and no report. `--check` exits 88 for `would_move`, 82 for `blocked` and 0 for the other statuses.\n\n\
@@ -96,6 +93,10 @@ pub enum ConfigGroup {
         failure.\n\n\
         Details: <https://ocx.sh/docs/reference/command-line/config/#config-upgrade>")]
     Upgrade(super::config_upgrade::ConfigUpgradeArgs),
+
+    /// Go back to an earlier configuration of this host.
+    #[command(subcommand)]
+    History(super::config_history::ConfigHistoryGroup),
 
     /// Explain where the configuration comes from and which layer decided each key.
     #[command(long_about = "\
@@ -160,6 +161,7 @@ impl ConfigGroup {
             ConfigGroup::Setup(args) => boxed(move || args.execute(context)).await,
             ConfigGroup::Update(args) => boxed(move || args.execute(context)).await,
             ConfigGroup::Upgrade(args) => boxed(move || args.execute(context)).await,
+            ConfigGroup::History(group) => boxed(move || group.execute(context)).await,
             ConfigGroup::Why(args) => boxed(move || args.execute(context)).await,
             ConfigGroup::Test(args) => boxed(move || args.execute(context)).await,
             ConfigGroup::Push(args) => boxed(move || args.execute(context)).await,

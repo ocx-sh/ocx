@@ -62,6 +62,7 @@ pub fn class(leaf: Option<Leaf>, diverted: bool) -> Class {
         | Leaf::Clean
         | Leaf::ConfigPush
         | Leaf::ConfigSetup
+        | Leaf::ConfigHistoryUndo
         | Leaf::ConfigUpdate
         | Leaf::ConfigUpgrade
         | Leaf::ConfigWhy

@@ -338,7 +338,7 @@ pub fn prune_documents(paths: &ChainPaths, keep: &BTreeSet<Digest>) {
     }
 }
 
-/// `upgrade --revert`: pointer first, then documents.
+/// `ocx config history undo`: pointer first, then documents.
 ///
 /// # Errors
 ///

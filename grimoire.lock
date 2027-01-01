@@ -672,7 +672,7 @@ hash = "sha256:748be686a4d7ca4396d11231980694233e9617a692febb44557eabc8e7e9c72a"
 [[rule]]
 name = "subsystem-cli-commands"
 path = "./agentic/rules/subsystem-cli-commands.md"
-hash = "sha256:51dc91b31eaae27c6726d21a67545d58c7315fdb3fe1e388484317f5ea8f51fd"
+hash = "sha256:dcac24a4a74870b8552a72965902e333d6447f7d8de72298488be1932112f70a"
 
 [[rule]]
 name = "subsystem-deps"

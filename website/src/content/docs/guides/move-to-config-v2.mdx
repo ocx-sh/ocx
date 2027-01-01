@@ -277,13 +277,13 @@ A moved host still reads its seed at every refresh. A removed legacy repository 
 
 | What went wrong | What to do |
 |---|---|
-| A moved host should return to the flat line | `ocx config upgrade --revert`. It forgets the recorded move and needs no network on a moved legacy host. Rule-set pins stay. |
+| A moved host should return to the flat line | `ocx config history undo`. It forgets the recorded move and needs no network on a moved legacy host. Rule-set pins stay. |
 | A moved host should return to a 0.6.x binary | Nothing. The seed still names the legacy config line, and its config snapshot is current. |
 | A host seeded directly with `config.v2` should return to 0.6.x | Reseed it: `ocx config setup --managed-config <legacy ref>` with the 0.6.x binary. |
 | A `config.v2` version is broken | Re-point the rolling tag to the last good version, or publish a higher version with the last good content. Hosts follow it and print a downgrade warning. One host can pin its root with `ocx config update VERSION`. |
 | A rule set is broken | Do the same on its rolling tag. Hosts pick it up at their next sync. |
 | A host-local trust policy changed | It takes effect at the next `ocx config update` and `ocx patch sync`. |
-| You want to stop offering the move | Publish the legacy config line without `[[successor]]`. Moved hosts stay moved until `--revert`. |
+| You want to stop offering the move | Publish the legacy config line without `[[successor]]`. Moved hosts stay moved until `ocx config history undo`. |
 | A frozen project reads the wrong snapshot | Run `ocx patch freeze` again with the binary the team uses. |
 
 :::tip[Learn more]

@@ -7,9 +7,7 @@ use clap::Parser;
 use ocx_config::document::GateRefusal;
 use ocx_config::managed::ManagedConfigError;
 use ocx_package_manager::tasks::config_chain::blocked_reason;
-use ocx_package_manager::tasks::config_chain::{
-    CheckOutcome, DocumentError, SuccessorOffer, UpgradeMode, UpgradeOutcome,
-};
+use ocx_package_manager::tasks::config_chain::{CheckOutcome, DocumentError, SuccessorOffer, UpgradeOutcome};
 use ocx_package_manager::tasks::patch_sync::PatchRuleSourceSync;
 
 use crate::api::data::config_upgrade::{ConfigUpgradeReport, ConfigUpgradeStatus};
@@ -23,15 +21,8 @@ pub struct ConfigUpgradeArgs {
     /// Prints the offer status and who signed the candidate root. Never writes host state. Exits 88 when a
     /// successor is offered (`would_move`), 82 when the only candidate needs a newer ocx (`blocked`), else 0.
     /// A successor that cannot be read or verified fails with the exit code of its cause.
-    #[clap(long = "check", conflicts_with = "revert")]
+    #[clap(long = "check")]
     check: bool,
-
-    /// Forget the recorded move and return to the previous configuration
-    ///
-    /// Rule-set pins stay. On a host seeded directly with a `config.v2` document this refreshes
-    /// the seed's own chain, which needs the network.
-    #[clap(long = "revert")]
-    revert: bool,
 }
 
 impl ConfigUpgradeArgs {
@@ -54,13 +45,8 @@ impl ConfigUpgradeArgs {
             return Ok(exit);
         }
 
-        let mode = if self.revert {
-            UpgradeMode::Revert
-        } else {
-            UpgradeMode::Move
-        };
         let sync = PatchRuleSourceSync::new(manager.clone(), super::config_update::sync_platforms());
-        let outcome = manager.upgrade(mode, &sync).await?;
+        let outcome = manager.upgrade(&sync).await?;
         let layers = match (&outcome, &seed) {
             (UpgradeOutcome::Moved { .. }, Some(seed)) => super::config_update::stored_chain(&context, seed)
                 .await
@@ -115,7 +101,7 @@ fn check_report(outcome: CheckOutcome, from: Option<String>) -> anyhow::Result<C
     })
 }
 
-/// A move or `--revert`; a blocked candidate fails with 82, an unreadable one with the code of its cause.
+/// A move; a blocked candidate fails with 82, an unreadable one with the code of its cause.
 fn move_report(
     outcome: UpgradeOutcome,
     from: Option<String>,
@@ -130,8 +116,6 @@ fn move_report(
             config_layers: layers,
             ..bare(ConfigUpgradeStatus::Moved)
         },
-        UpgradeOutcome::Reverted => bare(ConfigUpgradeStatus::Reverted),
-        UpgradeOutcome::NotMoved => bare(ConfigUpgradeStatus::Unchanged),
         UpgradeOutcome::Blocked { layer, refusal, .. } => return Err(blocked_error(layer, refusal)),
         UpgradeOutcome::None(SuccessorOffer::Unreadable { cause, .. }) => return Err(anyhow::Error::new(cause)),
         UpgradeOutcome::None(_) => bare(ConfigUpgradeStatus::NoSuccessor),
@@ -239,14 +223,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(signed.verified_by, vec!["alice".to_string()]);
-        assert_eq!(
-            move_report(UpgradeOutcome::Reverted, None, Vec::new()).unwrap().status,
-            S::Reverted
-        );
-        assert_eq!(
-            move_report(UpgradeOutcome::NotMoved, None, Vec::new()).unwrap().status,
-            S::Unchanged
-        );
         let refused = move_report(blocked_move(), None, Vec::new()).expect_err("only blocked candidates fail the move");
         assert!(refused.to_string().contains("corp/cfg:2"), "{refused}");
         assert_eq!(
@@ -294,7 +270,7 @@ mod tests {
             ExitCode::from(ocx_exit::ExitCode::PendingWork)
         );
         assert_eq!(check_exit(S::Blocked), ExitCode::from(ocx_exit::ExitCode::Unsupported));
-        for status in [S::Moved, S::NoSuccessor, S::Reverted, S::Unchanged] {
+        for status in [S::Moved, S::NoSuccessor] {
             assert_eq!(check_exit(status), ExitCode::SUCCESS, "{status}");
         }
     }

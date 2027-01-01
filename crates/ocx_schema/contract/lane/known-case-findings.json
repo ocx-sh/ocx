@@ -1,6 +1,7 @@
 [
 ["FAM-GATE-08", "ocx", "surface.json", "about"],
 ["FAM-GATE-08", "ocx", "surface.json", "add"],
+["FAM-GATE-08", "ocx", "surface.json", "config history undo"],
 ["FAM-GATE-08", "ocx", "surface.json", "config push"],
 ["FAM-GATE-08", "ocx", "surface.json", "config setup"],
 ["FAM-GATE-08", "ocx", "surface.json", "config update"],

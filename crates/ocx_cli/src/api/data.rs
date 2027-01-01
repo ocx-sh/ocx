@@ -8,6 +8,7 @@ pub mod cache_prune;
 pub mod catalog;
 pub mod claim;
 pub mod clean;
+pub mod config_history_undo;
 pub mod config_setup;
 pub mod config_test;
 pub mod config_update;

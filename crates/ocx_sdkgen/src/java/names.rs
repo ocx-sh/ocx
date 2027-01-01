@@ -602,7 +602,7 @@ mod tests {
             .filter(|def| !matches!(def.shape, Shape::Alias(_)))
             .count();
         assert_eq!(names.types.len(), files);
-        assert_eq!(names.methods.len(), 78);
+        assert_eq!(names.methods.len(), 79);
         assert_eq!(names.type_of("ExitCode"), Some("ExitCode"));
         assert_eq!(names.type_of("Env"), None, "an alias has no class");
     }
@@ -808,7 +808,7 @@ mod tests {
     fn no_required_args_lists_the_commands_without_a_required_argument() {
         let ir = real();
         let none = no_required_args(&ir);
-        assert_eq!(none.len(), 32);
+        assert_eq!(none.len(), 33);
 
         let path = none
             .iter()

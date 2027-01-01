@@ -2220,6 +2220,7 @@ class TestSubsystemCliCommandsTableCoverage:
     # ("package_sign.rs" → "package sign"). The table cell uses the spaced
     # form, so we normalize the stem to match.
     _STEM_REWRITES = {
+        "config_history_undo": "config history",
         "config_upgrade": "config upgrade",
         "config_why": "config why",
         "patch_push": "patch push",
@@ -2313,6 +2314,9 @@ class TestSubsystemCliCommandsTableCoverage:
         # `package_description.rs` = the nested `package description`
         # dispatcher, whose two leaves are documented individually.
         "package_description",
+        # `config_history.rs` = the nested `config history` dispatcher, whose
+        # leaf is documented individually.
+        "config_history",
         # `package_sign_common.rs` = shared OIDC/signing helpers for
         # `package sign` and `package attest` (not a command).
         "package_sign_common",

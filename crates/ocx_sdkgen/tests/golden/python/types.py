@@ -89,6 +89,8 @@ __all__ = [
     "ClosureOut",
     "CommitInfo",
     "ConditionList",
+    "ConfigHistoryUndoReport",
+    "ConfigHistoryUndoStatus",
     "ConfigLayerOut",
     "ConfigSetupData",
     "ConfigSourceKind",
@@ -3217,6 +3219,77 @@ def _decode_ConditionList(value: JsonValue) -> ConditionList | Unknown[str]:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ConfigHistoryUndoReport:
+    """`ocx config history undo`.
+
+    Plain format: a key/value table.
+    """
+
+    status: "ConfigHistoryUndoStatus | Unknown[str]"
+    """What the run did."""
+
+    @classmethod
+    def from_json(cls, value: JsonValue) -> "ConfigHistoryUndoReport":
+        """Decodes `value` as a `ConfigHistoryUndoReport` document.
+
+        Raises:
+            DecodeError: `value` is not one, or a field of it is malformed.
+        """
+        return _decoded(_decode_ConfigHistoryUndoReport, value)
+
+    def unknowns(self) -> list[str]:
+        """The sorted JSON pointers of every value that landed in an `Unknown` arm."""
+        return unknown_pointers(self)
+
+    def collect_unknowns(self, pointer: str, out: list[str]) -> None:
+        """Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`."""
+        field(pointer, out, "status", self.status)
+
+    def to_json(self) -> JsonValue:
+        """The document, by wire names; an unset optional is absent."""
+        out: dict[str, JsonValue] = {}
+        out["status"] = _dump(self.status)
+        return out
+
+
+def _decode_ConfigHistoryUndoReport(value: JsonValue) -> ConfigHistoryUndoReport:
+    obj = expect_object(value)
+    return ConfigHistoryUndoReport(
+        status=get(obj, "status", _decode_ConfigHistoryUndoStatus),
+    )
+
+
+class ConfigHistoryUndoStatus(Enum):
+    """What `ocx config history undo` did."""
+
+    UNDONE = "undone"
+    """The recorded move was forgotten."""
+    UNCHANGED = "unchanged"
+    """No move was recorded."""
+
+    @classmethod
+    def from_value(cls, value: str) -> "ConfigHistoryUndoStatus | Unknown[str]":
+        """The entry for a wire value; one the SDK does not know becomes `Unknown`."""
+        try:
+            return cls(value)
+        except ValueError:
+            return Unknown(value=value)
+
+    @classmethod
+    def from_json(cls, value: JsonValue) -> "ConfigHistoryUndoStatus | Unknown[str]":
+        """Decodes `value` as a `ConfigHistoryUndoStatus`; a value the SDK does not know becomes `Unknown`.
+
+        Raises:
+            DecodeError: `value` is not a string.
+        """
+        return _decoded(_decode_ConfigHistoryUndoStatus, value)
+
+
+def _decode_ConfigHistoryUndoStatus(value: JsonValue) -> ConfigHistoryUndoStatus | Unknown[str]:
+    return ConfigHistoryUndoStatus.from_value(expect_str(value))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ConfigLayerOut:
     """One document of the resolved chain."""
 
@@ -3683,7 +3756,7 @@ def _decode_ConfigUpdateStatus(value: JsonValue) -> ConfigUpdateStatus | Unknown
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ConfigUpgradeReport:
-    """`ocx config upgrade [--check] [--revert]`.
+    """`ocx config upgrade [--check]`.
 
     Plain format: a key/value table; rows with no payload are suppressed. JSON format omits unset optionals;
     `signer_identities` is absent when nobody signed the candidate.
@@ -3760,10 +3833,6 @@ class ConfigUpgradeStatus(Enum):
     """No successor is named."""
     BLOCKED = "blocked"
     """Only candidates the running ocx cannot satisfy exist."""
-    REVERTED = "reverted"
-    """`--revert` forgot the recorded move."""
-    UNCHANGED = "unchanged"
-    """`--revert` found no recorded move."""
 
     @classmethod
     def from_value(cls, value: str) -> "ConfigUpgradeStatus | Unknown[str]":

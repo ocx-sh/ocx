@@ -10,37 +10,27 @@ package sh.ocx.sdk;
 @Generated
 public final class ConfigUpgradeArgs {
     private final boolean check;
-    private final boolean revert;
 
     /**
      * Every argument unset.
      */
     public ConfigUpgradeArgs() {
-        this(false, false);
+        this(false);
     }
 
-    private ConfigUpgradeArgs(boolean check, boolean revert) {
+    private ConfigUpgradeArgs(boolean check) {
         this.check = check;
-        this.revert = revert;
     }
 
     /**
      * Report the offered successor without moving
      */
     public ConfigUpgradeArgs withCheck(boolean value) {
-        return new ConfigUpgradeArgs(value, this.revert);
-    }
-
-    /**
-     * Forget the recorded move and return to the previous configuration
-     */
-    public ConfigUpgradeArgs withRevert(boolean value) {
-        return new ConfigUpgradeArgs(this.check, value);
+        return new ConfigUpgradeArgs(value);
     }
 
     void push(Argv argv) {
         argv.switchFlag("check", this.check);
-        argv.switchFlag("revert", this.revert);
     }
 
     @Override

@@ -41,6 +41,9 @@
     "ConfigUpgradeReport": {
       "$ref": "#/$defs/ConfigUpgradeReportRoot"
     },
+    "ConfigHistoryUndoReport": {
+      "$ref": "#/$defs/ConfigHistoryUndoReportRoot"
+    },
     "ConfigWhyReport": {
       "$ref": "#/$defs/ConfigWhyReportRoot"
     },
@@ -1794,7 +1797,7 @@
       "required": [
         "status"
       ],
-      "description": "`ocx config upgrade [--check] [--revert]`.\n\nPlain format: a key/value table; rows with no payload are suppressed. JSON format omits unset\noptionals; `signer_identities` is absent when nobody signed the candidate."
+      "description": "`ocx config upgrade [--check]`.\n\nPlain format: a key/value table; rows with no payload are suppressed. JSON format omits unset\noptionals; `signer_identities` is absent when nobody signed the candidate."
     },
     "ConfigUpgradeStatus": {
       "description": "What `ocx config upgrade` found or did.",
@@ -1815,14 +1818,6 @@
         {
           "value": "blocked",
           "description": "Only candidates the running ocx cannot satisfy exist."
-        },
-        {
-          "value": "reverted",
-          "description": "`--revert` forgot the recorded move."
-        },
-        {
-          "value": "unchanged",
-          "description": "`--revert` found no recorded move."
         }
       ],
       "x-extensible-enum": true
@@ -1875,6 +1870,34 @@
         "unverified_keys"
       ],
       "description": "One document of the resolved chain."
+    },
+    "ConfigHistoryUndoReport": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/ConfigHistoryUndoStatus",
+          "description": "What the run did."
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "description": "`ocx config history undo`.\n\nPlain format: a key/value table."
+    },
+    "ConfigHistoryUndoStatus": {
+      "description": "What `ocx config history undo` did.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "undone",
+          "description": "The recorded move was forgotten."
+        },
+        {
+          "value": "unchanged",
+          "description": "No move was recorded."
+        }
+      ],
+      "x-extensible-enum": true
     },
     "ConfigWhyReport": {
       "type": "object",
@@ -10371,7 +10394,26 @@
         "schema_version",
         "status"
       ],
-      "description": "`ocx config upgrade [--check] [--revert]`.\n\nPlain format: a key/value table; rows with no payload are suppressed. JSON format omits unset\noptionals; `signer_identities` is absent when nobody signed the candidate."
+      "description": "`ocx config upgrade [--check]`.\n\nPlain format: a key/value table; rows with no payload are suppressed. JSON format omits unset\noptionals; `signer_identities` is absent when nobody signed the candidate."
+    },
+    "ConfigHistoryUndoReportRoot": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "description": "The version of this root's shape; a breaking change increments it.",
+          "type": "integer",
+          "const": 1
+        },
+        "status": {
+          "$ref": "#/$defs/ConfigHistoryUndoStatus",
+          "description": "What the run did."
+        }
+      },
+      "required": [
+        "schema_version",
+        "status"
+      ],
+      "description": "`ocx config history undo`.\n\nPlain format: a key/value table."
     },
     "ConfigWhyReportRoot": {
       "type": "object",

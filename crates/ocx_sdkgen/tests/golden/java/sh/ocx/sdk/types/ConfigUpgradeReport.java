@@ -7,7 +7,7 @@ package sh.ocx.sdk.types;
 import org.jspecify.annotations.Nullable;
 
 /**
- * <code>ocx config upgrade [--check] [--revert]</code>.
+ * <code>ocx config upgrade [--check]</code>.
  */
 @Generated
 public final class ConfigUpgradeReport extends Model {

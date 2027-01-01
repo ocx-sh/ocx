@@ -491,7 +491,7 @@ mod tests {
         let reports = |contract: &str| quoted(section(contract, "reportVersions = "));
         let before = reports(&emitted(&ir, "Contract"));
         assert_eq!(before, expected(&ir));
-        assert_eq!(before.len(), 62);
+        assert_eq!(before.len(), 63);
         assert!(!before.iter().any(|name| name == ERROR_ROOT));
         let mut sorted = before.clone();
         sorted.sort();
@@ -505,7 +505,7 @@ mod tests {
         };
         ir.roots.push(extra);
         let after = reports(&emitted(&ir, "Contract"));
-        assert_eq!(after.len(), 63);
+        assert_eq!(after.len(), 64);
         let gained: Vec<_> = after.iter().filter(|name| !before.contains(name)).collect();
         assert_eq!(gained, ["ZzExtraReport"]);
     }
@@ -514,10 +514,10 @@ mod tests {
     fn every_root_has_one_handle_and_the_error_document_is_one() {
         let ir = ir();
         let roots = emitted(&ir, "Roots");
-        assert_eq!(roots.matches("    public static final Root<").count(), 63);
+        assert_eq!(roots.matches("    public static final Root<").count(), 64);
         assert!(roots.contains("public static final Root<sh.ocx.sdk.types.ErrorDocument> ERROR_DOCUMENT ="));
         assert!(roots.contains(" SWEEP_REPORT_SIGNATURE_REPORT =") || !ir.roots.iter().any(|r| r.name.contains('<')));
-        assert_eq!(roots.matches("            case \"").count(), 63);
+        assert_eq!(roots.matches("            case \"").count(), 64);
         assert!(roots.contains("static @Nullable Root<?> byName(String name)"));
     }
 

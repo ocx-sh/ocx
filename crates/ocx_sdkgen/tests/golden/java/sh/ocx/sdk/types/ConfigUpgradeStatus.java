@@ -27,17 +27,9 @@ public final class ConfigUpgradeStatus extends Model {
      * Only candidates the running ocx cannot satisfy exist.
      */
     public static final ConfigUpgradeStatus BLOCKED = new ConfigUpgradeStatus("blocked", true);
-    /**
-     * <code>--revert</code> forgot the recorded move.
-     */
-    public static final ConfigUpgradeStatus REVERTED = new ConfigUpgradeStatus("reverted", true);
-    /**
-     * <code>--revert</code> found no recorded move.
-     */
-    public static final ConfigUpgradeStatus UNCHANGED = new ConfigUpgradeStatus("unchanged", true);
 
     private static final java.util.Map<String, ConfigUpgradeStatus> byValue =
-            Wire.index(MOVED, WOULD_MOVE, NO_SUCCESSOR, BLOCKED, REVERTED, UNCHANGED);
+            Wire.index(MOVED, WOULD_MOVE, NO_SUCCESSOR, BLOCKED);
 
     private final String value;
     private final boolean known;

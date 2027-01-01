@@ -2351,3 +2351,4 @@ Owner decision. One command publishes both patch formats, the way `ocx config pu
 | 2026-12-10 | owner decision | Trust-class filter (§ 7.2.3) removed: a document loads whole or not at all (Amendment 2026-12-10, second paragraph of Superseded) |
 | 2026-12-10 | owner decision | Policy anchoring (§ 7.11.3) removed: a policy covers a document regardless of the signature state of its declaring layer (Amendment 2026-12-10, third paragraph of Superseded) |
 | 2026-12-29 | owner decision | `ocx patch publish` folded into `ocx patch push --legacy`; `ocx patch test` takes the same shape; one `--legacy` flag on all four commands, removed in 1.0.0 (Amendment 2026-12-29) |
+| 2027-01-01 | owner decision | `ocx config upgrade --revert` is the command `ocx config history undo` with its own report (`undone`, `unchanged`), renamed before 0.7.0 without an alias; read `--revert`, `reverted` and `not_moved` in § 7.8.3, § 7.14 and § 14 as these. Behaviour unchanged |

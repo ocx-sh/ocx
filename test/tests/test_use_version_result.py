@@ -58,6 +58,8 @@ _VALID_CALLS = {
     "cache prune": "--dry-run",
     "clean": "",
     "config": "",
+    "config history": "",
+    "config history undo": "",
     "config push": f"--identifier {_PACKAGE} missing",
     "config setup": f"--managed-config {_PACKAGE} --dry-run",
     "config test": "--legacy missing",

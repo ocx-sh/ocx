@@ -10,14 +10,15 @@ use serde_json::Value;
 use super::runtime::{Error, check_version};
 use super::types::{
     About, AnnounceReport, AttestationReport, AttestationReportSweep, CachePrune, Catalog, CatalogPreview, ClaimReport,
-    Clean, ConfigSetupData, ConfigTestData, ConfigUpdateData, ConfigUpgradeReport, ConfigWhyReport, CopyReport,
-    DependenciesTrace, DependencyTree, EnvVars, ErrorDocument, ExportReport, FlatDependencies, ImportReport,
-    IndexSignReport, InspectReport, Installs, LocatedPaths, LockReport, LoginResult, LogoutResult, PackageCascadeCheck,
-    PackageCascadeRepair, PackageDescriptions, PackageReceipt, PatchFreezeReport, PatchSyncReport, PatchTestReport,
-    PatchWhyReport, Paths, PruneOutcome, PullDryRun, PushReport, RegenerateReport, Removed, SbomListingReport,
-    ScriptRunReport, SelfSetupData, SelfUpdateData, ShellStateReport, SignatureReport, SignatureReportSweep,
-    StatusReport, Tags, UpdateCheckData, UpdateReport, UpgradeReport, VendorReport, VerboseShellState,
-    VerboseUpdateReport, VerboseUpgradeReport, VerboseVersionData, VerificationReport, VersionData, WarmedPaths,
+    Clean, ConfigHistoryUndoReport, ConfigSetupData, ConfigTestData, ConfigUpdateData, ConfigUpgradeReport,
+    ConfigWhyReport, CopyReport, DependenciesTrace, DependencyTree, EnvVars, ErrorDocument, ExportReport,
+    FlatDependencies, ImportReport, IndexSignReport, InspectReport, Installs, LocatedPaths, LockReport, LoginResult,
+    LogoutResult, PackageCascadeCheck, PackageCascadeRepair, PackageDescriptions, PackageReceipt, PatchFreezeReport,
+    PatchSyncReport, PatchTestReport, PatchWhyReport, Paths, PruneOutcome, PullDryRun, PushReport, RegenerateReport,
+    Removed, SbomListingReport, ScriptRunReport, SelfSetupData, SelfUpdateData, ShellStateReport, SignatureReport,
+    SignatureReportSweep, StatusReport, Tags, UpdateCheckData, UpdateReport, UpgradeReport, VendorReport,
+    VerboseShellState, VerboseUpdateReport, VerboseUpgradeReport, VerboseVersionData, VerificationReport, VersionData,
+    WarmedPaths,
 };
 use super::wire::Unknowns;
 
@@ -33,6 +34,7 @@ pub const COMMANDS: &[(&str, u32)] = &[
     ("add", 1),
     ("cache prune", 1),
     ("clean", 1),
+    ("config history undo", 1),
     ("config push", 2),
     ("config setup", 1),
     ("config test", 1),
@@ -124,6 +126,7 @@ pub const PASSTHROUGH: &[&str] = &[
 pub const MUTATING: &[&str] = &[
     "cache prune",
     "clean",
+    "config history undo",
     "config push",
     "config setup",
     "config update",
@@ -173,6 +176,7 @@ pub const REPORTS: &[(&str, u32)] = &[
     ("CatalogPreview", 1),
     ("ClaimReport", 2),
     ("Clean", 2),
+    ("ConfigHistoryUndoReport", 1),
     ("ConfigSetupData", 2),
     ("ConfigTestData", 2),
     ("ConfigUpdateData", 2),
@@ -289,6 +293,7 @@ pub fn decode_root(root: &str, document: &Value) -> Option<Result<Box<dyn Decode
         "CatalogPreview" => decode::<CatalogPreview>(root, document),
         "ClaimReport" => decode::<ClaimReport>(root, document),
         "Clean" => decode::<Clean>(root, document),
+        "ConfigHistoryUndoReport" => decode::<ConfigHistoryUndoReport>(root, document),
         "ConfigSetupData" => decode::<ConfigSetupData>(root, document),
         "ConfigTestData" => decode::<ConfigTestData>(root, document),
         "ConfigUpdateData" => decode::<ConfigUpdateData>(root, document),

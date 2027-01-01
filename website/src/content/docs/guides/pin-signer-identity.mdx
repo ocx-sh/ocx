@@ -152,7 +152,7 @@ A flat payload is read by every 0.6.x host too, and [Move a fleet to config.v2][
 
 ## Drop accepted state \{#supply-chain-drop-state\}
 
-Editing a policy does not re-judge what a host already accepted. The next `ocx config update` verifies every layer again, and `ocx patch sync` does the same for rule sets. A policy the accepted state cannot satisfy shows as a failing refresh or sync, never as silently dropped configuration. To drop accepted state, run `ocx config upgrade --revert` on a host that moved, or remove a rule set's source. [How signing treats documents][in-depth-documents] explains why.
+Editing a policy does not re-judge what a host already accepted. The next `ocx config update` verifies every layer again, and `ocx patch sync` does the same for rule sets. A policy the accepted state cannot satisfy shows as a failing refresh or sync, never as silently dropped configuration. To drop accepted state, run `ocx config history undo` on a host that moved, or remove a rule set's source. [How signing treats documents][in-depth-documents] explains why.
 
 ## Policy fields \{#supply-chain-trust-policy-fields\}
 

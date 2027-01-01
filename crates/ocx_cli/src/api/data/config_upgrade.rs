@@ -20,10 +20,6 @@ pub enum ConfigUpgradeStatus {
     NoSuccessor,
     /// Only candidates the running ocx cannot satisfy exist.
     Blocked,
-    /// `--revert` forgot the recorded move.
-    Reverted,
-    /// `--revert` found no recorded move.
-    Unchanged,
 }
 
 impl std::fmt::Display for ConfigUpgradeStatus {
@@ -33,13 +29,11 @@ impl std::fmt::Display for ConfigUpgradeStatus {
             Self::WouldMove => "would_move",
             Self::NoSuccessor => "no_successor",
             Self::Blocked => "blocked",
-            Self::Reverted => "reverted",
-            Self::Unchanged => "unchanged",
         })
     }
 }
 
-/// `ocx config upgrade [--check] [--revert]`.
+/// `ocx config upgrade [--check]`.
 ///
 /// Plain format: a key/value table; rows with no payload are suppressed. JSON format omits unset
 /// optionals; `signer_identities` is absent when nobody signed the candidate.
@@ -92,7 +86,7 @@ mod tests {
     #[test]
     fn a_bare_status_serializes_alone() {
         let report = ConfigUpgradeReport {
-            status: ConfigUpgradeStatus::Unchanged,
+            status: ConfigUpgradeStatus::NoSuccessor,
             from: None,
             to: None,
             verified_by: Vec::new(),
@@ -101,14 +95,14 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_value(&report).unwrap(),
-            serde_json::json!({"status": "unchanged"})
+            serde_json::json!({"status": "no_successor"})
         );
     }
 
     #[test]
     fn a_status_with_a_successor_serializes_status_and_to() {
         let upgrade = ConfigUpgradeReport {
-            status: ConfigUpgradeStatus::Unchanged,
+            status: ConfigUpgradeStatus::WouldMove,
             from: None,
             to: Some("corp/cfg:2".into()),
             verified_by: Vec::new(),
@@ -116,6 +110,6 @@ mod tests {
             config_layers: Vec::new(),
         };
         let value = serde_json::to_value(&upgrade).unwrap();
-        assert_eq!(value, serde_json::json!({"status": "unchanged", "to": "corp/cfg:2"}));
+        assert_eq!(value, serde_json::json!({"status": "would_move", "to": "corp/cfg:2"}));
     }
 }

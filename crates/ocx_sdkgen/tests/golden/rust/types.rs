@@ -2175,6 +2175,84 @@ impl Unknowns for ConditionList {
     }
 }
 
+/// `ocx config history undo`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ConfigHistoryUndoReport {
+    /// What the run did.
+    pub status: ConfigHistoryUndoStatus,
+}
+
+impl Sealed for ConfigHistoryUndoReport {}
+
+impl Unknowns for ConfigHistoryUndoReport {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "status", &self.status);
+    }
+}
+
+/// What `ocx config history undo` did.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ConfigHistoryUndoStatus {
+    /// The recorded move was forgotten.
+    Undone,
+    /// No move was recorded.
+    Unchanged,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl ConfigHistoryUndoStatus {
+    /// The wire value.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Undone => "undone",
+            Self::Unchanged => "unchanged",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "undone" => Self::Undone,
+            "unchanged" => Self::Unchanged,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for ConfigHistoryUndoStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for ConfigHistoryUndoStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ConfigHistoryUndoStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Sealed for ConfigHistoryUndoStatus {}
+
+impl Unknowns for ConfigHistoryUndoStatus {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
 /// One document of the resolved chain.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -2532,7 +2610,7 @@ impl Unknowns for ConfigUpdateStatus {
     }
 }
 
-/// `ocx config upgrade \[--check\] \[--revert\]`.
+/// `ocx config upgrade \[--check\]`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ConfigUpgradeReport {
@@ -2580,10 +2658,6 @@ pub enum ConfigUpgradeStatus {
     NoSuccessor,
     /// Only candidates the running ocx cannot satisfy exist.
     Blocked,
-    /// `--revert` forgot the recorded move.
-    Reverted,
-    /// `--revert` found no recorded move.
-    Unchanged,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -2597,8 +2671,6 @@ impl ConfigUpgradeStatus {
             Self::WouldMove => "would_move",
             Self::NoSuccessor => "no_successor",
             Self::Blocked => "blocked",
-            Self::Reverted => "reverted",
-            Self::Unchanged => "unchanged",
             Self::Unknown(value) => value,
         }
     }
@@ -2611,8 +2683,6 @@ impl ConfigUpgradeStatus {
             "would_move" => Self::WouldMove,
             "no_successor" => Self::NoSuccessor,
             "blocked" => Self::Blocked,
-            "reverted" => Self::Reverted,
-            "unchanged" => Self::Unchanged,
             _ => Self::Unknown(value),
         }
     }

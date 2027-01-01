@@ -14,6 +14,8 @@ pub mod cache;
 pub mod cache_prune;
 pub mod clean;
 pub mod config;
+pub mod config_history;
+pub mod config_history_undo;
 pub mod config_push;
 pub mod config_setup;
 pub mod config_test;
@@ -829,6 +831,11 @@ mod tests {
             ("ocx", "Command", future_size(Command::execute)),
             ("ocx cache", "Cache", future_size(cache::Cache::execute)),
             ("ocx config", "ConfigGroup", future_size(config::ConfigGroup::execute)),
+            (
+                "ocx config history",
+                "ConfigHistoryGroup",
+                future_size(config_history::ConfigHistoryGroup::execute),
+            ),
             ("ocx direnv", "Direnv", future_size(direnv::Direnv::execute)),
             ("ocx index", "Index", future_size(index::Index::execute)),
             ("ocx launcher", "Launcher", future_size(launcher::Launcher::execute)),

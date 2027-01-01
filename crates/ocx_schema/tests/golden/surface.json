@@ -1222,35 +1222,11 @@
                   "min": 0,
                   "max": 0
                 },
-                "conflicts": [
-                  "revert"
-                ],
                 "help": "Report the offered successor without moving",
                 "provenance": {
                   "long": "native",
                   "value_type": "native",
                   "arity": "native",
-                  "conflicts": "native",
-                  "help": "native"
-                }
-              },
-              {
-                "id": "revert",
-                "long": "--revert",
-                "value_type": "bool",
-                "arity": {
-                  "min": 0,
-                  "max": 0
-                },
-                "conflicts": [
-                  "check"
-                ],
-                "help": "Forget the recorded move and return to the previous configuration",
-                "provenance": {
-                  "long": "native",
-                  "value_type": "native",
-                  "arity": "native",
-                  "conflicts": "native",
                   "help": "native"
                 }
               }
@@ -1259,6 +1235,34 @@
             "provenance": {
               "summary": "native",
               "output_mode": "native"
+            }
+          },
+          {
+            "path": [
+              "config",
+              "history"
+            ],
+            "summary": "Go back to an earlier configuration of this host",
+            "args": [],
+            "commands": [
+              {
+                "path": [
+                  "config",
+                  "history",
+                  "undo"
+                ],
+                "summary": "Forget the move `ocx config upgrade` recorded",
+                "output_mode": "report",
+                "args": [],
+                "commands": [],
+                "provenance": {
+                  "summary": "native",
+                  "output_mode": "native"
+                }
+              }
+            ],
+            "provenance": {
+              "summary": "native"
             }
           },
           {

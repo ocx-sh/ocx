@@ -154,15 +154,6 @@ pub struct RefreshOutcome {
     pub warnings: Vec<String>,
 }
 
-/// `ocx config upgrade` without or with `--revert`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UpgradeMode {
-    /// Move to the offered successor.
-    Move,
-    /// Forget the recorded move.
-    Revert,
-}
-
 /// The result of `ocx config upgrade` (§ 7.8.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpgradeOutcome {
@@ -171,10 +162,6 @@ pub enum UpgradeOutcome {
         /// The new root.
         root: String,
     },
-    /// The recorded move was forgotten.
-    Reverted,
-    /// No move was recorded.
-    NotMoved,
     /// Only blocked candidates (exits 82 at the command).
     Blocked {
         /// The first blocked candidate.
@@ -186,6 +173,15 @@ pub enum UpgradeOutcome {
     },
     /// No successor named or readable.
     None(SuccessorOffer),
+}
+
+/// The result of `ocx config history undo` (§ 7.8.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UndoOutcome {
+    /// The recorded move was forgotten.
+    Undone,
+    /// No move was recorded.
+    Unchanged,
 }
 
 /// The read-only report of `config update --check` and `config upgrade --check`.
@@ -367,69 +363,72 @@ impl PackageManager {
         Ok(outcome)
     }
 
-    /// `ocx config upgrade [--revert]`; takes the chain lock itself.
+    /// `ocx config upgrade`; takes the chain lock itself.
     ///
     /// # Errors
     ///
     /// The refresh's own failures when the move is performed.
-    pub async fn upgrade(&self, mode: UpgradeMode, rule_sources: &dyn RuleSourceSync) -> crate::Result<UpgradeOutcome> {
+    pub async fn upgrade(&self, rule_sources: &dyn RuleSourceSync) -> crate::Result<UpgradeOutcome> {
         let Some(host) = self.chain_host() else {
-            return Ok(match mode {
-                UpgradeMode::Move => UpgradeOutcome::None(SuccessorOffer::None),
-                UpgradeMode::Revert => UpgradeOutcome::NotMoved,
-            });
+            return Ok(UpgradeOutcome::None(SuccessorOffer::None));
         };
         let lock = self.lock_chain(LOCK_WAIT).await?;
         let paths = self.chain_paths();
         let seed = host.seed.source.to_string();
         let state = read_pointer_lenient(&paths, &seed).await;
 
-        let request = RefreshRequest::default();
-        let mut outcome = match mode {
-            UpgradeMode::Revert => {
-                let Some(state) = state.filter(|state| state.moved) else {
-                    return Ok(UpgradeOutcome::NotMoved);
-                };
-                if state.seed_config_digest.is_some() {
-                    // A directly seeded host reads its own chain again; a failure changes nothing.
-                    self.refresh_locked_to(&lock, &request, Target::Seed).await?
-                } else {
-                    // Pointer first: with it gone the legacy snapshot is live again, the documents are litter.
-                    let remove_paths = paths.clone();
-                    run_blocking(move || remove_chain(&remove_paths)).await?;
-                    drop(lock);
-                    return Ok(UpgradeOutcome::Reverted);
-                }
-            }
-            UpgradeMode::Move => {
-                let root = ChainRoot {
-                    reference: state
-                        .as_ref()
-                        .filter(|state| state.moved)
-                        .map_or_else(|| seed.clone(), |state| state.root.clone()),
-                    moved: state.as_ref().is_some_and(|state| state.moved),
-                };
-                let evaluated = self.evaluate(&root, None).await?;
-                match evaluated.offer {
-                    SuccessorOffer::Offered { source, .. } => {
-                        let mut outcome = self
-                            .refresh_locked_to(&lock, &request, Target::Move(source.clone()))
-                            .await?;
-                        outcome.warnings.extend(evaluated.warnings);
-                        drop(lock);
-                        self.sync_rule_sources(&mut outcome, rule_sources).await;
-                        return Ok(UpgradeOutcome::Moved { root: source });
-                    }
-                    SuccessorOffer::Blocked { source, layer, refusal } => {
-                        return Ok(UpgradeOutcome::Blocked { source, layer, refusal });
-                    }
-                    offer => return Ok(UpgradeOutcome::None(offer)),
-                }
-            }
+        let root = ChainRoot {
+            reference: state
+                .as_ref()
+                .filter(|state| state.moved)
+                .map_or_else(|| seed.clone(), |state| state.root.clone()),
+            moved: state.as_ref().is_some_and(|state| state.moved),
         };
+        let evaluated = self.evaluate(&root, None).await?;
+        match evaluated.offer {
+            SuccessorOffer::Offered { source, .. } => {
+                let mut outcome = self
+                    .refresh_locked_to(&lock, &RefreshRequest::default(), Target::Move(source.clone()))
+                    .await?;
+                outcome.warnings.extend(evaluated.warnings);
+                drop(lock);
+                self.sync_rule_sources(&mut outcome, rule_sources).await;
+                Ok(UpgradeOutcome::Moved { root: source })
+            }
+            SuccessorOffer::Blocked { source, layer, refusal } => {
+                Ok(UpgradeOutcome::Blocked { source, layer, refusal })
+            }
+            offer => Ok(UpgradeOutcome::None(offer)),
+        }
+    }
+
+    /// `ocx config history undo`: forgets the recorded move; takes the chain lock itself.
+    ///
+    /// # Errors
+    ///
+    /// The refresh's own failures on a directly seeded host, or an I/O failure removing the chain.
+    pub async fn undo(&self, rule_sources: &dyn RuleSourceSync) -> crate::Result<UndoOutcome> {
+        let Some(host) = self.chain_host() else {
+            return Ok(UndoOutcome::Unchanged);
+        };
+        let lock = self.lock_chain(LOCK_WAIT).await?;
+        let paths = self.chain_paths();
+        let seed = host.seed.source.to_string();
+        let Some(state) = read_pointer_lenient(&paths, &seed).await.filter(|state| state.moved) else {
+            return Ok(UndoOutcome::Unchanged);
+        };
+        if state.seed_config_digest.is_none() {
+            // Pointer first: with it gone the legacy snapshot is live again, the documents are litter.
+            run_blocking(move || remove_chain(&paths)).await?;
+            return Ok(UndoOutcome::Undone);
+        }
+        // A directly seeded host reads its own chain again; a failure changes nothing.
+        let mut outcome = self
+            .refresh_locked_to(&lock, &RefreshRequest::default(), Target::Seed)
+            .await?;
         drop(lock);
         self.sync_rule_sources(&mut outcome, rule_sources).await;
-        Ok(UpgradeOutcome::Reverted)
+        Ok(UndoOutcome::Undone)
     }
 
     /// `ocx config setup` on a `config.v2` reference (§ 7.8, the setup row): seeds the chain rooted at `seed` and
@@ -2064,7 +2063,7 @@ mod tests {
         seed(&data, "example.com/next:2", "", Some("2.0.0"));
         let (_dir, manager) = host_manager(&data, "example.com/root:1");
         refresh_run(&manager).await;
-        manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await.unwrap();
+        manager.upgrade(&NoRuleSourceSync).await.unwrap();
         // A move recorded against a legacy seed has no seed document; its legacy refresh cannot read this seed.
         let mut state = pointer(&manager).unwrap();
         assert!(state.moved);
@@ -2752,7 +2751,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upgrade_moves_to_the_successor_and_revert_returns_to_the_seed() {
+    async fn upgrade_moves_to_the_successor_and_undo_returns_to_the_seed() {
         let data = StubTransportData::new();
         seed(&data, "example.com/root:1", &successor(&["example.com/next:2"]), None);
         seed(&data, "example.com/next:2", "", Some("2.0.0"));
@@ -2762,7 +2761,7 @@ mod tests {
             .await
             .unwrap();
 
-        let moved = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await.unwrap();
+        let moved = manager.upgrade(&NoRuleSourceSync).await.unwrap();
         assert_eq!(
             moved,
             UpgradeOutcome::Moved {
@@ -2774,8 +2773,8 @@ mod tests {
         assert_eq!(state.root, "example.com/next:2");
         assert!(state.seed_config_digest.is_some());
 
-        let reverted = manager.upgrade(UpgradeMode::Revert, &NoRuleSourceSync).await.unwrap();
-        assert_eq!(reverted, UpgradeOutcome::Reverted);
+        let undone = manager.undo(&NoRuleSourceSync).await.unwrap();
+        assert_eq!(undone, UndoOutcome::Undone);
         let state = pointer(&manager).unwrap();
         assert!(!state.moved);
         assert_eq!(state.root, "example.com/root:1");
@@ -2792,7 +2791,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await.unwrap(),
+            manager.upgrade(&NoRuleSourceSync).await.unwrap(),
             UpgradeOutcome::Moved { .. }
         ));
 
@@ -2812,7 +2811,7 @@ mod tests {
             !matches!(check.successor, Some(SuccessorOffer::Offered { .. })),
             "offered a successor the move cannot write: {check:?}"
         );
-        let moved = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await;
+        let moved = manager.upgrade(&NoRuleSourceSync).await;
         assert!(
             matches!(moved, Ok(UpgradeOutcome::None(_))),
             "the move agrees with the offer: {moved:?}"
@@ -2821,14 +2820,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn revert_without_a_recorded_move_is_not_moved() {
+    async fn undo_without_a_recorded_move_is_unchanged() {
         let data = StubTransportData::new();
         seed(&data, "example.com/root:1", "", None);
         let (_dir, manager) = host_manager(&data, "example.com/root:1");
-        assert_eq!(
-            manager.upgrade(UpgradeMode::Revert, &NoRuleSourceSync).await.unwrap(),
-            UpgradeOutcome::NotMoved
-        );
+        assert_eq!(manager.undo(&NoRuleSourceSync).await.unwrap(), UndoOutcome::Unchanged);
     }
 
     /// Seeds a legacy managed-config package (tar+gzip payload) at `reference`.
@@ -2951,7 +2947,7 @@ mod tests {
             row,
             SuccRow::MovedOfferable | SuccRow::MovedNothingFurther | SuccRow::DirectMoved
         ) {
-            let moved = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await.unwrap();
+            let moved = manager.upgrade(&NoRuleSourceSync).await.unwrap();
             assert!(matches!(moved, UpgradeOutcome::Moved { .. }), "{row:?}: {moved:?}");
         }
         (dir, manager)
@@ -2960,8 +2956,6 @@ mod tests {
     fn succ_upgrade_label(outcome: &UpgradeOutcome) -> String {
         match outcome {
             UpgradeOutcome::Moved { root } => format!("moved:{root}"),
-            UpgradeOutcome::Reverted => "reverted".into(),
-            UpgradeOutcome::NotMoved => "not_moved".into(),
             UpgradeOutcome::Blocked { .. } => "blocked".into(),
             UpgradeOutcome::None(SuccessorOffer::Unreadable { .. }) => "unreadable".into(),
             UpgradeOutcome::None(_) => "none".into(),
@@ -2981,49 +2975,59 @@ mod tests {
     #[tokio::test]
     async fn upgrade_state_matrix() {
         let table = [
-            (SuccRow::NoSeed, "none", "none", "not_moved"),
+            (SuccRow::NoSeed, "none", "none", UndoOutcome::Unchanged),
             (
                 SuccRow::LegacyOfferable,
                 "moved:example.com/next:2",
                 "offered:example.com/next:2",
-                "not_moved",
+                UndoOutcome::Unchanged,
             ),
-            (SuccRow::LegacyBlocked, "blocked", "blocked", "not_moved"),
-            (SuccRow::LegacyNone, "none", "none", "not_moved"),
-            (SuccRow::LegacyUnreadable, "unreadable", "unreadable", "not_moved"),
+            (SuccRow::LegacyBlocked, "blocked", "blocked", UndoOutcome::Unchanged),
+            (SuccRow::LegacyNone, "none", "none", UndoOutcome::Unchanged),
+            (
+                SuccRow::LegacyUnreadable,
+                "unreadable",
+                "unreadable",
+                UndoOutcome::Unchanged,
+            ),
             (
                 SuccRow::MovedOfferable,
                 "moved:example.com/next:3",
                 "offered:example.com/next:3",
-                "reverted",
+                UndoOutcome::Undone,
             ),
-            (SuccRow::MovedNothingFurther, "none", "none", "reverted"),
+            (SuccRow::MovedNothingFurther, "none", "none", UndoOutcome::Undone),
             (
                 SuccRow::DirectUnmoved,
                 "moved:example.com/next:2",
                 "offered:example.com/next:2",
-                "not_moved",
+                UndoOutcome::Unchanged,
             ),
-            (SuccRow::DirectMoved, "none", "none", "reverted"),
+            (SuccRow::DirectMoved, "none", "none", UndoOutcome::Undone),
             // A pointer this binary cannot use is read as no pointer by both modes: the check offers what the move
             // would move to, and is silent where the move changes nothing.
             (
                 SuccRow::TornPointerOfferable,
                 "moved:example.com/next:2",
                 "offered:example.com/next:2",
-                "not_moved",
+                UndoOutcome::Unchanged,
             ),
-            (SuccRow::TornPointerNothingFurther, "none", "none", "not_moved"),
+            (
+                SuccRow::TornPointerNothingFurther,
+                "none",
+                "none",
+                UndoOutcome::Unchanged,
+            ),
             (
                 SuccRow::NewerPointerOfferable,
                 "moved:example.com/next:2",
                 "offered:example.com/next:2",
-                "not_moved",
+                UndoOutcome::Unchanged,
             ),
         ];
-        for (row, upgrade, check, revert) in table {
+        for (row, upgrade, check, undo) in table {
             let (_dir, manager) = succ_host(row).await;
-            let outcome = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await.unwrap();
+            let outcome = manager.upgrade(&NoRuleSourceSync).await.unwrap();
             assert_eq!(succ_upgrade_label(&outcome), upgrade, "{row:?} upgrade");
             if matches!(outcome, UpgradeOutcome::Moved { .. }) {
                 let state = pointer(&manager).unwrap();
@@ -3039,8 +3043,8 @@ mod tests {
             assert_eq!(succ_check_label(&outcome), check, "{row:?} --check");
 
             let (_dir, manager) = succ_host(row).await;
-            let outcome = manager.upgrade(UpgradeMode::Revert, &NoRuleSourceSync).await.unwrap();
-            assert_eq!(succ_upgrade_label(&outcome), revert, "{row:?} --revert");
+            let outcome = manager.undo(&NoRuleSourceSync).await.unwrap();
+            assert_eq!(outcome, undo, "{row:?} undo");
         }
     }
 
@@ -3083,7 +3087,7 @@ mod tests {
                 "{cause}: plain update ended with {plain:?}"
             );
 
-            let upgrade = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await;
+            let upgrade = manager.upgrade(&NoRuleSourceSync).await;
             let check = manager.check_chain().await;
             let refresh = manager
                 .refresh_chain(RefreshRequest::default(), &NoRuleSourceSync)
@@ -3135,12 +3139,12 @@ mod tests {
         );
     }
 
-    /// A directly seeded host's revert refreshes the seed's own chain: never a reseed, the move is forgotten.
+    /// A directly seeded host's undo refreshes the seed's own chain: never a reseed, the move is forgotten.
     #[tokio::test]
-    async fn upgrade_revert_on_a_directly_seeded_host_never_reseeds() {
+    async fn undo_on_a_directly_seeded_host_never_reseeds() {
         let (_dir, manager) = succ_host(SuccRow::DirectMoved).await;
         assert!(pointer(&manager).unwrap().moved);
-        manager.upgrade(UpgradeMode::Revert, &NoRuleSourceSync).await.unwrap();
+        manager.undo(&NoRuleSourceSync).await.unwrap();
         let state = pointer(&manager).unwrap();
         assert!(!state.moved);
         assert_eq!(state.seed, "example.com/root:1");
@@ -3210,7 +3214,7 @@ mod tests {
     /// The pointer goes first (the one step that makes the legacy snapshot live again), then the documents; the
     /// rule-set pins stay.
     #[tokio::test]
-    async fn revert_removes_pointer_first_then_documents_and_keeps_pins() {
+    async fn undo_removes_pointer_first_then_documents_and_keeps_pins() {
         let (dir, manager) = succ_host(SuccRow::MovedNothingFurther).await;
         let paths = manager.chain_paths();
         let documents = paths.root().join("documents");
@@ -3229,8 +3233,8 @@ mod tests {
                 .await
                 .map(|snapshot| snapshot.config);
 
-        let reverted = manager.upgrade(UpgradeMode::Revert, &NoRuleSourceSync).await.unwrap();
-        assert_eq!(reverted, UpgradeOutcome::Reverted);
+        let undone = manager.undo(&NoRuleSourceSync).await.unwrap();
+        assert_eq!(undone, UndoOutcome::Undone);
         assert!(!paths.pointer().exists(), "the pointer is gone");
         assert!(!documents.exists(), "the documents are gone");
         let kept = crate::patch::admit::all_pins(&manager.file_structure).unwrap();
@@ -3281,7 +3285,7 @@ mod tests {
         }
         seed(&data, "example.com/next:2", "", Some("2.0.0"));
         let (dir, manager) = host_manager(&data, "example.com/root:1");
-        let moved = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await.unwrap();
+        let moved = manager.upgrade(&NoRuleSourceSync).await.unwrap();
         assert!(matches!(moved, UpgradeOutcome::Moved { .. }), "{moved:?}");
 
         if tighten {
@@ -3411,7 +3415,7 @@ mod tests {
         seed(&data, "example.com/root:1", &successor(&["example.com/next:2"]), None);
         seed(&data, "example.com/next:2", "[requires]\nocx = \">=99.0.0\"\n", None);
         let (_dir, manager) = host_manager(&data, "example.com/root:1");
-        let outcome = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await.unwrap();
+        let outcome = manager.upgrade(&NoRuleSourceSync).await.unwrap();
         assert!(
             matches!(
                 &outcome,
@@ -3498,7 +3502,7 @@ mod tests {
                 matches!(check.successor, Some(SuccessorOffer::Blocked { ref source, .. }) if source == "example.com/new:2"),
                 "{sources:?}: {check:?}"
             );
-            let outcome = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await.unwrap();
+            let outcome = manager.upgrade(&NoRuleSourceSync).await.unwrap();
             assert!(
                 matches!(outcome, UpgradeOutcome::Blocked { .. }),
                 "{sources:?}: {outcome:?}"
