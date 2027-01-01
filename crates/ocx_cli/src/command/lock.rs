@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -115,13 +114,6 @@ impl Lock {
         // After the commit: a failed download leaves the lock committed.
         materialize_lock(&context, &new_lock, &config, eager, previous.as_ref(), platform.clone()).await?;
 
-        let project_dir = config_path.parent().unwrap_or_else(|| Path::new("."));
-        if !gitattributes_has_merge_union(project_dir).await {
-            context
-                .ui()
-                .warn("add `ocx.lock merge=union` to .gitattributes to avoid merge conflicts");
-        }
-
         let report_platform = platform;
         let report = LockReport::new(&new_lock, &report_platform);
         context.api().report(&report)?;
@@ -161,28 +153,6 @@ async fn run_check(context: &crate::app::Context) -> anyhow::Result<ExitCode> {
         ),
         Err(error) => Err(error.into()),
     }
-}
-
-/// Whether `{project_dir}/.gitattributes` carries `ocx.lock merge=union`.
-async fn gitattributes_has_merge_union(project_dir: &Path) -> bool {
-    let path = project_dir.join(".gitattributes");
-    let Ok(contents) = tokio::fs::read_to_string(&path).await else {
-        return false;
-    };
-    contents.lines().any(|line| {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            return false;
-        }
-        let mut tokens = trimmed.split_whitespace();
-        let Some(pattern) = tokens.next() else {
-            return false;
-        };
-        if pattern != "ocx.lock" {
-            return false;
-        }
-        tokens.any(|t| t == "merge=union")
-    })
 }
 
 #[cfg(test)]

@@ -20,8 +20,6 @@
 # so `task rust:license:notice:check` would fail on every fresh clone.
 LICENSE-THIRD-PARTY.md -text
 
-# OCX lock files
-ocx.lock merge=union
 crates/ocx_schema/contract/ledger.toml merge=union
 
 # Bazel's module lockfile. A line-based merge driver (`union`, `ours`)

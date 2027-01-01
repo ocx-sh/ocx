@@ -44,14 +44,21 @@ ocx lock --check  # exit 0 when current, 88 when stale, 78 when the lock or a re
 :::
 
 :::caution[Commit your `ocx.lock`]
-Without it, every contributor and CI runner re-resolves advisory tags against whatever the registry surfaces on the day. To keep merge conflicts manageable on busy projects, add a [`.gitattributes`][gitattributes] entry that lets `git` union sibling lock entries:
+Without it, every contributor and CI runner re-resolves advisory tags against whatever the registry surfaces on the day.
+:::
 
-```text title=".gitattributes"
-ocx.lock merge=union
+When two branches both changed `ocx.lock`, resolve `ocx.toml` first, then keep either side of the lock and let OCX complete it:
+
+<ShellSession>
+
+```sh
+git checkout --ours ocx.lock
+ocx lock
 ```
 
-When two branches moved OCX itself, the union holds two `[self]` tables, which OCX refuses (exit 78). Keep one table, then run `ocx lock`.
-:::
+</ShellSession>
+
+Do not merge `ocx.lock` line by line, by hand or with `merge=union` in `.gitattributes`. OCX refuses the result (exit 78).
 
 ## Move versions \{#project-versions\}
 
@@ -160,7 +167,6 @@ A binding that cannot move is a report row, never an error. Each carries one rea
 
 `ocx --format json upgrade` emits `{ "upgrades": [...], "skipped": [...], "beyond_major": [...], "lock": {...} }`, ordered by group and then name. `--check` prints the same report and exits 88 with no error document.
 
-[gitattributes]: https://git-scm.com/docs/gitattributes
 [guide-ocx-version]: ./choose-ocx-version.mdx
 [guide-ocx-version-update]: ./choose-ocx-version.mdx#choose-ocx-version-update
 [cmd-run]: ../reference/command-line/commands.md#exec

@@ -30,6 +30,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from uuid import uuid4
 
@@ -861,79 +862,45 @@ tool = "{ocx.registry}/{repo}:1.0.0"
 
 
 # ---------------------------------------------------------------------------
-# 11. .gitattributes note — emitted when line missing, suppressed when present
+# 11. A merge conflict is resolved by keeping one side of the lock
 # ---------------------------------------------------------------------------
 
 
-def test_lock_gitattributes_note_emitted_when_line_missing(
+def test_lock_completes_the_side_of_a_merge_that_was_kept(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``.gitattributes`` note on stderr:
-       - appears when ``ocx.lock merge=union`` is absent (no file, or
-         file present but line missing),
-       - does NOT appear when the line is present.
+    """Two branches each add a tool. With the merged ``ocx.toml`` and one branch's
+    ``ocx.lock``, ``ocx lock`` adds the missing binding and keeps the others.
 
-    Each run is independent: the note is non-fatal and emitted every
-    run without the line (plan line 599 clarifies it is NOT one-shot).
+    It names no merge driver: ``merge=union`` repeats ``declaration_hash``, and
+    every command then exits 78 on the file.
     """
     short = uuid4().hex[:8]
-    repo = f"t_{short}_gitattr"
-    make_package(ocx, repo, "1.0.0", tmp_path, cascade=False)
+    repos = {name: f"t_{short}_{name}" for name in ("base", "ours", "theirs")}
+    for repo in repos.values():
+        make_package(ocx, repo, "1.0.0", tmp_path, cascade=False)
 
-    # --- Case A: no .gitattributes file at all → note emitted -----------
-    proj_a = tmp_path / "proj_a"
-    proj_a.mkdir()
-    write_ocx_toml(
-        proj_a,
-        f"""\
-[tools]
-tool = "{ocx.registry}/{repo}:1.0.0"
-""",
-    )
-    a = run_in(ocx, proj_a, "lock")
-    assert a.returncode == EXIT_SUCCESS, a.stderr
-    assert "ocx.lock merge=union" in a.stderr, (
-        "note must appear when .gitattributes is missing; "
-        f"stderr:\n{a.stderr}"
-    )
+    def declare(*names: str) -> None:
+        rows = "".join(f'{name} = "{ocx.registry}/{repos[name]}:1.0.0"\n' for name in names)
+        write_ocx_toml(tmp_path, f"[tools]\n{rows}")
 
-    # --- Case B: .gitattributes present but line absent → note emitted --
-    proj_b = tmp_path / "proj_b"
-    proj_b.mkdir()
-    write_ocx_toml(
-        proj_b,
-        f"""\
-[tools]
-tool = "{ocx.registry}/{repo}:1.0.0"
-""",
-    )
-    (proj_b / ".gitattributes").write_text("*.rs diff=rust\n")
-    b = run_in(ocx, proj_b, "lock")
-    assert b.returncode == EXIT_SUCCESS, b.stderr
-    assert "ocx.lock merge=union" in b.stderr, (
-        "note must appear when .gitattributes exists but lacks the line; "
-        f"stderr:\n{b.stderr}"
-    )
+    def pins() -> dict[str, object]:
+        tools = tomllib.loads((tmp_path / "ocx.lock").read_text())["tool"]
+        return {tool["name"]: tool for tool in tools}
 
-    # --- Case C: .gitattributes contains the line → note suppressed -----
-    proj_c = tmp_path / "proj_c"
-    proj_c.mkdir()
-    write_ocx_toml(
-        proj_c,
-        f"""\
-[tools]
-tool = "{ocx.registry}/{repo}:1.0.0"
-""",
-    )
-    (proj_c / ".gitattributes").write_text(
-        "*.rs diff=rust\nocx.lock merge=union\n"
-    )
-    c = run_in(ocx, proj_c, "lock")
-    assert c.returncode == EXIT_SUCCESS, c.stderr
-    assert "ocx.lock merge=union" not in c.stderr, (
-        "note must be suppressed when the line is already present; "
-        f"stderr:\n{c.stderr}"
-    )
+    declare("base", "ours")
+    first = run_in(ocx, tmp_path, "lock")
+    assert first.returncode == EXIT_SUCCESS, first.stderr
+    kept = pins()
+
+    declare("base", "ours", "theirs")
+    merged = run_in(ocx, tmp_path, "lock")
+
+    assert merged.returncode == EXIT_SUCCESS, merged.stderr
+    assert "merge=union" not in first.stderr + merged.stderr
+    after = pins()
+    assert set(after) == {"base", "ours", "theirs"}
+    assert {name: after[name] for name in kept} == kept, "the kept side's pins do not move"
 
 
 # ---------------------------------------------------------------------------

@@ -857,7 +857,7 @@ B1 required that the `platforms = [...]` field in `ocx.toml` be included in the 
 
 **`_OCX_APPLIED` fingerprint format (Arch Finding 6, Deferred):** Specified in the implementation plan, not here. Recommended: `v1:<sha256-hex-of-sorted-(tool_name, manifest_digest, group) triples>`. Length: 68 bytes, fits any shell environment variable.
 
-**`.gitattributes` guidance (Researcher Gap 1):** `ocx lock` prints a one-time note when `ocx.lock` is not listed in `.gitattributes`. Documentation (Phase 10) includes: `echo 'ocx.lock merge=union' >> .gitattributes`. The note fires on every `ocx lock` run where the file is untracked (not just first run).
+**`.gitattributes` guidance (Researcher Gap 1; withdrawn 2027-01-01, ocx-sh/ocx#895: a union merge repeats `declaration_hash`, and OCX refuses the file):** `ocx lock` prints a one-time note when `ocx.lock` is not listed in `.gitattributes`. Documentation (Phase 10) includes: `echo 'ocx.lock merge=union' >> .gitattributes`. The note fires on every `ocx lock` run where the file is untracked (not just first run).
 
 **SLSA level (Researcher Gap 3):** OCX v1 achieves digest-level pinning (SLSA Level 1 binary integrity). `attestation_digest: Option<String>` is reserved as a comment in `LockedPlatform` for future SLSA Level 3 support; no schema change needed now.
 

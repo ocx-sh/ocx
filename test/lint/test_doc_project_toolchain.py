@@ -9,8 +9,8 @@ holds the groups section, and the how-to ``guides/project-toolchain.mdx``
 links into the explanation page. The tests enforce:
 
 * **Explanation page** - required H2 anchors in declared order, the locking
-  callout (machine-generated lockfile, ``ocx.lock merge=union``
-  ``.gitattributes`` guidance), and SLSA framing that is forward-looking only
+  callout (machine-generated lockfile, how to resolve a merge conflict),
+  and SLSA framing that is forward-looking only
   (no level claim, ``v2``-tagged attestation deferral).
 * **Groups page** - owns the ``{#groups}`` anchor.
 * **How-to guide** - mentions ``ocx.toml`` and links to the explanation page.
@@ -184,26 +184,14 @@ def test_locking_section_mentions_machine_generated_lockfile(
     )
 
 
-def test_locking_section_includes_gitattributes_merge_union(
+def test_locking_section_resolves_a_conflict_by_keeping_one_side(
     in_depth_text: str,
 ) -> None:
-    """`.gitattributes` guidance with the literal ``ocx.lock merge=union``
-    line. Substring is exact so users can copy-paste it without modification."""
+    """A lock merged line by line repeats ``declaration_hash`` and exits 78, so the
+    section names the commands that work and no ``.gitattributes`` line to copy."""
     section = _slice_section(in_depth_text, "{#lock}")
-    assert "ocx.lock merge=union" in section, (
-        "locking subsection must include the literal `ocx.lock merge=union` "
-        "for `.gitattributes` (committing the lock file)"
-    )
-
-
-def test_locking_section_mentions_gitattributes(in_depth_text: str) -> None:
-    """The merge=union line is meaningless without context — the prose
-    must name `.gitattributes` so readers know where to put it."""
-    section = _slice_section(in_depth_text, "{#lock}")
-    assert ".gitattributes" in section, (
-        "locking subsection must reference `.gitattributes` so the "
-        "`ocx.lock merge=union` line has installation context"
-    )
+    assert "`git checkout --ours ocx.lock`, then run `ocx lock`" in section
+    assert "ocx.lock merge=union" not in section
 
 
 # ---------------------------------------------------------------------------
