@@ -18,7 +18,8 @@ pub struct TagRow {
 }
 
 /// Writes `identifier`'s root into `out`, restricted to exactly `tags`, with the dispatch objects those tags
-/// name byte for byte and a catalog entry over the restricted bytes; ensures `config.json`.
+/// name byte for byte and a catalog entry over the restricted bytes; ensures `config.json`. `publishers` is the
+/// signer list the root carries; with one and no tags the root holds an empty `tags`, with neither nothing is written.
 ///
 /// A root already in `out` is merged by union of rows: a tag it pins elsewhere moves to the home's digest and
 /// is reported `Replaced`. Call once per package; the catalog is re-authored after every root of the run.
@@ -31,7 +32,11 @@ pub async fn write_export_index(
     out: &IndexStore,
     identifier: &ocx_oci::PackageRef,
     tags: &[String],
+    publishers: Option<&serde_json::Value>,
 ) -> Result<Vec<TagRow>> {
+    if tags.is_empty() && publishers.is_none() {
+        return Ok(Vec::new());
+    }
     let registry = identifier.registry();
     let repository = identifier.repository();
     let not_pinned = |tag: &str| Error::RemoteManifestNotFound(identifier.clone_with_tag(tag).to_string());
@@ -42,7 +47,10 @@ pub async fn write_export_index(
         .await?
     {
         Some(bytes) => serde_json::from_slice(&bytes)?,
-        None => return tags.first().map_or(Ok(Vec::new()), |tag| Err(not_pinned(tag))),
+        None => match tags.first() {
+            Some(tag) => return Err(not_pinned(tag)),
+            None => serde_json::Value::Null,
+        },
     };
 
     // The lock covers the read of an existing export root and its rewrite, so two exports into one
@@ -56,6 +64,9 @@ pub async fn write_export_index(
         root["tags"] = serde_json::json!({});
     }
     root["repository"] = serde_json::Value::String(format!("oci://{registry}/{repository}"));
+    if let Some(publishers) = publishers {
+        root["publishers"] = publishers.clone();
+    }
 
     let mut rows = Vec::with_capacity(tags.len());
     for tag in tags {
@@ -189,7 +200,7 @@ mod tests {
         let home = home_pinning(&dir, &[("1", 'a'), ("2", 'b'), ("3", 'c')]).await;
         let out = out_store(&dir);
 
-        let rows = write_export_index(&home, &out, &id(), &strings(&["1", "3"]))
+        let rows = write_export_index(&home, &out, &id(), &strings(&["1", "3"]), None)
             .await
             .unwrap();
 
@@ -199,12 +210,36 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn an_export_without_a_list_keeps_the_one_the_target_holds() {
+        let dir = TempDir::new().unwrap();
+        let home = home_pinning(&dir, &[("1", 'a'), ("2", 'b')]).await;
+        let out = out_store(&dir);
+        let list = serde_json::json!([{"kind": "key", "key_pem": "a"}]);
+        let newer = serde_json::json!([{"kind": "key", "key_pem": "b"}]);
+
+        for (tag, given, held) in [
+            ("1", Some(&list), &list),
+            ("2", None, &list),
+            ("2", Some(&newer), &newer),
+        ] {
+            write_export_index(&home, &out, &id(), &strings(&[tag]), given)
+                .await
+                .unwrap();
+            let bytes = std::fs::read(out.root_document_path(REGISTRY, REPO)).unwrap();
+            let root: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(&root["publishers"], held, "after exporting '{tag}'");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn catalog_reauthored_last() {
         let dir = TempDir::new().unwrap();
         let home = home_pinning(&dir, &[("1", 'a')]).await;
         let out = out_store(&dir);
 
-        write_export_index(&home, &out, &id(), &strings(&["1"])).await.unwrap();
+        write_export_index(&home, &out, &id(), &strings(&["1"]), None)
+            .await
+            .unwrap();
 
         let root = std::fs::read(out.root_document_path(REGISTRY, REPO)).unwrap();
         let catalog = out
@@ -228,11 +263,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let out = out_store(&dir);
         let first = home_pinning(&dir, &[("1", 'a')]).await;
-        write_export_index(&first, &out, &id(), &strings(&["1"])).await.unwrap();
+        write_export_index(&first, &out, &id(), &strings(&["1"]), None)
+            .await
+            .unwrap();
         let other = TempDir::new().unwrap();
         let moved = home_pinning(&other, &[("1", 'b'), ("2", 'c')]).await;
 
-        let rows = write_export_index(&moved, &out, &id(), &strings(&["1", "2"]))
+        let rows = write_export_index(&moved, &out, &id(), &strings(&["1", "2"]), None)
             .await
             .unwrap();
 
@@ -249,7 +286,9 @@ mod tests {
         let out = out_store(&dir);
         let (bytes, digest) = object_bytes('a');
 
-        write_export_index(&home, &out, &id(), &strings(&["1"])).await.unwrap();
+        write_export_index(&home, &out, &id(), &strings(&["1"]), None)
+            .await
+            .unwrap();
 
         let written = std::fs::read(out.dispatch_object_path(REGISTRY, REPO, &digest)).unwrap();
         assert_eq!(written, bytes, "the dispatch object is copied byte for byte");

@@ -476,7 +476,7 @@ See [Local index](/docs/explanation/local-index/#local).
 
 ### offline {#offline}
 
-A mode, set by `--offline`, in which OCX makes no network request at all and fails on anything not already local.
+A mode, set by `--offline`, that uses only local copies. A signature or SBOM still comes from the registry when no local copy passes.
 
 See [Work offline](/docs/guides/work-offline/#offline-modes).
 

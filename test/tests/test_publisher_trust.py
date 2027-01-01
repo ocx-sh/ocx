@@ -683,26 +683,35 @@ def _fresh_home_exec(
     )
 
 
-def test_s016_a_locked_declared_package_in_a_fresh_home_installs_undeclared_with_the_info_line(
+def test_s016_a_locked_declared_package_in_a_fresh_home_is_refused_when_unsigned(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack,
 ) -> None:
     d = publish(ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack)])  # signed by nobody
     project = _locked_project(ocx, tmp_path, d)
 
-    result = _fresh_home_exec(ocx, project, tmp_path, index_server, signatures=None, log_level="info")
-    assert result.returncode == 0, result.stderr
-    assert "without signature verification" in result.stderr
+    result = _fresh_home_exec(ocx, project, tmp_path, index_server, signatures=None, fmt="json")
+    assert_refused(result, 79, "no_signatures_found")
 
 
-def test_s016_required_in_a_fresh_home_refuses_naming_index_update(
+def test_s016_required_in_a_fresh_home_refuses_an_unsigned_locked_package(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack,
 ) -> None:
     d = publish(ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack)])
     project = _locked_project(ocx, tmp_path, d)
 
     result = _fresh_home_exec(ocx, project, tmp_path, index_server, signatures="required", fmt="json")
-    assert_refused(result, 81, "publishers_required")
-    assert f"ocx index update {d.repository}" in result.stderr
+    assert_refused(result, 79, "no_signatures_found")
+
+
+def test_s016_required_in_a_fresh_home_accepts_a_listed_signer(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
+) -> None:
+    d = publish(ocx, unique_repo, tmp_path, index_server, [key_a.entry])
+    sign_key(ocx, key_a, d.pkg)
+    project = _locked_project(ocx, tmp_path, d)
+
+    result = _fresh_home_exec(ocx, project, tmp_path, index_server, signatures="required")
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_s016_operator_policy_still_applies_to_a_locked_package_in_a_fresh_home(
@@ -729,12 +738,15 @@ def test_s016_operator_policy_refuses_a_wrong_signer_for_a_locked_package_in_a_f
     result = _fresh_home_exec(
         ocx, project, tmp_path, index_server, signatures=None, policy=_key_policy(scope, key_a), fmt="json",
     )
-    # An operator key policy reads another key's signature as one that does not verify (65), as it does today.
-    assert_refused(result, 65, "signature_invalid")
+    # A lock pin gets the answer a tag gets for the same package.
+    configure(ocx, index_server, policy=_key_policy(scope, key_a))
+    by_tag = ocx.run("package", "install", "-p", current_platform(), d.logical, check=False)
+    assert_refused(by_tag, 77, "publisher_mismatch")
+    assert_refused(result, 77, "publisher_mismatch")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# The origin gate: content installed elsewhere is verified under the declared name
+# Content installed under another registry is unpacked again, and checked under the declared name
 # ──────────────────────────────────────────────────────────────────────────────
 
 

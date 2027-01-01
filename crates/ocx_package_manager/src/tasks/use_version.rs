@@ -8,14 +8,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ocx_config::terminal::escape_for_terminal;
-use ocx_index::{Index, IndexOperation, LocalConfig, LocalIndex, OcxIndex};
+use ocx_index::{DeclaredPublishers, Index, IndexOperation, LocalConfig, LocalIndex, OcxIndex};
 use ocx_oci::{Digest, OcxVersionSpec, PinnedPackageRef, Platform};
 use ocx_project::error::{ProjectError, ProjectErrorKind};
 use ocx_store::file_structure::{FileStructure, StateStore};
 
 use crate::PackageManager;
 use crate::concurrency::Concurrency;
-use crate::error::{PackageError, PackageErrorKind};
 use crate::launch::handover::{MarkerState, exact_start};
 
 /// The first version that can be handed to; a project cannot go below it.
@@ -339,7 +338,7 @@ pub enum UseVersionErrorKind {
 /// What a choice names; nothing about it is proven.
 struct Named {
     digest: Digest,
-    /// Set for a tag choice only: the publisher check is asked with it, and its row is saved.
+    /// Set for a tag choice only: its row is saved after the install.
     tag: Option<String>,
     /// The choice as written, for messages.
     version: String,
@@ -442,7 +441,7 @@ mod origin {
 /// The fast path: the version of `digest` from its record, when its package is complete.
 ///
 /// `locked` is `[self] version`, given for a project choice only. It answers for a digest; a tag choice
-/// also needs its row and the publisher check, which [`PackageManager::ensure_ocx`] asks for.
+/// also needs its row, which [`PackageManager::ensure_ocx`] asks for.
 ///
 /// # Errors
 ///
@@ -525,8 +524,8 @@ impl PackageManager {
         Ok(self.find_ocx(choice, lookup).await?.digest)
     }
 
-    /// Whether the record may answer a choice by `tag`: a record made for a digest passed no check for a tag, so
-    /// the tag's row has to be here and the publisher gate open, as for any package tag.
+    /// Whether the record may answer a choice by `tag`: a record made for a digest proved no tag, so the tag's row
+    /// has to be here. Its signatures were checked when it was unpacked, as for any package.
     async fn record_answers(&self, tag: Option<&str>, known: &SelectedOcx) -> Result<bool, UseVersionError> {
         let Some(tag) = tag else {
             return Ok(true);
@@ -537,18 +536,7 @@ impl PackageManager {
             .offline_view()
             .fetch_manifest_digest(&identifier, IndexOperation::Query)
             .await?;
-        if saved.as_ref() != Some(&known.digest) {
-            return Ok(false);
-        }
-        let Some(info) = self
-            .find_plain(&leaf_of(&known.leaf)?)
-            .await
-            .map_err(|kind| install_failed(identifier.clone(), kind))?
-        else {
-            return Ok(false);
-        };
-        let open = self.origin_gate_open(&identifier, &info, false).await;
-        Ok(open.map_err(|kind| install_failed(identifier, kind))?)
+        Ok(saved.as_ref() == Some(&known.digest))
     }
 
     /// Installs a proven OCX, asks it for its version and records the answer.
@@ -558,15 +546,24 @@ impl PackageManager {
         proven: origin::ProvenOcx,
         locked: Option<&str>,
     ) -> Result<SelectedOcx, UseVersionError> {
-        // Writes nothing into the local index: the only row this saves is the tag's, after the publisher check.
+        // Writes nothing into the local index: the only row this saves is the tag's, after the install.
         let view = self.read_only_view();
-        let checked = publisher::check(&view, &proven).await?;
-        // Before the install, whose own check reads the saved list alone and, where signatures are required,
-        // refuses without one.
-        self.save_ocx_tag(&checked).await?;
-
         // By the proven digest: a tag would be resolved again, to whatever the local index holds.
-        let identifier = ocx_oci::ocx_cli_identifier().clone_with_digest(checked.digest().clone());
+        let identifier = ocx_oci::ocx_cli_identifier().clone_with_digest(proven.digest().clone());
+        // An index that does not see the publisher list of the proof's document would skip the signature check.
+        let checked = self
+            .auto_verify()
+            .is_some_and(|check| check.checks(identifier.registry()));
+        if checked && proven.declares_publishers() {
+            view.index().adopt_publishers(&identifier).await?;
+            if view.index().declared_publishers(&identifier).await? == DeclaredPublishers::Undeclared {
+                return Err(UseVersionErrorKind::NotProvable {
+                    version: asked.to_owned(),
+                    reason: "the publisher list of its index document cannot be read".to_owned(),
+                }
+                .into());
+            }
+        }
         // No candidate and no selection; patch discovery could demand a companion for OCX itself.
         let installed = view
             .install_all(
@@ -578,19 +575,20 @@ impl PackageManager {
                 true,
             )
             .await?;
-        let leaf = checked.leaf();
-        if installed.iter().any(|info| info.identifier().digest() != leaf.digest()) {
+        let Some(leaf) = installed.first().map(|info| info.identifier()) else {
             return Err(UseVersionErrorKind::NotFound {
                 version: asked.to_owned(),
                 remedy: None,
             }
             .into());
-        }
+        };
+        // Unpacking checked the signatures, so a refused version leaves no row.
+        self.save_ocx_tag(&proven).await?;
 
-        // A record of this package already holds the answer: only the tag's checks, or the package, were missing.
+        // A record of this package already holds the answer: only the tag's row, or the package, was missing.
         let (files, digest, expected) = (
             self.file_structure().clone(),
-            checked.digest().clone(),
+            proven.digest().clone(),
             locked.map(str::to_owned),
         );
         if let Some(known) = blocking(move || known_ocx(&files, &digest, expected.as_deref())).await?
@@ -622,7 +620,7 @@ impl PackageManager {
         let record = self
             .file_structure()
             .state
-            .ocx_version_record(checked.digest(), &Platform::host_or_any().segments().join("-"));
+            .ocx_version_record(proven.digest(), &Platform::host_or_any().segments().join("-"));
         let (recorded_leaf, recorded_version) = (leaf.digest(), version.clone());
         // A cache: the version is proven and has answered, so a home that cannot be written to still runs it.
         if let Err(error) =
@@ -632,7 +630,7 @@ impl PackageManager {
         }
         check_locked(locked, &version)?;
         Ok(SelectedOcx {
-            digest: checked.digest().clone(),
+            digest: proven.digest().clone(),
             leaf: leaf.digest(),
             version,
             program,
@@ -738,8 +736,7 @@ impl PackageManager {
     }
 
     /// Saves the row of a tag choice, as for any package tag.
-    async fn save_ocx_tag(&self, checked: &publisher::Checked<'_>) -> Result<(), UseVersionError> {
-        let proven = checked.proven();
+    async fn save_ocx_tag(&self, proven: &origin::ProvenOcx) -> Result<(), UseVersionError> {
         let Some(tag) = proven.tag().filter(|_| !self.index_sources.frozen) else {
             return Ok(());
         };
@@ -784,85 +781,6 @@ impl PackageManager {
                 .into()
             })
     }
-}
-
-/// The publisher check of a proven OCX. Only [`publisher::check`] makes a [`publisher::Checked`], so nothing
-/// saves a tag row for a version the check has not passed.
-mod publisher {
-    use ocx_index::DeclaredPublishers;
-    use ocx_oci::{Digest, PinnedPackageRef, Platform};
-
-    use super::{UseVersionError, UseVersionErrorKind, origin};
-    use crate::PackageManager;
-
-    pub(super) struct Checked<'a> {
-        proven: &'a origin::ProvenOcx,
-        leaf: PinnedPackageRef,
-    }
-
-    impl<'a> Checked<'a> {
-        /// A save test needs no package to resolve.
-        #[cfg(test)]
-        pub(super) fn passed(proven: &'a origin::ProvenOcx) -> Self {
-            let leaf = super::leaf_of(proven.digest()).expect("a pinned name");
-            Self { proven, leaf }
-        }
-
-        pub(super) fn proven(&self) -> &origin::ProvenOcx {
-            self.proven
-        }
-
-        pub(super) fn digest(&self) -> &Digest {
-            self.proven.digest()
-        }
-
-        /// The manifest of this platform that passed the check.
-        pub(super) fn leaf(&self) -> &PinnedPackageRef {
-            &self.leaf
-        }
-    }
-
-    /// Resolves the proven digest to this platform and runs the publisher check on it, asked with the tag
-    /// for a tag choice: a request by digest reads only the saved publisher list.
-    pub(super) async fn check<'a>(
-        manager: &PackageManager,
-        proven: &'a origin::ProvenOcx,
-    ) -> Result<Checked<'a>, UseVersionError> {
-        let repository = ocx_oci::ocx_cli_identifier();
-        let pinned = repository.clone_with_digest(proven.digest().clone());
-        let refused = |kind| super::install_failed(pinned.clone(), kind);
-        let leaf = manager
-            .resolve(&pinned, Platform::host_or_any())
-            .await
-            .map_err(refused)?
-            .pinned;
-        let requested = match proven.tag() {
-            None => pinned.clone(),
-            Some(tag) => {
-                let tagged = repository.clone_with_tag(tag);
-                // A chain that does not see the list the proof's document declares would skip the check.
-                if proven.declares_publishers()
-                    && manager.index().declared_publishers(&tagged).await? == DeclaredPublishers::Undeclared
-                {
-                    return Err(UseVersionErrorKind::NotProvable {
-                        version: tag.to_owned(),
-                        reason: "the publisher list of its index document cannot be read".to_owned(),
-                    }
-                    .into());
-                }
-                tagged
-            }
-        };
-        manager
-            .maybe_auto_verify_requested(leaf.as_identifier(), &requested)
-            .await
-            .map_err(refused)?;
-        Ok(Checked { proven, leaf })
-    }
-}
-
-fn install_failed(identifier: ocx_oci::PackageRef, kind: PackageErrorKind) -> crate::Error {
-    crate::Error::InstallFailed(vec![PackageError::new(identifier, kind)])
 }
 
 /// The pinned name of one platform's OCX package.
@@ -1234,6 +1152,11 @@ mod tests {
         std::fs::read(find(home).expect("a saved root")).expect("saved root")
     }
 
+    fn saved_publishers(home: &Path) -> serde_json::Value {
+        let root: serde_json::Value = serde_json::from_slice(&saved_root(home)).expect("root");
+        root["publishers"].clone()
+    }
+
     #[tokio::test]
     async fn without_a_configured_source_nothing_is_asked() {
         let home = tempfile::tempdir().expect("home");
@@ -1440,14 +1363,7 @@ mod tests {
             None,
             "a sibling tag is not saved"
         );
-        assert_eq!(
-            second_run
-                .index()
-                .committed_publishers(&tagged("2.0.0"))
-                .await
-                .expect("list"),
-            ocx_index::DeclaredPublishers::Declared(serde_json::json!(["alice"]))
-        );
+        assert_eq!(saved_publishers(home.path()), serde_json::json!(["alice"]));
 
         // The list is swapped: nothing is shared, so the check refuses, and the saved list stays.
         documents.publish(&[("2.0.0", &second)], Some("mallory"));
@@ -1463,14 +1379,7 @@ mod tests {
                 .expect("list"),
             ocx_index::DeclaredPublishers::Diverged
         );
-        assert_eq!(
-            third_run
-                .index()
-                .committed_publishers(&tagged("2.0.0"))
-                .await
-                .expect("list"),
-            ocx_index::DeclaredPublishers::Declared(serde_json::json!(["alice"]))
-        );
+        assert_eq!(saved_publishers(home.path()), serde_json::json!(["alice"]));
     }
 
     #[tokio::test]
@@ -1619,9 +1528,9 @@ mod tests {
         );
     }
 
-    /// Saves as if the publisher check had passed.
+    /// Saves as if the install had passed.
     async fn save(manager: &PackageManager, proven: &origin::ProvenOcx) -> Result<(), UseVersionError> {
-        manager.save_ocx_tag(&publisher::Checked::passed(proven)).await
+        manager.save_ocx_tag(proven).await
     }
 
     /// A manager that downloads from `registry`, as the configured index names it.
@@ -1984,6 +1893,7 @@ mod tests {
                 frozen: false,
             },
         );
+        let manager = checking(manager, home.path());
 
         let refused = refused(&manager, &by_tag("0.8.3"), None).await;
 
@@ -1997,29 +1907,17 @@ mod tests {
         assert_eq!(entry.slug, "use_version_not_found");
     }
 
-    /// The refusal of an unsigned package that declares publishers.
+    /// The refusal of an unsigned package that declares publishers, as the shared setup of an install carries it.
     #[cfg(unix)]
     fn assert_unsigned(refused: UseVersionErrorKind) {
-        use ocx_exit::{ClassifyErrorKind as _, Detail};
-
-        let UseVersionErrorKind::Package(error) = &refused else {
-            panic!("got {refused:?}");
-        };
-        let crate::Error::InstallFailed(errors) = error.as_ref() else {
-            panic!("got {error:?}");
-        };
-        let crate::error::PackageErrorKind::Internal(crate::Error::Verify(verify)) = &errors[0].kind else {
-            panic!("got {errors:?}");
-        };
-        let Detail::Fixed(entry) = verify.kind.kind_detail() else {
-            panic!("got {verify:?}");
-        };
-        assert_eq!(entry.slug, "no_signatures_found");
+        let refused = format!("{refused:?}");
+        assert!(refused.starts_with("Package(InstallFailed"), "got {refused}");
+        assert!(refused.contains("kind: NoSignaturesFound"), "got {refused}");
     }
 
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_tag_choice_of_a_recorded_version_checks_the_publishers() {
+    async fn a_tag_choice_of_a_recorded_version_is_not_checked_again() {
         let home = tempfile::tempdir().expect("home");
         let (documents, registry) = (Documents::default(), StubTransportData::new());
         let digest = package(&documents, &registry, &answers("0.8.3"));
@@ -2037,9 +1935,11 @@ mod tests {
         assert!(record_of(&run(), &digest).is_some());
         documents.publish_by_key(&[("0.8.3", &digest)]);
 
+        // Unpacked before the publisher was listed: used as it is, and the tag is saved.
         let later = run();
-        assert_unsigned(refused(&later, &by_tag("0.8.3"), None).await);
-        assert_eq!(local_tag(&later, "0.8.3").await, None);
+        let chosen = later.ensure_ocx(&by_tag("0.8.3"), Lookup::Ordinary, None).await;
+        assert_eq!(chosen.expect("recorded").digest, digest);
+        assert_eq!(local_tag(&later, "0.8.3").await, Some(digest));
     }
 
     #[cfg(unix)]
@@ -2088,7 +1988,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_tag_saved_without_the_publisher_check_is_checked_once_it_is_on() {
+    async fn a_version_unpacked_without_the_publisher_check_is_used_as_it_is() {
         let home = tempfile::tempdir().expect("home");
         let (documents, registry) = (Documents::default(), StubTransportData::new());
         let digest = package(&documents, &registry, &answers("0.8.3"));
@@ -2102,7 +2002,25 @@ mod tests {
             installer(home.path(), &documents, &registry, ChainMode::Default),
             home.path(),
         );
-        assert_unsigned(refused(&manager, &by_tag("0.8.3"), None).await);
+        let known = manager.ensure_ocx(&by_tag("0.8.3"), Lookup::Ordinary, None).await;
+        assert_eq!(known.expect("unpacked").digest, digest);
+    }
+
+    /// A lock names a digest, and the first install from it is checked as one by tag.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_locked_version_is_checked_against_the_publishers() {
+        let home = tempfile::tempdir().expect("home");
+        let (documents, registry) = (Documents::default(), StubTransportData::new());
+        let digest = package(&documents, &registry, &answers("0.8.3"));
+        documents.publish_by_key(&[("0.8.3", &digest)]);
+        let manager = checking(
+            installer(home.path(), &documents, &registry, ChainMode::Default),
+            home.path(),
+        );
+
+        assert_unsigned(refused(&manager, &by_digest(&digest), Some("0.8.3")).await);
+        assert_eq!(record_of(&manager, &digest), None);
     }
 
     #[tokio::test]

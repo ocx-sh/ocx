@@ -25,7 +25,9 @@ ocx package export -o ./export registry.example.com/team/tool:1.2 registry.examp
 
 </ShellSession>
 
-Export resolves each tag the way a pull does, so you need no `ocx index update` first. Under [`--offline`][arg-offline] a tag the home does not pin fails with exit code 81. Signature referrers travel with their packages; under `--offline`, an export that cannot list a package's referrers completely also fails with exit code 81 and names `--no-referrers`, which skips them.
+Export resolves each tag the way a pull does, so you need no `ocx index update` first. Under [`--offline`][arg-offline] a tag the home does not pin fails with exit code 81. Signature referrers travel with their packages; under `--offline`, an export that cannot list a package's referrers completely also fails with exit code 81 and names `--no-referrers`, which skips them. A home filled by an import is such a case.
+
+An export also carries the [signer list][guide-signers] of every package it visits. That covers tags, digests, lock pins, dependencies and patch companions. When OCX cannot learn a list, it warns and names the package. Run [`ocx index update`][cmd-index-update] while online, then export again. When the saved list and the current list share no signer, the export fails with exit code 77.
 
 The export holds the image index, the manifests, the configs and the layer archives of every platform, plus the dependency closure of each. Add [`--platform`][cmd-package-export] to keep only some platforms, repeated as needed.
 
@@ -37,9 +39,9 @@ ocx package export -o ./export -p linux/amd64 -p linux/arm64 registry.example.co
 
 </ShellSession>
 
-Exporting again into the same directory adds to it. A platform you leave out the first time arrives with the second run. A digest identifier needs exactly one `--platform`.
+Exporting again into the same directory adds to it. A platform you leave out the first time arrives with the second run. A run that learns no signer list for a package keeps the one an earlier run wrote. A digest identifier needs exactly one `--platform`.
 
-Signatures, SBOMs and attestations travel by default, so a [trust policy](#export-trust) can verify the import offline. Pass `--no-referrers` to leave them out.
+Signatures, SBOMs and attestations travel by default, so a signer list or a [trust policy](#export-trust) can verify the import offline. Pass `--no-referrers` to leave them out.
 
 An export reveals more than the package contents. Read [Trust an export](#export-trust) before you hand one to someone else.
 
@@ -70,6 +72,8 @@ ocx package import ./export -p linux/amd64 registry.example.com/team/tool:1.2
 Import selects the host platform unless you pass `--platform`. A platform the export holds no blobs for fails with exit code 79, and the message names it.
 
 Content lands first and pins land last. A package whose content or signature check failed gets no pin, and every other package still commits. A changed byte in the export fails with exit code 65, even with the network blocked.
+
+Import keeps every signature, SBOM and attestation the export carries, including the signatures on SBOMs. Past its size and count limits, it skips the rest with a warning. [`ocx --offline package sbom`][cmd-package-sbom] then prints the SBOM. When a trust policy or a saved signer list covers the package, the SBOM must verify against it, or the command fails. With neither, it is printed as unverified.
 
 Package import installs nothing. It creates no candidate symlink and no garbage-collection root, so a later [`ocx clean`][cmd-clean] collects the imported packages. Delete the export afterwards and the tools still run offline, until a clean removes them.
 
@@ -123,7 +127,7 @@ ocx import ./export
 
 Patch rule sets and companions travel only under a patch snapshot. Export `OCX_PATCH_SNAPSHOT` before both `ocx export` and `ocx import`, and again before [`ocx clean`][cmd-clean] on the receiving host, or the import takes only the packages and a later clean collects the rule sets. OCX warns when an export carries patch objects the import did not take. The [air-gap section][guide-patch-offline] of the patch guide has the full flow.
 
-Both commands read the project selected by `--project <PATH>`, or the [global toolchain][guide-global] under `--global`. A project export holds no `index/` directory, because lock resolution needs no index. Package import refuses it and names `ocx import` as the route.
+Both commands read the project selected by `--project <PATH>`, or the [global toolchain][guide-global] under `--global`. A project export holds an `index/` directory only when a package it visits has a signer list. [`ocx package import`][cmd-package-import] without package names refuses a project export and names `ocx import`.
 
 A project whose tools arrived only through an import holds no record that a registry served them. A namespace grant therefore needs an explicit [`ocx shell allow`][cmd-shell-allow].
 
@@ -139,9 +143,11 @@ ocx --offline --index ./export/index --blob-dir ./export/blobs package pull regi
 
 </ShellSession>
 
-[`--blob-dir`][arg-blob-dir] adds a read-only blob directory and repeats for more. Every digest-addressed read walks one order: the home, each blob directory in list order, the cache directory, then the network. [`--offline`][arg-offline] stops before the network.
+[`--blob-dir`][arg-blob-dir] adds a read-only blob directory and repeats for more. Every digest-addressed read walks one order: the home, each blob directory in list order, the cache directory, then the network. [`--offline`][arg-offline] stops before the network, except to read a [signature or SBOM](./verify-installs.mdx#supply-chain-offline).
 
 Every blob is hashed on every read. A bad copy in one directory never blocks a good copy in a later one. If no source holds a clean copy and a blob directory held a bad one, the read fails with exit code 65.
+
+In place, OCX checks each package it unpacks against the export's signer list. A later run does not check it again, also not against the home's own list. A listed package with no signature fails with exit code 79 when the registry answers. It fails with exit code 75 when the registry cannot be reached.
 
 The index never chains. A tag resolves only from the local index, so pass `--index ./export/index` to resolve tags from the export. A blob directory alone never answers a tag.
 
@@ -206,7 +212,22 @@ An import from a stale export never rolls a home back, because an unnamed packag
 
 An export is data from whoever wrote it. Digests bind the content, but nothing binds who chose the tags.
 
-Import trusts the exporter as an index source for the tags it adds, the way a configured index source is trusted. For an export from a party you do not trust, declare a [`[[trust.policy]]`][config-trust] for its registries. Every imported package then has to verify.
+Import trusts the exporter as an index source for the tags it adds, the way a configured index source is trusted.
+
+Import checks each package it unpacks against its signer list, with no network access:
+
+- The home's own list decides.
+- Without one, the export's list applies to this import only. OCX never saves it.
+- A signer outside the list fails with exit code 77. A listed package with no signature fails with exit code 79.
+- A package from an index, with no list and no trust policy, imports unchecked, and OCX warns once per run. A package from a plain registry has no list to check.
+
+Under [`signatures = "required"`][index-publishers-signatures], only the home's own list counts. Without one, import fails with exit code 81. Run [`ocx index update`][cmd-index-update] while online, then import. An [export used in place](#export-in-place) is always refused under `required`, so import it instead.
+
+To check an imported package against the index's list later, run `ocx index update <package>` while online. Then run `ocx package verify <package>@<digest>` with the imported digest, because the update can move a tag.
+
+OCX recognises an export used in place by its `ocx-export.json`. Without that file, the folder is an index like any other you point OCX at.
+
+The export's list guards against mistakes, not against a hostile exporter, who can write any list. For an export from a party you do not trust, declare a [`[[trust.policy]]`][config-trust] for its registries. Every imported package then has to verify. You can also put the signer list in the home with `ocx index update` before the import.
 
 Verification at import reads the signature, the subject manifest and the referrer blobs from the home and the lookup, never from a network. A keyless signature needs a local trust root and a pinned Rekor key, or the import fails with exit code 81. See [Trust signers with a policy][guide-pin-signer] and [Verify what you install][guide-verify].
 
@@ -219,6 +240,8 @@ For machines that share one registry mirror, [Use a corporate mirror][guide-mirr
 [cmd-package-export]: ../reference/command-line/package-publishing.md#package-export
 [cmd-package-import]: ../reference/command-line/package-consuming.md#package-import
 [cmd-package-copy]: ../reference/command-line/package-publishing.md#package-copy
+[cmd-package-sbom]: ../reference/command-line/package-consuming.md#package-sbom
+[cmd-index-update]: ../reference/command-line/index-commands.md#index-update
 [cmd-export]: ../reference/command-line/commands.md#export
 [cmd-import]: ../reference/command-line/commands.md#import
 [cmd-pull]: ../reference/command-line/commands.md#pull
@@ -241,6 +264,8 @@ For machines that share one registry mirror, [Use a corporate mirror][guide-mirr
 [guide-patch-offline]: ./patch-packages.mdx#patches-offline
 [guide-pin-signer]: ./pin-signer-identity.mdx
 [guide-verify]: ./verify-installs.mdx
+[guide-signers]: ./verify-installs.mdx#supply-chain-auto-verify
+[index-publishers-signatures]: ./declare-publishers.mdx#supply-chain-publishers-signatures
 [guide-mirror]: ./corporate-mirror.mdx
 [guide-offline]: ./work-offline.mdx
 [guide-cache]: ./cache-on-ci-runners.mdx

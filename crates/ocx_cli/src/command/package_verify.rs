@@ -6,8 +6,8 @@
 //!
 //! No default identity or issuer: the signer comes from the flags, the publishers the index lists for the
 //! package, or a matching `[[trust.policy]]`.
-//! `--offline` scopes to the Sigstore trust services only, and without cached or supplied trust
-//! material it fails rather than skips verification.
+//! `--offline` stops the Sigstore trust services and reads local signatures before the registry; without
+//! cached or supplied trust material it fails rather than skips verification.
 
 use std::process::ExitCode;
 
@@ -20,6 +20,45 @@ use ocx_sign::verify::{VerifyContentMode, VerifyError, VerifyErrorKind};
 use crate::api::data::verification::{SignatureEntry, VerificationReport};
 use crate::command::package_sign_common;
 use crate::options;
+
+/// Runs `read` against the `local` copies first, then against the registry; true beside a local answer.
+///
+/// A local copy that was refused is the error reported when the registry cannot be read either.
+pub(super) async fn local_first<T>(
+    local: Option<&ocx_oci::Client>,
+    registry: &ocx_oci::Client,
+    mut read: impl AsyncFnMut(&ocx_oci::Client) -> anyhow::Result<T>,
+) -> anyhow::Result<(T, bool)> {
+    let Some(local) = local else {
+        return Ok((read(registry).await?, false));
+    };
+    let refused = match read(local).await {
+        Ok(found) => return Ok((found, true)),
+        Err(error) => error,
+    };
+    if verify_kind(&refused).is_some_and(ocx_sign::verify::pipeline::is_read_failure) {
+        // The cause names the file that could not be read.
+        log::warn!("could not read a local signature copy, asking the registry: {refused:#}");
+    }
+    match read(registry).await {
+        Ok(found) => Ok((found, false)),
+        Err(error) if local_refusal_stands(&refused, &error) => Err(refused),
+        Err(error) => Err(error),
+    }
+}
+
+fn verify_kind(error: &anyhow::Error) -> Option<&VerifyErrorKind> {
+    error.downcast_ref::<VerifyError>().map(|error| &error.kind)
+}
+
+/// Whether `local` judged a copy it held and `registry` failed without judging one.
+///
+/// A local copy that could not be read was not judged.
+fn local_refusal_stands(local: &anyhow::Error, registry: &anyhow::Error) -> bool {
+    use ocx_sign::verify::pipeline::{found_nothing, is_read_failure, is_unanswered};
+    let held_a_copy = verify_kind(local).is_some_and(|kind| !is_read_failure(kind) && !found_nothing(kind));
+    held_a_copy && verify_kind(registry).is_some_and(is_unanswered)
+}
 
 #[derive(Parser, Clone)]
 #[clap(mut_arg("signature_format", options::signature_format::read_side))]
@@ -161,8 +200,9 @@ impl PackageVerify {
             &instance,
         )?;
 
-        // `verify_client`, not the offline-gated client: verify reads the registry under `--offline` too.
+        // `verify_client`, not the offline-gated client: under `--offline` the registry is still the fallback.
         let client = context.verify_client();
+        let local = context.local_verify_client(identifier.registry());
         let offline = context.is_offline();
 
         let rekor_cache_key = ocx_sign::verify::trust_cache::cache_key_for_rekor(&rekor_url);
@@ -202,29 +242,32 @@ impl PackageVerify {
             offline,
             warned: &warned,
         };
-        let verified = Box::pin(passes.run(async |pass_rounds, trust, pass_rekor| {
-            let options = VerifyOptions {
-                policies: &[],
-                client,
-                trust_root: &trust.root,
-                rekor_url: pass_rekor,
-                offline,
-                state: &context.file_structure().state,
-                no_cache: self.no_cache,
-                content: self.content_mode(),
-                signature_format,
-                allow_unlogged_signature: self.allow_unlogged_signature,
-                // `signatures[]` reports every signature, so the scan must not stop at the first pass.
-                report_all: true,
-                transparency: trust.transparency,
-            };
-            // A signature counts only when it verifies in every round (matched by referrer digest).
-            context
-                .manager()
-                .verify_rounds(&identifier, self.platform.as_ref(), pass_rounds, options)
-                .await
-                .map(|report| report.signatures)
-        }))
+        let (verified, _) = local_first(local.as_ref(), client, async |client| {
+            Box::pin(passes.run(async |pass_rounds, trust, pass_rekor| {
+                let options = VerifyOptions {
+                    policies: &[],
+                    client,
+                    trust_root: &trust.root,
+                    rekor_url: pass_rekor,
+                    offline,
+                    state: &context.file_structure().state,
+                    no_cache: self.no_cache,
+                    content: self.content_mode(),
+                    signature_format,
+                    allow_unlogged_signature: self.allow_unlogged_signature,
+                    // `signatures[]` reports every signature, so the scan must not stop at the first pass.
+                    report_all: true,
+                    transparency: trust.transparency,
+                };
+                // A signature counts only when it verifies in every round (matched by referrer digest).
+                context
+                    .manager()
+                    .verify_rounds(&identifier, self.platform.as_ref(), pass_rounds, options)
+                    .await
+                    .map(|report| report.signatures)
+            }))
+            .await
+        })
         .await?;
 
         // `VerifyPipeline::run` puts the passing verdict first.
@@ -376,6 +419,7 @@ mod tests {
             signature_format: SignatureFormat::Simplesigning,
             discovery_method: DiscoveryMethod::SidecarTag,
             rekor_log_index: Some(11),
+            source: Default::default(),
         };
 
         let row = serde_json::to_value(PackageVerify::signature_entry(&verified)).expect("the row serializes");
@@ -413,6 +457,66 @@ mod tests {
         ] {
             assert!(!object.contains_key(absent), "{absent} must be absent, not empty");
         }
+    }
+
+    #[test]
+    fn a_local_refusal_stands_only_over_an_unreadable_registry() {
+        let error = |kind| {
+            anyhow::Error::new(VerifyError::new(
+                ocx_oci::PackageRef::new_registry("pkg", "registry.example"),
+                kind,
+            ))
+        };
+        let down = || error(VerifyErrorKind::Internal(Box::new(std::io::Error::other("503"))));
+
+        assert!(local_refusal_stands(&error(VerifyErrorKind::SignatureInvalid), &down()));
+        assert!(!local_refusal_stands(
+            &error(VerifyErrorKind::AttestationNotFound),
+            &down()
+        ));
+        assert!(!local_refusal_stands(
+            &error(VerifyErrorKind::SignatureInvalid),
+            &error(VerifyErrorKind::IdentityMismatch),
+        ));
+        assert!(!local_refusal_stands(&down(), &down()), "an unread copy was not judged");
+        let corrupt = ocx_oci::client::error::ClientError::DigestMismatch {
+            expected: "a".into(),
+            actual: "b".into(),
+        };
+        assert!(
+            !local_refusal_stands(
+                &error(VerifyErrorKind::SignatureInvalid),
+                &error(VerifyErrorKind::Internal(Box::new(corrupt)))
+            ),
+            "a registry that served corrupt data answered"
+        );
+        let changed = ocx_oci::client::error::ClientError::DigestMismatch {
+            expected: "a".into(),
+            actual: "b".into(),
+        };
+        assert!(local_refusal_stands(
+            &error(VerifyErrorKind::Internal(Box::new(changed))),
+            &down()
+        ));
+    }
+
+    #[test]
+    fn a_failed_name_lookup_is_a_temporary_failure_not_a_forbidden_target() {
+        let lookup = ocx_oci::ssrf::SsrfError::Resolution {
+            host: "registry.invalid".into(),
+            source: std::io::Error::other("no such host"),
+        };
+        let error = anyhow::Error::new(VerifyError::new(
+            ocx_oci::PackageRef::new_registry("pkg", "registry.example"),
+            VerifyErrorKind::Internal(Box::new(lookup)),
+        ));
+        let document = crate::error_document::render_error_document("package verify", &error).expect("render");
+        let value: serde_json::Value = serde_json::from_str(&document).expect("valid JSON");
+        assert_eq!(value["exit_code"], 75, "document: {document}");
+        assert_eq!(
+            value["error"]["detail"], "host_resolution_failed",
+            "document: {document}"
+        );
     }
 
     use super::*;

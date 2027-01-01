@@ -20,8 +20,8 @@ use super::DiscoveryMethod;
 use super::error::VerifyErrorKind;
 use super::identity::{self, matching_policies, oidc_issuer, parse_certificate, subject_identity};
 use super::pipeline::{
-    MAX_SIGNATURE_CANDIDATES, PolicyDeferredToOcx, RefusedCandidate, RekorKeyMemo, VerifiedSignature, VerifyResult,
-    check_layer, fetch_sidecar_manifest, map_verification_error, pull_blob_capped,
+    MAX_SIGNATURE_CANDIDATES, PolicyDeferredToOcx, RefusedCandidate, RekorKeyMemo, SignatureSource, VerifiedSignature,
+    VerifyResult, check_layer, fetch_sidecar_manifest, map_verification_error, pull_blob_capped,
 };
 use super::signing_instant::SigningInstant;
 use super::tlog;
@@ -239,6 +239,10 @@ pub(super) async fn verify_layer(
             // Never `sidecar_bundle`'s synthesized `log_index: 0`, or every unlogged signature collapses into one dedup
             // row.
             rekor_log_index: signer.logged.as_ref().map(|entry| entry.log_index),
+            source: SignatureSource {
+                blob: payload.to_vec(),
+                ..SignatureSource::default()
+            },
         },
         signature,
     })

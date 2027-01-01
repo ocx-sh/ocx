@@ -153,9 +153,10 @@ DIR/
 
 - `referrers/<alg>-<hex>` is an empty marker named by a referrer manifest digest. The grammar is Decision 5's.
 - `referrers/.complete` is written once the subject's referrer listing was read in full, even when it was empty. So "this subject has no referrers" differs from "its referrers were not exported".
+- `index/` also holds a root for every visited package whose signer list is known, dependencies and lock pins included: `publishers`, `repository` and its exported tags, or `"tags": {}` when it was not named by tag. The list is the effective one, the saved list intersected with the fetched one; two lists that share no entry fail the export with 77 (`publisher_mismatch`). An export that could not learn a list warns and names the package. `format_version` stays 1.
 - `blobs/.tmp/` holds in-flight writes. No reader scans it.
 
-A root `ocx export` writes `ocx-export.json` and `blobs/`, and no `index/`. A lockfile records leaf digests per platform, not image indexes, so it cannot back a faithful dispatch object (`crates/ocx_project/src/lock.rs:133-150`). Lock-pinned resolution is index-free, so `blobs/` is enough. Root import is Decision 11.
+A root `ocx export` writes `ocx-export.json` and `blobs/`, and under `index/` only the tagless signer-list roots above. A lockfile records leaf digests per platform, not image indexes, so it cannot back a faithful dispatch object (`crates/ocx_project/src/lock.rs:133-150`). Lock-pinned resolution is index-free, so `blobs/` is enough. Root import is Decision 11.
 
 ### Decision 2 — One lookup order, blobs only
 
@@ -202,6 +203,7 @@ Every digest-addressed read walks one order:
 - **Kind comes from the importing home, never from the export.** A new public `Index::source_kind_for(registry)` exposes `kind_for_registry`. A derived registry stays derived. A registry no configured source serves is `Derived`: `kind_for_registry` falls back to `SourceKind::Derived` (`crates/ocx_index/src/chained_index.rs:196-207`). Import reads the kind from the home's configured source list before it builds its offline view.
 - **`LocalIndex::import_tags(identifier, source, kind, plan)`** writes rows only for the tags its plan admits (Decision 10). It reuses `refresh_published` for `Published` and `refresh_derived` for `Derived`, with `RootScope::Tags`.
 - **Routing is never adopted from the export.** An existing home root keeps its `repository` pointer. A new root gets `oci://<registry>/<repo>`, the identity pointer `refresh_derived` already authors. For a published namespace that placeholder is replaced by the next `ocx index update` from the configured source. Offline resolution by tag never dials, so it needs no routing.
+- **The signer list is read from the export, never saved from it.** The home's own `publishers` wins. Without one, the export's list is checked for this import only. The same holds when `--index` or `OCX_INDEX` points into an export. `signatures = "required"` accepts only a list the home knows, and refuses with 81 (`publishers_required`) otherwise.
 - **Fan-out bound.** The import task lives in `ocx_package_manager` and cannot name the CLI's `pub(super) INDEX_REFRESH_CONCURRENCY` (`crates/ocx_cli/src/command/index_common.rs:16`). The constant moves to `ocx_index::PACKAGE_REFRESH_CONCURRENCY` (value 8, unchanged). `index_common.rs` uses it from there, and its structural test (`index_common.rs:209`) is re-pointed at the new name.
 
 **Reason.** The marker is the only mapping that works in an empty home and cannot be steered by what a home happens to configure. Kind and routing from the home keep an export from turning a plain registry into a published one, or a package into a redirect.
@@ -246,7 +248,10 @@ Every digest-addressed read walks one order:
 - **Filter before the cap.** A marker counts as a candidate only after its referrer manifest is read, digest-checked, names this subject in `subject`, and carries an `artifactType` verify accepts. Only then does `MAX_SIGNATURE_CANDIDATES` apply.
 - **Per-source cap.** At most 256 markers are read per subject per root. The value is copy's `MAX_REFERRERS_PER_LEAF`; the constant moves to `ocx_oci::blob_lookup::MAX_REFERRERS_PER_SUBJECT` and copy uses it from there.
 - **Markers never displace the live listing.** Under a live listing, candidates are the live listing first, in digest order, then marker-only candidates. A planted marker can add a candidate, never crowd one out.
-- **`.complete`** distinguishes an empty listing from a missing one (Decision 1).
+- **`.complete`** distinguishes an empty listing from a missing one (Decision 1). One kept signature is not the full list, so keeping it writes no `.complete`.
+- **An install keeps the signature it accepted**, online or `--offline`: manifest, config, layers and a `referrers/` marker in the home, linked from the package's `refs/blobs/`, so `ocx clean` keeps them as long as the package. With `--cache-dir` the cache gets the same blobs and marker. A write of an entry the cache already holds refreshes its age, so a prune by age does not take a signature that online installs still use.
+- **`carried/<alg>-<hex>`**, beside `referrers/` and in a home only, names a referrer an import brought and no check accepted. `ocx package sbom` and `ocx package verify` read it. A signer check reads it last, in a round of its own.
+- **One round per place.** An `--offline` signer check reads the home, each blob directory, the cache and `carried/` as separate rounds of 8 candidates, then the registry. Junk in one place cannot hide a good signature in another. Only a signer check lists the cache.
 
 **Copy from an export.** Copy reads leaf manifests, blobs and referrers through the lookup first, keyed by the source identifier's registry as written. `copy.rs:382-407` re-hashes every streamed blob, so a lookup source is safe.
 
@@ -390,11 +395,11 @@ Reused: `digest_mismatch` (65), `invalid_manifest` (65), `no_signatures_found` (
 - at import, a `--platform` naming it is `export_not_found` (79), naming the platform and the leaf digest;
 - after import, an offline install for that platform is the existing `offline_mode` (81), naming the leaf it would fetch.
 
-**What lands.** Metadata into the home `blobs/`, layers extracted into `layers/`, packages assembled. Layer archives stay in the export. Carried referrers go into the home `blobs/`, with markers, but only markers whose referrer manifest is present, digest-checked and names the subject. A `.complete` marker travels with them.
+**What lands.** Metadata into the home `blobs/`, layers extracted into `layers/`, packages assembled. Layer archives stay in the export. Every referrer of an imported package (signature, SBOM, attestation), and every referrer on those, goes into the home `blobs/` and is linked from the package, when its manifest is present, digest-checked and names the subject. One the import's check accepted gets a `referrers/` marker, every other one a `carried/` marker (Decision 5). No `.complete` is written. Limits per package, over the whole tree: depth 8, 256 referrers, 4096 marker names read, 256 KiB per referrer manifest, 1 GiB copied; accepted referrers are copied first, and past a limit the rest is skipped with a warning.
 
 **No install, no roots.** No candidate symlink, no ledger entry. A later `ocx clean` collects the packages and their metadata blobs together. Afterwards `ocx package exec` and project tools pulled by digest run with the export deleted and the network blocked.
 
-**No marker or no `index/`.** A package import of a directory with no `ocx-export.json` is `export_dir_invalid`. One with a marker but no `index/` (a root export) is `export_dir_invalid`, naming `ocx import` as the route for a lockfile.
+**No marker or no `index/`.** A package import of a directory with no `ocx-export.json` is `export_dir_invalid`. One with a marker but no tag in any index root (a root export) is `export_dir_invalid`, naming `ocx import` as the route for a lockfile.
 
 **Provenance.** A blob-directory or cache hit writes no `refs/origins/` marker. Today `record_origin` runs whenever metadata was not provided (`pull.rs:448-449`, `:521-528`), and `consent::verified_sources` trusts that record (`consent.rs:186-229`). The record is gated on the leaf manifest having been fetched from the network in this pull. Reason: an export or a shared cache is not a resolution against the repository. A project whose tools came only from an import therefore needs an explicit `ocx shell allow` for a namespace grant.
 
@@ -402,7 +407,7 @@ Reused: `digest_mismatch` (65), `invalid_manifest` (65), `no_signatures_found` (
 
 ### Decision 11 — Root `ocx import`
 
-**Root `ocx export` must be importable.** Its directory has a marker and `blobs/`, no `index/`.
+**Root `ocx export` must be importable.** Its directory has a marker, `blobs/` and at most tagless index roots (Decision 1).
 
 - `ocx [--global | --project P] import <DIR> [-g GROUP]... [-p PLATFORM]...` is a project pull of every entry `ocx.lock` pins for the selected groups, with `DIR/blobs` attached and the network step removed.
 - It registers the project in the `projects/` ledger, as `ocx pull` does, and renders the toolchain home the same way. Under `--global` it registers nothing: `$OCX_HOME/ocx.lock` is the implicit root.
@@ -415,12 +420,12 @@ Reused: `digest_mismatch` (65), `invalid_manifest` (65), `no_signatures_found` (
 
 ### Decision 12 — Verification at import
 
-- **The existing auto-verify runs.** Import is a pull, and auto-verify fires in `setup_impl` after resolve, before download (`crates/ocx_package_manager/src/tasks/auto_verify.rs:1-7`). It covers a package when a `[[trust.policy]]` or an index-declared publisher names it.
+- **The existing auto-verify runs.** Import is a pull, and auto-verify fires in `setup_impl` after resolve, before download (`crates/ocx_package_manager/src/tasks/auto_verify.rs:1-7`). It covers a package when a `[[trust.policy]]` or an index-declared publisher names it, by the home's signer list or else the export's (Decision 3). It runs only for a package the import unpacks: content already in the store is not checked, as on every other command.
 - **It must not dial.** Auto-verify holds a registry client "used even under `--offline`" and reads the artifact and its signature referrer through it (`auto_verify.rs:45`, `crates/ocx_cli/src/app/context.rs:35-38`). So import runs it with a `ReferrerSource::LookupOnly` seam: the subject manifest, the referrer listing and every referrer blob come from the home and the lookup, never the transport.
 - **Sigstore offline.** Import passes `offline = true` for the trust services. A keyless signature then needs a local trust root and a pinned Rekor key, else the existing 81 (`auto_verify.rs:235`).
 - **After `--no-referrers`.** A covered package has no candidates, so auto-verify fails with the existing `no_signatures_found` (79). When the export lacks `.complete` for the subject, the message says the referrers were not exported.
-- **Uncovered packages** import unverified, as an uncovered pull installs unverified today.
-- The previous draft's "verified marker" is deleted. Nothing records a verification.
+- **Uncovered packages** import unverified, as an uncovered pull installs unverified today. When neither the home nor the export knows a signer list, one warning per process names the first such package and the commands that check it later.
+- The previous draft's "verified marker" is deleted. Nothing records a verification: a marker means "present", never "checked", and every reader verifies again.
 
 ### Decision 13 — Issue #759 rides as its own work package
 
@@ -557,3 +562,4 @@ None. Every question in the discussion and in review round 1 is decided above. N
 | 2026-11-23 | **Review round 1.** (1) Root marker `ocx-export.json` with `format_version` and the registry map, at the export and cache roots; import maps only through it; directory ladder deleted; slug-collision refusal; divergence from "no feature-specific format" recorded. (2) Import never moves a pin: tag plan, `conflict` status, exit 65; no routing from the export. (3) Content first, pins last; per-package commit boundary. (4) No origin marker on a lookup hit. (5) Mismatch policy: warn and continue, verdict 65, short local read 65, cache delete failure tolerated, discarded count on 81, clean layer retry. (6) Verification through the existing auto-verify with a lookup-only seam; "verified marker" deleted. (7) Referrer marker grammar in `ocx_oci`, shared `blob_data_path`, filter before cap, per-source cap, `.complete`. (8) Export resolves tags through the normal chain. (9) V7 restored verbatim. (10) Root `ocx import`; digest import. (11) Copy by tag ships. (12) Tee verified on a blocking thread. (13) Writer verifies occupants, shard collisions, export commit point. (14) Filtered exports defined. (15) #759 limited to `ocx exec`, hook excluded, no-write AC. (16) Missing env/config blob dirs warn. (17) Open-handle reads, symlink check per write. (18) Umask mode, config tiers, managed paths absolute. (19) Context reasons, isolation criterion, option A′, honest reversibility, `--format oci-layout` out of scope, Go prior art. (20) Spec fixes. (21) Origin debug log, bounded downloads, docs. |
 | 2026-11-23 | **Re-validation.** (B1) `conflict` no longer exits 65: a no-names import adds pins only and reports `conflict` with exit 0; a named package's tags may move (`replaced`), with content materialized first; statuses `added | unchanged | replaced | conflict`; the copy precedent sentence dropped. (W1) The 65 verdict needs a bad blob-directory copy; a cache-only mismatch is a miss. (W2) End-of-sources branch for import and `--offline`. (W3) A blob absent everywhere at import is `export_not_found` (79). (W4) An unconfigured registry imports as `Derived`, verified in `chained_index.rs:196-207`. (W5) Export tag-resolution scenarios; offline unknown tag is `index_resolution_blocked` (81). (W6) `export` and `import` roots checked against IC-03 and IC-04. (S1-S3) Scenario wording; `blob_lookup::marker` renamed `export_marker`. |
 | 2026-11-25 | **Single-file export.** Decision 15: `--archive` writes the export directory as one archive file, import reads a regular file as such an archive; same layout, staged through `temp/`, no `--format`. |
+| 2027-01-01 | **Signer lists and kept signatures** ([ocx-sh/ocx#902](https://github.com/ocx-sh/ocx/issues/902)). Decisions 1, 3, 5, 10, 11 and 12: an export carries signer lists in tagless roots, import checks against them and never saves them, an install keeps the signature it accepted, `carried/` markers hold the referrers no check accepted, one round per place offline, limits per imported package. |

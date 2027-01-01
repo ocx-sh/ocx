@@ -17,7 +17,7 @@ The [local index][local-index] page explains how the copy resolves without a net
 :::note[An index resolves versions, not `ocx.lock`]
 An index answers one question. Which versions of a package exist, and for a chosen version, which platform-manifest digest and physical registry location does it point to?
 
-An index never appears in `ocx.lock` resolution. A lock already records the exact platform-manifest digest it pinned (see [Locking][in-depth-versioning-locking]). Resolving a lock reads that digest straight off disk and fetches it, with no index consulted.
+An index never changes which bytes `ocx.lock` pins. A lock already records the exact platform-manifest digest (see [Locking][in-depth-versioning-locking]), and resolving it reads that digest straight off disk. Before a download, OCX still reads the package's index entry when the home has no [signer list](../guides/verify-installs.mdx#supply-chain-auto-verify) for it.
 
 What an index buys is free *version choice*. Something that names a tag rather than a digest still needs to resolve deterministically and offline. A devcontainer feature parameter, a Gradle property and a bare `ocx package install nodejs/node:24` are all examples. A [shipped index copy](#bundled) closes exactly that gap.
 :::
@@ -57,7 +57,7 @@ Every command that resolves a package identifier uses one working index for that
 |---|---|---|---|
 | Default | *(none)* | Local index | No, except for a tag the local index has no entry for, and for downloading new content |
 | Remote | [`--remote`][arg-remote] | OCI registry | Yes |
-| Offline | [`--offline`][arg-offline] | Local index | Never |
+| Offline | [`--offline`][arg-offline] | Local index | Only for a [signature or SBOM](../guides/verify-installs.mdx#supply-chain-offline) |
 
 **`--remote`** forces tag and catalog lookups to query the registry directly for a single command. The two shapes that can take it differ in what happens to the local index.
 
@@ -67,7 +67,7 @@ A **resolve** still writes, despite the flag's name. Resolves are `ocx --remote 
 
 Layer data fetched under either shape still writes through to the [object store][in-depth-storage-packages]. Use a query for a one-off check that leaves the index alone. Use a `--remote` resolve to force-refresh one tag without typing `ocx index update <pkg>:<tag>` first.
 
-**`--offline`** prevents all network access for that command. If the local index does not have a requested package, the command fails immediately. It does not attempt a registry query. This verifies that the current index and object store are self-sufficient before a build in a restricted or air-gapped environment.
+**`--offline`** prevents network access for that command, with one [exception for signatures](../guides/work-offline.mdx#offline-modes). If the local index does not have a requested package, the command fails immediately. It does not attempt a registry query. This verifies that the current index and object store are self-sufficient before a build in a restricted or air-gapped environment.
 
 [`--index`][arg-index] and [`OCX_INDEX`][env-ocx-index] do not change the active index *mode*. The local index stays active. They change only *which collection* is read. See [Shipped copies](#bundled).
 

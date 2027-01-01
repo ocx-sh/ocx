@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use super::error::Result;
-use super::index_impl::{DeclaredPublishers, IndexImpl};
+use super::index_impl::{DeclaredPublishers, IndexImpl, PublishersAdoption};
 use super::local_index::{DispatchResolution, RootScope, SourceKind};
 use super::{ChainMode, Index, IndexOperation, Jurisdiction, LocalIndex, index_impl};
 use ocx_store::file_structure::BlobStore;
@@ -82,6 +82,15 @@ fn is_source_outage(err: &super::error::Error) -> bool {
     )
 }
 
+/// Whether an ask for a signer list may answer "could not ask": the source was not reached or failed to serve.
+///
+/// Narrower than [`is_source_outage`]: a refused credential, certificate or proxy must fail the install.
+fn is_ask_outage(err: &super::error::Error) -> bool {
+    let cause = super::error::coalesced_cause(err);
+    matches!(cause, super::error::Error::IndexHttpFailed { status, .. }
+        if status.is_some_and(|status| status >= 500) || cause.is_transient_transport())
+}
+
 /// Whether a failed host lookup may be tolerated by [`ChainedIndex::guard_local_physical`]: only for a
 /// genuine DNS name.
 ///
@@ -147,6 +156,8 @@ pub struct ChainedIndex {
     /// Blob directories and cache read after the home and before any source.
     blob_lookup: Arc<ocx_oci::blob_lookup::BlobLookup>,
     rules: Arc<ocx_oci::ssrf::ProxyRules>,
+    /// Set for an import, which reads by digest and dials nothing, so no location needs refusing.
+    dials_nothing: bool,
 }
 
 const SINGLEFLIGHT_MAX_KEYS: usize = 1024;
@@ -188,6 +199,15 @@ impl ChainedIndex {
             content_store: None,
             blob_lookup: Arc::default(),
             rules: ocx_oci::ssrf::proxy_rules(),
+            dials_nothing: false,
+        }
+    }
+
+    /// An offline chain with no source, for an import: a name no saved root routes is its own location.
+    pub(crate) fn new_dialling_nothing(local_index: LocalIndex) -> Self {
+        Self {
+            dials_nothing: true,
+            ..Self::new(local_index, Vec::new(), ChainMode::Offline)
         }
     }
 
@@ -213,6 +233,7 @@ impl ChainedIndex {
             content_store: self.content_store.clone(),
             blob_lookup: self.blob_lookup.clone(),
             rules: self.rules.clone(),
+            dials_nothing: self.dials_nothing,
         }
     }
 
@@ -973,7 +994,11 @@ impl index_impl::IndexImpl for ChainedIndex {
         if kind != SourceKind::Published {
             return Ok(DeclaredPublishers::Undeclared);
         }
-        let committed = self.local_index.committed_publishers(identifier, kind).await?;
+        let committed = self
+            .local_index
+            .saved_root_publishers(identifier, kind)
+            .await?
+            .flatten();
         let mut fetched = None;
         for (source, _) in self.candidate_sources(identifier).await {
             if let DeclaredPublishers::Declared(value) = source.declared_publishers(identifier).await? {
@@ -984,16 +1009,58 @@ impl index_impl::IndexImpl for ChainedIndex {
         Ok(effective_publishers(committed, fetched))
     }
 
-    async fn committed_publishers(&self, identifier: &ocx_oci::PackageRef) -> Result<DeclaredPublishers> {
-        let kind = self.kind_for(identifier);
-        if kind != SourceKind::Published {
-            return Ok(DeclaredPublishers::Undeclared);
+    async fn adopt_publishers(&self, identifier: &ocx_oci::PackageRef) -> Result<PublishersAdoption> {
+        if self.kind_for(identifier) != SourceKind::Published {
+            return Ok(PublishersAdoption::Known);
         }
-        Ok(self
+        let saved = self
             .local_index
-            .committed_publishers(identifier, kind)
-            .await?
-            .map_or(DeclaredPublishers::Undeclared, DeclaredPublishers::Declared))
+            .saved_root_publishers(identifier, SourceKind::Published)
+            .await?;
+        // A saved `null` or other unreadable value is a list too: the check refuses it, and nothing repairs it.
+        if matches!(saved, Some(Some(_))) {
+            return Ok(PublishersAdoption::Known);
+        }
+        if self.mode == ChainMode::Offline {
+            return Ok(PublishersAdoption::Offline);
+        }
+        for (source, _) in self.candidate_sources(identifier).await {
+            if source.source_kind() != SourceKind::Published {
+                continue;
+            }
+            let (bytes, root) = match source.fetch_root_document(identifier).await {
+                Ok(Some(document)) => document,
+                Ok(None) => continue,
+                Err(error) if is_ask_outage(&error) => {
+                    log::debug!(
+                        "could not ask for the signer list of '{identifier}': {}",
+                        ocx_util::error::render_chain(&error)
+                    );
+                    return Ok(PublishersAdoption::Unreachable);
+                }
+                Err(error) => return Err(error),
+            };
+            let adds = saved.is_none() || root.publishers.is_some();
+            if adds && self.write_policy == LocalWritePolicy::Full && self.mode != ChainMode::Frozen {
+                // Best-effort: the fetched list feeds this run's check whether or not it can be saved.
+                if let Err(error) = self
+                    .local_index
+                    .commit_published_root(identifier, &bytes, RootScope::Routing)
+                    .await
+                {
+                    log::warn!(
+                        "could not save the index entry of '{identifier}': {}",
+                        ocx_util::error::render_chain(&error)
+                    );
+                }
+            }
+            return Ok(PublishersAdoption::Known);
+        }
+        // Not listed: an answer, unless the home once saved this package.
+        Ok(match saved {
+            Some(_) => PublishersAdoption::Unreachable,
+            None => PublishersAdoption::Known,
+        })
     }
 
     /// The committed local root's answer only, with [`Self::physical_reference`]'s guard and refusal semantics.
@@ -1062,12 +1129,11 @@ impl index_impl::IndexImpl for ChainedIndex {
     /// rather than dialling the host the name spells.
     fn refuse_unrouted(&self, identifier: &ocx_oci::PackageRef) -> Option<super::error::Error> {
         let registry = identifier.registry();
-        (self.local_index.is_index_namespace(registry) && !self.serves_registry(registry)).then(|| {
-            super::error::Error::PolicyResolutionBlocked {
-                identifier: identifier.without_digest().without_tag().to_string(),
-                policy: self.mode.policy_label(),
-                block: super::error::PolicyBlock::UnrecordedLocation,
-            }
+        let unrecorded = self.local_index.is_index_namespace(registry) && !self.serves_registry(registry);
+        (unrecorded && !self.dials_nothing).then(|| super::error::Error::PolicyResolutionBlocked {
+            identifier: identifier.without_digest().without_tag().to_string(),
+            policy: self.mode.policy_label(),
+            block: super::error::PolicyBlock::UnrecordedLocation,
         })
     }
 
@@ -1113,6 +1179,7 @@ impl index_impl::IndexImpl for ChainedIndex {
             content_store: self.content_store.clone(),
             blob_lookup: self.blob_lookup.clone(),
             rules: self.rules.clone(),
+            dials_nothing: self.dials_nothing,
         })
     }
 
@@ -1126,6 +1193,7 @@ impl index_impl::IndexImpl for ChainedIndex {
             content_store: self.content_store.clone(),
             blob_lookup: self.blob_lookup.clone(),
             rules: self.rules.clone(),
+            dials_nothing: self.dials_nothing,
         })
     }
 
@@ -1220,7 +1288,7 @@ mod chain_refs_tests {
     use async_trait::async_trait;
     use tempfile::TempDir;
 
-    use super::super::index_impl::DeclaredPublishers;
+    use super::super::index_impl::{DeclaredPublishers, PublishersAdoption};
 
     use crate::error::Result;
     use crate::{
@@ -3165,6 +3233,244 @@ mod chain_refs_tests {
         assert_eq!(requests, 0);
     }
 
+    // ── asking for the list before a download ────────────────────────
+
+    /// What [`AskSource`] answers a root read with.
+    #[derive(Clone, Copy)]
+    enum Answer {
+        Lists,
+        Plain,
+        Unlisted,
+        Status(u16),
+    }
+
+    #[derive(Clone)]
+    struct AskSource {
+        answer: Answer,
+        asked: Arc<Mutex<usize>>,
+        kind: super::super::local_index::SourceKind,
+    }
+
+    #[async_trait]
+    impl index_impl::IndexImpl for AskSource {
+        async fn list_repositories(&self, _: &str) -> Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn list_tags(&self, _: &PackageRef) -> Result<Option<Vec<String>>> {
+            Ok(None)
+        }
+        async fn fetch_manifest(&self, _: &PackageRef, _: IndexOperation) -> Result<Option<(Digest, Manifest)>> {
+            Ok(None)
+        }
+        async fn fetch_manifest_digest(&self, _: &PackageRef, _: IndexOperation) -> Result<Option<Digest>> {
+            Ok(None)
+        }
+        async fn fetch_blob(&self, _: &ocx_oci::PinnedPackageRef) -> Result<Option<Vec<u8>>> {
+            Ok(None)
+        }
+        async fn fetch_root_document(&self, _: &PackageRef) -> Result<Option<(Vec<u8>, super::super::IndexRoot)>> {
+            *self.asked.lock().unwrap() += 1;
+            let publishers = match self.answer {
+                Answer::Lists => r#","publishers":[{"kind":"key","key_pem":"a"}]"#,
+                Answer::Plain => "",
+                Answer::Unlisted => return Ok(None),
+                Answer::Status(status) => {
+                    return Err(crate::error::Error::IndexHttpFailed {
+                        url: "https://example.com/p/cmake.json".to_owned(),
+                        status: Some(status),
+                        source: "unexpected status".into(),
+                    });
+                }
+            };
+            let bytes = format!(r#"{{"repository":"oci://{REGISTRY}/{REPO}"{publishers},"tags":{{}}}}"#).into_bytes();
+            let root = serde_json::from_slice(&bytes)?;
+            Ok(Some((bytes, root)))
+        }
+        fn serves_registry(&self, registry: &str) -> bool {
+            registry == REGISTRY
+        }
+        fn source_kind(&self) -> super::super::local_index::SourceKind {
+            self.kind
+        }
+        fn box_clone(&self) -> Box<dyn index_impl::IndexImpl> {
+            Box::new(self.clone())
+        }
+    }
+
+    fn ask_source(answer: Answer) -> AskSource {
+        AskSource {
+            answer,
+            asked: Arc::default(),
+            kind: super::super::local_index::SourceKind::Published,
+        }
+    }
+
+    /// A saved root without a list, moved off the source's repository so a rewrite would show.
+    const SAVED_WITHOUT_LIST: &[u8] = br#"{"repository":"oci://saved.example/cmake","tags":{}}"#;
+
+    async fn saved_root(dir: &TempDir) -> Option<serde_json::Value> {
+        index_store(dir)
+            .read_root_document_bytes(REGISTRY, REPO)
+            .await
+            .unwrap()
+            .map(|bytes| serde_json::from_slice(&bytes).unwrap())
+    }
+
+    fn package_name() -> PackageRef {
+        PackageRef::new_registry(REPO, REGISTRY)
+    }
+
+    #[tokio::test]
+    async fn adopting_fills_the_saved_root_with_one_request_for_two_calls() {
+        let dir = TempDir::new().unwrap();
+        index_store(&dir)
+            .write_root_document(REGISTRY, REPO, SAVED_WITHOUT_LIST)
+            .await
+            .unwrap();
+        let source = ask_source(Answer::Lists);
+        let chained = Index::from_chained(
+            make_local_index(&dir),
+            vec![Index::from_impl(source.clone())],
+            ChainMode::Default,
+        );
+        for _ in 0..2 {
+            assert_eq!(
+                chained.adopt_publishers(&package_name()).await.unwrap(),
+                PublishersAdoption::Known
+            );
+        }
+        assert_eq!(*source.asked.lock().unwrap(), 1);
+        let saved = saved_root(&dir).await.unwrap();
+        assert_eq!(saved["publishers"], serde_json::json!([key("a")]));
+        assert_eq!(saved["repository"], "oci://saved.example/cmake");
+    }
+
+    #[tokio::test]
+    async fn adopting_saves_the_first_entry_with_or_without_a_list() {
+        for answer in [Answer::Lists, Answer::Plain] {
+            let dir = TempDir::new().unwrap();
+            let chained = Index::from_chained(
+                make_local_index(&dir),
+                vec![Index::from_impl(ask_source(answer))],
+                ChainMode::Default,
+            );
+            assert!(saved_root(&dir).await.is_none());
+            chained.adopt_publishers(&package_name()).await.unwrap();
+            let saved = saved_root(&dir).await.unwrap();
+            let expected = matches!(answer, Answer::Lists).then(|| serde_json::json!([key("a")]));
+            assert_eq!(saved.get("publishers"), expected.as_ref(), "{saved}");
+        }
+    }
+
+    type BuildChain = fn(LocalIndex, Vec<Index>) -> Index;
+
+    #[tokio::test]
+    async fn adopting_writes_nothing_frozen_read_only_or_no_tag() {
+        let cases: [(&str, BuildChain); 3] = [
+            ("frozen", |local, sources| {
+                Index::from_chained(local, sources, ChainMode::Frozen)
+            }),
+            ("read-only", |local, sources| {
+                Index::from_chained(local, sources, ChainMode::Default).read_only_view()
+            }),
+            ("no-tag", |local, sources| {
+                Index::from_chained_lock_scoped(local, sources, ChainMode::Default)
+            }),
+        ];
+        for (name, build) in cases {
+            let dir = TempDir::new().unwrap();
+            index_store(&dir)
+                .write_root_document(REGISTRY, REPO, SAVED_WITHOUT_LIST)
+                .await
+                .unwrap();
+            let source = ask_source(Answer::Lists);
+            let chained = build(make_local_index(&dir), vec![Index::from_impl(source.clone())]);
+            assert_eq!(
+                chained.adopt_publishers(&package_name()).await.unwrap(),
+                PublishersAdoption::Known,
+                "{name}"
+            );
+            assert_eq!(*source.asked.lock().unwrap(), 1, "{name}");
+            assert!(saved_root(&dir).await.unwrap().get("publishers").is_none(), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn adopting_asks_nothing_offline_for_a_saved_list_or_without_a_published_source() {
+        let derived = AskSource {
+            kind: super::super::local_index::SourceKind::Derived,
+            ..ask_source(Answer::Lists)
+        };
+        let null_list = root_declaring("null");
+        let cases = [
+            (
+                ChainMode::Offline,
+                SAVED_WITHOUT_LIST,
+                ask_source(Answer::Lists),
+                PublishersAdoption::Offline,
+            ),
+            (
+                ChainMode::Default,
+                null_list.as_slice(),
+                ask_source(Answer::Lists),
+                PublishersAdoption::Known,
+            ),
+            (
+                ChainMode::Default,
+                SAVED_WITHOUT_LIST,
+                derived,
+                PublishersAdoption::Known,
+            ),
+        ];
+        for (mode, committed, source, expected) in cases {
+            let dir = TempDir::new().unwrap();
+            index_store(&dir)
+                .write_root_document(REGISTRY, REPO, committed)
+                .await
+                .unwrap();
+            let local = make_local_index(&dir).with_index_namespaces([REGISTRY.to_owned()].into());
+            let chained = Index::from_chained(local, vec![Index::from_impl(source.clone())], mode);
+            assert_eq!(chained.adopt_publishers(&package_name()).await.unwrap(), expected);
+            assert_eq!(*source.asked.lock().unwrap(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn adopting_reports_an_outage_and_propagates_every_other_failure() {
+        for (answer, saved, expected) in [
+            (Answer::Status(503), false, Some(PublishersAdoption::Unreachable)),
+            (Answer::Status(500), true, Some(PublishersAdoption::Unreachable)),
+            (Answer::Unlisted, false, Some(PublishersAdoption::Known)),
+            (Answer::Unlisted, true, Some(PublishersAdoption::Unreachable)),
+            (Answer::Status(401), true, None),
+            (Answer::Status(403), false, None),
+        ] {
+            let dir = TempDir::new().unwrap();
+            if saved {
+                index_store(&dir)
+                    .write_root_document(REGISTRY, REPO, SAVED_WITHOUT_LIST)
+                    .await
+                    .unwrap();
+            }
+            let chained = Index::from_chained(
+                make_local_index(&dir),
+                vec![Index::from_impl(ask_source(answer))],
+                ChainMode::Default,
+            );
+            assert_eq!(chained.adopt_publishers(&package_name()).await.ok(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn adopting_through_a_refused_source_exits_78() {
+        use ocx_exit::ClassifyExitCode as _;
+        let dir = TempDir::new().unwrap();
+        let refused = Index::from_impl(super::super::refused_source::RefusedSource::new(REGISTRY.to_owned()));
+        let chained = Index::from_chained(make_local_index(&dir), vec![refused], ChainMode::Default);
+        let error = chained.adopt_publishers(&package_name()).await.expect_err("refused");
+        assert_eq!(error.classify(), Some(ocx_exit::ExitCode::ConfigError));
+    }
+
     /// A chain with no source (`--offline`) over a local index that names `namespaces` as index-owned,
     /// holding a committed root declaring one key publisher.
     async fn offline_chain(dir: &TempDir, namespaces: &[&str], sources: Vec<Index>) -> Index {
@@ -3187,7 +3493,6 @@ mod chain_refs_tests {
         let chained = offline_chain(&dir, &[REGISTRY], Vec::new()).await;
         let name = PackageRef::new_registry(REPO, REGISTRY);
         assert_eq!(chained.declared_publishers(&name).await.unwrap(), declared_key_a());
-        assert_eq!(chained.committed_publishers(&name).await.unwrap(), declared_key_a());
     }
 
     #[tokio::test]
@@ -3199,10 +3504,6 @@ mod chain_refs_tests {
             chained.declared_publishers(&name).await.unwrap(),
             DeclaredPublishers::Undeclared
         );
-        assert_eq!(
-            chained.committed_publishers(&name).await.unwrap(),
-            DeclaredPublishers::Undeclared
-        );
     }
 
     #[tokio::test]
@@ -3211,7 +3512,7 @@ mod chain_refs_tests {
         let refused = Index::from_impl(super::super::refused_source::RefusedSource::new(REGISTRY.to_owned()));
         let chained = offline_chain(&dir, &[REGISTRY], vec![refused]).await;
         let name = PackageRef::new_registry(REPO, REGISTRY);
-        assert_eq!(chained.committed_publishers(&name).await.unwrap(), declared_key_a());
+        assert_eq!(chained.declared_publishers(&name).await.unwrap(), declared_key_a());
     }
 
     // ── provenance is per REGISTRY, never per name (R3) ──────────────────────

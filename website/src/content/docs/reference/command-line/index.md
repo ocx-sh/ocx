@@ -138,7 +138,7 @@ At `info` and below a line reads `error: message` or `warning: message`; `debug`
 
 ## `--offline` {#arg-offline}
 
-Disable all network access [env: OCX_OFFLINE].
+Disable network access, except to read a signature or SBOM when no local copy passes the check [env: OCX_OFFLINE].
 
 Tag->digest resolution must be satisfied by the local index or a digest-pinned identifier; unpinned tags missing from the local index exit 81. Run `ocx index update` online first, or switch to a digest-pinned identifier.
 
@@ -174,7 +174,7 @@ Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry 
 
 Pure queries (`index list`, `index catalog`, `package description pull`) do **not** persist the result to the local index - use `ocx index update` to refresh the local index explicitly. Implies network access.
 
-Combined with `--offline` the result is "pinned-only mode": no source contact. Any tag-addressed resolution that cannot be satisfied locally errors instead of silently falling back.
+Combined with `--offline` the result is "pinned-only mode": no tag or catalog lookup contacts a source. Any tag-addressed resolution that cannot be satisfied locally errors instead of silently falling back.
 
 - Short: `-r`
 - Environment: [`OCX_REMOTE`](../environment.md#ocx-remote)

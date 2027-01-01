@@ -236,8 +236,11 @@ Without a home directory there is no place for another release, so a command tha
 | 78 | `use_version_too_old` | The project names a release before 0.7.0 | Name a later release |
 | 78 | `use_version_no_home` | A release is named and no home directory is known | Set `OCX_HOME` |
 | 78 | `use_version_loop` | Releases start each other without end | Read the two releases in the message |
+| 77 | `publisher_mismatch` | No signer that the index lists signed the release | Name a release that a listed signer signed |
 | 79 | `tag_not_found` | The tag does not exist | Check the value |
+| 79 | `no_signatures_found` | The index lists signers and the release has no signature | Name a signed release |
 | 79 | `use_version_not_found` | The digest is not a release of `ocx.sh/ocx/cli`, or cannot be proven | Check the digest and the index |
+| 81 | `publishers_required` | The config requires signatures and the index lists no signer | See [Verify installs][guide-verify-installs] |
 | 81 | `use_version_not_installed` | Not installed under `--offline`, or a tag unknown to the local index under `--frozen` | Run once without `--offline` or `--frozen` |
 
 The messages of codes 74, 78 and 81 name the flag, the variable or the file that chose the release. [Exit codes][exit-codes] lists every code.
@@ -275,6 +278,7 @@ The messages of codes 74, 78 and 81 name the flag, the variable or the file that
 [activate-modes]: ../explanation/toolchain-activation.mdx#activate
 [guide-update-ocx]: ./update-ocx.mdx#updating
 [guide-work-offline]: ./work-offline.mdx#offline-ocx-version
+[guide-verify-installs]: ./verify-installs.mdx#supply-chain-auto-verify
 [guide-mirror-ocx]: ./corporate-mirror.mdx#mirrors-ocx-version
 [managed-use-version]: ../explanation/managed-configuration.md#managed-use-version
 [stability-home]: ../stability.md#shared-home

@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use ocx_index::export::TagRow;
+use ocx_index::{DeclaredPublishers, PublishersAdoption};
 use ocx_oci::blob_lookup::export_marker::{self, ExportMarker, ExportMarkerError};
 use ocx_oci::blob_lookup::{
     BlobLookup, BlobWriter, LookupError, LookupOrigin, MAX_REFERRERS_PER_SUBJECT, WriteOutcome, markers,
@@ -24,6 +25,7 @@ use ocx_oci::{Digest, OciIdentifier, PackageRef, PinnedOciIdentifier, PinnedPack
 use super::common::{load_config_metadata, lookup_error, resolve_top_manifest, stage_chain_blobs};
 use super::export_archive;
 use super::resolve::{PatchRootScope, ResolvedChain, snapshot_companion_roots};
+use super::signer_rounds::{RoundsError, index_update_target};
 use crate::PackageManager;
 use crate::error::{Error, PackageErrorKind, Result, file_error};
 use crate::patch::snapshot::{SnapshotRuleSet, parse_source};
@@ -234,6 +236,8 @@ struct Run {
     lookup: BlobLookup,
     marker: Mutex<ExportMarker>,
     visited: Mutex<HashSet<PinnedPackageRef>>,
+    /// Every visited repository, as `(registry, repository)`, with the signer list its export root carries.
+    signer_lists: Mutex<BTreeMap<(String, String), Option<serde_json::Value>>>,
     referrers: bool,
     blob_count: AtomicUsize,
     written_size: AtomicU64,
@@ -256,6 +260,7 @@ impl Run {
             lookup,
             marker: Mutex::new(marker),
             visited: Mutex::default(),
+            signer_lists: Mutex::default(),
             referrers: request.referrers,
             blob_count: AtomicUsize::new(0),
             written_size: AtomicU64::new(0),
@@ -499,6 +504,7 @@ impl Run {
             return Ok(());
         }
         let package = resolved.pinned.as_identifier().clone();
+        self.note_signer_list(manager, &package).await?;
         stage_chain_blobs(manager.file_structure(), manager.index(), resolved)
             .await
             .map_err(|kind| Error::package(package.clone(), kind))?;
@@ -585,6 +591,46 @@ impl Run {
                 .map_err(|kind| resolve_error(manager, &dependency_ref, kind))?;
             Box::pin(self.export_resolved(manager, &target, &platform)).await?;
         }
+        Ok(())
+    }
+
+    /// Learns the signer list `package`'s root carries, once per repository: the saved one narrowed by what the
+    /// index says now. `manager`'s index decides whether an answer is also saved in the home.
+    ///
+    /// # Errors
+    ///
+    /// Two lists with no common entry, and every index failure that is not an outage.
+    async fn note_signer_list(&self, manager: &PackageManager, package: &PackageRef) -> Result<()> {
+        let key = (package.registry().to_string(), package.repository().to_string());
+        let lists = || {
+            self.signer_lists
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
+        if lists().contains_key(&key) {
+            return Ok(());
+        }
+        let adoption = manager.index().adopt_publishers(package).await?;
+        let list = match manager.index().declared_publishers(package).await? {
+            DeclaredPublishers::Declared(value) => Some(value),
+            DeclaredPublishers::Diverged => {
+                let refusal = crate::Error::Rounds(RoundsError::publishers_diverged(package));
+                return Err(Error::package(package.clone(), PackageErrorKind::Internal(refusal)));
+            }
+            DeclaredPublishers::Undeclared => {
+                if matches!(adoption, PublishersAdoption::Offline | PublishersAdoption::Unreachable) {
+                    log::warn!(
+                        "the signer list of '{}/{}' is unknown, so this export adds none; an export directory written before \
+                         keeps the list it holds; run 'ocx index update {}' while online and export again",
+                        package.registry(),
+                        package.repository(),
+                        index_update_target(package)
+                    );
+                }
+                None
+            }
+        };
+        lists().insert(key, list);
         Ok(())
     }
 
@@ -808,7 +854,7 @@ impl Run {
         }
     }
 
-    /// The restricted index for every tagged or bare package, one root per repository.
+    /// The restricted index: one root per repository named by tag or bare, and per visited one with a signer list.
     async fn write_index(
         &self,
         manager: &PackageManager,
@@ -821,6 +867,16 @@ impl Run {
                 .or_default()
                 .insert(package.tag_or_latest().to_string());
         }
+        let lists = self
+            .signer_lists
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        for (key, list) in &lists {
+            if list.is_some() {
+                tags.entry(key.clone()).or_default();
+            }
+        }
         if tags.is_empty() {
             return Ok(());
         }
@@ -832,7 +888,10 @@ impl Run {
         for ((registry, repository), names) in tags {
             let identifier = PackageRef::new_registry(&repository, &registry);
             let names: Vec<String> = names.into_iter().collect();
-            let written = ocx_index::export::write_export_index(&home, &out, &identifier, &names).await?;
+            let publishers = lists
+                .get(&(registry.clone(), repository.clone()))
+                .and_then(Option::as_ref);
+            let written = ocx_index::export::write_export_index(&home, &out, &identifier, &names, publishers).await?;
             rows.insert((registry, repository), written);
         }
         for (package, entry) in packages.iter().zip(exported.iter_mut()) {

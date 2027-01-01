@@ -1491,14 +1491,7 @@ impl PackageManager {
     ) -> Result<InstallInfo, PackageErrorKind> {
         // A digest skips the index: an absent cached leaf manifest must not turn an installed tool into a miss.
         match ocx_oci::PinnedPackageRef::try_from(identifier.clone()) {
-            Ok(pinned) => {
-                let info = self.find_plain(&pinned).await?.ok_or(PackageErrorKind::NotFound)?;
-                // `find_plain` skips the origin gate: content installed unverified must not be served under a declared name.
-                if !self.origin_gate_open(pinned.as_identifier(), &info, true).await? {
-                    return Err(PackageErrorKind::NotFound);
-                }
-                Ok(info)
-            }
+            Ok(pinned) => self.find_plain(&pinned).await?.ok_or(PackageErrorKind::NotFound),
             Err(_) => self.find(identifier, platform.clone()).await,
         }
     }

@@ -166,7 +166,7 @@ pub enum Package {
         dependencies before dependents.\n\n\
         Packages missing from the object store are installed, with their transitive dependencies, \
         and a package with index-listed publishers or a covering `[[trust.policy]]` is \
-        signature-verified before its environment is composed.\n\n\
+        signature-verified before it is installed.\n\n\
         `--candidate`, `--current` and `--link` resolve through an install symlink instead and \
         never auto-install. `--self` selects the private surface (private and public \
         entries) instead of the interface surface (public and interface entries); `integrations` is always \
@@ -178,15 +178,16 @@ pub enum Package {
         Each package is exported with its dependencies, its metadata and, unless `--no-referrers` is given, the \
         signatures, SBOMs and attestations anchored to it. The directory holds a restricted copy of the index \
         for the exported tags (`index/`), the blobs (`blobs/`) and the marker `ocx-export.json`, which is written \
-        last. Exporting into an existing export directory adds to it. With `--archive` the same content is written \
-        as one file at the `-o` PATH instead, and nothing is merged: an existing file is replaced and an existing \
-        directory there exits 65.\n\n\
+        last. `index/` also holds each package's signer list, when one is known. Exporting into an existing \
+        export directory adds to it. With `--archive` the same content is written as one file at the `-o` PATH \
+        instead, and nothing is merged: an existing file is replaced and an existing directory there exits 65.\n\n\
         A package is `registry/repository:tag`, which exports every platform the tag publishes, or \
         `registry/repository@sha256:<hex>`, which names one platform manifest and needs exactly one `--platform`. \
         A tag is resolved as `ocx package pull` resolves it, so a tag the local index has not seen yet is recorded \
         there. `--offline` works when every blob is already local and exits 81 otherwise.\n\n\
         An unknown registry, package, tag or platform exits 79. A directory that is not a usable export, or two \
-        registries whose names differ only in case, exits 65. A write failure exits 74.\n\n\
+        registries whose names differ only in case, exits 65. A write failure exits 74. A saved and a current signer \
+        list that share no signer exit 77.\n\n\
         Move the directory or file to the other machine and run `ocx package import` there.")]
     Export(super::package_export::PackageExport),
     /// (experimental) Import packages from an export directory or archive without network access.
@@ -199,13 +200,15 @@ pub enum Package {
         root that holds `ocx-export.json`, not its `index` or `blobs` subdirectory, or an archive file written \
         with `--archive`.\n\n\
         A package covered by a trust policy is verified from the signatures the export carries, and fails with \
-        exit 79 when the export carries none. A tag the local index already pins to a different digest is kept and \
+        exit 79 when the export carries none. The export's signer list applies only when the home has none. A tag \
+        the local index already pins to a different digest is kept and \
         reported as `skipped_conflict`, unless the package was named, in which case it moves and is reported as \
         `replaced`. A conflict is a report row and a warning, not an error. A package that fails to import \
         changes nothing.\n\n\
         A directory without a valid marker, or one that disagrees with its own index, exits 65, as does a file that \
         cannot be read as an archive, naming the file passed. A registry, \
-        package, tag, platform or blob the export lacks exits 79.")]
+        package, tag, platform or blob the export lacks exits 79. A signer the list does not name exits 77, and a listed \
+        package without a signature 79. Under `signatures = \"required\"`, a home with no list exits 81.")]
     Import(super::package_import::PackageImport),
     /// Inspect one or more package references (platforms, metadata, or resolution chain).
     #[command(long_about = "\
@@ -325,6 +328,9 @@ pub enum Package {
         exits 64, and so does `--verify` with no identity source at all. An unverified entry \
         carries `verified: false` in plain and JSON output, and the top-level `verification` names the \
         mode.\n\n\
+        `--offline` (or `OCX_OFFLINE`) stops every call to the Sigstore trust services. The command then reads from \
+        `$OCX_HOME` and each `--blob-dir` first, and from the registry when nothing there passes. It warns when \
+        the SBOM it shows is a local copy.\n\n\
         `--output` and `--summary` are mutually exclusive with each other and with the default \
         listing; `--summary` works in both modes.\n\n\
         With `--platform`, the command reads the platform manifest and the index behind it. A \
@@ -439,9 +445,9 @@ pub enum Package {
         `--certificate-identity` and `--certificate-oidc-issuer` are optional only when the \
         index lists publishers for the target or a `[[trust.policy]]` scope covers it; keyless \
         verification needs an identity from one of these sources.\n\n\
-        `--offline` (or `OCX_OFFLINE`) scopes to the Sigstore trust services, the Rekor-key fetch \
-        and TUF, not the registry. Verify still fetches the target and its referrer from the \
-        registry in every mode. Offline verification needs a pinned Rekor key from \
+        `--offline` (or `OCX_OFFLINE`) stops every call to the Sigstore trust services, the Rekor-key fetch \
+        and TUF. Verify then reads the signature from `$OCX_HOME` and each `--blob-dir` first, and from the \
+        registry when nothing there passes. Offline verification needs a pinned Rekor key from \
         `--sigstore-trusted-root` (or another trust-root rung) or a fresh trust-root cache entry.\n\n\
         With no trust root from any rung and no cache entry, verify fetches the public-good root \
         over TUF. `--sigstore-trusted-root` pins a self-hosted deployment's own.\n\n\
@@ -485,7 +491,7 @@ pub enum Package {
         Runs installed packages.\n\n\
         Identifiers are OCI references (for example `nodejs/node:24`), resolved through the \
         index and installed when missing. A package with index-listed publishers or a covering `[[trust.policy]]` is \
-        signature-verified before it runs.\n\n\
+        signature-verified before it is installed.\n\n\
         Dependencies' environments apply in topological order before the package's own, and \
         entries layer in the order the identifiers appear. For a project driven by `ocx.toml`, \
         use `ocx exec`.\n\n\

@@ -498,20 +498,13 @@ async fn verify_selection(manager: &PackageManager, closures: &ClosureSet) -> Re
     let mut verified = Verified::default();
     for root in &closures.roots {
         for node in closures.nodes(root) {
-            // The request that named a root decides which declaration its publisher round reads; a dependency is pinned.
-            let requested = if node.is_root {
-                &root.requested
-            } else {
-                node.identifier.as_identifier()
-            };
-            verified.check(manager, &node.identifier, requested).await?;
+            verified.check(manager, &node.identifier).await?;
         }
     }
     Ok(verified)
 }
 
-/// The same checks for what a patch set adds: each companion under the request its rule names, and each package of
-/// its closure as pinned.
+/// The same checks for what a patch set adds: each companion and each package of its closure.
 ///
 /// A fetched companion passed them inside its pull; one found in the store did not, and a tree that is distributed
 /// must not hold a package its policy would refuse.
@@ -522,11 +515,9 @@ async fn verify_patches<'a>(
 ) -> Result<(), VendorError> {
     for companion in sets.into_iter().flat_map(VendorPatchSet::companions) {
         for identifier in &companion.closure {
-            verified.check(manager, identifier, identifier.as_identifier()).await?;
+            verified.check(manager, identifier).await?;
         }
-        verified
-            .check(manager, companion.install.identifier(), &companion.identifier)
-            .await?;
+        verified.check(manager, companion.install.identifier()).await?;
     }
     Ok(())
 }
@@ -534,25 +525,20 @@ async fn verify_patches<'a>(
 /// The packages a run has verified, so none is checked twice.
 #[derive(Default)]
 struct Verified {
-    /// A pinned sighting runs a weaker round than a tagged one, so it never stands in for a tagged sighting.
-    seen: Vec<(PinnedPackageRef, bool)>,
+    seen: Vec<PinnedPackageRef>,
 }
 
 impl Verified {
-    async fn check(
-        &mut self,
-        manager: &PackageManager,
-        identifier: &PinnedPackageRef,
-        requested: &PackageRef,
-    ) -> Result<(), VendorError> {
-        let leaf = (identifier.strip_advisory(), requested.digest().is_some());
+    async fn check(&mut self, manager: &PackageManager, identifier: &PinnedPackageRef) -> Result<(), VendorError> {
+        let leaf = identifier.strip_advisory();
         if self.seen.contains(&leaf) {
             return Ok(());
         }
         // `--index DIR` is a read-only input: a vendor run never grows it.
+        // Checked even for content in the store: vendoring unpacks it again, into a tree that is handed to others.
         manager
             .read_only_view()
-            .maybe_auto_verify_requested(identifier.as_identifier(), requested)
+            .check_before_install(identifier.as_identifier())
             .await
             .map_err(|kind| failed(identifier.as_identifier(), kind))?;
         self.seen.push(leaf);
@@ -1835,8 +1821,8 @@ mod tests {
         }
     }
 
-    /// A package reached both as a pinned dependency and as a tagged root still runs the publisher check its tag
-    /// owes, whichever the closure walk meets first.
+    /// A package reached both as a pinned dependency and as a tagged root runs the publisher check, whichever the
+    /// closure walk meets first.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_tagged_root_is_verified_though_it_is_also_a_pinned_dependency() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1858,10 +1844,10 @@ mod tests {
             &packages_request(vec![package("tool", "1.0")], linux_amd64()),
         )
         .await
-        .expect("control: a pinned dependency declares nothing, so the dependency alone passes");
+        .expect_err("a pinned dependency is held to its declared publishers");
         select(&verifying, &packages_request(vec![tagged_dep()], linux_amd64()))
             .await
-            .expect_err("control: the tagged request adopts the declared publishers and finds no signature");
+            .expect_err("control: the tagged request is held to the same publishers");
 
         for (order, roots) in [
             ("dependency first", vec![package("tool", "1.0"), tagged_dep()]),
@@ -2909,13 +2895,6 @@ mod tests {
             Ok(None)
         }
         async fn declared_publishers(&self, _: &PackageRef) -> ocx_index::error::Result<ocx_index::DeclaredPublishers> {
-            self.touch();
-            Ok(ocx_index::DeclaredPublishers::Undeclared)
-        }
-        async fn committed_publishers(
-            &self,
-            _: &PackageRef,
-        ) -> ocx_index::error::Result<ocx_index::DeclaredPublishers> {
             self.touch();
             Ok(ocx_index::DeclaredPublishers::Undeclared)
         }

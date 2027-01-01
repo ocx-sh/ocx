@@ -18,6 +18,17 @@ pub enum DeclaredPublishers {
     Diverged,
 }
 
+/// What `IndexImpl::adopt_publishers` learned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublishersAdoption {
+    /// The list is known, the package has none, or no index was there to ask.
+    Known,
+    /// Unknown: offline, so no source was asked.
+    Offline,
+    /// Unknown: the source did not answer, or does not list a package the home has saved.
+    Unreachable,
+}
+
 #[async_trait]
 pub trait IndexImpl: Send + Sync {
     async fn list_repositories(&self, registry: &str) -> Result<Vec<String>>;
@@ -101,13 +112,17 @@ pub trait IndexImpl: Send + Sync {
         Ok(DeclaredPublishers::Undeclared)
     }
 
-    /// The `publishers` of the root committed locally only: what a source fetched in this process never adds.
+    /// Learns `identifier`'s `publishers` where no saved root holds a list: one root request per process,
+    /// saved when this view may write.
     ///
-    /// For an install the user named by digest or an `ocx.lock` pin, which asks the index for no declaration.
-    /// [`DeclaredPublishers::Undeclared`] for a derived source and when no root is committed.
-    async fn committed_publishers(&self, identifier: &ocx_oci::PackageRef) -> Result<DeclaredPublishers> {
+    /// Call it only for content about to be installed.
+    ///
+    /// # Errors
+    ///
+    /// An unreadable saved root, and every source failure that is not an outage.
+    async fn adopt_publishers(&self, identifier: &ocx_oci::PackageRef) -> Result<PublishersAdoption> {
         let _ = identifier;
-        Ok(DeclaredPublishers::Undeclared)
+        Ok(PublishersAdoption::Known)
     }
 
     /// The physical transport identifier a root's `repository` pointer rewrites

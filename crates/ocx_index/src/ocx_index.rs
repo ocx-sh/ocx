@@ -616,6 +616,9 @@ pub struct OcxIndex {
     /// because `OcxIndex` writes nothing locally, unlike `ChainedIndex`, whose read-only views need
     /// fresh groups.
     root_group: singleflight::Group<(bool, String), Option<Arc<IndexRoot>>>,
+    /// One `GET` for `resolve_root` and `fetch_root_document` racing each other, its failure included.
+    /// Keyed as `root_group`.
+    document_group: singleflight::Group<(bool, String), Option<CachedRoot>>,
     /// The signed-catalog check; absent when none was attached or the mode is `off`.
     pub(crate) check: Option<Arc<CatalogCheck>>,
     /// Where the highest verified catalog `expires` is recorded.
@@ -655,6 +658,7 @@ impl OcxIndex {
             // One key (`()`), so one slot is the whole capacity.
             config_group: singleflight::Group::new(1, SOURCE_SINGLEFLIGHT_TIMEOUT),
             root_group: singleflight::Group::new(SOURCE_SINGLEFLIGHT_MAX_KEYS, SOURCE_SINGLEFLIGHT_TIMEOUT),
+            document_group: singleflight::Group::new(SOURCE_SINGLEFLIGHT_MAX_KEYS, SOURCE_SINGLEFLIGHT_TIMEOUT),
             check: None,
             high_water: None,
             quiet: false,
@@ -924,13 +928,43 @@ impl OcxIndex {
             // A hit and a confirmed miss are both answers, unlike an assumed v1.
             Acquisition::Resolved(root) => return Ok(root),
         };
-        match self.fetch_root(repository, Freshness::Cacheable).await {
+        match self.cached_root(repository).await {
             Ok(cached) => {
-                self.memoize_root(repository, cached.clone()).await;
                 // Waiters get the parse; the bytes reach `fetch_root_document` through the memo.
                 let parsed = cached.map(|cached| cached.parsed);
                 handle.complete(parsed.clone());
                 Ok(parsed)
+            }
+            Err(error) => Err(error::broadcast_failure(handle, error)),
+        }
+    }
+
+    /// The memoized root, else one `GET` shared with every concurrent reader of `repository`; a failure
+    /// memoizes nothing.
+    async fn cached_root(&self, repository: &str) -> Result<Option<CachedRoot>> {
+        let checked = self.check.is_some();
+        if let Some(memo) = self.cache.read().await.root(repository, checked) {
+            return Ok(memo.clone());
+        }
+        let handle = match self
+            .document_group
+            .try_acquire((checked, repository.to_string()))
+            .await
+            .map_err(error::Error::SingleflightFailed)?
+        {
+            Acquisition::Leader(handle) => handle,
+            Acquisition::Resolved(root) => return Ok(root),
+        };
+        // A leader may have finished between the memo read and the acquire.
+        if let Some(memo) = self.cache.read().await.root(repository, checked) {
+            handle.complete(memo.clone());
+            return Ok(memo.clone());
+        }
+        match self.fetch_root(repository, Freshness::Cacheable).await {
+            Ok(fetched) => {
+                self.memoize_root(repository, fetched.clone()).await;
+                handle.complete(fetched.clone());
+                Ok(fetched)
             }
             Err(error) => Err(error::broadcast_failure(handle, error)),
         }
@@ -1437,21 +1471,8 @@ impl index_impl::IndexImpl for OcxIndex {
         // The version gate runs before any root is consumed.
         self.check_format_version().await?;
         // A memoized root is the whole answer, hit and miss alike.
-        if let Some(cached) = self
-            .cache
-            .read()
-            .await
-            .root(identifier.repository(), self.check.is_some())
-        {
-            return Ok(cached
-                .as_ref()
-                .map(|cached| ((*cached.bytes).clone(), (*cached.parsed).clone())));
-        }
-        // Both arms issued the request, so both memoize; otherwise the per-tag fan-out that
-        // follows re-fetches this root once per tag, which coalescing alone would not prevent.
-        let fetched = self.fetch_root(identifier.repository(), Freshness::Cacheable).await?;
-        self.memoize_root(identifier.repository(), fetched.clone()).await;
-        Ok(fetched.map(|cached| ((*cached.bytes).clone(), (*cached.parsed).clone())))
+        let cached = self.cached_root(identifier.repository()).await?;
+        Ok(cached.map(|cached| ((*cached.bytes).clone(), (*cached.parsed).clone())))
     }
 
     async fn revalidate_root_document(&self, identifier: &ocx_oci::PackageRef) -> Result<Option<(Vec<u8>, IndexRoot)>> {
@@ -1695,6 +1716,38 @@ mod tests {
     }
     fn tagged_id() -> ocx_oci::PackageRef {
         ocx_oci::PackageRef::new_registry(REPO, NAMESPACE).clone_with_tag("3.28")
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiters_share_a_failed_root_fetch_and_a_later_call_fetches_again() {
+        let transport = StubIndexTransport::new();
+        transport.hold(&root_url());
+        transport.fail(&root_url());
+        let source = make_source(transport.clone(), false);
+        let identifier = tagged_id();
+
+        let reads = (0..4).map(|_| source.fetch_root_document(&identifier));
+        for outcome in futures::future::join_all(reads).await {
+            let error = outcome.expect_err("the endpoint is down");
+            assert!(
+                matches!(
+                    coalesced_cause(&error),
+                    super::super::error::Error::IndexHttpFailed { .. }
+                ),
+                "{error:?}"
+            );
+        }
+        assert_eq!(transport.request_count(&root_url()), 1);
+
+        let error = source.resolve_root(REPO).await.expect_err("still down");
+        assert!(
+            matches!(
+                coalesced_cause(&error),
+                super::super::error::Error::IndexHttpFailed { .. }
+            ),
+            "{error:?}"
+        );
+        assert_eq!(transport.request_count(&root_url()), 2);
     }
 
     /// A two-platform OCI image index (glibc + musl leaves) as the verbatim
@@ -3834,6 +3887,29 @@ mod tests {
             source.declared_publishers(&foreign).await.unwrap(),
             DeclaredPublishers::Undeclared
         );
+    }
+
+    /// A tag resolve and a signer-list ask racing for one package must not fetch its root twice.
+    /// The held response forces the overlap; without it the two run one after the other.
+    #[tokio::test(start_paused = true)]
+    async fn a_resolve_and_a_document_read_share_one_root_request() {
+        let transport = StubIndexTransport::new();
+        transport.insert(&config_url(), br#"{"format_version":1}"#);
+        transport.insert(
+            &root_url(),
+            br#"{"repository":"oci://ghcr.io/ocx-contrib/cmake","tags":{}}"#,
+        );
+        transport.hold(&root_url());
+        let source = make_source(transport.clone(), false);
+        let name = ocx_oci::PackageRef::new_registry(REPO, NAMESPACE);
+
+        let (resolved, document, again) = tokio::join!(
+            source.resolve_root(REPO),
+            source.fetch_root_document(&name),
+            source.fetch_root_document(&name),
+        );
+        assert!(resolved.unwrap().is_some() && document.unwrap().is_some() && again.unwrap().is_some());
+        assert_eq!(transport.request_count(&root_url()), 1);
     }
 
     /// The memo key is the bare repository with no registry component, so a

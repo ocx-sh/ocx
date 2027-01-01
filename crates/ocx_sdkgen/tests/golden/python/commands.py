@@ -177,7 +177,8 @@ class GlobalOptions:
     OCX_REMOTE]
     """
     offline: bool = False
-    """Disable all network access [env: OCX_OFFLINE]"""
+    """Disable network access, except to read a signature or SBOM when no local copy passes the check [env: OCX_OFFLINE]
+    """
     frozen: bool = False
     """Freeze tag resolution to the local index; never fetch an unknown tag [env: OCX_FROZEN]"""
     jobs: int | None = None

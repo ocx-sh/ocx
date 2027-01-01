@@ -109,11 +109,9 @@ Reads the in-scope `ocx.toml` + `ocx.lock`, or the global toolchain under `--glo
 
 Under `--global` an unusable toolchain (none configured, or a corrupt or stale lock) exits 0 with an empty environment.
 
-With `--format json` the document also carries `binaries`, `entrypoints` and `integrations` arrays beside `items`, plus an `advisories` array for any deferred package in the composition. A package missing from the object store is installed as part of composition.
+With `--format json` the document also carries `binaries`, `entrypoints` and `integrations` arrays beside `items`, plus an `advisories` array for any deferred package in the composition. A package missing from the object store is installed as part of composition; one with index-listed publishers or a covering `[[trust.policy]]` is signature-verified before it is installed.
 
-`--no-pull` skips that and never contacts the registry: an unmaterialized package is warned about on stderr and omitted, and the exit code stays 0. One with index-listed publishers or a covering `[[trust.policy]]` is signature-verified first.
-
-Opt out with `OCX_NO_VERIFY`.
+Opt out with `OCX_NO_VERIFY`. `--no-pull` skips the install and never contacts the registry: an unmaterialized package is warned about on stderr and omitted, and the exit code stays 0.
 
 `--shell` needs the equals form (`--shell=bash`) so an unquoted positional token cannot inject shell.
 
@@ -195,13 +193,15 @@ ocx exec [OPTIONS] [NAMES]... -- <ARGV>...
 
 Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or `$OCX_HOME/ocx.lock` under `--global`) and writes each pinned platform leaf, its dependencies and, unless `--no-referrers` is given, its signatures, SBOMs and attestations to the `-o` PATH, with a marker. Unlike `ocx pull`, no `-g` selects every group, since the machine that imports the directory cannot ask for more; `--platform` narrows it to the named platforms and leaves out a tool whose `platforms` list admits none of them.
 
-No index is written, because the lock needs none.
+An `index/` is written only to carry the signer list of each package that has one, for the import to check.
 
 `--archive` writes one file instead of a directory, so the export moves as a single file. Exporting into an existing directory adds to it; `--archive` onto an existing directory exits 65, and an existing file is replaced.
 
 Move the directory or file to the other machine and run `ocx import` there.
 
 A missing `ocx.toml` exits 64 and a missing or stale `ocx.lock` exits 78 or 65, as for `ocx exec`. A blob nowhere local under `--offline` exits 81.
+
+A saved and a current signer list that share no signer exit 77.
 
 ```text
 ocx export [OPTIONS] --output <PATH>
@@ -224,9 +224,13 @@ Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--projec
 
 Then it renders the project toolchain for the host and registers the project, as `ocx pull` does. It changes no tag in the local index.
 
-Signatures are verified from what the export carries. A missing `ocx.toml` exits 64 and a missing or stale `ocx.lock` exits 78 or 65.
+Signatures are verified from what the export carries. The export's signer list applies only when the home has none.
 
-A package the export lacks exits 79. A directory that is not a usable export exits 65, and so does a file that cannot be read as an archive, naming the file passed.
+A missing `ocx.toml` exits 64 and a missing or stale `ocx.lock` exits 78 or 65. A package the export lacks exits 79.
+
+A directory that is not a usable export exits 65, and so does a file that cannot be read as an archive, naming the file passed. A signer the list does not name exits 77, and a listed package without a signature 79.
+
+Under `signatures = "required"`, a home with no list exits 81.
 
 ```text
 ocx import [OPTIONS] <PATH>

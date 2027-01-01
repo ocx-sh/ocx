@@ -544,8 +544,8 @@ pub struct PackageManager {
     /// Policy-gated auto-verify configuration.
     ///
     /// `None` = no trust policy configured; the auto-verify hook in the pull
-    /// pipeline is a no-op. When `Some`, [`maybe_auto_verify`](Self::maybe_auto_verify)
-    /// runs after each package's manifest resolves and before download. Attached
+    /// pipeline is a no-op. When `Some`, [`check_before_install`](Self::check_before_install)
+    /// runs before a package that is not in the store is downloaded. Attached
     /// once on the shared manager in `Context::try_init` via
     /// [`with_auto_verify`](Self::with_auto_verify), so every install surface
     /// (install, pull, exec, env, run, patch discovery) inherits it, not just

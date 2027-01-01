@@ -693,7 +693,7 @@ mod tests {
 
         let enforced = source(&wire, verifier.clone(), IndexSignatureMode::Enforce);
         let refused = enforced.fetch_root_document(&package(&repositories[0])).await;
-        assert_eq!(slug(&trust(refused.expect_err("refused"))), "index_signature_invalid");
+        assert_eq!(slug(trust(&refused.expect_err("refused"))), "index_signature_invalid");
         assert_eq!(verifier.calls(), 0, "an oversize signature is never parsed");
     }
 
@@ -715,8 +715,9 @@ mod tests {
 
     const TAMPERED: &[u8] = br#"{"repository":"oci://evil.example/x","tags":{}}"#;
 
-    fn trust(error: Error) -> IndexTrustError {
-        match error {
+    /// The refusal, read through the wrapper a shared root fetch puts around it.
+    fn trust(error: &Error) -> &IndexTrustError {
+        match crate::error::coalesced_cause(error) {
             Error::Trust(trust) => trust,
             other => panic!("expected a trust refusal, got {other:?}"),
         }
@@ -735,7 +736,7 @@ mod tests {
         let read = source.fetch_root_document(&package(&repositories[0])).await;
         assert!(
             matches!(
-                trust(read.expect_err("tampered")),
+                trust(&read.expect_err("tampered")),
                 IndexTrustError::RootDigestMismatch { .. }
             ),
             "the ordinary root read"
@@ -744,7 +745,7 @@ mod tests {
         let uncached = source.fetch_root_uncached(&repositories[1]).await;
         assert!(
             matches!(
-                trust(uncached.expect_err("tampered")),
+                trust(&uncached.expect_err("tampered")),
                 IndexTrustError::RootDigestMismatch { .. }
             ),
             "the uncached root read"
@@ -752,7 +753,7 @@ mod tests {
         let revalidated = source.revalidate_root_document(&package(&repositories[2])).await;
         assert!(
             matches!(
-                trust(revalidated.expect_err("tampered")),
+                trust(&revalidated.expect_err("tampered")),
                 IndexTrustError::RootDigestMismatch { .. }
             ),
             "the revalidating root read"
@@ -779,7 +780,7 @@ mod tests {
         let read = checked.fetch_root_document(&package(&repositories[0])).await;
         assert!(
             matches!(
-                trust(read.expect_err("the checked read judges the root itself")),
+                trust(&read.expect_err("the checked read judges the root itself")),
                 IndexTrustError::RootDigestMismatch { .. }
             ),
             "the memo the unchecked clone wrote must not answer a checked read"
@@ -866,7 +867,7 @@ mod tests {
         let read = checked.fetch_root_document(&package("ns/gone")).await;
         assert!(
             matches!(
-                trust(read.expect_err("the checked read must not take the unchecked miss")),
+                trust(&read.expect_err("the checked read must not take the unchecked miss")),
                 IndexTrustError::RootNotFound { .. }
             ),
             "a cached 404 from an unchecked read must not answer a checked read"
@@ -927,7 +928,7 @@ mod tests {
 
         let read = source.fetch_root_document(&package("ns/unlisted")).await;
         assert!(matches!(
-            trust(read.expect_err("unlisted")),
+            trust(&read.expect_err("unlisted")),
             IndexTrustError::PackageNotInCatalog { .. }
         ));
     }
@@ -945,7 +946,7 @@ mod tests {
         let refused = enforced.fetch_root_uncached("ns/gone").await;
         assert!(
             matches!(
-                trust(refused.expect_err("listed but absent")),
+                trust(&refused.expect_err("listed but absent")),
                 IndexTrustError::RootNotFound { .. }
             ),
             "no fall-through to the raw registry source"
@@ -1109,7 +1110,7 @@ mod tests {
 
         let refused = source.fetch_root_uncached(&repositories[0]).await;
         assert!(matches!(
-            trust(refused.expect_err("enforce")),
+            trust(&refused.expect_err("enforce")),
             IndexTrustError::SignatureNotFound { .. }
         ));
     }
@@ -1214,7 +1215,7 @@ mod tests {
             .map(|identifier| source.fetch_root_document(identifier));
         for outcome in futures::future::join_all(reads).await {
             assert!(matches!(
-                trust(outcome.expect_err("tampered")),
+                trust(&outcome.expect_err("tampered")),
                 IndexTrustError::RootDigestMismatch { .. }
             ));
         }
@@ -1336,7 +1337,7 @@ mod tests {
             );
 
             let refused = source.fetch_root_document(&package(&repositories[0])).await;
-            assert_eq!(slug(&trust(refused.expect_err("refused"))), expected);
+            assert_eq!(slug(trust(&refused.expect_err("refused"))), expected);
         }
     }
 
@@ -1354,7 +1355,7 @@ mod tests {
         let source = source(&wire, verifier.clone(), IndexSignatureMode::Enforce);
 
         let refused = source.fetch_root_document(&package(&repositories[0])).await;
-        match trust(refused.expect_err("refused")) {
+        match trust(&refused.expect_err("refused")) {
             IndexTrustError::TrustRootUnavailable { source } => {
                 assert_eq!(source.to_string(), "tuf fetch failed");
             }
@@ -1433,7 +1434,7 @@ mod tests {
             IndexSignatureMode::Enforce,
         );
         let refused = unsigned.fetch_catalog_strict().await;
-        assert_eq!(slug(&trust(refused.expect_err("refused"))), "index_signature_not_found");
+        assert_eq!(slug(trust(&refused.expect_err("refused"))), "index_signature_not_found");
 
         let absent = CountingTransport::default();
         absent.put(&format!("{BASE}/config.json"), br#"{"format_version":1}"#);
@@ -1446,7 +1447,7 @@ mod tests {
         // Under enforce the absent catalog is the same refusal the root read raises.
         let enforced = source(&absent, FakeVerifier::script([]), IndexSignatureMode::Enforce);
         let refused = enforced.fetch_catalog_strict().await;
-        assert_eq!(slug(&trust(refused.expect_err("refused"))), "index_signature_not_found");
+        assert_eq!(slug(trust(&refused.expect_err("refused"))), "index_signature_not_found");
     }
 
     /// Serves the catalog as absent for its first read and as a real document afterwards,
@@ -1512,7 +1513,7 @@ mod tests {
         let (source, catalog_reads) = late_catalog_source(IndexSignatureMode::Enforce);
 
         let refused = source.fetch_catalog_strict().await;
-        assert_eq!(slug(&trust(refused.expect_err("refused"))), "index_signature_not_found");
+        assert_eq!(slug(trust(&refused.expect_err("refused"))), "index_signature_not_found");
         assert_eq!(
             catalog_reads.load(Ordering::SeqCst),
             1,
@@ -1525,7 +1526,7 @@ mod tests {
         let (source, _) = late_catalog_source(IndexSignatureMode::Enforce);
 
         let refused = source.list_repositories(NAMESPACE).await;
-        assert_eq!(slug(&trust(refused.expect_err("refused"))), "index_signature_not_found");
+        assert_eq!(slug(trust(&refused.expect_err("refused"))), "index_signature_not_found");
     }
 
     #[tokio::test]
@@ -1539,7 +1540,7 @@ mod tests {
             crate::Index::from_chained(local, vec![crate::Index::from_source(source)], crate::ChainMode::Remote);
 
         let refused = chain.list_repositories(NAMESPACE).await;
-        assert_eq!(slug(&trust(refused.expect_err("refused"))), "index_signature_not_found");
+        assert_eq!(slug(trust(&refused.expect_err("refused"))), "index_signature_not_found");
     }
 
     #[tokio::test]
@@ -1624,11 +1625,11 @@ mod tests {
 
         let strict = source(&unsigned, FakeVerifier::script([]), IndexSignatureMode::Enforce);
         let refused = strict.fetch_catalog_strict().await;
-        assert_eq!(slug(&trust(refused.expect_err("refused"))), "index_signature_not_found");
+        assert_eq!(slug(trust(&refused.expect_err("refused"))), "index_signature_not_found");
         let listed = source(&unsigned, FakeVerifier::script([]), IndexSignatureMode::Enforce)
             .list_repositories(NAMESPACE)
             .await;
-        assert_eq!(slug(&trust(listed.expect_err("refused"))), "index_signature_not_found");
+        assert_eq!(slug(trust(&listed.expect_err("refused"))), "index_signature_not_found");
     }
 
     // ── the expiry high-water mark ───────────────────────────────────────────
@@ -1719,7 +1720,7 @@ mod tests {
             .fetch_root_document(&package(&repository))
             .await
             .expect_err("refused");
-        assert_eq!(slug(&trust(refused)), "index_catalog_rollback");
+        assert_eq!(slug(trust(&refused)), "index_catalog_rollback");
         assert_eq!(recorded(&path).as_deref(), Some(LATER));
     }
 

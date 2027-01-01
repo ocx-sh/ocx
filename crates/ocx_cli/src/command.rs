@@ -116,9 +116,10 @@ pub enum Command {
         With `--format json` the document also carries `binaries`, `entrypoints` and \
         `integrations` arrays beside `items`, plus an `advisories` array for any deferred package \
         in the composition. A package missing from the object store is installed as part of \
-        composition. `--no-pull` skips that and never contacts the registry: an unmaterialized \
-        package is warned about on stderr and omitted, and the exit code stays 0. One with index-listed publishers or a covering `[[trust.policy]]` is \
-        signature-verified first. Opt out with `OCX_NO_VERIFY`.\n\n\
+        composition; one with index-listed publishers or a covering `[[trust.policy]]` is \
+        signature-verified before it is installed. Opt out with `OCX_NO_VERIFY`. \
+        `--no-pull` skips the install and never contacts the registry: an unmaterialized \
+        package is warned about on stderr and omitted, and the exit code stays 0.\n\n\
         `--shell` needs the equals form (`--shell=bash`) so an unquoted positional token cannot \
         inject shell.")]
     Env(toolchain_env::ToolchainEnv),
@@ -461,13 +462,15 @@ pub enum Command {
         `--no-referrers` is given, its signatures, SBOMs and attestations to the `-o` PATH, with a marker. Unlike \
         `ocx pull`, no `-g` selects every group, since the machine that imports the directory cannot ask for more; \
         `--platform` narrows it to the named platforms and leaves out a tool whose `platforms` list admits none of \
-        them. No index is written, because the lock needs none.\n\n\
+        them. An `index/` is written only to carry the signer list of each package that has one, for the import to \
+        check.\n\n\
         `--archive` writes one file instead of a directory, so the export moves as a single file. Exporting into an \
         existing directory adds to it; `--archive` onto an existing directory exits 65, and an existing file is \
         replaced.\n\n\
         Move the directory or file to the other machine and run `ocx import` there.\n\n\
         A missing `ocx.toml` exits 64 and a missing or stale `ocx.lock` exits 78 or 65, as for `ocx exec`. A \
-        blob nowhere local under `--offline` exits 81.")]
+        blob nowhere local under `--offline` exits 81. A saved and a current signer list that share \
+        no signer exit 77.")]
     Export(export::Export),
     /// (experimental) Assemble the project lock's packages from an export directory or archive, offline.
     #[command(long_about = "\
@@ -477,9 +480,12 @@ pub enum Command {
         directory or archive file `ocx export` wrote (the `PATH` argument), with no registry traffic. Without `-g` that is the default group, as for \
         `ocx pull`; `--platform` defaults to the host platform, and a tool whose `platforms` list leaves it out is skipped. Then it renders the project toolchain for the host and \
         registers the project, as `ocx pull` does. It changes no tag in the local index.\n\n\
-        Signatures are verified from what the export carries. A missing `ocx.toml` exits 64 and a missing or \
+        Signatures are verified from what the export carries. The export's signer list applies only when the \
+        home has none. A missing `ocx.toml` exits 64 and a missing or \
         stale `ocx.lock` exits 78 or 65. A package the export lacks exits 79. A directory that is not a usable \
-        export exits 65, and so does a file that cannot be read as an archive, naming the file passed.")]
+        export exits 65, and so does a file that cannot be read as an archive, naming the file passed. A signer the list \
+        does not name exits 77, and a listed \
+        package without a signature 79. Under `signatures = \"required\"`, a home with no list exits 81.")]
     Import(import::Import),
     Shell(shell::ShellArgs),
     /// Manage the OCX installation itself (PATH activation, completions, self-update).

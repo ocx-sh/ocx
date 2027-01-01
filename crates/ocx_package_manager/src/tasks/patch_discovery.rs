@@ -472,7 +472,7 @@ impl PackageManager {
         };
         if let Some(digest) = &pin {
             log::debug!("patch companion: '{companion_id}' resolved from its pin ({digest})");
-            // Lazy only: a compose must not re-verify over the network, but install and pull re-verify and repair.
+            // Lazy only: a compose needs no pull, but install and pull resolve and repair again.
             if mode == PatchDiscoveryMode::Lazy
                 && let Some(installed) = self
                     .find_companion_local_at(companion_id, digest, &platform)

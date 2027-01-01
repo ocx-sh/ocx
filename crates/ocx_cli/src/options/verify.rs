@@ -69,7 +69,8 @@ pub struct SignatureVerify {
         aborts the install fail-closed. Also checks the signed index catalog of every index source. \
         Overrides an `OCX_NO_VERIFY` opt-out for this invocation.\n\n\
         The check runs after the manifest digest resolves and before any layer downloads or state \
-        is written. A package the index lists no publishers for and no `[[trust.policy]]` covers is \
+        is written. A package that is already unpacked is not checked again, also not with this flag; use \
+        `ocx package verify` for that. A package the index lists no publishers for and no `[[trust.policy]]` covers is \
         not verified. A failed check exits 65 (tampered bundle), 77 (identity or issuer mismatch), \
         78 (trust-root or policy problem) or 79 (no signature found). Under `--offline` the check \
         reuses local trust material and fails closed with 81 (`PolicyBlocked`) when there is none.")]

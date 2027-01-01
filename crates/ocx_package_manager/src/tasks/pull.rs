@@ -298,34 +298,23 @@ async fn setup_impl(
         singleflight::Acquisition::Leader(handle) => handle,
     };
 
-    // Before any layer download, so a fail-closed abort leaves no partial install state.
-    // Leader-only: waiters share the verified digest and receive a failure via `handle.fail`.
-    let publisher_verified = match mgr.maybe_auto_verify_requested(pinned.as_identifier(), package).await {
-        Ok(verified) => verified,
-        Err(kind) => return Err(fail_leader(mgr, handle, &pinned, role, kind)),
-    };
-
     // Fail the handle explicitly: a dropped one tells waiters only "abandoned".
-    let setup = setup_owned_outcome(mgr, &pinned, resolved, platform, groups, dest_override, None, placement);
+    let setup = setup_owned_outcome(
+        mgr,
+        &pinned,
+        resolved,
+        platform,
+        groups,
+        dest_override,
+        None,
+        placement,
+        SignerCheck::Run,
+    );
     let (installed, outcome) = match setup.await {
         Ok(done) => done,
         Err(e) => return Err(fail_leader(mgr, handle, &pinned, role, e)),
     };
 
-    // Written last, on the placed content: a crash before it leaves content `find` re-verifies, never a marker
-    // for content that was not verified. Content already in the store gets it too, which no fetch ever writes.
-    if publisher_verified
-        && dest_override.is_none()
-        && let Err(error) = publish_verified_marker(mgr.file_structure(), installed.dir(), pinned.as_identifier()).await
-    {
-        return Err(fail_leader(
-            mgr,
-            handle,
-            &pinned,
-            role,
-            PackageErrorKind::Internal(error.into()),
-        ));
-    }
     // Content already here was laid down under whatever the list said then.
     if outcome.store_hit {
         mgr.protection()
@@ -342,7 +331,7 @@ async fn setup_impl(
 /// Fails the leader's handle so waiters see `kind`, records the failure for the activity log and
 /// returns the error the leader itself reports.
 ///
-/// Only the three post-resolve sites of [`setup_impl`] call it: the package has a verified digest
+/// Only the post-resolve site of [`setup_impl`] calls it: the package has a verified digest
 /// by then, which a failure before resolve lacks.
 fn fail_leader(
     mgr: &PackageManager,
@@ -444,6 +433,7 @@ pub async fn setup_owned(
         dest_override,
         provided_metadata,
         placement,
+        SignerCheck::Skip,
     )
     .await?;
     if let Some(log) = mgr.activity_log() {
@@ -629,6 +619,14 @@ pub(super) fn placement_of(
         .map_err(|error| PackageErrorKind::Internal(error.into()))
 }
 
+/// Whether unpacking a package runs its signer check first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SignerCheck {
+    Run,
+    /// The caller made the package itself ([`setup_owned`]).
+    Skip,
+}
+
 /// [`setup_owned`] plus what it observed.
 #[expect(
     clippy::too_many_arguments,
@@ -643,6 +641,7 @@ async fn setup_owned_outcome(
     dest_override: Option<&std::path::Path>,
     provided_metadata: Option<metadata::Metadata>,
     placement: Placement,
+    signer_check: SignerCheck,
 ) -> Result<(InstallInfo, SetupOutcome), PackageErrorKind> {
     // Stamped at this single return boundary so no early return in `setup_owned_impl` skips it;
     // the candidate-symlink gate reads the platform to suppress foreign-platform installs.
@@ -661,6 +660,7 @@ async fn setup_owned_outcome(
         dest_override,
         provided_metadata,
         placement,
+        signer_check,
     )
     .await
     .map(|(info, outcome)| {
@@ -712,6 +712,7 @@ async fn setup_owned_impl(
     dest_override: Option<&std::path::Path>,
     provided_metadata: Option<metadata::Metadata>,
     placement: Placement,
+    signer_check: SignerCheck,
 ) -> Result<(InstallInfo, SetupOutcome), PackageErrorKind> {
     // Skipped under `dest_override`, or a store hit never reaches the override path.
     if dest_override.is_none() {
@@ -727,6 +728,15 @@ async fn setup_owned_impl(
             Reuse::Absent => {}
         }
     }
+
+    // Here and nowhere else: past the store hit, so content already unpacked is never checked again, and before any
+    // layer download, so a refusal leaves no package. Not under the staging lock below: a slow index or trust
+    // service would time out every other process waiting to unpack this package. A dependency's check still runs
+    // under its parent's lock.
+    let signatures = match signer_check {
+        SignerCheck::Run => mgr.check_before_install(pinned.as_identifier()).await?,
+        SignerCheck::Skip => Vec::new(),
+    };
 
     let lock_timeout = mgr
         .client()
@@ -878,6 +888,15 @@ async fn setup_owned_impl(
         dest_override,
     )
     .await?;
+
+    // After the package is published, which the links need. Never fails the install: the check passed.
+    if dest_override.is_none()
+        && let Err(error) = mgr
+            .keep_signatures(pinned, &install_info.dir().content(), &signatures)
+            .await
+    {
+        log::warn!("could not keep the signature of '{pinned}' for offline checks: {error}");
+    }
 
     log::debug!("Pull succeeded for '{}'.", pinned);
     let outcome = SetupOutcome {
@@ -1102,20 +1121,6 @@ async fn post_download_actions(
         .await
         .map_err(|error| PackageErrorKind::Internal(error.into()))?;
 
-    Ok(())
-}
-
-/// Writes the publisher-check marker, then moves the install stamp again.
-///
-/// A declared package reads as absent until the marker lands, so a prompt woken by the publish alone settles on
-/// "not installed".
-async fn publish_verified_marker(
-    fs: &file_structure::FileStructure,
-    package: &file_structure::PackageDir,
-    identifier: &ocx_oci::PackageRef,
-) -> Result<(), ocx_util::error::FileError> {
-    file_structure::record_verified(package, identifier).await?;
-    ocx_store::file_structure::StateStore::touch(fs.state.packages_stamp()).await;
     Ok(())
 }
 
@@ -2437,40 +2442,6 @@ mod tests {
         publish(&file_structure, None).await.unwrap_err();
 
         assert!(!file_structure.state.packages_stamp().exists());
-    }
-
-    /// A declared package reads as absent until its marker lands, so the stamp moves after it, never before.
-    #[tokio::test]
-    async fn the_publisher_marker_moves_the_install_stamp_after_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let file_structure = FileStructure::with_root(dir.path().to_path_buf());
-        let installed = publish(&file_structure, None).await.unwrap();
-        let stamp = file_structure.state.packages_stamp();
-        std::fs::File::options()
-            .write(true)
-            .open(&stamp)
-            .unwrap()
-            .set_modified(std::time::SystemTime::UNIX_EPOCH)
-            .unwrap();
-
-        let identifier = ocx_oci::PackageRef::new_registry("acme/tool", "ocx.sh");
-        // A file where the package directory goes: the marker fails, so a stamp that moved was touched first.
-        let blocked = ocx_store::file_structure::PackageDir::with_root(dir.path().join("blocked"));
-        std::fs::write(&blocked.dir, b"").unwrap();
-        super::publish_verified_marker(&file_structure, &blocked, &identifier)
-            .await
-            .unwrap_err();
-        assert_eq!(
-            std::fs::metadata(&stamp).unwrap().modified().unwrap(),
-            std::time::SystemTime::UNIX_EPOCH
-        );
-
-        super::publish_verified_marker(&file_structure, installed.dir(), &identifier)
-            .await
-            .unwrap();
-
-        assert!(ocx_store::file_structure::is_verified(installed.dir(), &identifier).await);
-        assert!(std::fs::metadata(&stamp).unwrap().modified().unwrap() > std::time::SystemTime::UNIX_EPOCH);
     }
 
     // ── activity log ─────────────────────────────────────────────────────────

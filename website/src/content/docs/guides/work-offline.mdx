@@ -19,9 +19,9 @@ Run OCX without network access, from a local index and object store you prepared
 |---|---|---|---|
 | Default | *(none)* | Local index | No (unless fetching a new binary) |
 | Remote | [`--remote`][arg-remote] | OCI registry | Yes |
-| Offline | [`--offline`][arg-offline] | Local index | Never |
+| Offline | [`--offline`][arg-offline] | Local index | Only for a [signature or SBOM](./verify-installs.mdx#supply-chain-offline) |
 
-`--offline` prevents any network access for that command. If the local index does not have a requested package, the command fails immediately instead of querying a registry. Use it to verify that the current index and object store are self-sufficient before a build in a restricted or air-gapped environment.
+`--offline` prevents network access for that command, with one exception. A [signature or SBOM](./verify-installs.mdx#supply-chain-offline) is read from the registry when no local copy passes the check. If the local index does not have a requested package, the command fails immediately instead of querying a registry. Use it to verify that the current index and object store are self-sufficient before a build in a restricted or air-gapped environment.
 
 To prove that, prepare while online, then repeat the same commands with `--offline`:
 
@@ -46,13 +46,13 @@ Each flag has an environment spelling for CI and container setups where the comm
 
 The pure-query commands `ocx index list`, `ocx index catalog` and `ocx package description pull` do not persist what they read. Run [`ocx index update`][cmd-index-update] explicitly to refresh the local index. Digest-addressed reads still consult the local index first, since immutable content is safe to cache.
 
-Set both and you get pinned-only mode: no registry contact and no local writes. A tag-addressed resolution that the local copy cannot satisfy errors instead of falling back. For `ocx package verify`, offline scopes to the Sigstore trust services (the Rekor key fetch and TUF), not the artifact registry. See [air-gapped verification](./verify-installs.mdx#supply-chain-offline).
+Set both and you get pinned-only mode: no local writes, and no registry contact except for a signature or SBOM. A tag-addressed resolution that the local copy cannot satisfy errors instead of falling back. Under `--offline`, `ocx package verify` and `ocx package sbom` read `$OCX_HOME` and each `--blob-dir` first. They read the artifact registry only when nothing local satisfies the request. See [air-gapped verification](./verify-installs.mdx#supply-chain-offline).
 
 [`--index`][arg-index] / [`OCX_INDEX`][env-ocx-index] only change *which collection* is read from. They are useful when consuming a [shipped copy][in-depth-indices-bundled] from a GitHub Action or Bazel rule.
 
 ## What the index resolves offline \{#offline-index-scope\}
 
-The index resolves *version choice* offline, meaning which platform-manifest digest a tag points to. It is not a lock: `ocx.lock` already records the exact digest it pinned and never consults the index to read it back.
+The index resolves *version choice* offline, meaning which platform-manifest digest a tag points to. It is not a lock: `ocx.lock` already records the exact digest it pinned, and the index never changes it. The index also carries each package's [signer list](./verify-installs.mdx#supply-chain-auto-verify). An install also [keeps the signature it accepted](./verify-installs.mdx#supply-chain-auto-verify-offline), so a later offline check can pass without the registry.
 
 A tag's local entry points at a [dispatch object][in-depth-indices-dispatch]. That object is an OCI image index carrying the full platform to digest map, cached alongside the tag pointer and verified by digest. A digest-pinned reference (`pkg@sha256:...`) names the platform-manifest digest directly and has no dispatch object at all.
 
@@ -66,7 +66,7 @@ Three stores make a copy fully offline-capable: `blobs/` (manifests), `layers/` 
 
 A fresh `$OCX_HOME` seeded with only `blobs/`, `layers/` and `index/` still installs, runs and toolchain-runs every package those three stores cover. OCX reconstructs `packages/` on demand from the local object store, with no egress required.
 
-Anything the copy is missing fails closed instead of reaching the network. `--offline` refuses with exit code 81 rather than falling through to a registry a restricted or air-gapped environment may not even reach.
+Apart from a signature, anything the copy is missing fails closed instead of reaching the network. `--offline` refuses with exit code 81 rather than falling through to a registry a restricted or air-gapped environment may not even reach.
 
 :::tip[Learn more]
 [Indices][in-depth-indices]: wire layout, dispatch objects, shipped copies.

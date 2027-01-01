@@ -62,9 +62,10 @@ pub struct RegistryConfig {
     /// them) or `off` (skip the check). Defaults to `if_declared`. An unknown value is treated as `required`,
     /// with one warning per run.
     ///
-    /// A lock-first install in a fresh home makes no index request, so it installs without the publisher check.
-    /// Set `required` to check those installs too: a package whose committed root declares no publishers is
-    /// then refused (exit 81, `publishers_required`), and the error names `ocx index update`.
+    /// OCX checks a package when it unpacks it: by tag, by digest, from a lock or as a dependency. A package that
+    /// is already unpacked is not checked again. OCX uses the saved list, and reads the package's index entry
+    /// before a download when the home has none. If the index is unreachable, content from a blob directory or a
+    /// cache installs with a warning, and `required` refuses it (exit 81, `publishers_required`).
     #[serde(default)]
     pub signatures: Option<SignatureRequirement>,
 

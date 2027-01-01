@@ -116,7 +116,7 @@
           "default": false
         },
         "signatures": {
-          "description": "Whether packages of this registry must carry publisher identities declared in the index.\n\nOne of `if_declared` (verify when the package declares publishers), `required` (refuse a package without\nthem) or `off` (skip the check). Defaults to `if_declared`. An unknown value is treated as `required`,\nwith one warning per run.\n\nA lock-first install in a fresh home makes no index request, so it installs without the publisher check.\nSet `required` to check those installs too: a package whose committed root declares no publishers is\nthen refused (exit 81, `publishers_required`), and the error names `ocx index update`.",
+          "description": "Whether packages of this registry must carry publisher identities declared in the index.\n\nOne of `if_declared` (verify when the package declares publishers), `required` (refuse a package without\nthem) or `off` (skip the check). Defaults to `if_declared`. An unknown value is treated as `required`,\nwith one warning per run.\n\nOCX checks a package when it unpacks it: by tag, by digest, from a lock or as a dependency. A package that\nis already unpacked is not checked again. OCX uses the saved list, and reads the package's index entry\nbefore a download when the home has none. If the index is unreachable, content from a blob directory or a\ncache installs with a warning, and `required` refuses it (exit 81, `publishers_required`).",
           "$ref": "#/$defs/SignatureRequirement"
         },
         "index_publishers": {

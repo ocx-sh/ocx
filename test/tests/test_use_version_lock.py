@@ -1301,9 +1301,8 @@ def test_a_real_move_of_ocx_is_said_in_the_closing_line(
 
     _ok(ran)
     assert ran.stderr.rstrip().endswith("OCX moved"), ran.stderr
-    # The newer version is checked twice on the way, and said once.
-    said = f"no trust policy covers '{image.namespace}/{image.repository}'"
-    assert ran.stderr.count(said) == 1, ran.stderr
+    # Signatures are checked when a package is unpacked, and both versions already are.
+    assert "no trust policy covers" not in ran.stderr
 
 
 @pytest.mark.skipif(

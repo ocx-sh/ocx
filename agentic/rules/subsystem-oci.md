@@ -230,9 +230,9 @@ async fn fetch_manifest_digest(&self, id: &PackageRef, op: IndexOperation) -> Re
 
 | Scope | Written by | Adopts | Leaves alone |
 |---|---|---|---|
-| `RootScope::Tags(&'a [&'a str])` | `ocx index update pkg:t`, every grow-on-resolve, `refresh_published`'s partial-success commit | `tags[t]` for each named tag | every sibling pin, `repository`, every package-level field |
+| `RootScope::Tags(&'a [&'a str])` | `ocx index update pkg:t`, every grow-on-resolve, `refresh_published`'s partial-success commit | `tags[t]` for each named tag, and `publishers` where the committed root has none | every sibling pin, `repository`, every other package-level field, a committed `publishers` |
 | `RootScope::Package` | `ocx index update pkg` (bare), and `ocx index sync <REGISTRIES>` for every package the registry's catalog names | every tag the remote lists + package-level fields (routing) | any tag only the local copy holds |
-| `RootScope::Routing` | a digest-addressed `Resolve`, via `record_routing_pointer` | package-level fields only, **first sight only** — a committed root is left exactly as committed | every tag, and every field of an already-committed root |
+| `RootScope::Routing` | a digest-addressed `Resolve`, via `record_routing_pointer`; `Index::adopt_publishers` before an unpack | package-level fields on first sight, `publishers` included; over a committed root only a missing `publishers` | every tag, and every field a committed root already has |
 
 **Neither scope deletes a pin.** A tag the remote stopped listing survives locally with its pinned digest, both provenance kinds (`commit_root_tags` (derived) always upserted; `commit_published_root` too). The copy records what this machine snapshotted, so a publisher retiring a version cannot break a machine pinned to it.
 

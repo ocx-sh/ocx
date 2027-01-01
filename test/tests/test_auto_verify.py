@@ -39,6 +39,7 @@ from src.index_signing import (
     stack_table,
 )
 from src.runner import OcxRunner, PackageInfo, current_platform
+from src.toolchain_fixtures import remove_package_tree
 from tests.fixtures.sigstore_stack import SigstoreStack
 from tests.test_attest import attest, cyclonedx_predicate
 
@@ -214,6 +215,12 @@ def test_verify_flag_overrides_env_opt_out(
     assert skipped.returncode == 0, (
         f"OCX_NO_VERIFY=1 must skip verification, got {skipped.returncode}\nstderr: {skipped.stderr.strip()}"
     )
+
+    held = _run(ocx, "install", pkg.short, flags=("--verify",), extra_env=_tuf(sigstore_stack))
+    assert held.returncode == 0, f"unpacked content is not checked again\nstderr: {held.stderr.strip()}"
+
+    # So the next install must unpack it.
+    remove_package_tree(ocx.ocx_home / "packages")
 
     # Fresh env-only opt-out, but --verify on the command line wins over it.
     forced = _run(ocx, "install", pkg.short, flags=("--verify",), extra_env={"OCX_NO_VERIFY": "1", **_tuf(sigstore_stack)})
@@ -424,11 +431,12 @@ def test_offline_auto_verify_bad_policy_still_enforced(
     ocx: OcxRunner, published_package: PackageInfo,
     sigstore_stack: SigstoreStack, identity_token: Path,
 ) -> None:
-    """An OFFLINE re-install under a BAD_IDENTITY policy must still abort (exit 77).
+    """An OFFLINE install that unpacks again under a BAD_IDENTITY policy must abort (exit 77).
 
     Complements ``test_offline_auto_verify_with_pinned_material`` (the GOOD-policy
     pass): here we warm the index+content online under a GOOD policy, flip the
-    policy to a wrong identity, then re-install OFFLINE. The signature verifies
+    policy to a wrong identity, delete the unpacked package, then install OFFLINE
+    from the layers the home still holds. The signature verifies
     cryptographically from the pinned key (no fetch — see that test), but the
     signer is not the policy identity, so auto-verify must fail (77). Exit 0
     would mean offline auto-verify silently skipped the identity check.
@@ -439,6 +447,9 @@ def test_offline_auto_verify_bad_policy_still_enforced(
     _write_operator_policy(ocx, _policy_scope(ocx, pkg), sigstore_stack.identity, sigstore_stack.issuer)
     online = _run(ocx, "install", pkg.short, extra_env=_tuf(sigstore_stack))
     assert online.returncode == 0, f"online install (index+content warm) failed: {online.stderr.strip()}"
+
+    # Without this the package is still unpacked, and unpacked content is not checked again.
+    remove_package_tree(ocx.ocx_home / "packages")
 
     # Flip the policy to a wrong signer: the crypto still passes from the pinned
     # key, so only the identity check can produce the failure below.

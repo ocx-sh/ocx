@@ -53,7 +53,7 @@ Plain output is an aligned `Key`, `Type`, `Value` table. When binaries, entry po
 
 `--format json` emits `items` plus `binaries`, `entrypoints` and `integrations` arrays; `--shell[=NAME]` emits the only eval-safe form. A package's dependencies contribute their variables in topological order, dependencies before dependents.
 
-Packages missing from the object store are installed, with their transitive dependencies, and a package with index-listed publishers or a covering `[[trust.policy]]` is signature-verified before its environment is composed.
+Packages missing from the object store are installed, with their transitive dependencies, and a package with index-listed publishers or a covering `[[trust.policy]]` is signature-verified before it is installed.
 
 `--candidate`, `--current` and `--link` resolve through an install symlink instead and never auto-install. `--self` selects the private surface (private and public entries) instead of the interface surface (public and interface entries); `integrations` is always empty under `--self`.
 
@@ -79,7 +79,7 @@ ocx package env [OPTIONS] <PACKAGES>...
 
 Runs installed packages.
 
-Identifiers are OCI references (for example `nodejs/node:24`), resolved through the index and installed when missing. A package with index-listed publishers or a covering `[[trust.policy]]` is signature-verified before it runs.
+Identifiers are OCI references (for example `nodejs/node:24`), resolved through the index and installed when missing. A package with index-listed publishers or a covering `[[trust.policy]]` is signature-verified before it is installed.
 
 Dependencies' environments apply in topological order before the package's own, and entries layer in the order the identifiers appear. For a project driven by `ocx.toml`, use `ocx exec`.
 
@@ -126,11 +126,15 @@ Assembles the packages `ocx package export` wrote in the local object store and 
 
 Name packages to import only those; without names every package the export lists is imported, for the host platform unless `--platform` says otherwise. `PATH` is the export root that holds `ocx-export.json`, not its `index` or `blobs` subdirectory, or an archive file written with `--archive`.
 
-A package covered by a trust policy is verified from the signatures the export carries, and fails with exit 79 when the export carries none. A tag the local index already pins to a different digest is kept and reported as `skipped_conflict`, unless the package was named, in which case it moves and is reported as `replaced`.
+A package covered by a trust policy is verified from the signatures the export carries, and fails with exit 79 when the export carries none. The export's signer list applies only when the home has none.
 
-A conflict is a report row and a warning, not an error. A package that fails to import changes nothing.
+A tag the local index already pins to a different digest is kept and reported as `skipped_conflict`, unless the package was named, in which case it moves and is reported as `replaced`. A conflict is a report row and a warning, not an error.
+
+A package that fails to import changes nothing.
 
 A directory without a valid marker, or one that disagrees with its own index, exits 65, as does a file that cannot be read as an archive, naming the file passed. A registry, package, tag, platform or blob the export lacks exits 79.
+
+A signer the list does not name exits 77, and a listed package without a signature 79. Under `signatures = "required"`, a home with no list exits 81.
 
 ```text
 ocx package import [OPTIONS] <PATH> [PACKAGES]...
@@ -326,6 +330,10 @@ It is the default when no identity source resolves, and it is what lets `sbom` w
 
 Naming both flags is not an error (the later wins), but `--no-verify` with an identity exits 64, and so does `--verify` with no identity source at all. An unverified entry carries `verified: false` in plain and JSON output, and the top-level `verification` names the mode.
 
+`--offline` (or `OCX_OFFLINE`) stops every call to the Sigstore trust services. The command then reads from `$OCX_HOME` and each `--blob-dir` first, and from the registry when nothing there passes.
+
+It warns when the SBOM it shows is a local copy.
+
 `--output` and `--summary` are mutually exclusive with each other and with the default listing; `--summary` works in both modes.
 
 With `--platform`, the command reads the platform manifest and the index behind it. A platform SBOM supersedes an index SBOM only within the same `predicate_type`.
@@ -407,7 +415,7 @@ It also checks the certificate identity and OIDC issuer against the identity you
 
 `--certificate-identity` and `--certificate-oidc-issuer` are optional only when the index lists publishers for the target or a `[[trust.policy]]` scope covers it; keyless verification needs an identity from one of these sources.
 
-`--offline` (or `OCX_OFFLINE`) scopes to the Sigstore trust services, the Rekor-key fetch and TUF, not the registry. Verify still fetches the target and its referrer from the registry in every mode.
+`--offline` (or `OCX_OFFLINE`) stops every call to the Sigstore trust services, the Rekor-key fetch and TUF. Verify then reads the signature from `$OCX_HOME` and each `--blob-dir` first, and from the registry when nothing there passes.
 
 Offline verification needs a pinned Rekor key from `--sigstore-trusted-root` (or another trust-root rung) or a fresh trust-root cache entry.
 

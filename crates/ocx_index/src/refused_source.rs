@@ -80,8 +80,8 @@ impl IndexImpl for RefusedSource {
         Err(self.refusal())
     }
 
-    // `declared_publishers` and `committed_publishers` read process-held and committed local state only,
-    // and `physical_reference_local` never contacts a source, so their defaults stay.
+    // `declared_publishers` reads process-held state only and `physical_reference_local` never contacts a
+    // source, so neither refuses.
     async fn declared_publishers(&self, _identifier: &ocx_oci::PackageRef) -> Result<DeclaredPublishers> {
         Ok(DeclaredPublishers::Undeclared)
     }

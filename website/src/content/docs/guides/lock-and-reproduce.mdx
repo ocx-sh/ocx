@@ -17,7 +17,7 @@ Besides [the project lock](#lock-create), reproducibility in OCX has three level
 
 **Pin the index.** The next level freezes the [local index][in-depth-indices-local]'s entry for a tag. The tag resolves to the digest recorded at the last [`ocx index update`][cmd-index-update], and that mapping does not change until you refresh. A CI runner that never refreshes its index gets the same binary on every run, even if the registry re-pushes the tag. This is version-choice determinism and not `ocx.lock`.
 
-A lock records the exact digest it pinned and never reads the index back to confirm it.
+A lock records the exact digest it pinned, and the index never changes which bytes that is. The index only says [who may sign them](#lock-signers).
 
 **Pin a shipped copy.** This is the most ergonomic option for authors of Actions, Bazel rules and other consumers. A local index subtree holds only metadata, which is small JSON files and no binaries. You can ship it inside a [GitHub Action][github-actions-docs], a [Bazel rule][bazel-rules] or a [DevContainer feature][devcontainer-features]. Pinning the action version pins the shipped copy, which pins the binary:
 
@@ -43,7 +43,19 @@ A project declares its tools in `ocx.toml`, as the [project toolchain guide][pro
 
 [`ocx lock --check`][cmd-lock] writes nothing, which makes it a CI gate. It exits 88 when the lock is stale, and 78 when a [required platform][project-platforms] has no locked build.
 
-An install from `ocx.lock` in a fresh home makes no index request. With no committed root document to read, the package counts as undeclared and installs without the [publisher check][verify-installs]. Setting [`signatures = "required"`][config-registries] refuses that install (exit `81`, `publishers_required`) until [`ocx index update`][cmd-index-update] has committed a root that lists the package's publishers.
+### Signers of a locked package \{#lock-signers\}
+
+`ocx.lock` decides which bytes are installed. The package's index entry says who may sign them. OCX [checks the signature][verify-installs] against the saved list of publishers. It reads that entry before a download when the home has none. An installed tool runs with no check and no index request.
+
+A lock does not freeze the signer list. A publisher can remove a signer later. A fresh machine then refuses an old pin that only this signer signed. It exits `77` (`publisher_mismatch`):
+
+```text
+error: failed to install package: <package> — no publisher listed by the index signed <package> (<reason>); install a release a listed publisher signed or refresh the root with `ocx index update <repository>`
+```
+
+This is intended, because a removed signer is no longer trusted. Move the pin to a release that a listed signer signed. Set that tag in `ocx.toml`, run [`ocx lock`][cmd-lock] and commit both files. A release without any signature exits `79` (`no_signatures_found`) when its package lists publishers.
+
+If the index is unreachable, content from a blob directory or a cache installs with one warning. With [`signatures = "required"`][config-registries], OCX refuses it instead (exit `81`, `publishers_required`). A download that needs the unreachable index fails with exit `75`.
 
 The lock can pin OCX too. With [`use-version`][guide-ocx-version] in `ocx.toml`, `ocx.lock` records the OCX release, and every machine that rebuilds runs it.
 
@@ -63,13 +75,13 @@ Set [`OCX_FROZEN`][env-frozen] to a truthy value to freeze tag-to-digest resolut
 
 An unpinned tag missing from the local index errors with exit `81`. OCX does not fetch and record it, which guarantees that no unknown version is installed. Populate the index first with [`ocx index update`][cmd-index-update] and the variable unset. Recording a new mapping is itself discovery, so a frozen index update is refused with exit `81`.
 
-Unlike [`OCX_OFFLINE`][env-offline], this is not a network ban. Known and digest-pinned content is still fetched. Combining it with `OCX_OFFLINE` is accepted, with offline taking effect. Combining it with [`OCX_REMOTE`][env-remote] is a usage error (exit `64`).
+Unlike [`OCX_OFFLINE`][env-offline], this still downloads known and digest-pinned content. Combining it with `OCX_OFFLINE` is accepted, with offline taking effect. Combining it with [`OCX_REMOTE`][env-remote] is a usage error (exit `64`).
 
 The freeze scopes to packages, whose pin is the local index. A patch companion resolves live regardless, because patches float by design. It pins in the patch record under `$OCX_HOME/state/patch-companions/`. [`ocx patch sync`][cmd-patch-sync] advances that record, and `ocx patch freeze` plus [`OCX_PATCH_SNAPSHOT`][env-ocx-patch-snapshot] freeze it deliberately. The managed configuration is unaffected too: `ocx config setup` and `ocx config update` behave identically with and without the variable.
 
 :::tip[Learn more]
 [Indices In Depth, Shipped copies][in-depth-indices-bundled] covers the full shipped-copy pattern, the [`OCX_INDEX`][env-ocx-index] variable and the Dependabot and Renovate flow.
-[Versioning In Depth, Locking][in-depth-versioning-locking] covers the digest-pin rationale, OCI tag mutability and why `ocx.lock` never consults the index.
+[Versioning In Depth, Locking][in-depth-versioning-locking] covers the digest-pin rationale, OCI tag mutability and why the index never changes what `ocx.lock` pins.
 :::
 
 ## If you look for `--locked` and `--frozen` \{#locked-frozen-equivalents\}
@@ -82,10 +94,12 @@ Users coming from [uv][uv], [Cargo][cargo] or [pnpm][pnpm] often look for `--loc
 | [`uv sync --locked`][uv-sync] | [`ocx pull`][cmd-pull] / [`ocx exec`][cmd-run] (default, exit 65 on drift) |
 | [`uv sync --frozen`][uv-sync] | [`ocx --frozen pull`][arg-frozen] / [`ocx --frozen exec`][arg-frozen] |
 | [`cargo build --locked`][cargo-build] | [`ocx exec`][cmd-run] / [`ocx pull`][cmd-pull] (default) |
-| [`cargo build --frozen`][cargo-build] | [`--offline`][arg-offline] (subsumes `--frozen`: no unknown tags, no network) |
+| [`cargo build --frozen`][cargo-build] | [`--offline`][arg-offline] (subsumes `--frozen`: no unknown tags, no downloads) |
 | [`pnpm install --frozen-lockfile`][pnpm-install] | [`ocx pull`][cmd-pull] (default) |
 
-[`--frozen`][arg-frozen] and [`--offline`][arg-offline] sit on different axes. `--frozen` freezes version discovery. A tag already in the local index, or a digest-pinned reference, resolves. An unknown tag errors instead of being fetched, and known content still downloads over the network. `--offline` bans the network entirely, so even a digest-pinned blob that is not already cached fails.
+[`--frozen`][arg-frozen] and [`--offline`][arg-offline] sit on different axes. `--frozen` freezes version discovery. A tag already in the local index, or a digest-pinned reference, resolves. An unknown tag errors instead of being fetched, and known content still downloads over the network.
+
+`--offline` also bans downloads, so even a digest-pinned blob that is not already cached fails. It can still [read a signature or SBOM](./verify-installs.mdx#supply-chain-offline) from the registry.
 
 Use `--frozen` to guarantee that no unfamiliar version slips in. Use `--offline` for a fully air-gapped run. Combine both for the strictest mode, where offline wins where they overlap.
 

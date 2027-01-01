@@ -136,7 +136,7 @@ Layout: `{root}/packages/{registry_slug}/{algorithm}/{2hex}/{30hex}/`
 
 After an install, files and directories below `content/` have no write bit (Windows: files only, read-only attribute). Remove a package only through `ocx_util::fs::protected_tree::remove_tree`.
 
-Package dir: `content/`, `metadata.json`, `manifest.json`, `resolve.json`, `install.json`, `digest`, `writable` (empty marker, only in a package installed as writable), `refs/symlinks/`, `refs/deps/`, `refs/layers/`, `refs/blobs/`, `refs/verified/`.
+Package dir: `content/`, `metadata.json`, `manifest.json`, `resolve.json`, `install.json`, `digest`, `writable` (empty marker, only in a package installed as writable), `refs/symlinks/`, `refs/deps/`, `refs/layers/`, `refs/blobs/`.
 
 Key store methods: `path(pinned_id)`, `content(pinned_id)`, `metadata(pinned_id)`, `manifest(pinned_id)`, `resolve(pinned_id)`, `install_status(pinned_id)`, `digest_file(pinned_id)`, `metadata_for_content(content_path)`, `refs_symlinks_dir_for_content(content_path)`, `refs_deps_dir_for_content(content_path)`, `refs_layers_dir_for_content(content_path)`, `refs_blobs_dir_for_content(content_path)`, `resolve_for_content(content_path)`, `list_all() → Vec<PackageDir>`.
 
@@ -263,7 +263,9 @@ Layer forward-ref: created by `pull` directly (not via `ReferenceManager`). Syml
 
 Blob forward-ref: created by `pull` directly. Symlink in `refs/blobs/` → `blobs/.../data`. GC recovers the blob entry dir via `.parent()` on the target.
 
-Verified marker: `packages/.../refs/verified/{name_for_path(origin)}` — same shape, written by `record_verified()` only after a publisher round ran and passed for that logical repository (never for an undeclared, `--no-verify` or digest-without-committed-root install). Read: `is_verified()`, one marker, never a listing; the origin gate on `find` (`origin_gate_open`) reads it for a package whose index declares publishers. Outside the GC graph. A `refs/origins/` directory an older release wrote is never read or walked.
+No check record: the package directory records nothing about signature checks, which run only when a package is unpacked. `refs/verified/` and `refs/origins/` directories an older release wrote are never read or walked.
+
+Referrer markers: empty files `blobs/.../{referrers,carried}/<alg>-<hex>` in the subject's blob directory (`ocx_oci::blob_lookup::markers`). `referrers/` = a referrer a signer check accepted or a full listing named (`.complete` only for the latter); `carried/` = one an import brought and no check accepted, read by a signer check last. A marker means "present", never "checked". Outside the GC graph: the installed package's `refs/blobs/` links keep the signature and SBOM blobs.
 
 `broken_refs()` checks only `refs/symlinks/` — not `refs/deps/`, `refs/layers/`, `refs/blobs/`.
 

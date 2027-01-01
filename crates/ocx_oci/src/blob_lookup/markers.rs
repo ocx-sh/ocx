@@ -4,6 +4,8 @@
 //! Referrer markers: empty files naming the referrers a blob carries, so a signature verifies from a directory.
 //!
 //! `<blob dir>/referrers/<alg>-<hex>` per referrer, and `referrers/.complete` once the whole listing was read.
+//! `<blob dir>/carried/<alg>-<hex>` names a referrer an import kept without accepting it. A signer check lists it
+//! apart and last, so an export cannot use up the limit of the signatures a check accepted.
 //! Files are empty and written atomically; a marker proves nothing until its manifest is read and checked.
 
 use std::path::{Path, PathBuf};
@@ -23,16 +25,22 @@ pub struct ReferrerMarkers {
     pub complete: bool,
 }
 
-fn referrers_dir(root: &Path, registry: &str, subject: &Digest) -> PathBuf {
-    super::blob_dir_path(root, registry, subject).join("referrers")
+/// The marker directory every reader lists.
+const REFERRERS_DIR: &str = "referrers";
+
+/// The marker directory only a listing that asks for it reads.
+const CARRIED_DIR: &str = "carried";
+
+fn marker_dir(root: &Path, registry: &str, subject: &Digest, kind: &str) -> PathBuf {
+    super::blob_dir_path(root, registry, subject).join(kind)
 }
 
 /// Creates the empty file `name` in the subject's marker directory; an existing one is success.
-fn touch(root: &Path, registry: &str, subject: &Digest, name: &str) -> Result<(), LookupError> {
+fn touch(root: &Path, registry: &str, subject: &Digest, kind: &str, name: &str) -> Result<(), LookupError> {
     if !super::registry_slug_is_safe(registry) {
         return Ok(());
     }
-    let dir = referrers_dir(root, registry, subject);
+    let dir = marker_dir(root, registry, subject, kind);
     let io = |path: &Path| {
         let path = path.to_path_buf();
         move |source| LookupError::Io { path, source }
@@ -53,7 +61,20 @@ fn touch(root: &Path, registry: &str, subject: &Digest, name: &str) -> Result<()
 ///
 /// Disk failure, or a symlinked ancestor.
 pub fn write_marker(root: &Path, registry: &str, subject: &Digest, referrer: &Digest) -> Result<(), LookupError> {
-    touch(root, registry, subject, &referrer.to_string().replace(':', "-"))
+    touch(root, registry, subject, REFERRERS_DIR, &marker_name(referrer))
+}
+
+/// Writes the `carried/` marker for `referrer` under `subject`; idempotent. Blocking.
+///
+/// # Errors
+///
+/// As [`write_marker`].
+pub fn write_carried(root: &Path, registry: &str, subject: &Digest, referrer: &Digest) -> Result<(), LookupError> {
+    touch(root, registry, subject, CARRIED_DIR, &marker_name(referrer))
+}
+
+fn marker_name(referrer: &Digest) -> String {
+    referrer.to_string().replace(':', "-")
 }
 
 /// Writes `referrers/.complete` for `subject`; idempotent. Blocking.
@@ -62,7 +83,7 @@ pub fn write_marker(root: &Path, registry: &str, subject: &Digest, referrer: &Di
 ///
 /// As [`write_marker`].
 pub fn write_complete(root: &Path, registry: &str, subject: &Digest) -> Result<(), LookupError> {
-    touch(root, registry, subject, COMPLETE_FILE)
+    touch(root, registry, subject, REFERRERS_DIR, COMPLETE_FILE)
 }
 
 /// Reads at most `cap` marker names of `subject`, deduplicated and sorted; a name that is not a digest is skipped
@@ -72,11 +93,30 @@ pub fn write_complete(root: &Path, registry: &str, subject: &Digest) -> Result<(
 ///
 /// A marker directory that exists but cannot be listed.
 pub fn read_markers(root: &Path, registry: &str, subject: &Digest, cap: usize) -> Result<ReferrerMarkers, LookupError> {
+    read_dir_markers(root, registry, subject, REFERRERS_DIR, cap)
+}
+
+/// [`read_markers`] over the `carried/` names. Blocking.
+///
+/// # Errors
+///
+/// As [`read_markers`].
+pub fn read_carried(root: &Path, registry: &str, subject: &Digest, cap: usize) -> Result<ReferrerMarkers, LookupError> {
+    read_dir_markers(root, registry, subject, CARRIED_DIR, cap)
+}
+
+fn read_dir_markers(
+    root: &Path,
+    registry: &str,
+    subject: &Digest,
+    kind: &str,
+    cap: usize,
+) -> Result<ReferrerMarkers, LookupError> {
     let mut markers = ReferrerMarkers::default();
     if !super::registry_slug_is_safe(registry) {
         return Ok(markers);
     }
-    let dir = referrers_dir(root, registry, subject);
+    let dir = marker_dir(root, registry, subject, kind);
     let io = |source| LookupError::Io {
         path: dir.clone(),
         source,
@@ -164,6 +204,21 @@ mod tests {
 
         let listed = read_markers(root.path(), REG, &subject, 16).unwrap();
         assert_eq!(listed.digests, vec![referrer]);
+    }
+
+    #[test]
+    fn carried_names_are_listed_apart() {
+        let root = tempfile::tempdir().unwrap();
+        let (subject, kept, carried) = (sha256(b"subject"), sha256(b"kept"), sha256(b"carried"));
+        write_marker(root.path(), REG, &subject, &kept).unwrap();
+        write_carried(root.path(), REG, &subject, &carried).unwrap();
+
+        let listed = read_markers(root.path(), REG, &subject, 16).unwrap();
+        assert_eq!(listed.digests, vec![kept]);
+        assert_eq!(
+            read_carried(root.path(), REG, &subject, 16).unwrap().digests,
+            vec![carried]
+        );
     }
 
     #[test]

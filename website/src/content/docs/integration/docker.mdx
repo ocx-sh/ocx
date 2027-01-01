@@ -84,7 +84,7 @@ Swap in [`ocx --frozen pull`][arg-frozen] to close that gap. Frozen freezes tagâ
 <details>
 <summary>Fully air-gapped builds</summary>
 
-`--frozen pull` still reaches the registry for the digest-pinned blobs. For a build with no network at all, vendor a warm `OCX_HOME` into the build context. That is a directory populated by [`ocx pull`][cmd-pull]. Then run the pull under [`--offline`][arg-offline], which resolves entirely from that populated OCX home and never touches the network.
+`--frozen pull` still reaches the registry for the digest-pinned blobs. For a build with no network at all, vendor a warm `OCX_HOME` into the build context. That is a directory populated by [`ocx pull`][cmd-pull]. Then run the pull under [`--offline`][arg-offline], which resolves and installs from that populated OCX home and downloads no package. Only a [signature](../guides/verify-installs.mdx#supply-chain-auto-verify-offline) that the home lacks is still read from the registry.
 
 </details>
 

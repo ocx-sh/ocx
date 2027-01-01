@@ -174,6 +174,8 @@ fn build_scratch_manager(
     ocx_package_manager::PackageManager::new(file_structure, index, client, context.default_registry())
         .with_patches(patches.cloned())
         .with_protection(context.manager().protection().clone())
+        // Without it the base and its companions would be unpacked and run with their signatures unchecked.
+        .with_auto_verify(context.manager().auto_verify().cloned())
         // Route the guaranteed-local companion / site-patch lookups
         // (`effective_index_store`) through the SAME index home the reused
         // `local_index` (and thus `pull`) writes to. Without this the manager

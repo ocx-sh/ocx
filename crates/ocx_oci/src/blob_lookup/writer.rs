@@ -673,6 +673,10 @@ impl BlobCacheDir {
             .and_then(|()| BlobWriter::root_for(&self.root, registry, digest, size));
         match staged {
             Ok(mut writer) => {
+                if writer.is_present() {
+                    // What a command would have written is in use, or a prune by age takes it from under daily installs.
+                    super::stream::record_use_at(&super::blob_data_path(&self.root, registry, digest));
+                }
                 self.note_registry(registry);
                 writer.cache = Some(self.clone());
                 Ok(writer)
@@ -772,6 +776,25 @@ impl BlobCacheDir {
             path: self.root.clone(),
             source: std::io::Error::other(join),
         })?
+    }
+
+    /// Writes the marker for `referrer` under `subject`; a read-only cache takes none.
+    ///
+    /// # Errors
+    ///
+    /// As [`markers::write_marker`](super::markers::write_marker).
+    pub async fn write_marker(&self, registry: &str, subject: &Digest, referrer: &Digest) -> Result<(), LookupError> {
+        if self.read_only {
+            return Ok(());
+        }
+        let root = self.root.clone();
+        let (registry, subject, referrer) = (registry.to_owned(), subject.clone(), referrer.clone());
+        tokio::task::spawn_blocking(move || super::markers::write_marker(&root, &registry, &subject, &referrer))
+            .await
+            .map_err(|join| LookupError::Io {
+                path: self.root.clone(),
+                source: std::io::Error::other(join),
+            })?
     }
 
     /// Removes the `data` file of one entry, after an ancestor check; never follows a link.

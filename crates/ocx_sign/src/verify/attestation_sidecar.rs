@@ -285,6 +285,7 @@ async fn verify_layer(
                 // The verified annotation's index only: the synthesised entry's unchecked `log_index: 0` would key the
                 // caller's dedup on a constant.
                 rekor_log_index: signer.logged.as_ref().map(LoggedEntry::log_index),
+                source: Default::default(),
             },
             // Kept for the dedup key's fallback when no log index was credited.
             signature,
