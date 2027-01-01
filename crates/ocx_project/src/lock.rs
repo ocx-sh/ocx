@@ -360,6 +360,8 @@ pub enum LockDrift {
         declared: String,
         locked: String,
     },
+    /// A `{ from = "default" }` group tool pinned differently from its `[tools]` entry.
+    Follower { group: String, name: String },
     /// One entry's declaration is gone or names another repository, under an
     /// unchanged hash. `declared` is `None` when `ocx.toml` no longer declares it.
     Entry {
@@ -401,6 +403,10 @@ impl std::fmt::Display for LockDrift {
                 "binding '{name}' in group '{group}' is declared as '{}' in ocx.toml but ocx.lock records '{}'",
                 escape_for_terminal(declared),
                 escape_for_terminal(locked)
+            ),
+            Self::Follower { group, name } => write!(
+                f,
+                "binding '{name}' in group '{group}' follows [tools] but ocx.lock pins it differently"
             ),
             Self::Entry {
                 group,
@@ -542,10 +548,11 @@ impl ProjectLock {
     /// [`Binding::Current`]. The one currency test; allocation-free, as it runs every prompt.
     #[must_use]
     pub fn is_current(&self, config: &crate::ProjectConfig) -> bool {
-        self.tools_are_current(config) && self.self_is_current(config)
+        self.tools_are_current(config) && self.self_is_current(config) && self.diverged_follower(config).is_none()
     }
 
-    /// [`Self::is_current`] without `[self]`: whether any tool has to move.
+    /// Whether each declaration still fits its entry. Leaves out `[self]` and follower pins, which
+    /// move no binding whose `ocx.toml` line is unchanged.
     #[must_use]
     pub fn tools_are_current(&self, config: &crate::ProjectConfig) -> bool {
         self.metadata.declaration_hash == config.declaration_hash_cached()
@@ -557,6 +564,25 @@ impl ProjectLock {
     #[must_use]
     pub fn self_is_current(&self, config: &crate::ProjectConfig) -> bool {
         self.locked_self.as_ref().map(|locked| &locked.declared) == config.use_version.as_ref()
+    }
+
+    /// The first `{ from = "default" }` group tool not pinned as its `[tools]` entry is. A missing
+    /// entry on either side is no divergence. Allocation-free: it runs every prompt.
+    fn diverged_follower<'c>(&self, config: &'c crate::ProjectConfig) -> Option<(&'c str, &'c str)> {
+        config.groups.iter().find_map(|(group, body)| {
+            let diverged = body.inherited.iter().find(|name| {
+                let entry = |group: &str| {
+                    self.tools
+                        .iter()
+                        .find(|tool| tool.group == group && tool.name == **name)
+                };
+                matches!(
+                    (entry(group), entry(super::internal::DEFAULT_GROUP)),
+                    (Some(follower), Some(source)) if !locked_tool_content_equal(follower, source)
+                )
+            })?;
+            Some((group.as_str(), diverged.as_str()))
+        })
     }
 
     /// Each entry, in lock order, with its declaration; the first drift otherwise.
@@ -574,13 +600,21 @@ impl ProjectLock {
                 locked: self.locked_self.as_ref().map(|locked| locked.declared.clone()),
             }));
         }
-        self.tools
+        let declarations = self
+            .tools
             .iter()
             .map(|tool| match declaration_of(config, tool) {
                 Some(declared) => Ok((tool, declared.clone())),
                 None => Err(Box::new(entry_drift(config, tool))),
             })
-            .collect()
+            .collect::<Result<_, _>>()?;
+        if let Some((group, name)) = self.diverged_follower(config) {
+            return Err(Box::new(LockDrift::Follower {
+                group: group.to_owned(),
+                name: name.to_owned(),
+            }));
+        }
+        Ok(declarations)
     }
 
     /// Split this lock by the `platforms` lists in `config` for `target`. A stale lock is filtered
@@ -969,7 +1003,8 @@ pub enum LockCurrency {
     },
 
     /// `ocx.lock` exists but does not bind to `ocx.toml`: a moved
-    /// `declaration_hash`, or an entry locked from another repository or spelling than declared.
+    /// `declaration_hash`, an entry locked from another repository or spelling than declared, or a
+    /// `{ from = "default" }` entry pinned apart from its source.
     #[error("ocx.lock is stale (it does not match ocx.toml); run `ocx lock`")]
     #[exit(DataError, slug = "lock_stale", summary = "ocx.lock does not match ocx.toml")]
     Stale {
@@ -2953,6 +2988,54 @@ shellcheck = "ocx.sh/shellcheck:0.11"
                 )
             );
         }
+    }
+
+    const FOLLOWER: &str =
+        "[tools]\ncmake = \"ocx.sh/cmake:3.28\"\n\n[group.ci.tools]\ncmake = { from = \"default\" }\n";
+
+    #[test]
+    fn a_follower_pinned_apart_from_its_default_entry_is_stale() {
+        let (config, mut lock) = locked_as_declared(FOLLOWER, &[("ci", "cmake"), ("default", "cmake")]);
+        lock.tools[0]
+            .platforms
+            .insert("linux/amd64".to_string(), digest_of('2'));
+
+        assert!(!lock.is_current(&config));
+        assert!(
+            lock.tools_are_current(&config),
+            "no declaration drifted, so a v3 lock re-resolves nothing"
+        );
+        let Binding::Stale(drift) = lock.bind(&config) else {
+            panic!("a diverged follower must bind as Stale");
+        };
+        assert_eq!(
+            drift.to_string(),
+            "binding 'cmake' in group 'ci' follows [tools] but ocx.lock pins it differently"
+        );
+    }
+
+    #[test]
+    fn a_healthy_follower_and_a_literal_with_its_own_pin_are_current() {
+        let platforms = "[tools]\ncmake = { package = \"ocx.sh/cmake:3.28\", platforms = [\"linux\"] }\n\n\
+                         [group.ci.tools]\ncmake = { from = \"default\" }\n";
+        for config_toml in [FOLLOWER, platforms] {
+            let (config, lock) = locked_as_declared(config_toml, &[("ci", "cmake"), ("default", "cmake")]);
+            assert!(lock.is_current(&config), "{config_toml}");
+        }
+
+        let literal = "[tools]\ncmake = \"ocx.sh/cmake:3.28\"\n\n[group.ci.tools]\ncmake = \"ocx.sh/cmake:3.28\"\n";
+        let (config, mut lock) = locked_as_declared(literal, &[("ci", "cmake"), ("default", "cmake")]);
+        lock.tools[0]
+            .platforms
+            .insert("linux/amd64".to_string(), digest_of('2'));
+        assert!(lock.is_current(&config), "a literal may hold its own pin");
+    }
+
+    /// A missing entry is no second pin, so this check stays silent about it.
+    #[test]
+    fn a_follower_without_a_default_entry_is_not_called_diverged() {
+        let (config, lock) = locked_as_declared(FOLLOWER, &[("ci", "cmake")]);
+        assert!(lock.is_current(&config));
     }
 
     /// `registry/repo:tag@<host leaf>`.
