@@ -2218,6 +2218,15 @@ def test_flat_name_absent_from_the_index_is_refused_and_names_the_index(
     _assert_refusal_names_the_index(
         refused.stderr, pkg.fq, index_server.base_url, ocx.registry
     )
+    # A project resolves through the same index, so the same miss keeps the same code there.
+    (tmp_path / "ocx.toml").write_text(f'[tools]\ntool = "{pkg.fq}"\n')
+    project = ("--project", str(tmp_path / "ocx.toml"))
+    for command in (("lock",), ("add", f"other={pkg.fq}")):
+        in_project = ocx.plain(*project, *command, check=False)
+        assert in_project.returncode == 79, (
+            f"{command[0]}: expected NotFound(79), got rc={in_project.returncode}\n{in_project.stderr}"
+        )
+        assert "registry unreachable" not in in_project.stderr, in_project.stderr
     candidate = (
         Path(ocx.env["OCX_HOME"])
         / "symlinks"

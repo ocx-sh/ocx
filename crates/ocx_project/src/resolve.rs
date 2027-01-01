@@ -589,8 +589,8 @@ async fn fan_out_candidates(
     }
 }
 
-/// Map a `fetch_candidates` failure. A policy refusal stays `PolicyBlocked` and a trust
-/// refusal keeps its own code; any other failure is classified by cause like
+/// Map a `fetch_candidates` failure. A policy refusal stays `PolicyBlocked` and an index
+/// verdict keeps its own code; any other failure is classified by cause like
 /// [`retry_fetch`], without a retry: rejected credentials and a refused proxy tunnel
 /// are authentication failures, everything else is `RegistryUnreachable`.
 fn candidate_fetch_error(err: crate::Error, identifier: PackageRef) -> super::Error {
@@ -605,7 +605,7 @@ fn candidate_fetch_error(err: crate::Error, identifier: PackageRef) -> super::Er
         )
         .into();
     }
-    if is_trust_refusal(&err) {
+    if is_index_verdict(&err) {
         return err;
     }
     match classify_client_error(&err) {
@@ -709,7 +709,7 @@ async fn retry_fetch(
                     )
                     .into());
                 }
-                if is_trust_refusal(&err) {
+                if is_index_verdict(&err) {
                     return Err(err);
                 }
                 let classification = classify_client_error(&err);
@@ -791,15 +791,19 @@ fn policy_block_label(err: &crate::Error) -> Option<(&'static str, ocx_index::er
     None
 }
 
-/// Whether the index refused a source on its signed-catalog check, directly or from inside a source walk.
+/// Whether the index answered and refused, directly or from inside a source walk: its signed-catalog check
+/// failed, it does not list the name, or the version is yanked.
 ///
-/// Such a refusal is a verdict on the index, not an unreachable registry, so it keeps its own exit code.
-fn is_trust_refusal(err: &crate::Error) -> bool {
+/// Such an answer is not an unreachable registry, so it keeps its own exit code.
+fn is_index_verdict(err: &crate::Error) -> bool {
     use ocx_index::error::Error as IndexError;
     fn peeled(error: &IndexError) -> bool {
         match ocx_index::error::coalesced_cause(error) {
             IndexError::SourceWalkFailed(arc) => peeled(arc.as_error()),
-            other => matches!(other, IndexError::Trust(_)),
+            other => matches!(
+                other,
+                IndexError::Trust(_) | IndexError::NotInIndex { .. } | IndexError::YankedRefused { .. }
+            ),
         }
     }
     matches!(err, crate::Error::OciIndex(error) if peeled(error))
@@ -1161,10 +1165,10 @@ mod tests {
     //! 2. Cross-check `ClassifyExitCode` — the exit code is the stable
     //!    surface contract a script depends on.
 
-    /// A signed-catalog refusal must reach the exit-code chain as itself: wrapped as an unreachable
-    /// registry it exits 69 and hides that the index, not the network, was refused.
+    /// An index verdict must reach the exit-code chain as itself: wrapped as an unreachable
+    /// registry it exits 69 and hides that the index answered.
     #[test]
-    fn a_trust_refusal_inside_a_source_walk_is_not_an_unreachable_registry() {
+    fn an_index_verdict_inside_a_source_walk_is_not_an_unreachable_registry() {
         use ocx_index::error::Error as IndexError;
         use ocx_index::trust_error::IndexTrustError;
 
@@ -1173,13 +1177,26 @@ mod tests {
             package: "acme/tool".to_owned(),
         };
         let walked = crate::Error::OciIndex(IndexError::SourceWalkFailed(IndexError::Trust(refusal()).into()));
-        assert!(is_trust_refusal(&walked));
+        assert!(is_index_verdict(&walked));
         let fetched = crate::Error::OciIndex(IndexError::SourceWalkFailed(
             IndexError::SourceFetchFailed(IndexError::Trust(refusal()).into()).into(),
         ));
-        assert!(is_trust_refusal(&fetched));
-        assert!(is_trust_refusal(&crate::Error::OciIndex(IndexError::Trust(refusal()))));
-        assert!(!is_trust_refusal(&crate::Error::OciIndex(
+        assert!(is_index_verdict(&fetched));
+        assert!(is_index_verdict(&crate::Error::OciIndex(IndexError::Trust(refusal()))));
+        for verdict in [
+            IndexError::NotInIndex {
+                identifier: "ocx.sh/acme/tol:latest".to_owned(),
+                namespace: "ocx.sh".to_owned(),
+                base_url: "https://index.ocx.sh".to_owned(),
+            },
+            IndexError::YankedRefused {
+                identifier: "ocx.sh/acme/tool:1.0.0".to_owned(),
+            },
+        ] {
+            let walked = crate::Error::OciIndex(IndexError::SourceWalkFailed(verdict.into()));
+            assert!(is_index_verdict(&walked), "{walked}");
+        }
+        assert!(!is_index_verdict(&crate::Error::OciIndex(
             IndexError::SourceWalkFailed(IndexError::PathInvalid(PathBuf::new()).into())
         )));
     }
