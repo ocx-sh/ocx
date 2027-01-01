@@ -35,6 +35,9 @@ from src.tls_index import mint_ca_and_leaf
 pytestmark = pytest.mark.command("install", "package_pull")
 
 TIMEOUT_MS = 300
+# The deadline also covers loading the platform's CA roots. On a loaded Windows runner that alone can use up
+# 300 ms, and the export then ends before it connects.
+COLLECTOR_TIMEOUT_MS = 2000 if sys.platform == "win32" else TIMEOUT_MS
 RETRY_WINDOW_MS = 5000  # export timeout under which a retry would still land
 EPSILON_S = 1.5  # slack over the export timeout for process and scheduling noise
 SECRETS = ("s3cr3t", "t0k3n", "o1", "q5ecr3t")
@@ -119,20 +122,22 @@ def test_dead_collector_never_changes_outcome(
 
     if mode == "closed-port":
         endpoint = f"http://127.0.0.1:{closed_port()}"
+        timeout_ms = TIMEOUT_MS
     else:
         otlp_collector.mode = mode
         endpoint = otlp_collector.endpoint
+        timeout_ms = COLLECTOR_TIMEOUT_MS
     armed, armed_s = _timed(
         ocx,
         *args,
         check=False,
-        env_overrides=_armed(endpoint),
+        env_overrides=_armed(endpoint, OTEL_EXPORTER_OTLP_TIMEOUT=str(timeout_ms)),
         log_level="debug" if mode == "closed-port" else None,
     )
 
     assert armed.returncode == unarmed.returncode
     assert armed.stdout == unarmed.stdout
-    bound = unarmed_s + TIMEOUT_MS / 1000 + EPSILON_S
+    bound = unarmed_s + timeout_ms / 1000 + EPSILON_S
     assert armed_s <= bound, (
         f"armed run took {armed_s:.2f}s, bound {bound:.2f}s (mode {mode})"
     )
