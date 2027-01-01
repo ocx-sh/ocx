@@ -131,7 +131,8 @@ pub enum Command {
         new packages.\n\n\
         Re-renders the project toolchain into `<project>/.ocx/toolchain/` - or under the \
         `toolchain_dir` root, when one is configured. That directory carries its own \
-        `.gitignore`, so `git status` stays clean.\n\n\
+        `.gitignore`, so `git status` stays clean. The rendered toolchain is always this machine's, \
+        whatever `--platform` names.\n\n\
         Several identifiers may be given at once. They are staged together and committed \
         atomically: if one is invalid, or its name is bound to a different identifier, nothing \
         is written.\n\n\
@@ -255,7 +256,8 @@ pub enum Command {
         Re-renders the project toolchain into `<project>/.ocx/toolchain/`, or under the \
         `toolchain_dir` root when one is configured. The `links/<group>/<entry>` tree and \
         the launchers in the `shells/default-<hash>/bin` directory the `active` link names match the \
-        lock just written. That directory carries its own `.gitignore`, so `git status` stays clean.")]
+        lock just written. That directory carries its own `.gitignore`, so `git status` stays clean. \
+        The rendered toolchain is always this machine's, whatever `--platform` names.")]
     Lock(lock::Lock),
     /// Authenticate to a registry and persist credentials.
     #[command(long_about = "\
@@ -316,7 +318,8 @@ pub enum Command {
         Re-renders the project toolchain into `<project>/.ocx/toolchain/`, or under the \
         `toolchain_dir` root when one is configured. The `links/<group>/<entry>` tree and \
         the launchers in the `shells/default-<hash>/bin` directory the `active` link names follow \
-        the advanced lock. That directory carries its own `.gitignore`, so `git status` stays clean.")]
+        the advanced lock. That directory carries its own `.gitignore`, so `git status` stays clean. \
+        The rendered toolchain is always this machine's, whatever `--platform` names.")]
     Update(update::Update),
     /// Move declared tags in ocx.toml to the newest published release.
     #[command(long_about = "\
@@ -386,7 +389,8 @@ pub enum Command {
         group in the `shells/default-<hash>/bin` directory the `active` link names. That directory carries its own `.gitignore`, \
         so `git status` stays clean.\n\n\
         This is the primary way a project toolchain is rendered; `--dry-run` reports the delta \
-        and writes nothing.\n\n\
+        and writes nothing. The rendered toolchain is always this machine's: `--platform` only \
+        chooses which builds are downloaded.\n\n\
         The `candidate` and `current` symlinks are left alone: those move \
         only when you install or select a package.\n\n\
         Every package comes from the digest-pinned `ocx.lock`, never from the index, which makes \
@@ -465,7 +469,7 @@ pub enum Command {
         Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or \
         `$OCX_HOME/ocx.lock` under `--global`) and assembles the locked packages of the selected groups from the \
         directory or archive file `ocx export` wrote (the `PATH` argument), with no registry traffic. Without `-g` that is the default group, as for \
-        `ocx pull`; `--platform` defaults to the host platform, and a tool whose `platforms` list leaves it out is skipped. Then it renders the project toolchain and \
+        `ocx pull`; `--platform` defaults to the host platform, and a tool whose `platforms` list leaves it out is skipped. Then it renders the project toolchain for the host and \
         registers the project, as `ocx pull` does. It changes no tag in the local index.\n\n\
         Signatures are verified from what the export carries. A missing `ocx.toml` exits 64 and a missing or \
         stale `ocx.lock` exits 78 or 65. A package the export lacks exits 79. A directory that is not a usable \

@@ -1694,7 +1694,8 @@ pub struct ImportArgs {
     input: PathBuf,
     /// Restrict to the named group(s)
     groups: Vec<String>,
-    /// Import only this platform; repeat for several. Defaults to the host platform
+    /// Import only this platform; repeat for several. Defaults to the host platform. The project
+    /// toolchain is rendered for the host either way
     platforms: Vec<String>,
 }
 
@@ -1716,7 +1717,8 @@ impl ImportArgs {
         self
     }
 
-    /// Import only this platform; repeat for several. Defaults to the host platform
+    /// Import only this platform; repeat for several. Defaults to the host platform. The project
+    /// toolchain is rendered for the host either way
     #[must_use]
     pub fn with_platforms(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.platforms = value.into_iter().map(Into::into).collect();

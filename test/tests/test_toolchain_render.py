@@ -42,7 +42,7 @@ from src.helpers import (
     push_managed_config,
     write_ocx_toml,
 )
-from src.runner import OcxRunner
+from src.runner import OcxRunner, current_platform
 from src.toolchain_fixtures import (
     ACTIVE_LINK,
     DEFAULT_GROUP,
@@ -3209,3 +3209,165 @@ def test_shell_state_reports_the_launcher_directory_and_not_a_concatenation(
         f"{sorted(p.name for p in reported.iterdir())}, physically "
         f"{bin_entries(home)}"
     )
+
+
+# ---------------------------------------------------------------------------
+# The tree belongs to this machine, whatever ``-p`` names
+# ---------------------------------------------------------------------------
+
+
+def _foreign_target() -> str:
+    """A platform of another operating system than the host's."""
+    return "linux/amd64" if current_platform().startswith("darwin/") else "darwin/arm64"
+
+
+def _publish_for(ocx: OcxRunner, tmp_path: Path, binary: str, *platforms: str) -> str:
+    """One tag with a build of ``binary`` per platform; returns its identifier."""
+    repo = f"t_{uuid4().hex[:8]}_{binary}"
+    for platform in platforms:
+        root = tmp_path / f"{repo}-{platform.split('/')[0]}"
+        root.mkdir()
+        package = make_package(ocx, repo, "1.0.0", root, cascade=False, bins=[binary], platform=platform)
+    return package.fq
+
+
+def _platform_project(ocx: OcxRunner, tmp_path: Path, project: Path | None = None) -> Path:
+    """A pulled project (or, given ``$OCX_HOME``, global toolchain): one tool for both platforms, one for the host's OS, one for the foreign OS."""
+    host, foreign = current_platform(), _foreign_target()
+    host_os, foreign_os = host.split("/")[0], foreign.split("/")[0]
+    every = _publish_for(ocx, tmp_path, "everybin", host, foreign)
+    here = _publish_for(ocx, tmp_path, "herebin", host)
+    there = _publish_for(ocx, tmp_path, "therebin", foreign)
+    project = project or tmp_path / "proj"
+    project.mkdir(exist_ok=True)
+    write_ocx_toml(
+        project,
+        f'[tools]\neverytool = "{every}"\n'
+        f'heretool = {{ package = "{here}", platforms = ["{host_os}"] }}\n'
+        f'theretool = {{ package = "{there}", platforms = ["{foreign_os}"] }}\n',
+    )
+    scope = ["--global"] if project == ocx.ocx_home else []
+    for command in ("lock", "pull"):
+        result = run_in(ocx, project, *scope, command)
+        assert result.returncode == EXIT_SUCCESS, result.stderr
+    return project
+
+
+def _host_tree(project: Path) -> tuple[list[str], dict[str, str]]:
+    """The launcher names and the link targets of the default group."""
+    home = toolchain_home(project)
+    links = home / LINKS_DIR / DEFAULT_GROUP
+    return sorted(bin_entries(home)), {entry.name: str(read_link(entry)) for entry in links.iterdir()}
+
+
+@pytest.mark.parametrize("command", ["pull", "lock", "update", "add", "import"])
+def test_pull_for_another_platform_leaves_the_host_tree(
+    ocx: OcxRunner, tmp_path: Path, command: str
+) -> None:
+    """``-p`` picks the builds to download and report; ``active/bin`` and ``links/`` stay the host's."""
+    project = _platform_project(ocx, tmp_path)
+    foreign = _foreign_target()
+    before = _host_tree(project)
+    assert before[0] == sorted(expected_bin("everybin", "herebin"))
+    assert sorted(before[1]) == ["everytool", "heretool"]
+
+    args = [command, "-p", foreign]
+    if command == "add":
+        args.append(_publish_for(ocx, tmp_path, "addedbin", current_platform(), foreign))
+    if command == "import":
+        exported = str(tmp_path / "export")
+        result = run_in(ocx, project, "export", "-p", foreign, "-o", exported)
+        assert result.returncode == EXIT_SUCCESS, result.stderr
+        args.append(exported)
+    if command == "pull":
+        args = ["--format", "json", *args]
+
+    result = run_in(ocx, project, *args)
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+
+    if command == "pull":
+        pulled = [Path(item["path"]) for item in json.loads(result.stdout)["items"]]
+        assert len(pulled) == 2 and all(path.is_dir() for path in pulled), result.stdout
+        assert not {str(path) for path in pulled} & set(before[1].values()), "the foreign builds were not pulled"
+
+    after = _host_tree(project)
+    if command == "add":
+        # The host build of the new tool is not downloaded; the tree still names it, as a plain render does.
+        assert after[0] == sorted(expected_bin("everybin", "herebin", "addedbin"))
+        assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
+        assert _host_tree(project) == after
+        added = next(name for name in after[1] if name not in before[1])
+        del after[1][added]
+        assert after[1] == before[1]
+    else:
+        assert after == before
+
+
+def test_an_offline_import_for_another_platform_keeps_the_host_launchers(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """With no host build left in the store, the offline render keeps the names it cannot walk."""
+    project = _platform_project(ocx, tmp_path)
+    foreign = _foreign_target()
+    before = _host_tree(project)
+    exported = str(tmp_path / "export")
+    result = run_in(ocx, project, "export", "-p", foreign, "-o", exported)
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    for store in ("blobs", "index", "layers", "packages"):
+        _remove_read_only_tree(ocx.ocx_home / store)
+
+    result = run_in(ocx, project, "--offline", "import", "-p", foreign, exported)
+
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    assert _host_tree(project) == before, result.stderr
+
+
+@pytest.mark.parametrize("offline", [False, True], ids=["online", "offline"])
+@pytest.mark.parametrize("tier", ["project", "global"])
+def test_env_for_another_platform_leaves_the_host_tree(
+    ocx: OcxRunner, tmp_path: Path, tier: str, offline: bool
+) -> None:
+    """``env -p`` prints store paths of the foreign builds; plain ``env`` still follows and heals the links."""
+    is_global = tier == "global"
+    project = _platform_project(ocx, tmp_path, ocx.ocx_home if is_global else None)
+    scope = ["--global"] if is_global else []
+    home = ocx.ocx_home / "toolchain" if is_global else toolchain_home(project)
+    links = home / LINKS_DIR / DEFAULT_GROUP
+    foreign = _foreign_target()
+
+    def tree() -> tuple[list[str], dict[str, str]]:
+        return sorted(bin_entries(home)), {entry.name: str(read_link(entry)) for entry in links.iterdir()}
+
+    def env_paths(*args: str) -> list[str]:
+        result = run_in(ocx, project, *scope, "--format", "json", *args)
+        assert result.returncode == EXIT_SUCCESS, result.stderr
+        return [item["value"] for item in json.loads(result.stdout)["items"] if item["key"] == "PATH"]
+
+    result = run_in(ocx, project, *scope, "--format", "json", "pull", "-p", foreign)
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    foreign_roots = [item["path"] for item in json.loads(result.stdout)["items"]]
+    before = tree()
+
+    paths = env_paths(*(["--offline"] if offline else []), "env", "-p", foreign)
+
+    assert tree() == before
+    assert len(foreign_roots) == 2, result.stdout
+    for root in foreign_roots:
+        assert any(path.startswith(root) for path in paths), f"{root} is not named by {paths}"
+    assert not any(LINKS_DIR in Path(path).parts for path in paths), paths
+
+    # A stale link, as a branch switch leaves it.
+    remove_link(links / "everytool")
+    make_link(Path(before[1]["heretool"]), links / "everytool")
+
+    paths = env_paths("env")
+
+    assert tree() == before
+    assert any(path.startswith(str(links / "everytool")) for path in paths), paths
+
+
+def _remove_read_only_tree(root: Path) -> None:
+    """Store directories are read-only, so restore the write bit before deleting."""
+    for directory, _, _ in os.walk(root):
+        os.chmod(directory, 0o755)
+    shutil.rmtree(root, ignore_errors=True)

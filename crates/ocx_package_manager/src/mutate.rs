@@ -7,14 +7,16 @@
 //! A render failure never rolls the commit back: the lock is the declaration,
 //! the tree only its materialisation.
 
-use ocx_project::{DEFAULT_GROUP, MutationCommit, MutationGuard, PlatformLock, ProjectLock, StagedMutation};
+use ocx_project::{
+    DEFAULT_GROUP, MutationCommit, MutationGuard, PlatformLock, ProjectConfig, ProjectLock, StagedMutation,
+};
 use ocx_store::file_structure::{RenderStampScope, ToolchainHome};
 
 use super::PackageManager;
 use super::tasks::render_toolchain::{RenderOutcome, RenderReport, RenderRequest, RenderedArtifact};
 
-/// Where a render writes and for which platform — the three inputs
-/// [`PackageManager::render_home`] cannot derive from a lock.
+/// Where a render writes — the inputs [`PackageManager::render_home`] cannot derive from a lock.
+/// No platform: the tree is always this machine's.
 // `groups`, `pinned` and `dry_run` stay parameters: the two callers disagree on all three.
 pub struct ToolchainRender<'a> {
     /// Which tier's tree this render targets, and — for a project — the
@@ -24,9 +26,6 @@ pub struct ToolchainRender<'a> {
     /// The validated `toolchain_dir` root, or `None` for the in-project
     /// `<project>/.ocx/toolchain` default; ignored for [`RenderStampScope::Global`].
     pub toolchain_root: Option<&'a ocx_config::ToolchainRoot>,
-
-    /// The platform whose leaf each locked tool resolves to.
-    pub platform: &'a ocx_oci::Platform,
 }
 
 /// What the four mutation commands report after [`PackageManager::commit_and_render`].
@@ -122,12 +121,15 @@ impl PackageManager {
             }
         }
 
-        let platform_lock = new_lock.for_platform(Some(staged.config()), render.platform);
+        let config = staged.config().clone();
 
         // Commit before render: the reverse order leaves a tree for a lock never written.
-        let commit = guard.commit(staged, new_lock).await?;
+        let commit = guard.commit(staged, new_lock.clone()).await?;
 
-        let render = match self.render_home(&platform_lock, pinned, &render, &groups, false).await {
+        let render = match self
+            .render_home(&new_lock, &config, pinned, &render, &groups, false)
+            .await
+        {
             Ok(report) => {
                 for line in skipped_render_warnings(&report) {
                     log::warn!("{line}");
@@ -150,7 +152,7 @@ impl PackageManager {
 
     /// Render `<home>/toolchain/` as a whole-compose pass over `groups`; the
     /// network-reaching `bin/` closure walk runs only when `groups` holds the
-    /// default group, otherwise `bin/` is left untouched.
+    /// default group, otherwise `bin/` is left untouched. Always the host's view of `lock`.
     ///
     /// # Errors
     ///
@@ -160,13 +162,15 @@ impl PackageManager {
     // The one `RenderRequest` producer: `surface` must be the default group's closure, which its type cannot enforce.
     pub async fn render_home(
         &self,
-        lock: &PlatformLock,
+        lock: &ProjectLock,
+        config: &ProjectConfig,
         pinned: bool,
         render: &ToolchainRender<'_>,
         groups: &[String],
         dry_run: bool,
     ) -> Result<RenderReport, crate::error::PackageErrorKind> {
-        self.render_home_with(lock, pinned, render, groups, dry_run, self.is_offline())
+        let lock = host_view(lock, config);
+        self.render_home_with(&lock, pinned, render, groups, dry_run, self.is_offline())
             .await
     }
 
@@ -182,7 +186,7 @@ impl PackageManager {
         let Some(lock) = ProjectLock::from_path(&root.join("ocx.lock")).await? else {
             return Ok(None);
         };
-        let config = ocx_project::ProjectConfig::from_path(&root.join("ocx.toml")).await?;
+        let config = ProjectConfig::from_path(&root.join("ocx.toml")).await?;
         let pinned = super::pinned_for_project(None, &config);
         let mut groups: Vec<String> = vec![DEFAULT_GROUP.to_owned()];
         for tool in &lock.tools {
@@ -190,15 +194,12 @@ impl PackageManager {
                 groups.push(tool.group.clone());
             }
         }
-        let platform = ocx_oci::Platform::host_or_any();
         let render = ToolchainRender {
             scope: &RenderStampScope::Global,
             toolchain_root: None,
-            platform: &platform,
         };
-        let platform_lock = lock.for_platform(Some(&config), &platform);
         Ok(Some(
-            self.render_home_with(&platform_lock, pinned, &render, &groups, false, true)
+            self.render_home_with(&host_view(&lock, &config), pinned, &render, &groups, false, true)
                 .await?,
         ))
     }
@@ -214,6 +215,7 @@ impl PackageManager {
     ) -> Result<RenderReport, crate::error::PackageErrorKind> {
         use crate::error::PackageErrorKind;
 
+        let host = ocx_oci::Platform::host_or_any();
         let home = self
             .toolchain_home(render.scope, render.toolchain_root)
             .map_err(PackageErrorKind::Internal)?;
@@ -221,14 +223,11 @@ impl PackageManager {
         let mut surface = Vec::new();
         let mut unrendered = Vec::new();
         if groups.iter().any(|group| group == DEFAULT_GROUP) {
-            let roots = default_group_roots(lock, render.platform);
+            let roots = default_group_roots(lock, &host);
             if offline {
                 // A cold store is ordinary offline: render what is present, name the rest.
                 for (root, names) in &roots {
-                    match self
-                        .toolchain_surface(std::slice::from_ref(root), render.platform)
-                        .await
-                    {
+                    match self.toolchain_surface(std::slice::from_ref(root), &host).await {
                         Ok(nodes) => surface.extend(nodes),
                         Err(error) => {
                             log::debug!("'{root}' is not renderable offline: {error}");
@@ -238,7 +237,7 @@ impl PackageManager {
                 }
             } else {
                 let roots: Vec<ocx_oci::PackageRef> = roots.into_iter().map(|(root, _)| root).collect();
-                surface = self.toolchain_surface(&roots, render.platform).await?;
+                surface = self.toolchain_surface(&roots, &host).await?;
             }
         }
 
@@ -250,7 +249,7 @@ impl PackageManager {
                 surface: &surface,
                 groups,
                 pinned,
-                platform: render.platform,
+                platform: &host,
                 // Passed through, never short-circuited here, or a dry run reports a delta of zero.
                 dry_run,
                 unrendered: &unrendered,
@@ -259,6 +258,11 @@ impl PackageManager {
         report.unrendered = unrendered;
         Ok(report)
     }
+}
+
+/// The only view of a lock a tree is ever rendered from: this machine's.
+fn host_view(lock: &ProjectLock, config: &ProjectConfig) -> PlatformLock {
+    lock.for_platform(Some(config), &ocx_oci::Platform::host_or_any())
 }
 
 /// The one stderr line for the tools a render left out of a cold store, or `None` when none were.
@@ -321,10 +325,9 @@ mod tests {
     use ocx_store::reference_manager::ReferenceManager;
 
     const REGISTRY: &str = "example.com";
-    const PLATFORM_KEY: &str = "linux/amd64";
-
-    fn platform() -> ocx_oci::Platform {
-        PLATFORM_KEY.parse().expect("the fixture platform key is canonical")
+    /// The host's own key: a render always takes the host's view of the lock.
+    fn platform_key() -> String {
+        ocx_oci::Platform::host_or_any().to_string()
     }
 
     // ── A "wrote nothing" oracle ─────────────────────────────────────────────
@@ -542,17 +545,16 @@ mod tests {
             name: name.to_owned(),
             group: group.to_owned(),
             repository: ocx_oci::Repository::new(REGISTRY, repository),
-            platforms: [(PLATFORM_KEY.to_owned(), ocx_oci::Digest::Sha256("a".repeat(64)))]
+            platforms: [(platform_key(), ocx_oci::Digest::Sha256("a".repeat(64)))]
                 .into_iter()
                 .collect::<std::collections::BTreeMap<String, ocx_oci::Digest>>(),
         }
     }
 
-    fn render_over<'a>(scope: &'a RenderStampScope, platform: &'a ocx_oci::Platform) -> ToolchainRender<'a> {
+    fn render_over(scope: &RenderStampScope) -> ToolchainRender<'_> {
         ToolchainRender {
             scope,
             toolchain_root: None,
-            platform,
         }
     }
 
@@ -581,10 +583,10 @@ mod tests {
         assert!(stale.exists(), "precondition: the stale trampoline is on `active/bin`");
 
         let (guard, staged, new_lock) = tree.staged("", Vec::new()).await;
-        let (scope, platform) = (tree.scope(), platform());
+        let scope = tree.scope();
         let outcome = tree
             .manager()
-            .commit_and_render(guard, staged, new_lock, render_over(&scope, &platform))
+            .commit_and_render(guard, staged, new_lock, render_over(&scope))
             .await
             .expect("a mutation whose render succeeds is Ok");
 
@@ -614,18 +616,18 @@ mod tests {
     async fn commit_and_render_leaves_out_a_tool_its_platforms_list_skips() {
         let tree = Tree::new();
         let manifest = "[tools]\nlinter = \"example.com/linter:1.0.0\"\n\
-                        ninja = { package = \"example.com/ninja:1.0.0\", platforms = [\"windows\"] }\n";
+                        ninja = { package = \"example.com/ninja:1.0.0\", platforms = [\"FOREIGN\"] }\n"
+            .replace("FOREIGN", if cfg!(windows) { "linux" } else { "windows" });
         let tools = vec![
             locked_tool("linter", DEFAULT_GROUP, "linter"),
             locked_tool("ninja", DEFAULT_GROUP, "ninja"),
         ];
-        let (guard, staged, new_lock) = tree.staged(manifest, tools).await;
+        let (guard, staged, new_lock) = tree.staged(&manifest, tools).await;
         let scope = tree.scope();
-        let platform: ocx_oci::Platform = PLATFORM_KEY.parse().expect("a valid platform");
 
         let outcome = tree
             .manager()
-            .commit_and_render(guard, staged, new_lock, render_over(&scope, &platform))
+            .commit_and_render(guard, staged, new_lock, render_over(&scope))
             .await
             .expect("a mutation is Ok");
 
@@ -661,10 +663,10 @@ mod tests {
             "the fixture must declare a non-default group, or this case cannot discriminate"
         );
 
-        let (scope, platform) = (tree.scope(), platform());
+        let scope = tree.scope();
         let outcome = tree
             .manager()
-            .commit_and_render(guard, staged, new_lock, render_over(&scope, &platform))
+            .commit_and_render(guard, staged, new_lock, render_over(&scope))
             .await
             .expect("a mutation whose render succeeds is Ok");
 
@@ -702,10 +704,10 @@ mod tests {
             .staged(manifest, vec![locked_tool("unreachable", DEFAULT_GROUP, "unreachable")])
             .await;
 
-        let (scope, platform) = (tree.scope(), platform());
+        let scope = tree.scope();
         let outcome = tree
             .manager()
-            .commit_and_render(guard, staged, new_lock, render_over(&scope, &platform))
+            .commit_and_render(guard, staged, new_lock, render_over(&scope))
             .await
             .expect("RUL-53 — a render failure after a successful commit is not an error");
 
@@ -740,12 +742,12 @@ mod tests {
         new_lock.metadata.declaration_hash = "0".repeat(64);
 
         let before = snapshot(&tree.project_dir);
-        let (scope, platform) = (tree.scope(), platform());
+        let scope = tree.scope();
         // `is_err()` rather than `expect_err`: `MutationOutcome` is not `Debug`,
         // and the success value is not what this case is about.
         let refused = tree
             .manager()
-            .commit_and_render(guard, staged, new_lock, render_over(&scope, &platform))
+            .commit_and_render(guard, staged, new_lock, render_over(&scope))
             .await
             .is_err();
         assert!(

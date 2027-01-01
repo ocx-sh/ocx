@@ -38,7 +38,8 @@ public final class ImportArgs {
     }
 
     /**
-     * Import only this platform; repeat for several. Defaults to the host platform
+     * Import only this platform; repeat for several. Defaults to the host platform. The project
+     * toolchain is rendered for the host either way
      */
     public ImportArgs withPlatforms(java.util.List<String> value) {
         return new ImportArgs(this.input, this.groups, java.util.List.copyOf(value));

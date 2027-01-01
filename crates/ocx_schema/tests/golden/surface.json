@@ -11190,7 +11190,7 @@
               "min": 1,
               "max": 1
             },
-            "help": "Import only this platform; repeat for several. Defaults to the host platform",
+            "help": "Import only this platform; repeat for several. Defaults to the host platform. The project toolchain is rendered for the host either way",
             "provenance": {
               "long": "native",
               "short": "native",

@@ -120,7 +120,6 @@ impl Remove {
                 ocx_package_manager::ToolchainRender {
                     scope: &scope,
                     toolchain_root: context.toolchain_root(),
-                    platform: &host,
                 },
             )
             .await?

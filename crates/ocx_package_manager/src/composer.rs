@@ -1045,7 +1045,8 @@ impl ComposePaths {
         file_structure: &FileStructure,
         platform: &ocx_oci::Platform,
     ) -> Result<Self, PackageErrorKind> {
-        if links.pinned {
+        // The tree is this machine's: a platform that is not exactly the host's neither heals nor follows it.
+        if links.pinned || platform != &ocx_oci::Platform::host_or_any() {
             return Ok(Self::digest_only());
         }
 
@@ -7529,9 +7530,7 @@ mod tests {
 
 // ── Following-lane specification tests ──────────────────────────────────────
 // Each case names the contract it traces to and the mutation that must red it. The
-// fixture platform is a constant, never the host's: `ComposePaths::resolve` takes it as
-// a parameter, so a host-derived one would make every link assertion answer differently
-// on the Windows leg for a reason unrelated to the contract under test.
+// fixture platform is the host's: `ComposePaths::resolve` follows links for no other.
 #[cfg(test)]
 mod wp15_following_lane_spec_tests {
     use std::collections::BTreeMap;
@@ -7562,11 +7561,8 @@ mod wp15_following_lane_spec_tests {
 
     const REGISTRY: &str = "example.com";
 
-    /// The platform every lock leaf in this module is keyed by.
-    const PLATFORM_KEY: &str = "linux/amd64";
-
     fn platform() -> ocx_oci::Platform {
-        PLATFORM_KEY.parse().expect("the fixture platform key is canonical")
+        ocx_oci::Platform::host_or_any()
     }
 
     fn digest_of(seed: char) -> ocx_oci::Digest {
@@ -7579,7 +7575,7 @@ mod wp15_following_lane_spec_tests {
             name: name.to_string(),
             group: group.to_string(),
             repository: ocx_oci::Repository::new(REGISTRY, repository),
-            platforms: BTreeMap::from([(PLATFORM_KEY.to_string(), digest_of(seed))]),
+            platforms: BTreeMap::from([(platform().to_string(), digest_of(seed))]),
         }
     }
 
@@ -7592,7 +7588,10 @@ mod wp15_following_lane_spec_tests {
             name: name.to_string(),
             group: group.to_string(),
             repository: ocx_oci::Repository::new(REGISTRY, repository),
-            platforms: BTreeMap::from([("windows/arm64".to_string(), digest_of(seed))]),
+            platforms: BTreeMap::from([(
+                if cfg!(windows) { "linux/arm64" } else { "windows/arm64" }.to_string(),
+                digest_of(seed),
+            )]),
         }
     }
 

@@ -99,6 +99,8 @@ See [Nested projects switch, they do not stack][in-depth-shell-integration-neste
 
 Two `ocx.toml` keys decide how a selected toolchain reaches a shell, and both are read per toolchain from that toolchain's own file. [`activate`][config-activate] picks the shape, and [`pinned`][config-pinned] picks whether composed paths follow the rendered `links/<group>/<entry>` links or name digest paths from `ocx.lock`.
 
+A `-p` for another platform than the host's always names digest paths.
+
 See [Toolchain activation][explanation-toolchain-activation].
 
 ### The `activate` × `pinned` matrix {#toolchain-activation-matrix}
