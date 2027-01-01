@@ -1648,8 +1648,8 @@ impl PackageManager {
 
     /// GC roots from the site-patch tier, strictly offline; empty with no `[patches]`.
     ///
-    /// `platform` picks a multi-platform companion's child so the pin matches its install path
-    /// (callers pass the host); `scope` picks which pins count ([`PatchRootScope`]).
+    /// `scope` picks which pins count ([`PatchRootScope`]). `Recorded` picks `platform`'s child of a
+    /// multi-platform companion; `RecordedAndSnapshot`, the GC's, roots every child.
     /// `project_bases` joins the installed bases: project installs link nothing under `symlinks/`,
     /// so their lock entries are bases only through it, identified for the same `platform`.
     /// Every base's installed dependency closure is a base too, as compose matches it.
@@ -1779,17 +1779,14 @@ impl PackageManager {
                 }
             };
 
-            if let Some(pinned) = resolve_companion_pinned(&local_index, companion_id, &top_digest, platform).await {
-                companions.push(pinned);
-            }
+            companions.extend(resolve_companion_pinned(&local_index, companion_id, &top_digest, platform, scope).await);
         }
 
         // GC only: every snapshot-pinned companion is a root, read from the snapshot's own map,
         // since a sync may have advanced both the recorded digest and the rule naming it.
         for (companion_id, top_digest) in snapshot_companion_roots(self, scope) {
-            if let Some(pinned) = resolve_companion_pinned(&local_index, &companion_id, &top_digest, platform).await {
-                companions.push(pinned);
-            }
+            companions
+                .extend(resolve_companion_pinned(&local_index, &companion_id, &top_digest, platform, scope).await);
         }
 
         companions.sort_by_key(|pinned| pinned.to_string());
@@ -1958,9 +1955,9 @@ impl PackageManager {
             let Ok(Some(top)) = self.companion_pin_recorded(companion).await else {
                 continue;
             };
-            if let Some(pinned) = resolve_companion_pinned(&local_index, companion, &top, platform).await {
-                roots.companions.push(pinned);
-            }
+            roots
+                .companions
+                .extend(resolve_companion_pinned(&local_index, companion, &top, platform, scope).await);
         }
         // `Recorded` (freeze) never reads through the snapshot, or a re-freeze would copy its own output.
         let snapshot_companions = v2
@@ -1971,9 +1968,9 @@ impl PackageManager {
                 let Some(companion) = crate::patch::snapshot::companion_key_identifier(key) else {
                     continue;
                 };
-                if let Some(pinned) = resolve_companion_pinned(&local_index, &companion, top, platform).await {
-                    roots.companions.push(pinned);
-                }
+                roots
+                    .companions
+                    .extend(resolve_companion_pinned(&local_index, &companion, top, platform, scope).await);
             }
         }
         roots.companions.sort_by_key(ToString::to_string);
@@ -2418,8 +2415,8 @@ fn companion_manifest_index(manager: &PackageManager) -> ocx_index::Index {
     .read_only_view()
 }
 
-/// Resolve a companion top digest to the pinned identifier the package store keys by, as
-/// `find_companion_local_at` does; `None` if unresolvable locally.
+/// Resolve a companion top digest to the pinned identifiers the package store keys by; empty if
+/// unresolvable locally. `Recorded` answers as `find_companion_local_at` does for `platform`.
 ///
 /// Keeps `companion_id`'s advisory tag: freeze keys its snapshot per tag, so a tagless pin
 /// collapses a repository frozen at two tags into one companion.
@@ -2427,8 +2424,9 @@ async fn resolve_companion_pinned(
     local_index: &ocx_index::Index,
     companion_id: &ocx_oci::PackageRef,
     top_digest: &ocx_oci::Digest,
-    host_platform: &ocx_oci::Platform,
-) -> Option<ocx_oci::PinnedPackageRef> {
+    platform: &ocx_oci::Platform,
+    scope: PatchRootScope,
+) -> Vec<ocx_oci::PinnedPackageRef> {
     fn pin(
         repository: &str,
         registry: &str,
@@ -2459,10 +2457,19 @@ async fn resolve_companion_pinned(
             companion_id.registry(),
             top_digest.clone(),
             companion_id,
-        ),
+        )
+        .into_iter()
+        .collect(),
+        // GC keeps every build, not only the host's: `pull -p` installs others, and an absent one roots nothing.
+        Ok(Some((_, ocx_oci::Manifest::ImageIndex(index)))) if scope == PatchRootScope::RecordedAndSnapshot => index
+            .manifests
+            .iter()
+            .filter_map(|entry| ocx_oci::Digest::try_from(entry.digest.as_str()).ok())
+            .filter_map(|digest| pin(companion_id.repository(), companion_id.registry(), digest, companion_id))
+            .collect(),
         Ok(Some((_, ocx_oci::Manifest::ImageIndex(_)))) => {
             let selected_id = match local_index
-                .select(&top_id, host_platform, ocx_index::IndexOperation::Query)
+                .select(&top_id, platform, ocx_index::IndexOperation::Query)
                 .await
             {
                 Ok(SelectResult::Found(id)) => id,
@@ -2476,14 +2483,14 @@ async fn resolve_companion_pinned(
                         "resolve-site-patch-roots: could not select platform for companion '{}'; skipping",
                         companion_id
                     );
-                    return None;
+                    return Vec::new();
                 }
                 Err(error) => {
                     log::debug!(
                         "resolve-site-patch-roots: error selecting platform for companion '{}': {error}; skipping",
                         companion_id
                     );
-                    return None;
+                    return Vec::new();
                 }
             };
             let Some(platform_digest) = selected_id.digest() else {
@@ -2491,7 +2498,7 @@ async fn resolve_companion_pinned(
                     "resolve-site-patch-roots: selected '{}' missing digest; skipping",
                     companion_id
                 );
-                return None;
+                return Vec::new();
             };
             pin(
                 selected_id.repository(),
@@ -2499,6 +2506,8 @@ async fn resolve_companion_pinned(
                 platform_digest,
                 companion_id,
             )
+            .into_iter()
+            .collect()
         }
         Ok(None) => {
             // Absent manifest blob: the top digest is exact for single-platform, best-effort otherwise.
@@ -2512,13 +2521,15 @@ async fn resolve_companion_pinned(
                 top_digest.clone(),
                 companion_id,
             )
+            .into_iter()
+            .collect()
         }
         Err(error) => {
             log::debug!(
                 "resolve-site-patch-roots: error reading manifest for companion '{}': {error}; skipping",
                 companion_id
             );
-            None
+            Vec::new()
         }
     }
 }

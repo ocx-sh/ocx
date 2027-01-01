@@ -32,7 +32,8 @@ from src.registry import (
     get_blob,
 )
 from src.registry_guard import RegistryGuard
-from src.runner import OcxRunner, PackageInfo
+from src.runner import OcxRunner, PackageInfo, current_platform
+from src.toolchain_fixtures import run_in
 
 pytestmark = pytest.mark.command("patch_push", "patch_sync", "patch_why", "patch_test")
 
@@ -1278,6 +1279,34 @@ def test_launcher_sees_same_facts_and_identities_as_exec(
     assert "CMP_A=on" in launched.stdout, (
         "the launcher re-derives the same facts and identities as exec"
     )
+
+
+def test_clean_keeps_rule_set_companion_of_foreign_platform_pull(rig: Rig, tmp_path: Path) -> None:
+    """`ocx clean` keeps the companion build a `pull -p <other>` installed, not only the host's."""
+    host = current_platform()
+    foreign = "linux/arm64" if host != "linux/arm64" else "linux/amd64"
+    base_repo = f"{rig.prefix}_foreign_base"
+    for platform in (host, foreign):
+        # One bundle directory per build, or the second overwrites the first.
+        rig.tmp = tmp_path / platform.replace("/", "_")
+        rig.tmp.mkdir()
+        companion = rig.companion("a", value=platform, platform=platform)
+        make_package(rig.ocx, base_repo, "1.0.0", rig.tmp, platform=platform, cascade=True)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "ocx.toml").write_text(f'[tools]\ntool = "{rig.ocx.registry}/{base_repo}:1.0.0"\n')
+    assert run_in(rig.ocx, project, "lock").returncode == 0
+    rig.push(rule_set(rule("a", [companion], [condition("package:identifier", "glob", f"*/{base_repo}")])))
+    rig.use(rig.rules.ref())
+    pull = run_in(rig.ocx, project, "pull", "-p", foreign)
+    assert pull.returncode == 0, pull.stderr
+
+    clean = run_in(rig.ocx, project, "clean")
+    assert clean.returncode == 0, clean.stderr
+
+    result = run_in(rig.ocx, project, "--offline", "--format", "json", "env", "-p", foreign)
+    assert result.returncode == 0, result.stderr
+    assert {e["key"]: e["value"] for e in json.loads(result.stdout)["items"]}["CMP_A"] == foreign
 
 
 def test_recovery_commands_run_while_rule_set_is_broken(rig: Rig) -> None:
