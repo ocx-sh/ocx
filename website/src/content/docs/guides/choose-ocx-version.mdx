@@ -100,7 +100,7 @@ After you edit `use-version`, run `ocx lock` again. Until then, `ocx pull`, `ocx
 
 ## Update the version \{#choose-ocx-version-update\}
 
-[`ocx update`][cmd-update] moves OCX with the tools. A rolling value such as `0.8` moves to whatever release it points to then. No command edits `use-version`.
+[`ocx update`][cmd-update] moves OCX with the tools. A rolling value such as `0.8` moves to whatever release it points to then. To move the value itself, for example from `0.8` to `0.9`, use [`ocx upgrade`](#choose-ocx-version-upgrade).
 
 | Command | OCX moves | Tools that move |
 |---|---|---|
@@ -113,6 +113,32 @@ After you edit `use-version`, run `ocx lock` again. Until then, `ocx pull`, `ocx
 When OCX moves, the new release resolves the tools and writes the lock. A release that `--use-version` or `OCX_USE_VERSION` names does both itself. [`ocx update --check`][cmd-update] writes nothing and reports both. It exits 88 when OCX or a tool would move.
 
 `--self` needs a project with `use-version` and is not allowed with `--global`. To update the installed OCX, use [`ocx self update`][guide-update-ocx].
+
+### Move to a newer tag \{#choose-ocx-version-upgrade\}
+
+[`ocx upgrade`][cmd-upgrade] rewrites `use-version` in `ocx.toml` by the rules it has for tools:
+
+| `use-version` | After `ocx upgrade --self` |
+|---|---|
+| `0.8` | The newest two-part tag, such as `0.9` |
+| `0.8.3` | The newest full release, such as `0.9.1` |
+| A digest, with or without a tag | Unchanged |
+| A pre-release, such as a canary build | Unchanged |
+
+A newer major needs `--major`. The flags select as in the table above: a plain `ocx upgrade` moves OCX and the default tools, `--self` only OCX, and `--no-self` only the tools.
+
+Preview the move, then make it:
+
+<ShellSession>
+
+```sh
+ocx upgrade --self --check
+ocx upgrade --self
+```
+
+</ShellSession>
+
+The newer release writes the lock. Commit `ocx.toml` and `ocx.lock` together.
 
 ## Use another version for one call \{#choose-ocx-version-call\}
 
@@ -222,6 +248,7 @@ The messages of codes 74, 78 and 81 name the flag, the variable or the file that
 {/* commands */}
 [cmd-self-update]: ../reference/command-line/self.md#self-update
 [cmd-update]: ../reference/command-line/commands.md#update
+[cmd-upgrade]: ../reference/command-line/commands.md#upgrade
 [cmd-direnv-export]: ../reference/command-line/direnv.md#direnv-export
 [arg-use-version]: ../reference/command-line/index.md#arg-use-version
 [arg-global]: ../reference/command-line/index.md#global-flag

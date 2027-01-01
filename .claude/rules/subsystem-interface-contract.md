@@ -93,7 +93,7 @@ A pin keeps a deviation from the installed rule sets; the lint lane cites its an
 | K15 | `package install --select`; against SEAM-24; status: ruled by the owner on 2026-12-14 | [K15](../artifacts/adr_interface_freeze.md#pin-k15) |
 | K16 | `package test --identifier` is required; against ARGS-CMD-04; status: ruled by the owner on 2026-12-14 | [K16](../artifacts/adr_interface_freeze.md#pin-k16) |
 | K17 | hidden `launcher exec` has no `x` alias; against ARGS-CMD-13; status: ruled by the owner on 2026-12-14 | [K17](../artifacts/adr_interface_freeze.md#pin-k17) |
-| K18 | `ocx update --self` as a switch that adds the project's OCX, while `--self` elsewhere is a package's private view; against FAM-VOC-02; status: the owner may overturn it before 0.7.0 | [K18](../artifacts/adr_interface_freeze.md#pin-k18) |
+| K18 | `ocx update --self` and `ocx upgrade --self` as a switch that adds the project's OCX, while `--self` elsewhere is a package's private view; against FAM-VOC-02; status: the owner may overturn it before 0.7.0 | [K18](../artifacts/adr_interface_freeze.md#pin-k18) |
 | P1 | `package create --threads`; against FAM-VOC-03 | [P1](../artifacts/adr_interface_freeze.md#pin-p1) |
 | P2 | released short letters `-f -i -l -g -r -p -m -s -d`; against FAM-VOC-04b, FAM-VOC-06, FAM-VOC-25 | [P2](../artifacts/adr_interface_freeze.md#pin-p2) |
 | P3 | `--frozen` and `OCX_FROZEN` with OCX's meaning; against FAM-VOC-09 | [P3](../artifacts/adr_interface_freeze.md#pin-p3) |

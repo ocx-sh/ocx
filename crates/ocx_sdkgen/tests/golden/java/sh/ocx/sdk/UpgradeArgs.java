@@ -14,6 +14,7 @@ public final class UpgradeArgs {
     private final boolean check;
     private final boolean major;
     private final boolean verbose;
+    private final @Nullable Boolean upgradeSelf;
     private final java.util.List<String> groups;
     private final java.util.List<String> names;
     private final @Nullable Boolean purge;
@@ -22,13 +23,14 @@ public final class UpgradeArgs {
      * Every argument unset.
      */
     public UpgradeArgs() {
-        this(false, false, false, java.util.List.of(), java.util.List.of(), null);
+        this(false, false, false, null, java.util.List.of(), java.util.List.of(), null);
     }
 
     private UpgradeArgs(
             boolean check,
             boolean major,
             boolean verbose,
+            @Nullable Boolean upgradeSelf,
             java.util.List<String> groups,
             java.util.List<String> names,
             @Nullable Boolean purge
@@ -36,6 +38,7 @@ public final class UpgradeArgs {
         this.check = check;
         this.major = major;
         this.verbose = verbose;
+        this.upgradeSelf = upgradeSelf;
         this.groups = groups;
         this.names = names;
         this.purge = purge;
@@ -49,6 +52,7 @@ public final class UpgradeArgs {
                 value,
                 this.major,
                 this.verbose,
+                this.upgradeSelf,
                 this.groups,
                 this.names,
                 this.purge
@@ -63,6 +67,7 @@ public final class UpgradeArgs {
                 this.check,
                 value,
                 this.verbose,
+                this.upgradeSelf,
                 this.groups,
                 this.names,
                 this.purge
@@ -73,7 +78,33 @@ public final class UpgradeArgs {
      * List the bindings that were left alone as well as the ones that moved
      */
     public UpgradeArgs withVerbose(boolean value) {
-        return new UpgradeArgs(this.check, this.major, value, this.groups, this.names, this.purge);
+        return new UpgradeArgs(
+                this.check,
+                this.major,
+                value,
+                this.upgradeSelf,
+                this.groups,
+                this.names,
+                this.purge
+        );
+    }
+
+    /**
+     * Move only <code>use-version</code>, the OCX version of the project. <code>true</code> passes
+     * <code>--self</code>. <code>false</code> passes <code>--no-self</code>. Move the tools only;
+     * <code>use-version</code> stays. <code>unset</code> passes neither flag and leaves the choice
+     * to ocx.
+     */
+    public UpgradeArgs withUpgradeSelf(boolean value) {
+        return new UpgradeArgs(
+                this.check,
+                this.major,
+                this.verbose,
+                value,
+                this.groups,
+                this.names,
+                this.purge
+        );
     }
 
     /**
@@ -84,6 +115,7 @@ public final class UpgradeArgs {
                 this.check,
                 this.major,
                 this.verbose,
+                this.upgradeSelf,
                 java.util.List.copyOf(value),
                 this.names,
                 this.purge
@@ -98,6 +130,7 @@ public final class UpgradeArgs {
                 this.check,
                 this.major,
                 this.verbose,
+                this.upgradeSelf,
                 this.groups,
                 java.util.List.copyOf(value),
                 this.purge
@@ -115,6 +148,7 @@ public final class UpgradeArgs {
                 this.check,
                 this.major,
                 this.verbose,
+                this.upgradeSelf,
                 this.groups,
                 this.names,
                 value
@@ -125,6 +159,8 @@ public final class UpgradeArgs {
         argv.switchFlag("check", this.check);
         argv.switchFlag("major", this.major);
         argv.switchFlag("verbose", this.verbose);
+        argv.switchFlag("self", this.upgradeSelf != null && this.upgradeSelf);
+        argv.switchFlag("no-self", this.upgradeSelf != null && !this.upgradeSelf);
         argv.flag("group", this.groups, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.positional("names", this.names, Argv.Presence.OPTIONAL, Argv.Hyphen.REFUSE);
         argv.switchFlag("purge", this.purge != null && this.purge);

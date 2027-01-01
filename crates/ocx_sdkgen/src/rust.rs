@@ -2005,10 +2005,10 @@ mod tests {
     fn every_pair_doc_of_the_contract_holds_all_three_state_sentences() {
         let commands = emitted("commands.rs").replace("\n    /// ", " ");
         for (sentence, expected) in [
-            ("`true` passes `--", 92),
-            ("`false` passes `--no-", 92),
-            (UNSET_SENTENCE, 46),
-            (UNCALLED_SENTENCE, 46),
+            ("`true` passes `--", 94),
+            ("`false` passes `--no-", 94),
+            (UNSET_SENTENCE, 47),
+            (UNCALLED_SENTENCE, 47),
         ] {
             assert_eq!(commands.matches(sentence).count(), expected, "{sentence}");
         }
@@ -2237,7 +2237,7 @@ mod tests {
             .chain(ir.commands.iter().flat_map(|command| command.args.iter()))
             .filter(|arg| arg.negative.is_some())
             .collect();
-        assert_eq!(pairs.len(), 46);
+        assert_eq!(pairs.len(), 47);
         let commands = emitted("commands.rs");
         for arg in pairs {
             let long = &arg.negative.as_ref().expect("a pair").long;

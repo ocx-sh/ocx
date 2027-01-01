@@ -336,6 +336,9 @@ pub enum Command {
         Without `-g` only the default group is considered; `-g ci` selects a group and `-g all` \
         every group. Binding names narrow the selection. `--check` \
         writes nothing and exits 88 when a tag would move.\n\n\
+        With `use-version` in `ocx.toml`, a bare upgrade also moves that tag by the same rules, and \
+        the newer OCX writes the lock. `--no-self` leaves it, `--self` moves it and no tool, and \
+        `-g` or binding names leave it alone unless `--self` is given.\n\n\
         Needs an existing `ocx.lock` (exit 78), refuses a drifted `ocx.toml` (exit 65), \
         rejects an unknown group or name (exit 64), and is refused under `--frozen` or \
         `--offline` (exit 81). With `required-platforms` set, exits 78 and writes nothing \

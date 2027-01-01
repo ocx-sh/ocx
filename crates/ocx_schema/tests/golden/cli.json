@@ -4764,6 +4764,66 @@
             "help": "List the bindings that were left alone as well as the ones that moved"
           },
           {
+            "id": "upgrade_self",
+            "long": "self",
+            "value": {
+              "type": "switch"
+            },
+            "required": false,
+            "required_unless": [],
+            "num_args": {
+              "min": 0,
+              "max": 0
+            },
+            "global": false,
+            "hidden": false,
+            "stability": "stable",
+            "default": [
+              "false"
+            ],
+            "requires": [],
+            "conflicts": [],
+            "overrides": [
+              "no_self"
+            ],
+            "require_equals": false,
+            "allow_hyphen_values": false,
+            "last": false,
+            "trailing_var_arg": false,
+            "stdin_secret": false,
+            "help": "Move only `use-version`, the OCX version of the project"
+          },
+          {
+            "id": "no_self",
+            "long": "no-self",
+            "value": {
+              "type": "switch"
+            },
+            "required": false,
+            "required_unless": [],
+            "num_args": {
+              "min": 0,
+              "max": 0
+            },
+            "global": false,
+            "hidden": false,
+            "stability": "stable",
+            "default": [
+              "false"
+            ],
+            "requires": [],
+            "conflicts": [],
+            "overrides": [
+              "upgrade_self"
+            ],
+            "require_equals": false,
+            "allow_hyphen_values": false,
+            "last": false,
+            "trailing_var_arg": false,
+            "stdin_secret": false,
+            "help": "Move the tools only; `use-version` stays"
+          },
+          {
             "id": "groups",
             "long": "group",
             "short": "g",

@@ -96,11 +96,17 @@ fn file_lead(text: &str) -> String {
 }
 
 /// Apply `candidate`'s binding surfaces; `None` is a shape the sync cannot express.
-/// `[env]`, `[package]` and `pinned` are not synced; `activate` is, or the
-/// round-trip gate refuses every `set_activate` write.
+/// `[env]`, `[package]` and `pinned` are not synced; `activate` and `use-version` are, or the
+/// round-trip gate refuses the writes of `set_activate` and `ocx upgrade`.
 fn apply(document: &mut DocumentMut, candidate: &ProjectConfig) -> Option<()> {
     let root: &mut dyn TableLike = document.as_table_mut();
     sync_activate(root, candidate.activate);
+    // No command adds or drops the key; the round-trip check refuses one that tried to drop it.
+    if let Some(text) = &candidate.use_version
+        && root.get("use-version").and_then(Item::as_str) != Some(text)
+    {
+        write_binding(root, "use-version", text.clone());
+    }
     sync_section(root, "tools", &candidate.tools, &BTreeSet::new(), &candidate.platforms)?;
 
     if candidate.groups.is_empty() {
@@ -308,6 +314,20 @@ mod tests {
             ProjectConfig::from_toml_str(&rendered).expect("re-parses").activate,
             Some(ActivateMode::Bin)
         );
+    }
+
+    /// `ocx upgrade` rewrites the value alone: the comment, the neighbours and the place stay.
+    #[test]
+    fn a_new_use_version_replaces_only_its_value() {
+        let original = format!(
+            "{SCHEMA}\n\n# ours\nuse-version = \"0.8\" # keep\nactivate = \"bin\"\n\n[tools]\ncmake = \"example.com/cmake:3.28\" # pin\n"
+        );
+        let mut candidate = ProjectConfig::from_toml_str(&original).expect("fixture parses");
+        candidate.use_version = Some("0.9".to_owned());
+
+        let rendered = render_preserving(&original, &candidate, &path()).expect("render succeeds");
+
+        assert_eq!(rendered, original.replace("\"0.8\"", "\"0.9\""));
     }
 
     /// A top-level scalar must lead the file: TOML renders a table's own

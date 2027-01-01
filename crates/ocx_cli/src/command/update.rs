@@ -209,21 +209,7 @@ impl Update {
         if self.check {
             guard.ensure_required_builds(&staged, &new_lock)?;
             if let Some(key) = key.as_deref().filter(|_| moves_ocx) {
-                let choice: OcxVersionSpec = key.parse()?;
-                let digest = context
-                    .manager()
-                    .ocx_digest(&choice, Lookup::Live)
-                    .await
-                    .map_err(|error| error.chosen_by(ChoiceSource::File(guard_path.clone())))?;
-                let locked = previous.as_ref().and_then(|lock| lock.locked_self.as_ref());
-                let to_version = match locked.filter(|table| table.digest == digest) {
-                    Some(table) => Some(table.version.clone()),
-                    None if !context.is_offline() && !context.frozen() => {
-                        release_of_ocx(resolve_index, &choice, &digest).await
-                    }
-                    None => None,
-                };
-                report.ocx = Some(OcxChange::new(key, locked, &digest, to_version));
+                report.ocx = Some(checked_ocx(&context, resolve_index, &guard_path, key, previous.as_ref()).await?);
             }
             let verdict = report.summary(true).or_else(|| {
                 let stale = previous
@@ -307,8 +293,31 @@ impl Update {
     }
 }
 
+/// What `--check` reports for OCX: the version that `key` names now, looked up and never installed.
+pub(crate) async fn checked_ocx(
+    context: &crate::app::Context,
+    index: &ocx_index::Index,
+    config_path: &std::path::Path,
+    key: &str,
+    previous: Option<&ProjectLock>,
+) -> anyhow::Result<OcxChange> {
+    let choice: OcxVersionSpec = key.parse()?;
+    let digest = context
+        .manager()
+        .ocx_digest(&choice, Lookup::Live)
+        .await
+        .map_err(|error| error.chosen_by(ChoiceSource::File(config_path.to_path_buf())))?;
+    let locked = previous.and_then(|lock| lock.locked_self.as_ref());
+    let to_version = match locked.filter(|table| table.digest == digest) {
+        Some(table) => Some(table.version.clone()),
+        None if !context.is_offline() && !context.frozen() => release_of_ocx(index, &choice, &digest).await,
+        None => None,
+    };
+    Ok(OcxChange::new(key, locked, &digest, to_version))
+}
+
 /// The version that `key` names now, when it is not the one `[self]` holds and this process runs as.
-async fn newer_ocx(
+pub(crate) async fn newer_ocx(
     context: &crate::app::Context,
     config_path: &std::path::Path,
     key: &str,

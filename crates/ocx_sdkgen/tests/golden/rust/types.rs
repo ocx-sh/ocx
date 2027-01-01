@@ -9519,6 +9519,35 @@ impl Unknowns for OcxChange {
     }
 }
 
+/// What `ocx upgrade` did with `use-version`, the OCX version of the project.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OcxUpgrade {
+    /// The tag `use-version` named before the upgrade; absent when it is a digest alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_tag: Option<String>,
+    /// The tag `use-version` names after the upgrade; absent when it stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_tag: Option<String>,
+    /// Why `use-version` stays; absent when it moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<SkipReason>,
+    /// The newest tag at the same precision in a higher major, which only `--major` moves to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest_tag: Option<String>,
+}
+
+impl Sealed for OcxUpgrade {}
+
+impl Unknowns for OcxUpgrade {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "from_tag", &self.from_tag);
+        field(pointer, out, "to_tag", &self.to_tag);
+        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "newest_tag", &self.newest_tag);
+    }
+}
+
 /// Publisher-supplied JSON, passed through unchanged.
 pub type OpaqueJson = Value;
 
@@ -14609,6 +14638,10 @@ impl Unknowns for UpdateReport {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct UpgradeReport {
+    /// The `use-version` of the project; absent when the command leaves it alone, or without the
+    /// key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocx: Option<OcxUpgrade>,
     /// Bindings whose declared tag moved (or, under `--check`, would move).
     pub upgrades: Vec<TagUpgrade>,
     /// Bindings left alone, each with its reason.
@@ -14623,6 +14656,7 @@ impl Sealed for UpgradeReport {}
 
 impl Unknowns for UpgradeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "ocx", &self.ocx);
         field(pointer, out, "upgrades", &self.upgrades);
         field(pointer, out, "skipped", &self.skipped);
         field(pointer, out, "beyond_major", &self.beyond_major);
@@ -15273,6 +15307,10 @@ impl Unknowns for VerboseUpdateReport {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct VerboseUpgradeReport {
+    /// The `use-version` of the project; absent when the command leaves it alone, or without the
+    /// key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocx: Option<OcxUpgrade>,
     /// Bindings whose declared tag moved (or, under `--check`, would move).
     pub upgrades: Vec<TagUpgrade>,
     /// Bindings left alone, each with its reason.
@@ -15287,6 +15325,7 @@ impl Sealed for VerboseUpgradeReport {}
 
 impl Unknowns for VerboseUpgradeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "ocx", &self.ocx);
         field(pointer, out, "upgrades", &self.upgrades);
         field(pointer, out, "skipped", &self.skipped);
         field(pointer, out, "beyond_major", &self.beyond_major);

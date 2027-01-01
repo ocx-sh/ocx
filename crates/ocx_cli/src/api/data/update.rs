@@ -15,13 +15,13 @@ use crate::api::Printable;
 use crate::api::data::lock::pinned_ocx;
 
 /// The cell a `None` `from`/`to` renders as.
-const ABSENT: &str = "-";
+pub(crate) const ABSENT: &str = "-";
 
 /// The cell an unknown release renders as in the default table.
 const UNKNOWN: &str = "?";
 
 /// The name of the row that shows a move of the project's OCX.
-const OCX: &str = "OCX";
+pub(crate) const OCX: &str = "OCX";
 
 /// One concrete-version lookup: a pin's pull identifier and the tag its declaration spells.
 pub type VersionKey = (PackageRef, String);

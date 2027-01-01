@@ -1102,7 +1102,7 @@ self_entry(key, lock, running, moves_ocx):
 - "Resolved for exactly this key": the running OCX has a `Resolved` from its own decision or from the marker, its tag or digest is the one in the key, and its record leads to the running file. The key is read again under the lock that these commands take on the project files. So an edit during a handover never pairs the new text with the old digest.
 
 - Every command that writes the lock follows it: `add`, `remove`, `lock`, `update`, `upgrade`. `ocx lock --check` and `ocx update --check` write nothing and exit 88 when `[self]` would change (C-018).
-- No command writes `use-version`.
+- Only `ocx upgrade` writes `use-version` (C-018a).
 
 **C-018 `ocx update`.** Owner: `ocx`, `crates/ocx_cli/src/command/update.rs`.
 
@@ -1131,19 +1131,34 @@ self_entry(key, lock, running, moves_ocx):
 - Errors: `--self` without the key is 64, `use_version_not_declared`. `--self` with `--global` is 64, `use_version_not_applicable`.
 - When the locked version is not installed and its digest is gone from the registry, every command in the project exits 79. A version that is installed keeps running. The message names the way out: `ocx --use-version <declared tag> update --self`. That starts a version that can read the project, which the installed OCX may not. When the declared text itself names the lost version, the message says to change `use-version` and to run `ocx lock`.
 
+**C-018a `ocx upgrade`.** Owner: `ocx`, `crates/ocx_cli/src/command/upgrade.rs`. Decided by the owner on 2027-01-01; before that `ocx upgrade` never moved OCX.
+
+| Line | `use-version` moves | Tools that move |
+|---|---|---|
+| `ocx upgrade` | yes, when the key exists | default group |
+| `ocx upgrade --self` | yes | none |
+| `ocx upgrade --no-self` | no | default group |
+| `ocx upgrade NAME`, `ocx upgrade -g GROUP` | no | the named ones |
+| `ocx upgrade --self NAME` | yes | the named ones |
+
+- The tag moves by the rules for a tool: same precision, same major without `--major`, strictly newer. A digest, a prerelease and a build suffix stay, each with its reason in the report.
+- Only a new tag moves `[self]`. When the tag stays, `[self]` stays too; `ocx update` moves it within the tag.
+- Handover, call choice, `--check` and the errors of `--self` follow C-018. The newer version plans again, rewrites `ocx.toml` and writes the lock. A tag published between the two plans is looked up once more and never handed over to.
+
 **C-019 Report object `ocx`.** Owner: `ocx`, `crates/ocx_cli/src/api/data/{update,lock}.rs`.
 
 - `UpdateReport.ocx`: `declared`, `from_pinned_identifier`, `to_pinned_identifier`, `from_version`, `to_version`. The names are those of `BindingChange`. The `from_` fields are omitted when there was no `[self]`.
 - `LockReport.ocx`: `declared`, `pinned_identifier`, `version`.
 - The plain output of `ocx update` has a row `OCX` with both versions when OCX moves, ahead of the tools, and the closing line names it, with `--check` and without. `-` stands for a missing former version, `?` for a new one whose number `--check` cannot look up.
-- `UpgradeReport` holds an update report in its field `lock`. The object is never there, because `ocx upgrade` keeps `[self]` and is refused on drift.
+- `UpgradeReport.ocx`: `from_tag`, `to_tag`, `reason`, `newest_tag`, present when the command may move the key. `UpgradeReport.lock.ocx` is the object of `UpdateReport`, present only when the tag moved.
 
 | Command, in a project with the key | Object `ocx` |
 |---|---|
 | `lock`, `add`, `remove` | present |
 | Plain `update`, `update --self`, both also with `--check` | present, also when nothing moved |
 | `update --no-self` | present only when `[self]` was written |
-| `update NAME`, `update -g GROUP`, `upgrade` | absent, they never move OCX |
+| `update NAME`, `update -g GROUP` | absent, they never move OCX |
+| `upgrade` | in `lock`, only when the tag of the key moved |
 
 **C-020 Clean.** Owner: `ocx_package_manager`, `crates/ocx_package_manager/src/tasks/clean.rs`.
 
@@ -1333,6 +1348,8 @@ Test files: `UV` is `test/tests/test_use_version.py`, `UE` is `test/tests/test_u
 | S-085 | OCX moves | `ocx update` on a terminal | The closing line names OCX, and `no trust policy covers …` stands once | C-019 | `UL::test_a_real_move_of_ocx_is_said_in_the_closing_line` | review 2 |
 | S-086 | The program of an installed version is gone, its package is there | Prompt; prompt with `OCX_USE_VERSION=none` | One hint with the way out; then the project part from the installed OCX | C-021 | `UH::test_a_version_without_its_program_names_the_way_out` | review 3 |
 | S-087 | A package comes back between the look and the lock of `ocx clean` | `ocx clean` | The record stays, and the launchers of its version too | C-020 | `a_record_whose_package_came_back_stays_and_counts` | review 3 |
+| S-088 | Locked version, an older tag in the key, a newer tag published | Each row of C-018a | Exactly the listed entries move in `ocx.toml` and `ocx.lock`; the newer version writes them | C-018a | `UL::test_upgrade_moves_exactly_the_named_entries` | owner, 2027-01-01 |
+| S-089 | The same, with `--check`; a newer major; a digest; a call choice | `ocx upgrade` | 88 and nothing written; a hint, and a move with `--major`; stays; no handover | C-018a | `UL::test_upgrade_check_reports_ocx_and_writes_nothing`, `UL::test_upgrade_crosses_a_major_of_ocx_only_when_asked`, `UL::test_upgrade_leaves_a_pinned_ocx`, `UL::test_upgrade_under_a_call_choice_never_hands_over` | owner, 2027-01-01 |
 
 ## Frozen from 0.7.0 on
 
@@ -1423,7 +1440,7 @@ Against `subsystem-interface-contract.md` and the argument rules:
 
 New pin for `adr_interface_freeze.md`, which the owner may overturn before 0.7.0:
 
-> **K18, `ocx update --self`.** Kept: `--self` as a switch that adds the project's OCX. Against FAM-VOC-02, because `ocx exec`, `ocx env` and others use `--self` for the private view of a package. Why: `self` is the word for OCX in `ocx self`, in the managed config and in `ocx.lock`. The value type is the same, so the surface check stays green.
+> **K18, `ocx update --self` and `ocx upgrade --self`.** Kept: `--self` as a switch that adds the project's OCX. Against FAM-VOC-02, because `ocx exec`, `ocx env` and others use `--self` for the private view of a package. Why: `self` is the word for OCX in `ocx self`, in the managed config and in `ocx.lock`. The value type is the same, so the surface check stays green.
 
 Gate files that change: `crates/ocx_cli/src/exit/detail_rows.txt`, `crates/ocx_cli/src/exit.rs`, `crates/ocx_schema/tests/golden/{surface,cli,reports,errors,project,project-lock}.json`, `crates/ocx_schema/contract/lane/{vocabulary,exemptions,cases}.toml`, `crates/ocx_sdkgen/tests/golden/**`, `crates/ocx_test_support/tests/workspace_structure.rs`, `scripts/bazel_gate_proofs.py`, `crates/ocx_env/src/vars/tests.rs`, `crates/ocx_package_manager/src/exec_env/registry_tests.rs`, `test/scoped_rows.toml`, `test/SUITE_FLOOR`, `test/LINT_FLOOR`, `test/CASE_FLOOR`.
 

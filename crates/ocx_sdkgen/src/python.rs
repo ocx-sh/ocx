@@ -2481,7 +2481,7 @@ mod tests {
         let ir = contract_ir();
         let commands = emitted("commands.py");
         let found = pairs(&ir);
-        assert_eq!(found.len(), 46, "the contract has 46 pairs");
+        assert_eq!(found.len(), 47, "the contract has 47 pairs");
         for arg in found {
             let negative = arg.negative.as_ref().expect("a pair");
             let field = ident(&negative.long);

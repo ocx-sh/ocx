@@ -91,7 +91,7 @@ ocx upgrade -g ci --verbose
 
 A scoped `ocx update` and every `ocx upgrade` need an existing `ocx.lock` (exit 78). Both refuse a drifted `ocx.toml` (exit 65), so run `ocx lock` first when either happens.
 
-In a project with [`use-version`][guide-ocx-version], a plain `ocx update` also moves OCX. `ocx update --no-self` keeps it, and `ocx update --self` moves only OCX. Naming a tool or a group leaves OCX alone, unless you add `--self`. `ocx upgrade` never moves it.
+In a project with [`use-version`][guide-ocx-version], a plain `ocx update` also moves OCX, and a plain `ocx upgrade` also moves the tag in `use-version`. On both commands, `--no-self` keeps OCX and `--self` moves only OCX. Naming a tool or a group leaves OCX alone, unless you add `--self`.
 
 ## Keep other pins fixed \{#update-pins\}
 

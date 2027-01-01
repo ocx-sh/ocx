@@ -614,7 +614,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 
 ### Pin K18
 
-**`ocx update --self`**
+**`ocx update --self` and `ocx upgrade --self`**
 - Kept: `--self` as a switch that adds the project's OCX. Against FAM-VOC-02, because `ocx exec`, `ocx env` and others use `--self` for the private view of a package.
 - Why: `self` is the word for OCX in `ocx self`, in the managed config and in `ocx.lock`. The value type is the same, so the surface check stays green.
 - Lift: not ruled.
@@ -655,3 +655,4 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 | 2026-12-14 | Integration | The project trust key is resolved by the CLI caller through the public config path rule; slug `config_path_unexpandable` |
 | 2026-12-30 | Integration | `use-version` joins pin K4; new pin K18 (`ocx update --self`), both from [`adr_ocx_version_selection.md`](./adr_ocx_version_selection.md), "Constitution and interface check" |
 | 2026-12-31 | Owner ruling | Pin K4: `ocx.toml` keeps its hyphen keys, and new keys of it use hyphens too |
+| 2027-01-01 | Owner ruling | `ocx upgrade` takes the flag pair of `ocx update`; pin K18 covers both |

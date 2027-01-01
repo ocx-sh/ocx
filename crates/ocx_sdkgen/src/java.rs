@@ -588,7 +588,7 @@ mod tests {
     fn the_driver_emits_the_whole_sdk_sorted_by_path() {
         let files = generate(&crate::ir::load(&crate::ir::tests::documents()).expect("the IR loads"))
             .expect("the templates and emitters are consistent");
-        assert_eq!(files.len(), 436);
+        assert_eq!(files.len(), 437);
         assert!(
             files.windows(2).all(|pair| pair[0].path < pair[1].path),
             "the files are sorted by path and no path repeats"
@@ -801,7 +801,7 @@ mod tests {
         let ir = crate::ir::load(&crate::ir::tests::documents()).expect("the IR loads");
         let first = generate(&ir).expect("first run");
         let second = generate(&ir).expect("second run");
-        assert_eq!(first.len(), 436);
+        assert_eq!(first.len(), 437);
         assert_eq!(first.len(), second.len());
         for (left, right) in first.iter().zip(&second) {
             assert_eq!(left.path, right.path);
@@ -815,7 +815,7 @@ mod tests {
 
     #[test]
     fn every_java_file_carries_the_generated_header() {
-        assert_eq!(whole().len(), 436);
+        assert_eq!(whole().len(), 437);
         for file in whole() {
             let path = path_of(file);
             let text = &file.contents;

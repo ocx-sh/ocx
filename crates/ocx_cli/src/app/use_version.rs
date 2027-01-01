@@ -467,7 +467,7 @@ pub enum DecisionError {
     )]
     UpdateSelfGlobal,
 
-    /// `ocx update --self` in a project without the key.
+    /// `--self` of `ocx update` or `ocx upgrade` in a project without the key.
     #[error(
         "{}: --self needs use-version, which is not declared; add it above the first table",
         escape_for_terminal(&manifest.to_string_lossy())
