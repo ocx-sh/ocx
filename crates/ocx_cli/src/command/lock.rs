@@ -26,9 +26,9 @@ use crate::options;
 pub struct Lock {
     /// Verify `ocx.lock` is current relative to `ocx.toml` and exit.
     ///
-    /// Compares the `declaration_hash` stored in the lock against the current
-    /// config's hash and exits 88 when they differ (the lock is stale). When
-    /// they match, exits 78 if the lock records no build for one of the
+    /// Exits 88 when the lock is stale: its `declaration_hash` differs from the
+    /// current config's hash, or an entry or `[self]` no longer fits
+    /// `ocx.toml`. Otherwise exits 78 if the lock records no build for one of the
     /// `required-platforms`, else 0. No re-resolution, no writes, no network
     /// calls. Exits 78 when the lock file is absent, as `ocx pull` does.
     #[arg(long = "check", default_value_t = false)]

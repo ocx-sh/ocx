@@ -352,6 +352,14 @@ pub enum LockDrift {
         /// The text `[self]` was written for; `None` without a usable table.
         locked: Option<String>,
     },
+    /// One entry records a spelling other than the one `ocx.toml` declares, under an unchanged
+    /// hash. `declared` is the `ocx.toml` text, `locked` the entry's.
+    Spelling {
+        group: String,
+        name: String,
+        declared: String,
+        locked: String,
+    },
     /// One entry's declaration is gone or names another repository, under an
     /// unchanged hash. `declared` is `None` when `ocx.toml` no longer declares it.
     Entry {
@@ -383,6 +391,17 @@ impl std::fmt::Display for LockDrift {
                     None => f.write_str("the lock has no usable [self] table"),
                 }
             }
+            Self::Spelling {
+                group,
+                name,
+                declared,
+                locked,
+            } => write!(
+                f,
+                "binding '{name}' in group '{group}' is declared as '{}' in ocx.toml but ocx.lock records '{}'",
+                escape_for_terminal(declared),
+                escape_for_terminal(locked)
+            ),
             Self::Entry {
                 group,
                 name,
@@ -559,13 +578,7 @@ impl ProjectLock {
             .iter()
             .map(|tool| match declaration_of(config, tool) {
                 Some(declared) => Ok((tool, declared.clone())),
-                None => Err(Box::new(LockDrift::Entry {
-                    group: tool.group.clone(),
-                    name: tool.name.clone(),
-                    locked: tool.repository.clone(),
-                    declared: super::resolve::declared_identifier(config, &tool.group, &tool.name)
-                        .map(Repository::from),
-                })),
+                None => Err(Box::new(entry_drift(config, tool))),
             })
             .collect()
     }
@@ -645,11 +658,46 @@ impl ProjectLock {
     }
 }
 
-/// `tool`'s declaration, when it names the repository `tool` was locked from.
+/// `tool`'s declaration, when `tool` was locked from its repository and, from version 4 on, its
+/// spelling.
 fn declaration_of<'c>(config: &'c crate::ProjectConfig, tool: &LockedTool) -> Option<&'c PackageRef> {
     super::resolve::declared_identifier(config, &tool.group, &tool.name).filter(|declared| {
-        declared.registry() == tool.repository.registry() && declared.repository() == tool.repository.repository()
+        declared.registry() == tool.repository.registry()
+            && declared.repository() == tool.repository.repository()
+            && tool.declared.as_deref().is_none_or(|locked| spells(declared, locked))
     })
+}
+
+/// Why [`declaration_of`] found nothing for `tool`.
+fn entry_drift(config: &crate::ProjectConfig, tool: &LockedTool) -> LockDrift {
+    let declared = super::resolve::declared_identifier(config, &tool.group, &tool.name);
+    match (declared, &tool.declared) {
+        (Some(declared), Some(locked)) if !spells(declared, locked) => LockDrift::Spelling {
+            group: tool.group.clone(),
+            name: tool.name.clone(),
+            declared: declared.to_string(),
+            locked: locked.clone(),
+        },
+        _ => LockDrift::Entry {
+            group: tool.group.clone(),
+            name: tool.name.clone(),
+            locked: tool.repository.clone(),
+            declared: declared.map(Repository::from),
+        },
+    }
+}
+
+/// `declared.to_string() == text` without building the string: the currency test runs every prompt.
+fn spells(declared: &PackageRef, text: &str) -> bool {
+    struct Rest<'a>(&'a str);
+    impl std::fmt::Write for Rest<'_> {
+        fn write_str(&mut self, part: &str) -> std::fmt::Result {
+            self.0 = self.0.strip_prefix(part).ok_or(std::fmt::Error)?;
+            Ok(())
+        }
+    }
+    let mut rest = Rest(text);
+    std::fmt::Write::write_fmt(&mut rest, format_args!("{declared}")).is_ok() && rest.0.is_empty()
 }
 
 /// The per-content pull set for entries given as `(group, pinned leaf)`: each tool's lazy mode
@@ -921,7 +969,7 @@ pub enum LockCurrency {
     },
 
     /// `ocx.lock` exists but does not bind to `ocx.toml`: a moved
-    /// `declaration_hash`, or an entry whose repository is not the declared one.
+    /// `declaration_hash`, or an entry locked from another repository or spelling than declared.
     #[error("ocx.lock is stale (it does not match ocx.toml); run `ocx lock`")]
     #[exit(DataError, slug = "lock_stale", summary = "ocx.lock does not match ocx.toml")]
     Stale {
@@ -2845,6 +2893,64 @@ shellcheck = "ocx.sh/shellcheck:0.11"
                     locked: Repository::new(registry, repo),
                     declared: Some(Repository::new("ocx.sh", "cmake")),
                 }
+            );
+        }
+    }
+
+    /// `config_toml` locked as `ocx` locks it: every entry records the spelling it was resolved from.
+    fn locked_as_declared(config_toml: &str, names: &[(&str, &str)]) -> (crate::ProjectConfig, ProjectLock) {
+        let tools = names
+            .iter()
+            .map(|(group, name)| locked_tool(name, group, "ocx.sh", "cmake", '1'))
+            .collect();
+        let (config, mut lock) = locked_from(config_toml, tools);
+        for tool in &mut lock.tools {
+            tool.declared =
+                crate::resolve::declared_identifier(&config, &tool.group, &tool.name).map(ToString::to_string);
+        }
+        (config, lock)
+    }
+
+    #[test]
+    fn an_entry_is_current_under_every_spelling_it_was_locked_from() {
+        let digest = format!("sha256:{}", sha256_of('f'));
+        for value in [
+            "\"ocx.sh/cmake:3.28\"".to_owned(),
+            "\"ocx.sh/cmake\"".to_owned(),
+            format!("\"ocx.sh/cmake:3.28@{digest}\""),
+            format!("\"ocx.sh/cmake@{digest}\""),
+            "{ package = \"ocx.sh/cmake:3.28\", platforms = [\"linux/amd64\"] }".to_owned(),
+        ] {
+            let (config, lock) = locked_as_declared(
+                &format!("[tools]\ncmake = {value}\n\n[group.ci.tools]\ncmake = {{ from = \"default\" }}\n"),
+                &[("ci", "cmake"), ("default", "cmake")],
+            );
+            assert!(lock.is_current(&config), "{value} is current");
+        }
+    }
+
+    #[test]
+    fn an_entry_recording_another_spelling_is_stale() {
+        let digest = format!("sha256:{}", sha256_of('f'));
+        for recorded in [
+            "ocx.sh/cmake:3.2".to_owned(),
+            "ocx.sh/cmake:3.280".to_owned(),
+            "ocx.sh/cmake".to_owned(),
+            format!("ocx.sh/cmake:3.28@{digest}"),
+        ] {
+            let (config, mut lock) =
+                locked_as_declared("[tools]\ncmake = \"ocx.sh/cmake:3.28\"\n", &[("default", "cmake")]);
+            lock.tools[0].declared = Some(recorded.clone());
+            assert!(!lock.is_current(&config), "{recorded} is not current");
+            let Binding::Stale(drift) = lock.bind(&config) else {
+                panic!("{recorded} must bind as Stale");
+            };
+            assert_eq!(
+                drift.to_string(),
+                format!(
+                    "binding 'cmake' in group 'default' is declared as 'ocx.sh/cmake:3.28' in ocx.toml \
+                     but ocx.lock records '{recorded}'"
+                )
             );
         }
     }
