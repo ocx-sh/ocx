@@ -572,6 +572,8 @@ class ExecArgs:
     """Start the child from an empty environment holding only the composed variables (plus `SystemRoot` on Windows)"""
     env: Sequence[str] = ()
     """Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64"""
+    platform: str | None = None
+    """Target platform to resolve packages against"""
     lazy_mode: LazyModeChoice | None = None
     """Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"""
     pinned: bool | None = None
@@ -593,9 +595,9 @@ class ExecArgs:
     """
     names: Sequence[str] = ()
     """Binding names to compose into the child env. Each name must resolve unambiguously inside the selected scope. Only
-    the named tools are resolved to a host leaf, so an unrelated tool in scope that ships no leaf for this host does
-    not block the run. An empty list means "every binding in scope", except tools whose `platforms` list leaves the
-    host out; then every other tool must resolve
+    the named tools must have a build for the target platform, so an unrelated tool in scope without one does not
+    block the run. An empty list means "every binding in scope", except tools whose `platforms` list leaves the
+    target platform out; then every other tool must resolve
     """
 
     def push(self, argv: Argv) -> None:
@@ -604,6 +606,7 @@ class ExecArgs:
         argv.switch("isolate", self.isolate)
         argv.switch("clean", self.clean)
         argv.flag("env", self.env, Presence.OPTIONAL)
+        argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
         argv.flag(
             "lazy-mode",
             () if self.lazy_mode is None else (self.lazy_mode,),

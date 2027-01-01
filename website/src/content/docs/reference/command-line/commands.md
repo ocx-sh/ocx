@@ -151,9 +151,13 @@ Names are binding names from `ocx.toml`, not OCI identifiers; for those use `ocx
 
 The command and its arguments, at least one token forwarded unchanged, come after it. A missing `--` or an empty command exits 64.
 
-With names, only those bindings must resolve and install. An unrelated binding that ships no leaf for this host (exit 78) does not block the run.
+With names, only those bindings must resolve and install. An unrelated binding that ships no build for the target platform (exit 78) does not block the run.
 
-Without names, every binding in scope is composed, except tools whose `platforms` list leaves the host out.
+Without names, every binding in scope is composed, except tools whose `platforms` list leaves that platform out.
+
+`--platform` composes the locked builds of another platform. `ocx pull` with the same `--platform` downloads them first, for an offline run.
+
+OCX does not check whether this machine can run them. The rendered toolchain stays this machine's.
 
 A binding missing from the object store is installed during composition, and one with index-listed publishers or a covering `[[trust.policy]]` is signature-verified first (opt out with `OCX_NO_VERIFY`). Entries compose in `-g` selection order after `all` expansion, then alphabetically by binding name within a group.
 
@@ -180,6 +184,7 @@ ocx exec [OPTIONS] [NAMES]... -- <ARGV>...
 | `--no-consent` |  | Run without consenting to this project's shell activation [env: OCX_NO_CONSENT] |
 | `--no-pinned` |  | Compose through the toolchain links instead of digest paths |
 | `--pinned` |  | Compose digest paths instead of the toolchain links |
+| `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 | `--records-dir` | `DIRECTORY` | Directory to write this invocation's execution record into [env: OCX_RECORDS_DIR] [config: records.dir] |
 | `--records-name` | `TEMPLATE` | Filename template for the record, e.g. `{time}-{host}-{pid}.json` [env: OCX_RECORDS_NAME] [config: records.name] |
 | `--with` | `IDENTIFIER` | Add a package that `ocx.toml` does not pin to the composed environment |

@@ -71,6 +71,7 @@ impl ShellArgs {
             groups: self.groups.clone(),
             mode: self.mode,
             env: self.env.clone(),
+            platform: Default::default(),
             lazy_mode: Default::default(),
             pinned: self.pinned.clone(),
             records: Default::default(),

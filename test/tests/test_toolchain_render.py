@@ -3227,7 +3227,10 @@ def _publish_for(ocx: OcxRunner, tmp_path: Path, binary: str, *platforms: str) -
     for platform in platforms:
         root = tmp_path / f"{repo}-{platform.split('/')[0]}"
         root.mkdir()
-        package = make_package(ocx, repo, "1.0.0", root, cascade=False, bins=[binary], platform=platform)
+        # Claimed, as a host cannot scan the build of every other platform and `--lazy-mode` needs the names.
+        package = make_package(
+            ocx, repo, "1.0.0", root, cascade=False, bins=[binary], platform=platform, binaries=[binary]
+        )
     return package.fq
 
 
@@ -3364,6 +3367,68 @@ def test_env_for_another_platform_leaves_the_host_tree(
 
     assert tree() == before
     assert any(path.startswith(str(links / "everytool")) for path in paths), paths
+
+
+@pytest.mark.parametrize("prepared", [False, True], ids=["online", "pulled-then-offline"])
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_exec_for_another_platform_composes_its_builds(
+    ocx: OcxRunner, tmp_path: Path, prepared: bool, lazy: bool
+) -> None:
+    """``exec -p`` composes the locked builds of that platform and leaves this machine's tree alone."""
+    project = _platform_project(ocx, tmp_path)
+    foreign = _foreign_target()
+    before = _host_tree(project)
+    if prepared:
+        result = run_in(ocx, project, "pull", "-p", foreign)
+        assert result.returncode == EXIT_SUCCESS, result.stderr
+
+    # Not `shutil.which`: on Windows a build of another system has no `PATHEXT` name, and a shim is an `.exe`.
+    probe = (
+        "import os; d = os.environ['PATH'].split(os.pathsep); "
+        "print(*[next((p for b in d for p in (os.path.join(b, n), os.path.join(b, n + '.exe')) if os.path.exists(p)), None) "
+        "for n in ('everybin', 'therebin', 'herebin')], sep='\\n')"
+    )
+    command = [
+        *(["--offline"] if prepared else []),
+        "exec",
+        *(["--lazy-mode", "always"] if lazy else []),
+        "-p",
+        foreign,
+        "--",
+    ]
+    result = run_in(ocx, project, *command, sys.executable, "-c", probe)
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    every, there, here = result.stdout.splitlines()
+
+    assert here == "None", "a tool limited to this machine was composed for another platform"
+    for found in (every, there):
+        assert found != "None", result.stdout
+        assert LINKS_DIR not in Path(found).parts, found
+    assert _host_tree(project) == before
+
+    if not lazy:
+        pulled = run_in(ocx, project, "--format", "json", "pull", "-p", foreign)
+        assert pulled.returncode == EXIT_SUCCESS, pulled.stderr
+        roots = [item["path"] for item in json.loads(pulled.stdout)["items"]]
+        assert all(any(found.startswith(root) for root in roots) for found in (every, there)), (roots, result.stdout)
+
+    if os.name != "nt":
+        # The test builds are `sh` scripts, so any Unix host runs them; each build prints its own marker.
+        ran = run_in(ocx, project, *command, "everybin")
+        assert ran.returncode == EXIT_SUCCESS, ran.stderr
+        own = run_in(ocx, project, "exec", "--", "everybin")
+        assert own.returncode == EXIT_SUCCESS, own.stderr
+        assert ran.stdout.startswith("marker-") and ran.stdout != own.stdout, (ran.stdout, own.stdout)
+
+
+def test_exec_refuses_a_named_tool_the_platform_leaves_out(ocx: OcxRunner, tmp_path: Path) -> None:
+    """The ``platforms`` list is read for the platform ``-p`` names, not for this machine."""
+    project = _platform_project(ocx, tmp_path)
+
+    result = run_in(ocx, project, "exec", "-p", _foreign_target(), "heretool", "--", "herebin")
+
+    assert result.returncode == 78, result.stderr
+    assert "heretool" in result.stderr and _foreign_target() in result.stderr, result.stderr
 
 
 def _remove_read_only_tree(root: Path) -> None:

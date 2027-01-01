@@ -433,8 +433,11 @@ pub enum Command {
         `--` is mandatory. Optional binding names come before it. The command and its arguments, at least one token forwarded unchanged, come after it. A missing `--` or an empty command \
         exits 64.\n\n\
         With names, only those bindings must resolve and install. An unrelated binding that \
-        ships no leaf for this host (exit 78) does not block the run. Without names, every \
-        binding in scope is composed, except tools whose `platforms` list leaves the host out.\n\n\
+        ships no build for the target platform (exit 78) does not block the run. Without names, every \
+        binding in scope is composed, except tools whose `platforms` list leaves that platform out.\n\n\
+        `--platform` composes the locked builds of another platform. `ocx pull` with the same \
+        `--platform` downloads them first, for an offline run. OCX does not check whether this machine \
+        can run them. The rendered toolchain stays this machine's.\n\n\
         A binding missing from the object store is installed during composition, and one with \
         index-listed publishers or a covering `[[trust.policy]]` is signature-verified first (opt out with `OCX_NO_VERIFY`). \
         Entries compose in `-g` selection order after `all` expansion, then alphabetically by \

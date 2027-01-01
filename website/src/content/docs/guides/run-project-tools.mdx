@@ -103,9 +103,28 @@ Only `ocx package exec` accepts `--self`. That flag selects a package's own priv
 
 The two commands cover complementary cases: running a package by its binding name (`exec`) and running it by its registry identity (`package exec`). See [Project Toolchain In Depth → Running binaries][in-depth-project-running] for binary resolution and composition order, and [Read the exit code](#exec-exit-codes) for the codes.
 
+## Run another platform's builds \{#exec-platform\}
+
+`ocx exec` composes the builds of this machine. Pass `-p` to compose the locked builds of another platform, for example to run them under an emulator.
+
+<ShellSession>
+
+```shell
+ocx pull -p linux/arm64
+ocx --offline exec -p linux/arm64 -- mytool
+```
+
+</ShellSession>
+
+The first line is optional. Without it, `ocx exec` downloads what is missing. OCX does not check whether this machine can run the builds.
+
+`-p` applies to this one run. The launchers and links in `.ocx/toolchain/` stay this machine's.
+
 ## Pin a build that must not move \{#exec-pinned\}
 
 By default, `ocx exec` and `ocx env` resolve a binding through the toolchain's rendered `links/<group>/<entry>` link and do not name its package directly. That is a convenience. Run [`ocx update`][cmd-update] later, and the same on-disk path keeps resolving. The link's target moves, and nothing that already reads through it has to recompose.
+
+The links are this machine's. With `-p` naming another platform, both commands name the package directly and leave the link alone.
 
 That convenience is a risk for a build that has to reproduce byte for byte. Suppose a release step records the binary path it resolved. It might write that path to a provenance log, or the artifact might embed an absolute toolchain path in its debug info. That record has to keep naming the one package it was built with. A teammate who runs `ocx update` in the same checkout for an unrelated binding must not make the recorded path answer with a different binary.
 
