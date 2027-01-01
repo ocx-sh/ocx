@@ -37,6 +37,9 @@ _CANDIDATE_REL = (
 _POSIX = ("bash", "zsh")
 _MARK = "@@MARK@@"
 _OLD = 1_600_000_000
+# A state in the format ocx 0.6.5 and older wrote, which this ocx cannot read.
+_LEGACY_STATE = "1.legacy-state"
+_STOOD_DOWN = ("stopped updating this shell", "unset __OCX_ENV_STATE")
 # A platform no host of this module runs.
 _FOREIGN_PLATFORM = "windows/arm64"
 
@@ -398,6 +401,52 @@ def test_a_new_terminal_is_silent_and_says_why_once_at_the_second_prompt(
         assert run.probe("var") == "on", (
             f"the project's environment must be applied:\n{run}"
         )
+
+
+@pytest.mark.parametrize("shell", _POSIX)
+def test_an_inherited_unreadable_state_is_silent_until_the_second_prompt(
+    shell: str, arena: Arena
+) -> None:
+    """ocx#910: a terminal started by another ocx version says so once, at the second prompt, and keeps the value."""
+    run = _session(
+        shell,
+        arena,
+        [[_PROMPT], [_PROMPT], [_PROMPT, matrix.probe(shell, "state", matrix.CARRIER)]],
+        cwd=arena.projects,
+        **{matrix.CARRIER: _LEGACY_STATE},
+    )
+
+    _assert_silent(run, 0)
+    _assert_one_line(run, 1, _STOOD_DOWN)
+    assert run.err(2) == [], f"the third prompt must print nothing:\n{run}"
+    assert run.probe("state") == _LEGACY_STATE, (
+        f"an unreadable state is never written over:\n{run}"
+    )
+
+
+@pytest.mark.parametrize("shell", _POSIX)
+def test_a_state_that_turns_unreadable_after_the_first_prompt_says_so_at_once(
+    shell: str, arena: Arena
+) -> None:
+    """Only the first prompt holds the line; later it prints at the very next prompt, once."""
+    run = _session(
+        shell,
+        arena,
+        [
+            [_PROMPT],
+            [
+                f"export {matrix.CARRIER}={_LEGACY_STATE}",
+                matrix.cd_to(shell, arena.home),
+                _PROMPT,
+            ],
+            [_PROMPT],
+        ],
+        cwd=arena.projects,
+    )
+
+    _assert_silent(run, 0)
+    _assert_one_line(run, 1, _STOOD_DOWN)
+    _assert_silent(run, 2)
 
 
 @pytest.mark.parametrize(
@@ -1040,6 +1089,38 @@ def test_nushell_is_silent_until_the_second_drawn_prompt(
         )
 
 
+@pytest.mark.parametrize("cd_before_the_first_prompt", [False, True])
+def test_nushell_with_an_inherited_unreadable_state_is_silent_until_the_second_drawn_prompt(
+    cd_before_the_first_prompt: bool, arena: Arena
+) -> None:
+    """ocx#910 on nushell, also when ``config.nu`` changes directory and the hook runs twice before it draws."""
+    shell_abs = _require("nushell")
+    arena.setup(shell_abs)
+    mark = "@@FED@@"
+
+    output = _nushell_session(
+        shell_abs,
+        arena,
+        ["print one", "print two", matrix.probe("nushell", "state", matrix.CARRIER)],
+        cwd=arena.projects,
+        then=f"; {matrix.cd_to('nushell', arena.home)}"
+        if cd_before_the_first_prompt
+        else "",
+        fed_mark=mark,
+        **{matrix.CARRIER: _LEGACY_STATE},
+    )
+
+    chunks = output.split(mark)
+    assert len(chunks) >= 4, f"every line must have been fed:\n{output}"
+    counts = [chunk.count("ocx: ") for chunk in chunks[:3]]
+    assert counts == [0, 1, 0], f"lines per drawn prompt were {counts}:\n{output}"
+    for part in _STOOD_DOWN:
+        assert part in chunks[1], f"the line must contain {part!r}:\n{output}"
+    assert matrix.probes(output).get("state") == _LEGACY_STATE, (
+        f"an unreadable state is never written over:\n{output}"
+    )
+
+
 def test_nushell_shows_no_raw_ocx_error_at_a_prompt(arena: Arena) -> None:
     """A reconcile that fails prints nothing, as in every other shell; the next ``ocx`` command says why."""
     shell_abs = _require("nushell")
@@ -1060,6 +1141,56 @@ def test_nushell_shows_no_raw_ocx_error_at_a_prompt(arena: Arena) -> None:
     assert counts == [0, 0, 0], f"errors per drawn prompt were {counts}:\n{output}"
     assert "OCX_NO_MODIFY_PATH" in chunks[3], (
         f"the fixture must break ocx, or the silence proves nothing:\n{output}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Elvish, through the real env.elv
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("first_command", ["echo one", "ocx version"])
+def test_elvish_with_an_inherited_unreadable_state_is_silent_until_the_second_prompt(
+    first_command: str, arena: Arena
+) -> None:
+    """ocx#910 on elvish, whose ``ocx`` wrapper clears the recorded directory between the two prompts.
+
+    The values name a parent shell, as in an elvish started from one: they must not count as this shell's own.
+    """
+    shell_abs = _require("elvish")
+    arena.setup(shell_abs)
+    rc = arena.scripts / "rc.elv"
+    rc.write_text(
+        f"eval (slurp < {matrix.quote('elvish', str(arena.ocx_home / 'env.elv'))})\n"
+    )
+    mark = "@@FED@@"
+
+    output = matrix.pty_session(
+        [shell_abs, "-rc", str(rc)],
+        [
+            first_command,
+            "echo two",
+            "echo three",
+            matrix.probe("elvish", "state", matrix.CARRIER),
+        ],
+        cwd=arena.projects,
+        env=arena.env(
+            shell_abs,
+            TERM="dumb",
+            __OCX_ENV_STOOD_DOWN="held 1",
+            __OCX_ENV_PWD=f"1 {arena.projects}   ",
+            **{matrix.CARRIER: _LEGACY_STATE},
+        ),
+        timeout=60,
+        fed_mark=mark,
+    )
+
+    chunks = output.split(mark)
+    assert len(chunks) >= 5, f"every line must have been fed:\n{output}"
+    counts = [chunk.count(_STOOD_DOWN[0]) for chunk in chunks[:4]]
+    assert counts == [0, 1, 0, 0], f"lines per prompt were {counts}:\n{output}"
+    assert matrix.probes(output).get("state") == _LEGACY_STATE, (
+        f"an unreadable state is never written over:\n{output}"
     )
 
 

@@ -110,10 +110,9 @@ The four shells in the last row still activate correctly the moment the shell st
 
 Shell start prints no reason and no error. A new terminal prints nothing before its first prompt, and a line due there comes at the second prompt. That keeps prompt themes that draw early, such as [powerlevel10k][p10k], free of warnings. A later `cd` prints at once.
 
-Three cases print before the first prompt:
+Two cases print before the first prompt:
 
 - A state too large to be stored prints its line at once.
-- The line saying `ocx` stopped updating this shell prints there ([#910][ocx-910]).
 - A startup file that runs `ocx` after activation uses up the quiet first run. This applies to bash, zsh, fish and PowerShell.
 
 A project that cannot be composed prints one `ocx:` line with the reason. Examples are an unreadable `ocx.toml` or `config.toml`, a missing or stale `ocx.lock`, and no build for this host. The line prints once, and again only when its text changes. The next prompt retries, so a fix made in place applies without a `cd`.
@@ -248,7 +247,6 @@ With no publisher list in the root document and no `[[trust.policy]]` configured
 
 [mise-security]: https://mise.jdx.dev/
 [p10k]: https://github.com/romkatv/powerlevel10k
-[ocx-910]: https://github.com/ocx-sh/ocx/issues/910
 [mise-ghsa]: https://github.com/jdx/mise/security/advisories/GHSA-436v-8fw5-4mj8
 [direnv]: https://direnv.net/
 [direnv-82]: https://github.com/direnv/direnv/issues/82

@@ -2340,8 +2340,14 @@ into place or a tool installed elsewhere went unnoticed until a `cd`.
    rename. It is watched right after the patch stamp. The cost: each open shell that watches files runs
    `ocx` once after an install.
 
-One exception to clause 1 stays open: the stand-down line of an unreadable state prints at the first prompt
-([ocx-sh/ocx#910](https://github.com/ocx-sh/ocx/issues/910)).
+Amended 2027-01-01 ([ocx-sh/ocx#910](https://github.com/ocx-sh/ocx/issues/910)): clause 1 covers the stand-down
+line of an unreadable state too. That state is never written, so the debt lives beside it. bash, zsh, fish and
+PowerShell branch in the emitted code on the recorded directory, which is empty until the first prompt. elvish and
+nushell keep `held <pid>` in `__OCX_ENV_STOOD_DOWN`; the pid keeps a child shell from taking its parent's marker for
+its own. An elvish closure that passes no `--shell-pid` still prints at once.
+
+Nushell's lines ride the plan as `messages`, and `env.nu` discards the binary's stderr like every other shim. The
+binary also writes them to stderr, for an `env.nu` from before the field.
 
 **Rationale.** Clause 4 does not reopen the teardown A-50 rejects. That one is a mid-`git checkout` state of
 the project the shell is in, which clause 3 still holds. Another project's tools on `PATH` under a refusal

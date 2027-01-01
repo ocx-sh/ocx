@@ -4834,6 +4834,12 @@ def test_ec_ledger_004_a_stood_down_hook_runs_no_injected_code_stays_silent_and_
         cwd=arena.projects,
         env=env,
         controlling_tty=shell == "fish",
+        fed_mark="@@FED@@",
+    )
+    # `install` is fed at the first prompt, so the hook's first run is the prompt that follows it.
+    prompts = [chunk.count(_STAND_DOWN_NOTICE) for chunk in output.split("@@FED@@")[1:5]]
+    assert prompts == [0, 1, 0, 0], (
+        f"{shell}: the hook's first prompt is silent and the second prints, got {prompts}\npty transcript:\n{output}"
     )
     created = [name for name in _PWNED if (arena.scripts / name).exists()]
     assert not created, f"{shell}: the inherited value ran as code and created {created}\npty transcript:\n{output}"
