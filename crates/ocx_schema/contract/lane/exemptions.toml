@@ -44,14 +44,14 @@ decision = "../../../../.claude/artifacts/adr_ocx_interface_contract.md#waivers-
 rule = "JDOC-NAME-01"
 tool = "ocx"
 scope = "all"
-reason = "The hyphen keys lazy-mode, lazy-report and no-patches of ocx.toml are released and stay, and use-version joins them (pin K4). The lane compares this rule's findings without the pin with pinned-findings.json, so a new non-snake_case key fails it; the Rust gate also checks every key."
+reason = "The hyphen keys lazy-mode, lazy-report and no-patches of ocx.toml are released and stay, and use-version and required-platforms join them (pin K4). The lane compares this rule's findings without the pin with pinned-findings.json, so a new non-snake_case key fails it; the Rust gate also checks every key."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k4"
 
 [[pin]]
 rule = "SEAM-03"
 tool = "ocx"
 scope = "all"
-reason = "The hyphen keys lazy-mode, lazy-report and no-patches of ocx.toml are released and stay, and use-version joins them (pin K4). The lane compares this rule's findings without the pin with pinned-findings.json, so a new non-snake_case config key fails it."
+reason = "The hyphen keys lazy-mode, lazy-report and no-patches of ocx.toml are released and stay, and use-version and required-platforms join them (pin K4). The lane compares this rule's findings without the pin with pinned-findings.json, so a new non-snake_case config key fails it."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k4"
 
 [[exemption]]

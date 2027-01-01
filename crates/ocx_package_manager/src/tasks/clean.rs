@@ -2286,7 +2286,7 @@ repository = "localhost:5000/shfmt"
                     unrendered: &[],
                     home,
                     scope: &scope,
-                    lock: &lock,
+                    lock: &lock.for_platform(None, &platform),
                     surface: &[],
                     groups: &[],
                     pinned: false,

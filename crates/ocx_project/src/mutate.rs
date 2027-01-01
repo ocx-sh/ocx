@@ -204,14 +204,19 @@ pub fn add_binding_in_memory(
 }
 
 /// Re-point every `{ from = "default" }` group binding at its `[tools]` entry; one whose
-/// source is gone keeps its last identifier as a literal.
+/// source is gone keeps its last identifier and list as a literal.
 fn sync_inherited(config: &mut crate::config::ProjectConfig) {
     let defaults = &config.tools;
     for group in config.groups.values_mut() {
         let tools = &mut group.tools;
+        let platforms = &mut group.platforms;
         group.inherited.retain(|name| match defaults.get(name) {
             Some(source) => {
                 tools.insert(name.clone(), source.clone());
+                match config.platforms.get(name) {
+                    Some(list) => platforms.insert(name.clone(), list.clone()),
+                    None => platforms.remove(name),
+                };
                 true
             }
             None => false,
@@ -298,6 +303,10 @@ pub fn remove_binding_in_memory(
         }
     }
 
+    config.platforms.retain(|name, _| config.tools.contains_key(name));
+    for group in config.groups.values_mut() {
+        group.platforms.retain(|name, _| group.tools.contains_key(name));
+    }
     sync_inherited(config);
     // Any successful path mutated `config`: drop the cached hash.
     config.invalidate_declaration_hash_cache();
@@ -630,6 +639,33 @@ mod tests {
         assert_eq!(retagged, test_id("example.com", "cmake", "3.29"));
         assert_eq!(retagged.digest(), None);
         assert_eq!(cfg.tools["cmake"], retagged);
+    }
+
+    // ── platform lists ───────────────────────────────────────────────────────
+
+    #[test]
+    fn platform_lists_follow_their_tools_through_mutations() {
+        let path = Path::new("ocx.toml");
+        let mut config = ProjectConfig::from_toml_str(
+            "[tools]\nuv = { package = \"example.com/uv:1\", platforms = [\"linux\"] }\n\n[group.ci.tools]\nuv = { from = \"default\" }\n",
+        )
+        .unwrap();
+        let list = config.platforms["uv"].clone();
+
+        retag_binding_in_memory(&mut config, path, "uv", "ci", "2").unwrap();
+        add_binding_in_memory(&mut config, path, &test_id("example.com", "jq", "1"), None, None).unwrap();
+        assert_eq!(config.platforms["uv"], list);
+
+        // A follower takes the source's list again, whatever it held.
+        config.groups.get_mut("ci").unwrap().platforms.clear();
+        sync_inherited(&mut config);
+        assert_eq!(config.groups["ci"].platforms["uv"], list);
+
+        remove_binding_in_memory(&mut config, path, "uv", Some("default")).unwrap();
+        assert!(config.platforms.is_empty());
+        assert_eq!(config.groups["ci"].platforms["uv"], list);
+        remove_binding_in_memory(&mut config, path, "uv", None).unwrap();
+        assert!(config.groups["ci"].platforms.is_empty());
     }
 
     // ── add_binding ──────────────────────────────────────────────────────────

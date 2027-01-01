@@ -5474,6 +5474,10 @@ class ErrorDetail(Enum):
     """The named binding does not exist in ocx.toml"""
     BINDING_NOT_SELECTED = "binding_not_selected"
     """The named binding is declared in no selected group"""
+    BINDING_PLATFORM_INVALID = "binding_platform_invalid"
+    """A binding's platforms list holds an invalid platform filter"""
+    BINDING_TABLE_INVALID = "binding_table_invalid"
+    """A binding's value is not a string or a well-formed table"""
     BINDING_VALUE_INVALID = "binding_value_invalid"
     """A binding's value is not a valid identifier"""
     BINDING_VALUE_MISSING_REGISTRY = "binding_value_missing_registry"
@@ -6309,6 +6313,14 @@ class ErrorDetail(Enum):
     """The registry has no such repository"""
     REQUIRED_PATH_MISSING = "required_path_missing"
     """A required path does not exist"""
+    REQUIRED_PLATFORM_INVALID = "required_platform_invalid"
+    """required-platforms holds an invalid platform"""
+    REQUIRED_PLATFORM_MISSING = "required_platform_missing"
+    """A tool has no build for a required platform"""
+    REQUIRED_PLATFORM_WITHOUT_ARCH = "required_platform_without_arch"
+    """A required platform names no architecture"""
+    REQUIRED_PLATFORMS_EMPTY = "required_platforms_empty"
+    """required-platforms is an empty list"""
     RESERVED_ENV_KEY = "reserved_env_key"
     """A package env entry sets a reserved OCX key"""
     RESERVED_GROUP_NAME = "reserved_group_name"
@@ -6469,6 +6481,8 @@ class ErrorDetail(Enum):
     """Unsanitized document bytes were bound for a terminal; redirect to a file or a pipe"""
     TOO_MANY_ATTESTATIONS = "too_many_attestations"
     """The target has more attestation referrers than the candidate limit"""
+    TOOL_SKIPPED_ON_PLATFORM = "tool_skipped_on_platform"
+    """A named tool's platforms list leaves the target platform out"""
     TOOLCHAIN_DIR_GROUP_OR_WORLD_WRITABLE = "toolchain_dir_group_or_world_writable"
     """The toolchain_dir directory is writable by other users"""
     TOOLCHAIN_DIR_INACCESSIBLE = "toolchain_dir_inaccessible"
@@ -8964,9 +8978,9 @@ class LockStatus:
     """The hash recomputed from `ocx.toml` — what the lock's stored hash would have to be for `current` to be `current`,
     so a consumer sees *why* it is `stale` without recomputing the project's canonicalization.
 
-    Both hashes cover `[tools]` and `[group.*]` only — `[env]` and `[package.*]` are excluded by design, so an edit
-    to either leaves `current` unchanged. Neither covers `use-version`: a `[self]` table that does not fit it makes
-    `current` `stale` while the two hashes are equal.
+    Both hashes cover `[tools]`, `[group.*]`, each tool's `platforms` list and `required-platforms`. `[env]` and
+    `[package.*]` are excluded by design, so an edit to either leaves `current` unchanged. Neither covers
+    `use-version`: a `[self]` table that does not fit it makes `current` `stale` while the two hashes are equal.
     """
     generated_by: str | None = None
     """The ocx version that wrote the lock."""
@@ -15667,6 +15681,8 @@ class ToolStatus:
     """EVERY platform leaf the lock records, not the host's, keyed by the canonical platform string; `ocx inspect` picks
     the host leaf.
     """
+    skipped: bool
+    """Whether the binding's `platforms` list leaves this host out, so no command uses it here."""
 
     @classmethod
     def from_json(cls, value: JsonValue) -> "ToolStatus":
@@ -15688,6 +15704,7 @@ class ToolStatus:
             out["declared"] = _dump(self.declared)
         if self.platform_digests is not None:
             out["platform_digests"] = _dump(self.platform_digests)
+        out["skipped"] = _dump(self.skipped)
         return out
 
 
@@ -15696,6 +15713,7 @@ def _decode_ToolStatus(value: JsonValue) -> ToolStatus:
     return ToolStatus(
         declared=get_optional(obj, "declared", expect_str),
         platform_digests=get_optional(obj, "platform_digests", lambda value: entries(value, expect_str)),
+        skipped=get(obj, "skipped", expect_bool),
     )
 
 

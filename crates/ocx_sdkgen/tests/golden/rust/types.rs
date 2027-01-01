@@ -3964,6 +3964,10 @@ pub enum ErrorDetail {
     BindingNotFound,
     /// The named binding is declared in no selected group
     BindingNotSelected,
+    /// A binding's platforms list holds an invalid platform filter
+    BindingPlatformInvalid,
+    /// A binding's value is not a string or a well-formed table
+    BindingTableInvalid,
     /// A binding's value is not a valid identifier
     BindingValueInvalid,
     /// A binding's identifier names no registry
@@ -4803,6 +4807,14 @@ pub enum ErrorDetail {
     RepositoryNotFound,
     /// A required path does not exist
     RequiredPathMissing,
+    /// required-platforms holds an invalid platform
+    RequiredPlatformInvalid,
+    /// A tool has no build for a required platform
+    RequiredPlatformMissing,
+    /// A required platform names no architecture
+    RequiredPlatformWithoutArch,
+    /// required-platforms is an empty list
+    RequiredPlatformsEmpty,
     /// A package env entry sets a reserved OCX key
     ReservedEnvKey,
     /// ocx.toml declares a reserved group name
@@ -4964,6 +4976,8 @@ pub enum ErrorDetail {
     TerminalOutputRefused,
     /// The target has more attestation referrers than the candidate limit
     TooManyAttestations,
+    /// A named tool's platforms list leaves the target platform out
+    ToolSkippedOnPlatform,
     /// The `toolchain_dir` directory is writable by other users
     ToolchainDirGroupOrWorldWritable,
     /// The `toolchain_dir` setting names a path that cannot be inspected
@@ -5172,6 +5186,8 @@ impl ErrorDetail {
             Self::BindingFromInvalid => "binding_from_invalid",
             Self::BindingNotFound => "binding_not_found",
             Self::BindingNotSelected => "binding_not_selected",
+            Self::BindingPlatformInvalid => "binding_platform_invalid",
+            Self::BindingTableInvalid => "binding_table_invalid",
             Self::BindingValueInvalid => "binding_value_invalid",
             Self::BindingValueMissingRegistry => "binding_value_missing_registry",
             Self::BlobDirIo => "blob_dir_io",
@@ -5586,6 +5602,10 @@ impl ErrorDetail {
             Self::RepositoryMismatch => "repository_mismatch",
             Self::RepositoryNotFound => "repository_not_found",
             Self::RequiredPathMissing => "required_path_missing",
+            Self::RequiredPlatformInvalid => "required_platform_invalid",
+            Self::RequiredPlatformMissing => "required_platform_missing",
+            Self::RequiredPlatformWithoutArch => "required_platform_without_arch",
+            Self::RequiredPlatformsEmpty => "required_platforms_empty",
             Self::ReservedEnvKey => "reserved_env_key",
             Self::ReservedGroupName => "reserved_group_name",
             Self::ResolveTimeout => "resolve_timeout",
@@ -5666,6 +5686,7 @@ impl ErrorDetail {
             Self::TemplateValueTooLarge => "template_value_too_large",
             Self::TerminalOutputRefused => "terminal_output_refused",
             Self::TooManyAttestations => "too_many_attestations",
+            Self::ToolSkippedOnPlatform => "tool_skipped_on_platform",
             Self::ToolchainDirGroupOrWorldWritable => "toolchain_dir_group_or_world_writable",
             Self::ToolchainDirInaccessible => "toolchain_dir_inaccessible",
             Self::ToolchainDirInsideGlobalToolchainTree => "toolchain_dir_inside_global_toolchain_tree",
@@ -5790,6 +5811,8 @@ impl ErrorDetail {
             "binding_from_invalid" => Self::BindingFromInvalid,
             "binding_not_found" => Self::BindingNotFound,
             "binding_not_selected" => Self::BindingNotSelected,
+            "binding_platform_invalid" => Self::BindingPlatformInvalid,
+            "binding_table_invalid" => Self::BindingTableInvalid,
             "binding_value_invalid" => Self::BindingValueInvalid,
             "binding_value_missing_registry" => Self::BindingValueMissingRegistry,
             "blob_dir_io" => Self::BlobDirIo,
@@ -6204,6 +6227,10 @@ impl ErrorDetail {
             "repository_mismatch" => Self::RepositoryMismatch,
             "repository_not_found" => Self::RepositoryNotFound,
             "required_path_missing" => Self::RequiredPathMissing,
+            "required_platform_invalid" => Self::RequiredPlatformInvalid,
+            "required_platform_missing" => Self::RequiredPlatformMissing,
+            "required_platform_without_arch" => Self::RequiredPlatformWithoutArch,
+            "required_platforms_empty" => Self::RequiredPlatformsEmpty,
             "reserved_env_key" => Self::ReservedEnvKey,
             "reserved_group_name" => Self::ReservedGroupName,
             "resolve_timeout" => Self::ResolveTimeout,
@@ -6284,6 +6311,7 @@ impl ErrorDetail {
             "template_value_too_large" => Self::TemplateValueTooLarge,
             "terminal_output_refused" => Self::TerminalOutputRefused,
             "too_many_attestations" => Self::TooManyAttestations,
+            "tool_skipped_on_platform" => Self::ToolSkippedOnPlatform,
             "toolchain_dir_group_or_world_writable" => Self::ToolchainDirGroupOrWorldWritable,
             "toolchain_dir_inaccessible" => Self::ToolchainDirInaccessible,
             "toolchain_dir_inside_global_toolchain_tree" => Self::ToolchainDirInsideGlobalToolchainTree,
@@ -14157,6 +14185,8 @@ pub struct ToolStatus {
     /// string; `ocx inspect` picks the host leaf.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform_digests: Option<BTreeMap<String, Digest>>,
+    /// Whether the binding's `platforms` list leaves this host out, so no command uses it here.
+    pub skipped: bool,
 }
 
 impl Sealed for ToolStatus {}
@@ -14165,6 +14195,7 @@ impl Unknowns for ToolStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "declared", &self.declared);
         field(pointer, out, "platform_digests", &self.platform_digests);
+        field(pointer, out, "skipped", &self.skipped);
     }
 }
 

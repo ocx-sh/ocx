@@ -92,7 +92,9 @@ impl DirenvExport {
             .lock
             .lenient_host_identifiers(Some(&project.config), &platform)
             .into_iter()
-            .filter(|(tool, _)| expanded.contains(&tool.group))
+            .filter(|(tool, _)| {
+                expanded.contains(&tool.group) && project.config.needs(&tool.group, &tool.name, &platform)
+            })
         {
             let Ok(identifier) = identifier else {
                 eprintln!("# ocx: {} ships no build for this platform; skipping", tool.name);
@@ -185,6 +187,7 @@ impl DirenvExport {
             &project.lock,
             &expanded,
             None,
+            &platform,
         )
         .await?;
         let no_patches = project.config.no_patches_repositories();

@@ -34,7 +34,7 @@ The lock carries a hash of the canonicalized `ocx.toml`. If you edit `ocx.toml` 
 
 ```shell
 ocx lock          # reconcile ocx.lock with ocx.toml
-ocx lock --check  # exit 0 when current, 88 when stale, 78 when the lock is missing
+ocx lock --check  # exit 0 when current, 88 when stale, 78 when the lock or a required build is missing
 ```
 
 </ShellSession>
@@ -113,7 +113,7 @@ Under `--frozen`, `ocx update` resolves against the local index only, and a tag 
 
 ## Preview before you write \{#update-check\}
 
-`--check` on [`ocx update`][cmd-update] or [`ocx upgrade`][cmd-upgrade] prints the report and writes nothing. It exits 88 when something would move, which makes it the CI gate for stale pins. When nothing would move, both commands write neither file.
+`--check` on [`ocx update`][cmd-update] or [`ocx upgrade`][cmd-upgrade] prints the report and writes nothing. It exits 88 when something would move, which makes it the CI gate for stale pins. It exits 78 when the new pins miss a build for one of the [`required-platforms`][project-platforms]. When nothing would move, both commands write neither file.
 
 ## Read the update report \{#project-update-report\}
 
@@ -172,4 +172,5 @@ A binding that cannot move is a report row, never an error. Each carries one rea
 [cmd-upgrade]: ../reference/command-line/commands.md#upgrade
 [cmd-status]: ../reference/command-line/commands.md#status
 [project-state]: ./project-toolchain.mdx#project-state
+[project-platforms]: ./project-toolchain.mdx#project-platforms
 [in-depth-pin-preservation]: ../explanation/project-toolchain.md#pin-preservation

@@ -181,6 +181,24 @@ pub enum CliRefusal {
     )]
     BindingNotSelected(String),
 
+    /// A named tool is skipped on the target platform by its `platforms` list.
+    #[error("{0}")]
+    #[exit(
+        ConfigError,
+        slug = "tool_skipped_on_platform",
+        summary = "A named tool's platforms list leaves the target platform out"
+    )]
+    ToolSkippedOnPlatform(String),
+
+    /// A command that does not resolve while tools are skipped; same slug and summary as the library's own.
+    #[error("{0}")]
+    #[exit(
+        DataError,
+        slug = "command_not_found",
+        summary = "The command does not resolve in the composed environment"
+    )]
+    CommandNotFoundWithSkipped(String),
+
     /// The predecessor `ocx.lock` a project verb rewrites is absent.
     #[error("{0}")]
     #[exit(ConfigError, slug = "lock_missing", summary = "ocx.lock does not exist")]

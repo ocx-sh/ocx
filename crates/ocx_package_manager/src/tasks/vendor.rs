@@ -1659,7 +1659,9 @@ mod tests {
             locked_self: None,
         };
         let groups = vec!["default".to_owned()];
-        let selected = ocx_project::select_tool_set(&config, Some(&lock), &groups, &[]).expect("the lock binds");
+        let selected = ocx_project::select_tool_set(&config, Some(&lock), &groups, &[], None)
+            .expect("the lock binds")
+            .tools;
         VendorSelection::Project { selected, groups }
     }
 

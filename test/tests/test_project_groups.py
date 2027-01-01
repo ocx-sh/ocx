@@ -15,14 +15,17 @@ Two design contracts exercised:
 """
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
-from src.helpers import make_package
-from src.runner import OcxRunner
+from src import conformance
+from src.helpers import env_key, make_package
+from src.runner import OcxRunner, PackageInfo, current_platform
 from src.toolchain_fixtures import run_in
 
 pytestmark = pytest.mark.command("add", "remove", "lock")
@@ -468,3 +471,378 @@ def test_add_to_named_group_downloads_only_the_added_package(ocx: OcxRunner, tmp
     assert run_in(ocx, project_dir, "package", "which", other.fq).returncode != EXIT_SUCCESS, (
         "a pin `add` did not change must not be downloaded"
     )
+
+
+# ---------------------------------------------------------------------------
+# `platforms` on a tool: skipped on every platform the list does not admit
+# ---------------------------------------------------------------------------
+
+EXIT_NOT_FOUND_COMMAND = 65
+
+
+def _foreign() -> tuple[str, str]:
+    """A platform whose OS is never the host's, and its ``platforms`` value."""
+    if current_platform().startswith("windows/"):
+        return "linux/amd64", "linux"
+    return "windows/amd64", "windows"
+
+
+def _ocx(ocx: OcxRunner, project: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    result = run_in(ocx, project, *args)
+    if "json" in args:
+        conformance.observe(args, result.stdout, result.returncode)
+    return result
+
+
+def _ok(ocx: OcxRunner, project: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    result = _ocx(ocx, project, *args)
+    assert result.returncode == EXIT_SUCCESS, f"{args}: rc={result.returncode}\n{result.stderr}{result.stdout}"
+    return result
+
+
+def _publish_tool(ocx: OcxRunner, tmp_path: Path, binary: str, platform: str | None = None) -> PackageInfo:
+    """A package for ``platform`` only (default: the host) carrying the command ``binary``."""
+    repo = f"t_{uuid4().hex[:8]}_{binary}"
+    return make_package(ocx, repo, "1.0.0", tmp_path, cascade=False, bins=[binary], platform=platform)
+
+
+def _listed(pkg: PackageInfo, *values: str) -> str:
+    return f'{{ package = "{pkg.fq}", platforms = {json.dumps(list(values))} }}'
+
+
+def _write_locked(ocx: OcxRunner, tmp_path: Path, body: str) -> Path:
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "ocx.toml").write_text(body)
+    _ok(ocx, project, "lock", "--no-pull")
+    return project
+
+
+def _has_env(ocx: OcxRunner, project: Path, pkg: PackageInfo, *args: str) -> bool:
+    """Whether ``ocx env`` composes ``pkg``, seen through its ``<REPO>_HOME`` variable."""
+    items = json.loads(_ok(ocx, project, "--format", "json", "env", *args).stdout)["items"]
+    return f"{env_key(pkg.repo)}_HOME" in {item["key"] for item in items}
+
+
+def _assert_error(result: subprocess.CompletedProcess[str], code: int, slug: str) -> str:
+    """Exit code and ``error.detail`` of a ``--format json`` run; returns all of its output."""
+    assert result.returncode == code, f"rc={result.returncode}\n{result.stderr}{result.stdout}"
+    assert json.loads(result.stdout)["error"]["detail"] == slug, result.stdout
+    return result.stdout + result.stderr
+
+
+def _two_tool_project(
+    ocx: OcxRunner, tmp_path: Path, *, host_build: bool = False
+) -> tuple[Path, PackageInfo, PackageInfo]:
+    """``hosttool`` for the host, and ``foreigntool`` listed for a platform that is not the host's."""
+    platform, value = _foreign()
+    host = _publish_tool(ocx, tmp_path, "hostbin")
+    foreign = _publish_tool(ocx, tmp_path, "foreignbin", None if host_build else platform)
+    project = _write_locked(
+        ocx, tmp_path, f'[tools]\nhosttool = "{host.fq}"\nforeigntool = {_listed(foreign, value)}\n'
+    )
+    return project, host, foreign
+
+
+@pytest.mark.parametrize("host_build", [False, True], ids=["no-host-build", "host-build"])
+def test_pull_skips_a_tool_listed_for_another_platform(ocx: OcxRunner, tmp_path: Path, host_build: bool) -> None:
+    """The list alone decides: the tool is skipped even when a build for the host exists."""
+    project, host, foreign = _two_tool_project(ocx, tmp_path, host_build=host_build)
+
+    pulled = _ok(ocx, project, "pull")
+
+    assert "foreigntool" in pulled.stderr and current_platform() in pulled.stderr, pulled.stderr
+    assert _has_env(ocx, project, host)
+    assert not _has_env(ocx, project, foreign)
+    _ok(ocx, project, "exec", "--", "hostbin")
+
+
+def test_a_tool_without_a_list_and_without_a_host_build_still_fails(ocx: OcxRunner, tmp_path: Path) -> None:
+    foreign = _publish_tool(ocx, tmp_path, "foreignbin", _foreign()[0])
+    project = _write_locked(ocx, tmp_path, f'[tools]\nforeigntool = "{foreign.fq}"\n')
+
+    result = _ocx(ocx, project, "--format", "json", "pull")
+
+    _assert_error(result, EXIT_CONFIG, "no_host_platform_manifest")
+
+
+def test_a_listed_host_without_a_build_still_fails(ocx: OcxRunner, tmp_path: Path) -> None:
+    foreign = _publish_tool(ocx, tmp_path, "foreignbin", _foreign()[0])
+    host_os = current_platform().split("/")[0]
+    project = _write_locked(ocx, tmp_path, f"[tools]\nforeigntool = {_listed(foreign, host_os)}\n")
+
+    result = _ocx(ocx, project, "--format", "json", "pull")
+
+    _assert_error(result, EXIT_CONFIG, "no_host_platform_manifest")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["exec", "foreigntool", "--", "foreignbin"],
+        ["pull", "foreigntool"],
+        ["inspect", "--resolve", "foreigntool"],
+        ["vendor", "-o", "vendored", "foreigntool"],
+    ],
+    ids=["exec", "pull", "inspect", "vendor"],
+)
+def test_asking_for_a_skipped_tool_by_name_is_refused(ocx: OcxRunner, tmp_path: Path, command: list[str]) -> None:
+    project, _, _ = _two_tool_project(ocx, tmp_path)
+
+    result = _ocx(ocx, project, "--format", "json", *command)
+
+    output = _assert_error(result, EXIT_CONFIG, "tool_skipped_on_platform")
+    assert "foreigntool" in output and current_platform() in output and "ocx.toml" in output, output
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["env", "--shell=bash"],
+        ["direnv", "export"],
+        ["self", "activate", "--reconcile", "--shell=bash"],
+        ["inspect", "--resolve"],
+        ["inspect", "--closure"],
+    ],
+    ids=["env", "direnv", "hook", "inspect-resolve", "inspect-closure"],
+)
+def test_the_list_leaves_the_tool_out(ocx: OcxRunner, tmp_path: Path, command: list[str]) -> None:
+    """A host build exists, so only the list can leave the tool out."""
+    project, host, foreign = _two_tool_project(ocx, tmp_path, host_build=True)
+    _ok(ocx, project, "pull")
+
+    output = _ok(ocx, project, *command).stdout
+
+    assert host.repo in output or env_key(host.repo) in output, output
+    assert foreign.repo not in output and env_key(foreign.repo) not in output, output
+
+
+@pytest.mark.parametrize("command", [["env"], ["env", "--shell=bash"]], ids=["report", "shell"])
+def test_the_global_environment_leaves_the_tool_out(ocx: OcxRunner, tmp_path: Path, command: list[str]) -> None:
+    project, host, foreign = _two_tool_project(ocx, tmp_path, host_build=True)
+    (Path(ocx.env["OCX_HOME"]) / "ocx.toml").write_text((project / "ocx.toml").read_text())
+    _ok(ocx, tmp_path, "--global", "lock")
+    # The global tier shows installed tools only, so without this it would omit the tool for that reason.
+    _ok(ocx, tmp_path, "package", "pull", foreign.fq)
+
+    output = _ok(ocx, tmp_path, "--global", *command).stdout
+
+    assert env_key(host.repo) in output, output
+    assert env_key(foreign.repo) not in output, output
+
+
+def test_a_skipped_tool_does_not_make_the_rendered_toolchain_look_stale(ocx: OcxRunner, tmp_path: Path) -> None:
+    """In ``bin`` mode the prompt hook compares the links with the lock before it emits ``active/bin``."""
+    project, _, foreign = _two_tool_project(ocx, tmp_path, host_build=True)
+    toml = project / "ocx.toml"
+    toml.write_text(f'activate = "bin"\n\n{toml.read_text()}')
+    _ok(ocx, project, "pull")
+    _ok(ocx, project, "package", "pull", foreign.fq)
+
+    output = _ok(ocx, project, "self", "activate", "--reconcile", "--shell=bash").stdout
+
+    assert "active/bin" in output.replace("\\", "/"), output
+    assert "has not been rendered" not in output, output
+    assert not os.path.lexists(project / ".ocx" / "toolchain" / "links" / "default" / "foreigntool")
+
+
+def test_a_list_added_later_removes_the_link_and_the_launcher(ocx: OcxRunner, tmp_path: Path) -> None:
+    tool = _publish_tool(ocx, tmp_path, "laterbin")
+    project = _write_locked(ocx, tmp_path, f'[tools]\nlatertool = "{tool.fq}"\n')
+    _ok(ocx, project, "pull")
+    home = project / ".ocx" / "toolchain"
+    link = home / "links" / "default" / "latertool"
+
+    def launchers() -> list[str]:
+        return [entry.name for entry in (home / "active" / "bin").iterdir() if entry.name.startswith("laterbin")]
+
+    assert link.exists() and launchers(), "precondition: the first pull renders both"
+    (project / "ocx.toml").write_text(f"[tools]\nlatertool = {_listed(tool, _foreign()[1])}\n")
+    _ok(ocx, project, "lock")
+    _ok(ocx, project, "pull")
+
+    assert not os.path.lexists(link)
+    assert not launchers()
+
+
+def test_with_replaces_a_skipped_tool_asked_for_by_name(ocx: OcxRunner, tmp_path: Path) -> None:
+    project, host, foreign = _two_tool_project(ocx, tmp_path, host_build=True)
+    named = ("exec", "--with", foreign.fq, "foreigntool", "--")
+
+    _ok(ocx, project, *named, "foreignbin")
+    child = _ok(ocx, project, *named, "env").stdout
+
+    assert env_key(foreign.repo) in child, child
+    assert env_key(host.repo) not in child, "naming one tool must not compose the others"
+
+
+def test_the_refusal_names_the_lists_of_every_selected_group(ocx: OcxRunner, tmp_path: Path) -> None:
+    others = [name for name in ("windows", "darwin", "linux") if name != current_platform().split("/")[0]]
+    pkg = _publish_tool(ocx, tmp_path, "sharedbin")
+    project = _write_locked(
+        ocx,
+        tmp_path,
+        f"[tools]\nshared = {_listed(pkg, others[0])}\n\n[group.ci.tools]\nshared = {_listed(pkg, others[1])}\n",
+    )
+
+    result = _ocx(ocx, project, "--format", "json", "exec", "-g", "default,ci", "shared", "--", "sharedbin")
+
+    output = _assert_error(result, EXIT_CONFIG, "tool_skipped_on_platform")
+    assert f"{others[0]}, {others[1]}" in output, output
+
+
+@pytest.mark.parametrize("command", [["exec", "nosuch", "--", "hostbin"], ["pull", "nosuch"]], ids=["exec", "pull"])
+def test_an_unknown_tool_name_stays_a_usage_error(ocx: OcxRunner, tmp_path: Path, command: list[str]) -> None:
+    host = _publish_tool(ocx, tmp_path, "hostbin")
+    project = _write_locked(ocx, tmp_path, f'[tools]\nhosttool = "{host.fq}"\n')
+
+    result = _ocx(ocx, project, *command)
+
+    assert result.returncode == EXIT_USAGE, f"rc={result.returncode}\n{result.stderr}"
+
+
+def test_a_command_that_is_not_found_names_the_skipped_tool(ocx: OcxRunner, tmp_path: Path) -> None:
+    project, _, _ = _two_tool_project(ocx, tmp_path)
+
+    result = _ocx(ocx, project, "--format", "json", "exec", "--", "foreignbin")
+
+    output = _assert_error(result, EXIT_NOT_FOUND_COMMAND, "command_not_found")
+    assert "foreigntool" in output, output
+
+
+@pytest.mark.parametrize("locked", [True, False], ids=["locked", "no-lock"])
+def test_status_marks_a_skipped_tool(ocx: OcxRunner, tmp_path: Path, locked: bool) -> None:
+    project, _, _ = _two_tool_project(ocx, tmp_path)
+    if not locked:
+        (project / "ocx.lock").unlink()
+
+    report = json.loads(_ok(ocx, project, "--format", "json", "status").stdout)
+    plain = _ok(ocx, project, "status").stdout
+
+    tools = report["groups"]["default"]["tools"]
+    assert tools["foreigntool"]["skipped"] is True
+    assert tools["hosttool"]["skipped"] is False
+    marked = [line for line in plain.splitlines() if "skipped on this platform" in line]
+    assert len(marked) == 1 and "foreigntool" in marked[0], plain
+
+
+def test_a_list_in_a_group_skips_the_tool(ocx: OcxRunner, tmp_path: Path) -> None:
+    platform, value = _foreign()
+    foreign = _publish_tool(ocx, tmp_path, "foreignbin", platform)
+    project = _write_locked(ocx, tmp_path, f"[group.ci.tools]\nforeigntool = {_listed(foreign, value)}\n")
+
+    pulled = _ok(ocx, project, "pull", "-g", "ci")
+
+    assert "foreigntool" in pulled.stderr, pulled.stderr
+    assert not _has_env(ocx, project, foreign, "-g", "ci")
+
+
+def test_a_from_entry_takes_over_the_list(ocx: OcxRunner, tmp_path: Path) -> None:
+    platform, value = _foreign()
+    foreign = _publish_tool(ocx, tmp_path, "foreignbin", platform)
+    project = _write_locked(
+        ocx,
+        tmp_path,
+        f"[tools]\nforeigntool = {_listed(foreign, value)}\n"
+        '\n[group.ci.tools]\nforeigntool = { from = "default" }\n',
+    )
+
+    _ok(ocx, project, "pull", "-g", "ci")
+    report = json.loads(_ok(ocx, project, "--format", "json", "status").stdout)
+
+    assert not _has_env(ocx, project, foreign, "-g", "ci")
+    assert report["groups"]["ci"]["tools"]["foreigntool"]["skipped"] is True
+
+
+def test_one_selected_group_that_needs_the_tool_is_enough(ocx: OcxRunner, tmp_path: Path) -> None:
+    value = _foreign()[1]
+    pkg = _publish_tool(ocx, tmp_path, "sharedbin")
+    project = _write_locked(
+        ocx, tmp_path, f'[tools]\nshared = {_listed(pkg, value)}\n\n[group.ci.tools]\nshared = "{pkg.fq}"\n'
+    )
+
+    assert not _has_env(ocx, project, pkg)
+    assert _has_env(ocx, project, pkg, "-g", "default", "-g", "ci")
+    _ok(ocx, project, "exec", "-g", "default", "-g", "ci", "--", "sharedbin")
+
+
+def test_platforms_beside_from_is_a_config_error(ocx: OcxRunner, tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "ocx.toml").write_text(
+        '[tools]\nuv = "ocx.sh/uv:0.9.3"\n\n[group.lint.tools]\nuv = { from = "default", platforms = ["linux"] }\n'
+    )
+
+    result = _ocx(ocx, project, "lock")
+
+    assert result.returncode == EXIT_CONFIG, result.stderr
+    assert "lint" in result.stderr and "uv" in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize(("libc", "used"), [("libc.musl", False), ("libc.glibc", True)])
+def test_a_libc_in_the_list_is_compared_with_the_target(
+    ocx: OcxRunner, tmp_path: Path, libc: str, used: bool
+) -> None:
+    pkg = _publish_tool(ocx, tmp_path, "libcbin", "linux/amd64")
+    project = _write_locked(ocx, tmp_path, f"[tools]\nlibctool = {_listed(pkg, 'linux+libc.glibc')}\n")
+
+    assert _has_env(ocx, project, pkg, "-p", f"linux/amd64+{libc}") is used
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "hint"),
+    [
+        ("platforms", ["macos"], "darwin"),
+        ("platforms", ["linux/x86_64"], "amd64"),
+        ("platforms", [], "exampletool"),
+        ("required-platforms", ["linux"], "linux/"),
+        ("required-platforms", [], "remove"),
+    ],
+    ids=["macos", "x86_64", "empty-list", "required-without-arch", "required-empty"],
+)
+def test_a_bad_platform_value_is_a_config_error_with_a_hint(
+    ocx: OcxRunner, tmp_path: Path, key: str, value: list[str], hint: str
+) -> None:
+    """Parsing refuses the value, so no package has to exist."""
+    if key == "platforms":
+        body = f'[tools]\nexampletool = {{ package = "ocx.sh/example:1", platforms = {json.dumps(value)} }}\n'
+    else:
+        body = f'{key} = {json.dumps(value)}\n\n[tools]\nexampletool = "ocx.sh/example:1"\n'
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "ocx.toml").write_text(body)
+
+    result = _ocx(ocx, project, "lock")
+
+    assert result.returncode == EXIT_CONFIG, result.stderr
+    assert hint in result.stderr, result.stderr
+    # Not the generic refusal of a key or a shape the parser does not know.
+    for generic in ("unknown field", "untagged enum", "invalid type"):
+        assert generic not in result.stderr, result.stderr
+
+
+def _all_skipped_project(ocx: OcxRunner, tmp_path: Path) -> Path:
+    pkg = _publish_tool(ocx, tmp_path, "foreignbin")
+    return _write_locked(ocx, tmp_path, f"[tools]\nforeigntool = {_listed(pkg, _foreign()[1])}\n")
+
+
+def test_export_import_and_vendor_succeed_with_every_tool_skipped(ocx: OcxRunner, tmp_path: Path) -> None:
+    project = _all_skipped_project(ocx, tmp_path)
+    exported_dir = tmp_path / "export"
+    vendored_dir = tmp_path / "vendor"
+
+    exported = _ok(ocx, project, "--format", "json", "export", "-p", current_platform(), "-o", str(exported_dir))
+    imported = _ok(ocx, project, "--format", "json", "import", str(exported_dir))
+    _ok(ocx, project, "vendor", "-o", str(vendored_dir))
+
+    assert json.loads(exported.stdout)["packages"] == []
+    assert json.loads(imported.stdout)["items"] == []
+    assert json.loads((vendored_dir / "manifest.json").read_text())["vendor"]["packages"] == []
+
+
+def test_export_of_a_selection_that_names_nothing_stays_a_usage_error(ocx: OcxRunner, tmp_path: Path) -> None:
+    project = _write_locked(ocx, tmp_path, "[tools]\n")
+
+    result = _ocx(ocx, project, "export", "-p", current_platform(), "-o", str(tmp_path / "export"))
+
+    assert result.returncode == EXIT_USAGE, f"rc={result.returncode}\n{result.stderr}"

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use crate::api;
-use crate::app::project_context::{load_project_with_lock_consenting, record_activation_consent};
+use crate::app::project_context::{load_project_with_lock_consenting, record_activation_consent, refuse_skipped_names};
 use crate::conventions;
 use crate::options;
 
@@ -69,7 +69,16 @@ impl Pull {
         let render_groups = self.groups.effective(&ctx.config)?;
         // The hash gate passed; a per-entry desync it cannot see refuses the same way.
         let bound = ctx.lock.bind_current(&ctx.config)?;
-        let selected = select_bound(&bound, &render_groups, &self.names)?;
+        let (selected, skipped) = select_bound(&ctx.config, &platform, &bound, &render_groups, &self.names)?;
+        if !skipped.is_empty() {
+            context.ui().status(
+                "Skipped",
+                format!(
+                    "{} (not used on {platform}, see `platforms` in ocx.toml)",
+                    skipped.join(", ")
+                ),
+            );
+        }
         let host = selected
             .iter()
             .map(|tool| Ok((tool.locked().group.as_str(), tool.host_leaf_identifier(&platform)?)))
@@ -170,16 +179,20 @@ fn report_key(identifier: &ocx_oci::PackageRef) -> String {
     identifier.without_tag().to_string()
 }
 
-/// The bound tools in `groups`, narrowed to `names` when any are given.
+/// The bound tools in `groups` used on `platform`, narrowed to `names` when any are given, and the
+/// bindings their `platforms` lists skip.
 ///
 /// # Errors
 ///
-/// A `binding_not_selected` refusal (exit 64) when a name matches no binding in `groups`.
+/// A `binding_not_selected` refusal (exit 64) when a name matches no binding in `groups`, and a
+/// `tool_skipped_on_platform` one (exit 78) when every entry of a named binding is skipped.
 fn select_bound<'a>(
+    config: &ocx_project::ProjectConfig,
+    platform: &ocx_oci::Platform,
     bound: &'a [ocx_project::BoundTool],
     groups: &[String],
     names: &[String],
-) -> anyhow::Result<Vec<&'a ocx_project::BoundTool>> {
+) -> anyhow::Result<(Vec<&'a ocx_project::BoundTool>, Vec<String>)> {
     let in_groups: Vec<&ocx_project::BoundTool> = bound
         .iter()
         .filter(|tool| groups.iter().any(|group| group == &tool.locked().group))
@@ -194,10 +207,22 @@ fn select_bound<'a>(
         ))
         .into());
     }
-    Ok(in_groups
+    let (selected, unused): (Vec<_>, Vec<_>) = in_groups
         .into_iter()
         .filter(|tool| names.is_empty() || names.contains(&tool.locked().name))
-        .collect())
+        .partition(|tool| config.needs(&tool.locked().group, &tool.locked().name, platform));
+    let skipped: Vec<ocx_project::SkippedTool> = unused
+        .into_iter()
+        .map(|tool| tool.locked())
+        .filter(|tool| selected.iter().all(|other| other.locked().name != tool.name))
+        .map(|tool| ocx_project::SkippedTool {
+            group: tool.group.clone(),
+            binding: tool.name.clone(),
+        })
+        .collect();
+    refuse_skipped_names(names, &skipped, config, platform)?;
+    let bindings: std::collections::BTreeSet<String> = skipped.into_iter().map(|skip| skip.binding).collect();
+    Ok((selected, bindings.into_iter().collect()))
 }
 
 /// Renders the toolchain home and warns on stderr about what the render could not do.
@@ -222,7 +247,13 @@ pub(super) async fn render_and_warn(
         anyhow::Ok(
             context
                 .manager()
-                .render_home(&project.lock, pinned, &render, groups, dry_run)
+                .render_home(
+                    &project.lock.for_platform(Some(&project.config), platform),
+                    pinned,
+                    &render,
+                    groups,
+                    dry_run,
+                )
                 .await?,
         )
     }
@@ -501,10 +532,12 @@ repository = "ocx.sh/ninja"
     }
 
     fn selected_names(groups: &[&str], names: &[&str]) -> anyhow::Result<Vec<String>> {
-        let (_, bound) = two_group_bound();
+        let (config, bound) = two_group_bound();
+        let host = "linux/amd64".parse().expect("platform");
         let groups: Vec<String> = groups.iter().map(|g| (*g).to_owned()).collect();
         let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
-        Ok(select_bound(&bound, &groups, &names)?
+        Ok(select_bound(&config, &host, &bound, &groups, &names)?
+            .0
             .into_iter()
             .map(|tool| tool.locked().name.clone())
             .collect())
@@ -526,6 +559,29 @@ repository = "ocx.sh/ninja"
             crate::exit::classify_error(outside.as_ref()),
             ocx_exit::ExitCode::UsageError
         );
+    }
+
+    /// A skipped tool is listed, not selected; asked for by name it exits 78, and an unknown name stays 64.
+    #[test]
+    fn select_bound_skips_and_refuses_by_platform() {
+        let (mut config, bound) = two_group_bound();
+        config
+            .platforms
+            .insert("cmake".to_owned(), vec!["darwin".parse().expect("filter")]);
+        let host = "linux/amd64".parse().expect("platform");
+        let groups = ["default".to_owned(), "ci".to_owned()];
+
+        let (selected, skipped) = select_bound(&config, &host, &bound, &groups, &[]).expect("selects");
+        assert_eq!(selected.len(), 1);
+        assert_eq!(skipped, ["cmake"]);
+
+        for (name, code) in [
+            ("cmake", ocx_exit::ExitCode::ConfigError),
+            ("nope", ocx_exit::ExitCode::UsageError),
+        ] {
+            let error = select_bound(&config, &host, &bound, &groups, &[name.to_owned()]).expect_err("refused");
+            assert_eq!(crate::exit::classify_error(error.as_ref()), code, "{name}");
+        }
     }
 
     /// Report keys stay `registry/repository@sha256:...`; the tag only selects patches.

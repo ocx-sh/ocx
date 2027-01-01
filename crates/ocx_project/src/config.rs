@@ -15,7 +15,7 @@ use super::error::{ProjectError, ProjectErrorKind};
 use crate::activate::ActivateMode;
 use crate::lazy::{LazyMode, LazyModeLadder, LazyReport};
 use ocx_oci::package_ref::error::{IdentifierError, IdentifierErrorKind};
-use ocx_oci::{OcxVersionSpec, PackageRef};
+use ocx_oci::{OcxVersionSpec, PackageRef, Platform, PlatformFilter};
 use ocx_package::metadata::slug::SLUG_MAX_LEN;
 
 /// A named group's body: `[group.<name>.tools]` and `[group.<name>.env]`.
@@ -27,8 +27,9 @@ use ocx_package::metadata::slug::SLUG_MAX_LEN;
 #[serde(deny_unknown_fields)]
 pub struct Group {
     /// Tool bindings for this group. A value is a fully-qualified package
-    /// reference, validated exactly as `[tools]` is, or `{ from = "default" }`
-    /// to reuse the `[tools]` entry of the same name.
+    /// reference or a `{ package, platforms }` table, validated exactly as
+    /// `[tools]` is, or `{ from = "default" }` to reuse the `[tools]` entry of the
+    /// same name together with its `platforms`.
     ///
     /// A binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -41,6 +42,12 @@ pub struct Group {
     #[serde(skip)]
     #[schemars(skip)]
     pub inherited: BTreeSet<String>,
+
+    /// The `platforms` list of each tool in `tools` that carries one; an
+    /// inherited tool has the list of its `[tools]` entry.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub platforms: BTreeMap<String, Vec<PlatformFilter>>,
 
     /// Environment variables applied when this group is selected.
     ///
@@ -61,8 +68,38 @@ pub struct Group {
     // learn the group, so the tier would be settable but never read.
 }
 
+fn platform_table_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let package = generator.subschema_for::<PackageRef>();
+    let filter = generator.subschema_for::<PlatformFilter>();
+    schemars::json_schema!({
+        "type": "object",
+        "description": "A package with the platforms the tool is used on.",
+        "properties": {
+            "package": package,
+            "platforms": {
+                "type": "array",
+                "items": filter,
+                "minItems": 1,
+                "description": "The tool is used on a platform one of these admits and skipped on every other one. Each value is `os[/arch][+feature]`, for example `linux` or `linux+libc.musl`. The list does not make `ocx lock` require a build; `required-platforms` does that. Asking for a skipped tool by name exits 78."
+            }
+        },
+        "required": ["package"],
+        "additionalProperties": false
+    })
+}
+
+fn tools_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let package = generator.subschema_for::<PackageRef>();
+    let table = platform_table_schema(generator);
+    schemars::json_schema!({
+        "type": "object",
+        "additionalProperties": { "oneOf": [package, table] }
+    })
+}
+
 fn group_tools_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let package = generator.subschema_for::<PackageRef>();
+    let table = platform_table_schema(generator);
     schemars::json_schema!({
         "type": "object",
         "additionalProperties": {
@@ -79,7 +116,8 @@ fn group_tools_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Sc
                     },
                     "required": ["from"],
                     "additionalProperties": false
-                }
+                },
+                table
             ]
         }
     })
@@ -126,8 +164,8 @@ pub struct PackageSettings {
 /// no default tag, since the digest is the canonical pin. Unknown keys are a
 /// parse error.
 // Schema shape: adr_project_toolchain_config.md.
-// Only the tool maps feed `declaration_hash`: hashing any other field forces a
-// needless re-lock on every edit.
+// Only the tool maps, their `platforms` lists and `required-platforms` feed
+// `declaration_hash`: hashing any other field forces a needless re-lock on every edit.
 #[derive(Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 // Without `deny_unknown_fields`, schema drift in a consumer's `ocx.toml` is silently ignored.
 #[serde(deny_unknown_fields)]
@@ -141,11 +179,33 @@ pub struct ProjectConfig {
     pub use_version: Option<String>,
 
     /// Tools in the reserved `default` group (the top-level `[tools]` table in
-    /// `ocx.toml`). Values are fully-qualified package references.
+    /// `ocx.toml`). A value is a fully-qualified package reference, or
+    /// `{ package, platforms }` to skip the tool on every platform no entry of
+    /// `platforms` admits. The list does not make `ocx lock` require a build.
     ///
     /// A binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.
     #[serde(default)]
+    #[schemars(schema_with = "tools_schema")]
     pub tools: BTreeMap<String, PackageRef>,
+
+    /// The `platforms` list of each tool in `tools` that carries one.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub platforms: BTreeMap<String, Vec<PlatformFilter>>,
+
+    /// Platforms `ocx.lock` must cover, each as `os/arch[/variant][+feature]`, for
+    /// example `linux/amd64+libc.glibc`. A changed lock that misses a build for one
+    /// of them is refused; this key never skips a tool. Leave it out to check
+    /// nothing; an empty list is a parse error.
+    #[serde(
+        default,
+        rename = "required-platforms",
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "serialize_platforms",
+        deserialize_with = "deserialize_platforms"
+    )]
+    #[schemars(with = "Vec<String>", length(min = 1))]
+    pub required_platforms: Vec<Platform>,
 
     /// Environment variables for the default group; `[env]` in TOML.
     ///
@@ -236,6 +296,8 @@ impl Clone for ProjectConfig {
         // would defeat the staleness gate.
         Self {
             tools: self.tools.clone(),
+            platforms: self.platforms.clone(),
+            required_platforms: self.required_platforms.clone(),
             env: self.env.clone(),
             groups: self.groups.clone(),
             packages: self.packages.clone(),
@@ -254,6 +316,8 @@ impl PartialEq for ProjectConfig {
     fn eq(&self, other: &Self) -> bool {
         // The cache is derived state; comparing it would make equal declarations unequal.
         self.tools == other.tools
+            && self.platforms == other.platforms
+            && self.required_platforms == other.required_platforms
             && self.env == other.env
             && self.groups == other.groups
             && self.packages == other.packages
@@ -268,6 +332,19 @@ impl PartialEq for ProjectConfig {
 
 impl Eq for ProjectConfig {}
 
+/// `required-platforms` in the `ocx.lock` spelling; `Platform`'s own serde is the OCI object.
+fn serialize_platforms<S: serde::Serializer>(platforms: &[Platform], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(platforms.iter().map(ToString::to_string))
+}
+
+/// The reading side of [`serialize_platforms`].
+fn deserialize_platforms<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Platform>, D::Error> {
+    Vec::<String>::deserialize(deserializer)?
+        .iter()
+        .map(|value| value.parse().map_err(serde::de::Error::custom))
+        .collect()
+}
+
 /// Raw on-disk shape for the first deserialization pass.
 ///
 /// Two passes so a tool-value diagnostic names both the binding (map key) and
@@ -279,8 +356,12 @@ struct RawProjectConfig {
     #[serde(default, rename = "use-version")]
     use_version: Option<toml::Value>,
 
+    /// Untyped so [`parse_tools`] can name the table, tool and value.
     #[serde(default)]
-    tools: BTreeMap<String, String>,
+    tools: toml::Table,
+
+    #[serde(default, rename = "required-platforms")]
+    required_platforms: Option<Vec<String>>,
 
     /// Raw `[env]` table: a [`toml::Table`], not a [`ProjectEnv`], so
     /// [`parse_project_env`] can attach the scope every env diagnostic needs.
@@ -339,6 +420,8 @@ impl ProjectConfig {
     ) -> Self {
         Self {
             tools,
+            platforms: BTreeMap::new(),
+            required_platforms: Vec::new(),
             env: ProjectEnv::default(),
             groups: groups
                 .into_iter()
@@ -350,6 +433,7 @@ impl ProjectConfig {
                             env: ProjectEnv::default(),
                             lazy_mode: None,
                             inherited: BTreeSet::new(),
+                            platforms: BTreeMap::new(),
                         },
                     )
                 })
@@ -395,6 +479,20 @@ impl ProjectConfig {
     #[must_use]
     pub fn trust_policies(&self) -> &[ocx_trust::TrustPolicy] {
         self.trust.as_ref().map_or(&[], |trust| trust.policy.as_slice())
+    }
+
+    /// Whether `group` uses the tool `name` on `target`: true without a `platforms`
+    /// list, else true when one of its values admits `target`.
+    #[must_use]
+    pub fn needs(&self, group: &str, name: &str, target: &Platform) -> bool {
+        let platforms = if group == super::internal::DEFAULT_GROUP {
+            Some(&self.platforms)
+        } else {
+            self.groups.get(group).map(|group| &group.platforms)
+        };
+        platforms
+            .and_then(|platforms| platforms.get(name))
+            .is_none_or(|filters| filters.iter().any(|filter| filter.admits(target)))
     }
 
     /// Canonical declaration hash ([`super::declaration_hash`]), computed on first
@@ -578,12 +676,13 @@ impl ProjectConfig {
             .into());
         }
 
-        let tools = parse_tool_map("tools", &raw.tools, &path)?;
+        let default = parse_tools("tools", &raw.tools, None, &path)?;
+        let required_platforms = parse_required_platforms(raw.required_platforms, &path)?;
         let env = parse_project_env(super::env::DEFAULT_ENV_SCOPE, &raw.env, &path)?;
         let mut groups: BTreeMap<String, Group> = BTreeMap::new();
         for (group_name, group_body) in raw.groups {
             validate_toolchain_name("group", &group_name, &path)?;
-            let parsed = parse_group(&group_name, &group_body, &tools, &path)?;
+            let parsed = parse_group(&group_name, &group_body, &default, &path)?;
             groups.insert(group_name, parsed);
         }
 
@@ -592,7 +691,9 @@ impl ProjectConfig {
         super::trust_keys::warn_unknown_trust_keys(&path, s);
 
         Ok(Self {
-            tools,
+            tools: default.tools,
+            platforms: default.platforms,
+            required_platforms,
             env,
             groups,
             packages,
@@ -624,20 +725,6 @@ fn parse_use_version(value: Option<toml::Value>, path: &Path) -> Result<Option<S
         },
         Some(_) => Err(refuse("the value is not a string".to_owned())),
     }
-}
-
-/// A `[group.<g>.tools]` value: a literal identifier or `{ from = "default" }`.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawGroupTool {
-    Literal(String),
-    From(RawFromRef),
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawFromRef {
-    from: String,
 }
 
 /// Resolve `{ from = "default" }` against `[tools]`, so everything downstream
@@ -678,13 +765,8 @@ fn resolve_from(
 ///
 /// [`ProjectErrorKind::GroupHoldsDirectBinding`] for a string under an
 /// unrecognized key, [`ProjectErrorKind::UnknownGroupSection`] for any other
-/// unrecognized key, or any error from [`parse_tool_map`] / [`parse_project_env`].
-fn parse_group(
-    name: &str,
-    raw: &toml::Table,
-    default_tools: &BTreeMap<String, PackageRef>,
-    path: &Path,
-) -> Result<Group, super::Error> {
+/// unrecognized key, or any error from [`parse_tools`] / [`parse_project_env`].
+fn parse_group(name: &str, raw: &toml::Table, default: &Group, path: &Path) -> Result<Group, super::Error> {
     if raw.is_empty() {
         return Ok(Group::default());
     }
@@ -706,27 +788,14 @@ fn parse_group(
         }
         match key.as_str() {
             "tools" => {
-                let raw_tools: BTreeMap<String, RawGroupTool> = value
+                let raw_tools: toml::Table = value
                     .clone()
                     .try_into()
                     .map_err(|e| ProjectError::new(path.to_path_buf(), ProjectErrorKind::TomlParse(e)))?;
-                let mut literals: BTreeMap<String, String> = BTreeMap::new();
-                for (tool, raw_tool) in raw_tools {
-                    match raw_tool {
-                        RawGroupTool::Literal(text) => {
-                            literals.insert(tool, text);
-                        }
-                        RawGroupTool::From(RawFromRef { from }) => {
-                            let target = resolve_from(name, &tool, &from, default_tools, path)?;
-                            validate_toolchain_name(&format!("group.{name}.tools"), &tool, path)?;
-                            group.tools.insert(tool.clone(), target);
-                            group.inherited.insert(tool);
-                        }
-                    }
-                }
-                group
-                    .tools
-                    .extend(parse_tool_map(&format!("group.{name}.tools"), &literals, path)?);
+                let parsed = parse_tools(&format!("group.{name}.tools"), &raw_tools, Some((name, default)), path)?;
+                group.tools = parsed.tools;
+                group.platforms = parsed.platforms;
+                group.inherited = parsed.inherited;
             }
             "env" => {
                 let raw_env: toml::Table = value
@@ -788,46 +857,166 @@ pub(super) fn parse_tool_value(value: &str) -> Result<PackageRef, IdentifierErro
     Ok(identifier)
 }
 
-/// Validate every key with [`validate_toolchain_name`] and every value as a
-/// fully-qualified [`PackageRef`] via [`parse_tool_value`]. `scope` names the
-/// enclosing table in diagnostics.
-fn parse_tool_map(
+/// Parse `[tools]` or a `[group.<g>.tools]` table into the tool fields of a [`Group`].
+///
+/// `group` is the group name and the parsed `[tools]` table; `None` parses
+/// `[tools]` itself, where `from` is refused. `scope` names the table in diagnostics.
+fn parse_tools(
     scope: &str,
-    raw: &BTreeMap<String, String>,
+    raw: &toml::Table,
+    group: Option<(&str, &Group)>,
     path: &Path,
-) -> Result<BTreeMap<String, PackageRef>, super::Error> {
-    let mut out: BTreeMap<String, PackageRef> = BTreeMap::new();
+) -> Result<Group, super::Error> {
+    let mut out = Group::default();
     for (name, value) in raw {
+        let fail = |reason: String| -> super::Error {
+            ProjectError::new(
+                path.to_path_buf(),
+                ProjectErrorKind::BindingTableInvalid {
+                    scope: scope.to_string(),
+                    name: name.clone(),
+                    reason,
+                },
+            )
+            .into()
+        };
+        let (text, platforms) = match value {
+            toml::Value::String(text) => (text, None),
+            toml::Value::Table(table) => {
+                // None of the three keys is no tool table but TOML nesting, for example
+                // from a bare `python3.13 = …`, and stays a shape fault.
+                if !["package", "platforms", "from"]
+                    .iter()
+                    .any(|key| table.contains_key(*key))
+                {
+                    let message = format!(
+                        "[{scope}] binding '{name}': {value} is not a tool table; expected `package` or `platforms`"
+                    );
+                    let source = <toml::de::Error as serde::de::Error>::custom(message);
+                    return Err(ProjectError::new(path.to_path_buf(), ProjectErrorKind::TomlParse(source)).into());
+                }
+                if let Some(from) = table.get("from") {
+                    let Some((group_name, default)) = group else {
+                        return Err(fail(format!("`from` = {from} applies to group tables only")));
+                    };
+                    if let Some(other) = table.keys().find(|key| *key != "from") {
+                        return Err(fail(format!(
+                            "`{other}` cannot stand beside `from`; the `[tools]` entry is reused whole"
+                        )));
+                    }
+                    let Some(from) = from.as_str() else {
+                        return Err(fail(format!("`from` must be a string, got {from}")));
+                    };
+                    let target = resolve_from(group_name, name, from, &default.tools, path)?;
+                    validate_toolchain_name(scope, name, path)?;
+                    out.tools.insert(name.clone(), target);
+                    if let Some(platforms) = default.platforms.get(name) {
+                        out.platforms.insert(name.clone(), platforms.clone());
+                    }
+                    out.inherited.insert(name.clone());
+                    continue;
+                }
+                if let Some(other) = table
+                    .keys()
+                    .find(|key| !matches!(key.as_str(), "package" | "platforms"))
+                {
+                    return Err(fail(format!(
+                        "unknown key `{other}`; expected `package` or `platforms`"
+                    )));
+                }
+                let text = match table.get("package") {
+                    Some(toml::Value::String(text)) => text,
+                    Some(other) => return Err(fail(format!("`package` must be a string, got {other}"))),
+                    None => return Err(fail(format!("missing `package` in {value}"))),
+                };
+                (text, table.get("platforms"))
+            }
+            other => return Err(fail(format!("value must be a string or a table, got {other}"))),
+        };
+
         // Before identifier validation, so the schema error comes first.
         validate_toolchain_name(scope, name, path)?;
-        match parse_tool_value(value) {
-            Ok(id) => {
-                out.insert(name.clone(), id);
-            }
-            Err(e) if matches!(e.kind, IdentifierErrorKind::MissingRegistry) => {
-                return Err(ProjectError::new(
-                    path.to_path_buf(),
-                    ProjectErrorKind::ToolValueMissingRegistry {
-                        name: name.clone(),
-                        value: value.clone(),
-                    },
-                )
-                .into());
-            }
-            Err(e) => {
-                return Err(ProjectError::new(
-                    path.to_path_buf(),
-                    ProjectErrorKind::ToolValueInvalid {
-                        name: name.clone(),
-                        value: value.clone(),
-                        source: e,
-                    },
-                )
-                .into());
-            }
+        let identifier = parse_tool_value(text).map_err(|source| {
+            let kind = if matches!(source.kind, IdentifierErrorKind::MissingRegistry) {
+                ProjectErrorKind::ToolValueMissingRegistry {
+                    name: name.clone(),
+                    value: text.clone(),
+                }
+            } else {
+                ProjectErrorKind::ToolValueInvalid {
+                    name: name.clone(),
+                    value: text.clone(),
+                    source,
+                }
+            };
+            ProjectError::new(path.to_path_buf(), kind)
+        })?;
+        out.tools.insert(name.clone(), identifier);
+
+        let Some(platforms) = platforms else { continue };
+        let Some(values) = platforms.as_array() else {
+            return Err(fail(format!(
+                "`platforms` must be an array of strings, got {platforms}"
+            )));
+        };
+        if values.is_empty() {
+            return Err(fail(
+                "`platforms` is empty; remove the key to use the tool on every platform".to_string(),
+            ));
         }
+        let mut filters = Vec::with_capacity(values.len());
+        for value in values {
+            let Some(text) = value.as_str() else {
+                return Err(fail(format!("`platforms` values must be strings, got {value}")));
+            };
+            let filter = text.parse::<PlatformFilter>().map_err(|source| {
+                ProjectError::new(
+                    path.to_path_buf(),
+                    ProjectErrorKind::BindingPlatformInvalid {
+                        scope: scope.to_string(),
+                        name: name.clone(),
+                        value: text.to_string(),
+                        source: Box::new(source),
+                    },
+                )
+            })?;
+            filters.push(filter);
+        }
+        out.platforms.insert(name.clone(), filters);
     }
     Ok(out)
+}
+
+/// Parse the root `required-platforms` list; an absent key is an empty list.
+fn parse_required_platforms(raw: Option<Vec<String>>, path: &Path) -> Result<Vec<Platform>, super::Error> {
+    let Some(values) = raw else { return Ok(Vec::new()) };
+    let fail = |kind: ProjectErrorKind| ProjectError::new(path.to_path_buf(), kind);
+    if values.is_empty() {
+        return Err(fail(ProjectErrorKind::RequiredPlatformsEmpty).into());
+    }
+    values
+        .into_iter()
+        .map(|value| {
+            let invalid = |source| {
+                fail(ProjectErrorKind::RequiredPlatformInvalid {
+                    value: value.clone(),
+                    source: Box::new(source),
+                })
+            };
+            // The filter grammar has the refusals and hints `Platform` lacks but takes
+            // no variant, so it reads the value without one.
+            let (core, features) = value.split_at(value.find('+').unwrap_or(value.len()));
+            let without_variant: Vec<&str> = core.split('/').take(2).collect();
+            let filter: PlatformFilter = format!("{}{features}", without_variant.join("/"))
+                .parse()
+                .map_err(invalid)?;
+            if filter.arch.is_none() {
+                let example = format!("{core}/amd64{features}");
+                return Err(fail(ProjectErrorKind::RequiredPlatformWithoutArch { value, example }).into());
+            }
+            value.parse::<Platform>().map_err(|source| invalid(source).into())
+        })
+        .collect()
 }
 
 /// Charset for a `[tools]` key, a `[group.<g>].tools` key, or a group name.
@@ -3461,5 +3650,190 @@ bogus = 1
         let config = ProjectConfig::from_toml_str("[[trust.policy]]\nscope = \"a\"\nbuider = \"x\"\nsigners = []\n")
             .expect("a misspelled trust key stays tolerated");
         assert_eq!(config.trust_policies().len(), 1);
+    }
+
+    // ── platform lists and `required-platforms` ─────────────────────────────
+
+    const LISTED: &str = r#"required-platforms = ["linux/amd64+libc.glibc", "linux/arm64/v8"]
+
+[tools]
+asciinema = { package = "ocx.sh/asciinema", platforms = ["linux", "darwin/arm64"] }
+bare = { package = "ocx.sh/bare:1" }
+uv = "ocx.sh/uv:1"
+
+[group.ci.tools]
+asciinema = { from = "default" }
+bare = { from = "default" }
+jq = { package = "ocx.sh/jq:1", platforms = ["windows"] }
+"#;
+
+    fn list(values: &[&str]) -> Vec<PlatformFilter> {
+        values.iter().map(|v| v.parse().expect("filter")).collect()
+    }
+
+    #[test]
+    fn both_tool_forms_parse_and_lists_follow_the_tool() {
+        let config = ProjectConfig::from_toml_str(LISTED).expect("parse");
+        assert_eq!(config.tools["asciinema"].to_string(), "ocx.sh/asciinema:latest");
+        assert_eq!(config.platforms["asciinema"], list(&["linux", "darwin/arm64"]));
+        assert_eq!(config.platforms.len(), 1, "a tool without a list has no entry");
+
+        let ci = &config.groups["ci"];
+        assert_eq!(ci.platforms["asciinema"], config.platforms["asciinema"]);
+        assert_eq!(ci.platforms["jq"], list(&["windows"]));
+        assert_eq!(ci.platforms.len(), 2);
+        assert_eq!(config.required_platforms.len(), 2);
+
+        let plain = ProjectConfig::from_toml_str("[tools]\nbare = \"ocx.sh/bare:1\"\n").expect("parse");
+        let table = ProjectConfig::from_toml_str("[tools]\nbare = { package = \"ocx.sh/bare:1\" }\n").expect("parse");
+        assert_eq!(plain, table);
+    }
+
+    #[test]
+    fn needs_is_true_without_a_list_and_else_when_one_value_admits() {
+        let config = ProjectConfig::from_toml_str(LISTED).expect("parse");
+        let linux: Platform = "linux/amd64".parse().expect("platform");
+        let windows: Platform = "windows/amd64".parse().expect("platform");
+        assert!(config.needs("default", "uv", &windows));
+        assert!(config.needs("default", "asciinema", &linux));
+        assert!(!config.needs("default", "asciinema", &windows));
+        assert!(!config.needs("ci", "asciinema", &windows));
+        assert!(config.needs("ci", "jq", &windows));
+        assert!(!config.needs("ci", "jq", &linux));
+    }
+
+    #[test]
+    fn equality_and_clone_cover_the_platform_fields() {
+        let config = ProjectConfig::from_toml_str(LISTED).expect("parse");
+        assert_eq!(config.clone(), config);
+
+        let mut without_list = config.clone();
+        without_list.platforms.clear();
+        assert_ne!(without_list, config);
+        let mut without_required = config.clone();
+        without_required.required_platforms.clear();
+        assert_ne!(without_required, config);
+    }
+
+    #[test]
+    fn required_platforms_serialize_as_strings() {
+        let config = ProjectConfig::from_toml_str("required-platforms = [\"linux/amd64\"]\n").expect("parse");
+        let value = serde_json::to_value(&config).expect("serialize");
+        assert_eq!(value["required-platforms"], serde_json::json!(["linux/amd64"]));
+        let back: ProjectConfig = serde_json::from_value(value).expect("deserialize");
+        assert_eq!(back.required_platforms, config.required_platforms);
+    }
+
+    fn refusal(toml: &str) -> String {
+        let error = ProjectConfig::from_toml_str(toml).expect_err(toml);
+        assert_eq!(
+            ocx_exit::ClassifyExitCode::classify(&error),
+            Some(ocx_exit::ExitCode::ConfigError),
+            "{toml}"
+        );
+        let mut message = error.to_string();
+        let mut source = std::error::Error::source(&error);
+        while let Some(cause) = source {
+            message = format!("{message}: {cause}");
+            source = cause.source();
+        }
+        message
+    }
+
+    #[test]
+    fn a_wrong_tool_table_names_table_tool_and_value() {
+        let cases: &[(&str, &[&str])] = &[
+            (
+                r#"{ package = "ocx.sh/a", platforms = ["macos"] }"#,
+                &["'macos'", "darwin"],
+            ),
+            (r#"{ package = "ocx.sh/a", platforms = ["any"] }"#, &["'any'"]),
+            (r#"{ package = "ocx.sh/a", platforms = [] }"#, &["empty"]),
+            (r#"{ package = "ocx.sh/a", platforms = [1] }"#, &["string", "1"]),
+            (
+                r#"{ package = "ocx.sh/a", platforms = "linux" }"#,
+                &["array", "\"linux\""],
+            ),
+            (
+                r#"{ package = "ocx.sh/a", platform = ["linux"] }"#,
+                &["unknown key `platform`"],
+            ),
+            (r#"{ platforms = ["linux"] }"#, &["missing `package`"]),
+            (r#"{ package = 1 }"#, &["`package`", "1"]),
+            ("1", &["string or a table", "1"]),
+        ];
+        for (value, expected) in cases {
+            for (table, text) in [
+                ("tools", format!("[tools]\ntool = {value}\n")),
+                ("group.ci.tools", format!("[group.ci.tools]\ntool = {value}\n")),
+            ] {
+                let message = refusal(&text);
+                for phrase in [table, "'tool'"].iter().chain(*expected) {
+                    assert!(message.contains(phrase), "{text}: lacks {phrase}: {message}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_from_table_takes_no_other_key_and_stays_out_of_tools() {
+        let head = "[tools]\nuv = \"ocx.sh/uv:1\"\n[group.ci.tools]\n";
+        for (value, phrase) in [
+            (r#"{ from = "default", platforms = ["linux"] }"#, "`platforms`"),
+            (r#"{ from = "default", package = "ocx.sh/uv" }"#, "`package`"),
+            (r#"{ from = "default", extra = 1 }"#, "`extra`"),
+            (r#"{ from = 1 }"#, "`from`"),
+        ] {
+            let message = refusal(&format!("{head}uv = {value}\n"));
+            for expected in ["group.ci.tools", "'uv'", phrase] {
+                assert!(message.contains(expected), "{value}: lacks {expected}: {message}");
+            }
+        }
+        let message = refusal("[tools]\nuv = { from = \"default\" }\n");
+        assert!(message.contains("`from`") && message.contains("'uv'"), "{message}");
+    }
+
+    #[test]
+    fn a_wrong_required_platform_is_refused_with_a_hint() {
+        for (value, expected) in [
+            ("macos", "darwin"),
+            ("macos/arm64", "darwin"),
+            ("linux/x86_64", "amd64"),
+            ("linux/aarch64/v8", "arm64"),
+            ("linux", "for example linux/amd64"),
+            ("linux+libc.glibc", "for example linux/amd64+libc.glibc"),
+            ("any", "any"),
+            ("linux/amd64+libc.uclibc", "libc.uclibc"),
+            ("linux/arm64/v8+libc.uclibc", "libc.uclibc"),
+            ("darwin/arm64+libc.glibc", "linux only"),
+            ("linux/arm64/", "linux/arm64/"),
+        ] {
+            let message = refusal(&format!("required-platforms = [\"{value}\"]\n"));
+            for phrase in [value, expected] {
+                assert!(message.contains(phrase), "{value}: lacks {phrase}: {message}");
+            }
+        }
+        let message = refusal("required-platforms = []\n");
+        assert!(message.contains("remove the key"), "{message}");
+    }
+
+    #[test]
+    fn the_schema_describes_both_tool_forms_and_required_platforms() {
+        let schema = schemars::schema_for!(ProjectConfig);
+        let value = schema.as_value();
+        for pointer in [
+            "/properties/tools/additionalProperties/oneOf/1/properties/platforms",
+            "/properties/required-platforms/items",
+        ] {
+            assert!(value.pointer(pointer).is_some(), "missing {pointer}");
+        }
+        let mut generator = schemars::SchemaGenerator::default();
+        let group = group_tools_schema(&mut generator);
+        assert!(
+            group
+                .as_value()
+                .pointer("/additionalProperties/oneOf/2/properties/platforms")
+                .is_some()
+        );
     }
 }

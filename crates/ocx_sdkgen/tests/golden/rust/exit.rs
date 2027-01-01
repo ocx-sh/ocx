@@ -306,6 +306,8 @@ impl ErrorDetail {
             | Self::AmbiguousTrustRoot
             | Self::AuthEnvMissing
             | Self::BindingFromInvalid
+            | Self::BindingPlatformInvalid
+            | Self::BindingTableInvalid
             | Self::BindingValueInvalid
             | Self::BindingValueMissingRegistry
             | Self::CacheDirRefused
@@ -373,6 +375,10 @@ impl ErrorDetail {
             | Self::RecordTemplateUnknownPlaceholder
             | Self::RecordsRequiredWithoutSink
             | Self::RenderedConfigTooLarge
+            | Self::RequiredPlatformInvalid
+            | Self::RequiredPlatformMissing
+            | Self::RequiredPlatformWithoutArch
+            | Self::RequiredPlatformsEmpty
             | Self::ReservedGroupName
             | Self::RetiredEnv
             | Self::SecretReferenceInvalid
@@ -387,6 +393,7 @@ impl ErrorDetail {
             | Self::SsrfForbiddenTarget
             | Self::SystemConfigInvalid
             | Self::TelemetrySectionInProject
+            | Self::ToolSkippedOnPlatform
             | Self::ToolchainDirGroupOrWorldWritable
             | Self::ToolchainDirInaccessible
             | Self::ToolchainDirInsideGlobalToolchainTree

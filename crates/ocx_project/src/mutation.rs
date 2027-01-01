@@ -22,6 +22,7 @@ use super::Error;
 use super::config::ProjectConfig;
 use super::error::{ProjectError, ProjectErrorKind};
 use super::lock::{LockDigests, ProjectLock};
+use super::required_platforms::ensure_required_builds;
 
 /// The `ocx.toml` a guard was opened on: parsed, plus the verbatim text the
 /// commit edits as a document so comments and order survive.
@@ -70,6 +71,15 @@ pub struct MutationCommit {
 }
 
 impl MutationGuard {
+    /// The required-platform check [`Self::commit`] makes, for a `--check` run that never commits.
+    ///
+    /// # Errors
+    ///
+    /// [`ProjectErrorKind::RequiredPlatformMissing`].
+    pub fn ensure_required_builds(&self, staged: &StagedMutation, new_lock: &ProjectLock) -> Result<(), Error> {
+        ensure_required_builds(&self.config_path, &staged.candidate, new_lock)
+    }
+
     /// The `ocx.toml` snapshot taken at acquisition, unchanged until commit.
     pub fn config(&self) -> &ProjectConfig {
         &self.manifest.config
@@ -125,7 +135,8 @@ impl MutationGuard {
     /// # Errors
     ///
     /// [`ProjectErrorKind::LockOutOfSync`] when the hash or the `[self]` of `new_lock` does
-    /// not match the candidate; [`ProjectLock::save`]'s error; or
+    /// not match the candidate; [`ProjectErrorKind::RequiredPlatformMissing`], with nothing written;
+    /// [`ProjectLock::save`]'s error; or
     /// [`ProjectErrorKind::ManifestEditParse`] / [`ProjectErrorKind::ManifestEditDiverged`]
     /// after rollback. A rollback failure logs at ERROR and never masks it.
     pub async fn commit(self, staged: StagedMutation, new_lock: ProjectLock) -> Result<MutationCommit, Error> {
@@ -146,6 +157,7 @@ impl MutationGuard {
 
         // The key is not part of the hash, so a `[self]` written for another text passes the check above.
         crate::resolve::refuse_stale_self(&new_lock, &staged.candidate, self.config_path.clone())?;
+        self.ensure_required_builds(&staged, &new_lock)?;
 
         // Read once, so production makes no further env probes.
         let fault = read_fault_hook();
@@ -372,6 +384,8 @@ async fn rollback_lock_after_failure(lock_path: &Path, previous_lock_bytes: Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lock::{LockMetadata, LockVersion, LockedTool};
+    use ocx_oci::{Digest, Repository};
     use std::time::Duration;
 
     /// #571: a pause nobody releases ends in an error at the deadline instead of polling forever.
@@ -407,8 +421,8 @@ mod tests {
         let guard = MutationGuard::from_parts(mutate_lock, config_path, lock_path.clone(), home, manifest, None, None);
         let staged = guard.stage(|_| Ok(())).unwrap().lock_only();
         let new_lock = ProjectLock {
-            metadata: crate::lock::LockMetadata {
-                lock_version: crate::lock::LockVersion::V3,
+            metadata: LockMetadata {
+                lock_version: LockVersion::V3,
                 declaration_hash_version: crate::DECLARATION_HASH_VERSION,
                 declaration_hash: staged.config().declaration_hash_cached().to_owned(),
                 generated_by: "ocx (test fixture)".to_owned(),
@@ -422,5 +436,83 @@ mod tests {
 
         assert!(error.to_string().contains("use-version is '0.9'"), "{error}");
         assert!(!lock_path.exists(), "nothing is written");
+    }
+
+    /// Add `ninja`, locked for `linux/amd64` only, through `commit`; returns the outcome
+    /// and both files before and after.
+    async fn commit_one_tool(manifest: &str) -> (Result<(), Error>, [String; 2], [Option<String>; 2]) {
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("ocx.toml");
+        let lock_path = crate::lock::lock_path_for(&config_path);
+        let home = dir.path().join("home");
+        std::fs::write(&config_path, manifest).unwrap();
+        let old_lock = "# previous lock\n".to_string();
+        std::fs::write(&lock_path, &old_lock).unwrap();
+
+        let mutate_lock = crate::acquire_project_lock_for_file(&config_path, &home.join("locks"))
+            .await
+            .unwrap();
+        let guard = MutationGuard::from_parts(
+            mutate_lock,
+            config_path.clone(),
+            lock_path.clone(),
+            home,
+            ManifestSnapshot {
+                config: ProjectConfig::from_toml_str(manifest).unwrap(),
+                text: manifest.to_string(),
+            },
+            None,
+            None,
+        );
+        let staged = guard
+            .stage(|config| {
+                let tool = "ocx.sh/ninja:1".parse().unwrap();
+                config.tools.insert("ninja".to_string(), tool);
+                config.invalidate_declaration_hash_cache();
+                Ok(())
+            })
+            .unwrap();
+        let new_lock = ProjectLock {
+            metadata: LockMetadata {
+                lock_version: LockVersion::V3,
+                declaration_hash_version: crate::DECLARATION_HASH_VERSION,
+                declaration_hash: staged.config().declaration_hash_cached().to_string(),
+                generated_by: "test".to_string(),
+                generated_at: "2026-01-01T00:00:00Z".to_string(),
+            },
+            tools: vec![LockedTool {
+                name: "ninja".to_string(),
+                group: crate::DEFAULT_GROUP.to_string(),
+                repository: Repository::new("ocx.sh", "ninja"),
+                declared: None,
+                platforms: [("linux/amd64".to_string(), Digest::Sha256("a".repeat(64)))].into(),
+            }],
+            locked_self: None,
+        };
+
+        let result = guard.commit(staged, new_lock).await.map(|_| ());
+        let after = [&config_path, &lock_path].map(|path| std::fs::read_to_string(path).ok());
+        (result, [manifest.to_string(), old_lock], after)
+    }
+
+    #[tokio::test]
+    async fn a_commit_missing_a_required_build_writes_neither_file() {
+        let (result, before, after) = commit_one_tool("required-platforms = [\"windows/amd64\"]\n[tools]\n").await;
+        let Err(Error::Project(error)) = result else {
+            panic!("expected a project error, got {result:?}");
+        };
+        assert!(
+            matches!(error.kind, ProjectErrorKind::RequiredPlatformMissing { .. }),
+            "{error}"
+        );
+        assert_eq!(after, before.map(Some));
+    }
+
+    #[tokio::test]
+    async fn a_commit_without_required_platforms_writes_both_files() {
+        let (result, before, after) = commit_one_tool("[tools]\n").await;
+        result.expect("commit");
+        assert!(after[0].as_ref().is_some_and(|text| text.contains("ninja")));
+        assert!(after[1].as_ref().is_some_and(|text| *text != before[1]));
     }
 }

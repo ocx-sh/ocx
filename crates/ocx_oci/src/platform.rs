@@ -3,10 +3,12 @@
 
 pub mod architecture;
 pub mod error;
+pub mod filter;
 pub mod operating_system;
 
 pub use architecture::Architecture;
 pub use error::{PlatformError, PlatformErrorKind};
+pub use filter::PlatformFilter;
 pub use operating_system::OperatingSystem;
 
 use serde::{Deserialize, Serialize};

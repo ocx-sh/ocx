@@ -135,8 +135,9 @@ An edit never invalidates `ocx.lock`.
 ## `group.<name>.tools.<name>` {#project-group-tools}
 
 Tool bindings for this group. A value is a fully-qualified package
-reference, validated exactly as `[tools]` is, or `{ from = "default" }`
-to reuse the `[tools]` entry of the same name.
+reference or a `{ package, platforms }` table, validated exactly as
+`[tools]` is, or `{ from = "default" }` to reuse the `[tools]` entry of the
+same name together with its `platforms`.
 
 A binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.
 
@@ -149,6 +150,22 @@ The table whose entry of the same name is reused; only `default`, the top-level 
 
 - Type: `enum`
 - Values: `default`
+- See: [Project groups](../explanation/project-groups.mdx)
+
+## `group.<name>.tools.<name>.package` {#project-group-tools-package}
+
+An identifier in the format 'registry/repository[:tag][@digest]'.
+
+- Type: `string`
+- See: [Project groups](../explanation/project-groups.mdx)
+
+## `group.<name>.tools.<name>.platforms` {#project-group-tools-platforms}
+
+The tool is used on a platform one of these admits and skipped on every other one. Each value is `os[/arch][+feature]`, for example `linux` or `linux+libc.musl`.
+
+The list does not make `ocx lock` require a build; `required-platforms` does that. Asking for a skipped tool by name exits 78.
+
+- Type: `array`
 - See: [Project groups](../explanation/project-groups.mdx)
 
 ## `lazy-mode` {#project-config-toolchain-lazy}
@@ -235,14 +252,39 @@ An edit never invalidates `ocx.lock`.
 - Default: `false`
 - See: [Toolchain activation](../explanation/toolchain-activation.mdx)
 
+## `required-platforms` {#project-required-platforms}
+
+Platforms `ocx.lock` must cover, each as `os/arch[/variant][+feature]`, for example `linux/amd64+libc.glibc`. A changed lock that misses a build for one of them is refused; this key never skips a tool.
+
+Leave it out to check nothing; an empty list is a parse error.
+
+- Type: `array`
+
 ## `tools.<name>` {#project-tools}
 
-Tools in the reserved `default` group (the top-level `[tools]` table in
-`ocx.toml`). Values are fully-qualified package references.
+Tools in the reserved `default` group (the top-level `[tools]` table in `ocx.toml`). A value is a fully-qualified package reference, or `{ package, platforms }` to skip the tool on every platform no entry of `platforms` admits.
+
+The list does not make `ocx lock` require a build.
 
 A binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.
 
+- Type: `string or table`
+- See: [ocx.toml in depth](../guides/project-toolchain.mdx)
+
+## `tools.<name>.package` {#project-tools-package}
+
+An identifier in the format 'registry/repository[:tag][@digest]'.
+
 - Type: `string`
+- See: [ocx.toml in depth](../guides/project-toolchain.mdx)
+
+## `tools.<name>.platforms` {#project-tools-platforms}
+
+The tool is used on a platform one of these admits and skipped on every other one. Each value is `os[/arch][+feature]`, for example `linux` or `linux+libc.musl`.
+
+The list does not make `ocx lock` require a build; `required-platforms` does that. Asking for a skipped tool by name exits 78.
+
+- Type: `array`
 - See: [ocx.toml in depth](../guides/project-toolchain.mdx)
 
 ## `trust` {#project-trust}

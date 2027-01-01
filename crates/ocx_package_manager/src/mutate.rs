@@ -7,7 +7,7 @@
 //! A render failure never rolls the commit back: the lock is the declaration,
 //! the tree only its materialisation.
 
-use ocx_project::{DEFAULT_GROUP, MutationCommit, MutationGuard, ProjectLock, StagedMutation};
+use ocx_project::{DEFAULT_GROUP, MutationCommit, MutationGuard, PlatformLock, ProjectLock, StagedMutation};
 use ocx_store::file_structure::{RenderStampScope, ToolchainHome};
 
 use super::PackageManager;
@@ -122,10 +122,12 @@ impl PackageManager {
             }
         }
 
-        // Commit before render: the reverse order leaves a tree for a lock never written.
-        let commit = guard.commit(staged, new_lock.clone()).await?;
+        let platform_lock = new_lock.for_platform(Some(staged.config()), render.platform);
 
-        let render = match self.render_home(&new_lock, pinned, &render, &groups, false).await {
+        // Commit before render: the reverse order leaves a tree for a lock never written.
+        let commit = guard.commit(staged, new_lock).await?;
+
+        let render = match self.render_home(&platform_lock, pinned, &render, &groups, false).await {
             Ok(report) => {
                 for line in skipped_render_warnings(&report) {
                     log::warn!("{line}");
@@ -158,7 +160,7 @@ impl PackageManager {
     // The one `RenderRequest` producer: `surface` must be the default group's closure, which its type cannot enforce.
     pub async fn render_home(
         &self,
-        lock: &ProjectLock,
+        lock: &PlatformLock,
         pinned: bool,
         render: &ToolchainRender<'_>,
         groups: &[String],
@@ -194,15 +196,16 @@ impl PackageManager {
             toolchain_root: None,
             platform: &platform,
         };
+        let platform_lock = lock.for_platform(Some(&config), &platform);
         Ok(Some(
-            self.render_home_with(&lock, pinned, &render, &groups, false, true)
+            self.render_home_with(&platform_lock, pinned, &render, &groups, false, true)
                 .await?,
         ))
     }
 
     async fn render_home_with(
         &self,
-        lock: &ProjectLock,
+        lock: &PlatformLock,
         pinned: bool,
         render: &ToolchainRender<'_>,
         groups: &[String],
@@ -277,11 +280,11 @@ pub fn unrendered_warning(report: &RenderReport) -> Option<String> {
 // Refusing would make one tool without a build here cost every other trampoline.
 #[must_use]
 pub fn default_group_roots(
-    lock: &ProjectLock,
+    lock: &PlatformLock,
     platform: &ocx_oci::Platform,
 ) -> Vec<(ocx_oci::PackageRef, Vec<String>)> {
     let mut roots: Vec<(ocx_oci::PackageRef, Vec<String>)> = Vec::new();
-    for tool in lock.tools.iter().filter(|tool| tool.group == DEFAULT_GROUP) {
+    for tool in lock.tools().iter().filter(|tool| tool.group == DEFAULT_GROUP) {
         match tool.host_leaf(platform) {
             Ok(leaf) => {
                 let identifier = ocx_oci::PackageRef::from(tool.repository.pin_untagged(leaf));
@@ -605,6 +608,29 @@ mod tests {
             !stale.exists(),
             "S-008 — a trampoline the new lock no longer declares must leave `active/bin` on the re-render"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn commit_and_render_leaves_out_a_tool_its_platforms_list_skips() {
+        let tree = Tree::new();
+        let manifest = "[tools]\nlinter = \"example.com/linter:1.0.0\"\n\
+                        ninja = { package = \"example.com/ninja:1.0.0\", platforms = [\"windows\"] }\n";
+        let tools = vec![
+            locked_tool("linter", DEFAULT_GROUP, "linter"),
+            locked_tool("ninja", DEFAULT_GROUP, "ninja"),
+        ];
+        let (guard, staged, new_lock) = tree.staged(manifest, tools).await;
+        let scope = tree.scope();
+        let platform: ocx_oci::Platform = PLATFORM_KEY.parse().expect("a valid platform");
+
+        let outcome = tree
+            .manager()
+            .commit_and_render(guard, staged, new_lock, render_over(&scope, &platform))
+            .await
+            .expect("a mutation is Ok");
+
+        // The store is cold, so every tool the render looked for is named here.
+        assert_eq!(outcome.render.expect("rendered").unrendered, ["linter"]);
     }
 
     /// `-g` on `ocx lock` / `ocx update` scopes **resolution**, and the

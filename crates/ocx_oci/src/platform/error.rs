@@ -36,4 +36,25 @@ pub enum PlatformErrorKind {
 
     #[error("unsupported platform: {0}")]
     Unsupported(String),
+
+    #[error("a platform filter takes no variant, expected 'os[/arch][+feature[,feature]]'")]
+    FilterVariant,
+
+    #[error("'any' is not accepted here, name an operating system")]
+    FilterAny,
+
+    #[error("empty part, expected 'os[/arch][+feature[,feature]]'")]
+    EmptyPart,
+
+    #[error("a value cannot be negated, name the platforms to include")]
+    Negation,
+
+    #[error("unknown name, use '{expected}'")]
+    Misspelled { expected: &'static str },
+
+    #[error("unsupported feature '{feature}'. Possible values are: libc.glibc, libc.musl")]
+    UnsupportedFeature { feature: String },
+
+    #[error("features apply to linux only, not '{os}'")]
+    FeatureOutsideLinux { os: OperatingSystem },
 }

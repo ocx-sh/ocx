@@ -51,7 +51,7 @@ Each already-declared binding prints `Unchanged: <name> is already added` on std
 
 Run `ocx remove <name>` and add it again, or `ocx update <name>` to move the pin. The same name in a different group is legal, so a project can carry different versions of one package in different groups.
 
-Fails with exit 65 when `ocx.toml` drifted from `ocx.lock` before this add (run `ocx lock` to reconcile), or exit 78 when a carried entry can no longer be migrated (run `ocx update`).
+Fails with exit 65 when `ocx.toml` drifted from `ocx.lock` before this add (run `ocx lock` to reconcile), or exit 78 when a carried entry can no longer be migrated (run `ocx update`). With `required-platforms` set, exits 78 and writes nothing when the new lock misses a build for one of them.
 
 ```text
 ocx add [OPTIONS] <[NAME=]PACKAGES>...
@@ -151,7 +151,7 @@ The command and its arguments, at least one token forwarded unchanged, come afte
 
 With names, only those bindings must resolve and install. An unrelated binding that ships no leaf for this host (exit 78) does not block the run.
 
-Without names, every binding in scope is composed.
+Without names, every binding in scope is composed, except tools whose `platforms` list leaves the host out.
 
 A binding missing from the object store is installed during composition, and one with index-listed publishers or a covering `[[trust.policy]]` is signature-verified first (opt out with `OCX_NO_VERIFY`). Entries compose in `-g` selection order after `all` expansion, then alphabetically by binding name within a group.
 
@@ -186,7 +186,7 @@ ocx exec [OPTIONS] [NAMES]... -- <ARGV>...
 
 (experimental) Write every package the project lock pins to a directory or archive file.
 
-Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or `$OCX_HOME/ocx.lock` under `--global`) and writes each pinned platform leaf, its dependencies and, unless `--no-referrers` is given, its signatures, SBOMs and attestations to the `-o` PATH, with a marker. Unlike `ocx pull`, no `-g` selects every group, since the machine that imports the directory cannot ask for more; `--platform` narrows it to the named platforms.
+Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or `$OCX_HOME/ocx.lock` under `--global`) and writes each pinned platform leaf, its dependencies and, unless `--no-referrers` is given, its signatures, SBOMs and attestations to the `-o` PATH, with a marker. Unlike `ocx pull`, no `-g` selects every group, since the machine that imports the directory cannot ask for more; `--platform` narrows it to the named platforms and leaves out a tool whose `platforms` list admits none of them.
 
 No index is written, because the lock needs none.
 
@@ -213,7 +213,7 @@ ocx export [OPTIONS] --output <PATH>
 
 (experimental) Assemble the project lock's packages from an export directory or archive, offline.
 
-Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or `$OCX_HOME/ocx.lock` under `--global`) and assembles the locked packages of the selected groups from the directory or archive file `ocx export` wrote (the `PATH` argument), with no registry traffic. Without `-g` that is the default group, as for `ocx pull`; `--platform` defaults to the host platform.
+Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or `$OCX_HOME/ocx.lock` under `--global`) and assembles the locked packages of the selected groups from the directory or archive file `ocx export` wrote (the `PATH` argument), with no registry traffic. Without `-g` that is the default group, as for `ocx pull`; `--platform` defaults to the host platform, and a tool whose `platforms` list leaves it out is skipped.
 
 Then it renders the project toolchain and registers the project, as `ocx pull` does. It changes no tag in the local index.
 
@@ -269,7 +269,7 @@ By default each binding lists the platforms `ocx.lock` pins. The report is a pur
 
 A cold `--closure` costs one config-blob fetch per selected binding; a warm one works under `--offline`. Needs a current lock: exit 78 when absent, 65 when it no longer matches `ocx.toml`; use `ocx status` for those states.
 
-Under `--resolve`, an unnamed sibling that ships no leaf for this host does not block the report.
+Under `--resolve`, an unnamed sibling that ships no leaf for this host does not block the report. Under `--resolve` and `--closure`, a tool whose `platforms` list leaves the platform out is omitted, and naming it exits 78.
 
 ```text
 ocx inspect [OPTIONS] [NAMES]...
@@ -299,7 +299,7 @@ With `use-version` in `ocx.toml`, the lock also records the OCX version that the
 
 Each binding records its registry and repository plus a table of every platform the publisher ships, whatever OS the command runs on. A lock committed on Linux is therefore complete for macOS and Windows runners.
 
-The command is transactional: either every binding resolves and the file is rewritten atomically, or nothing is written.
+The command is transactional: either every binding resolves and the file is rewritten atomically, or nothing is written. With `required-platforms` set, exits 78 and writes nothing when the new lock misses a build for one of them.
 
 When no binding's resolved content changed, `generated_at` is preserved so diffs stay minimal. After a successful write it prints a one-line stderr advisory when `.gitattributes` does not declare `ocx.lock merge=union`.
 
@@ -364,9 +364,9 @@ Pre-warm the object store, then render the project toolchain.
 
 Fetches the digest-pinned `ocx.lock` entries of the selected groups into the local object store: the default group without `-g`, every group with `-g all`. Naming bindings narrows the pull to those entries.
 
-Then it renders the project toolchain into `<project>/.ocx/toolchain/`, or under the `toolchain_dir` root when one is configured. That is one link per `links/<group>/<entry>`, plus the launchers for the default group in the `shells/default-<hash>/bin` directory the `active` link names.
+A tool whose `platforms` list leaves the target platform out is skipped: one line names the skipped tools, and naming one exits 78. Then it renders the project toolchain into `<project>/.ocx/toolchain/`, or under the `toolchain_dir` root when one is configured.
 
-That directory carries its own `.gitignore`, so `git status` stays clean.
+That is one link per `links/<group>/<entry>`, plus the launchers for the default group in the `shells/default-<hash>/bin` directory the `active` link names. That directory carries its own `.gitignore`, so `git status` stays clean.
 
 This is the primary way a project toolchain is rendered; `--dry-run` reports the delta and writes nothing.
 
@@ -397,7 +397,7 @@ Each argument is a bare binding name (`node`), a name with a tag (`nodejs/node:2
 
 The tag and registry only locate the entry. A binding added under an explicit name (`ocx add glab=...`) is matched only by that name.
 
-Fails with exit 79 when an argument matches no binding; the removals are staged together, so `ocx.toml` is left unchanged.
+Fails with exit 79 when an argument matches no binding; the removals are staged together, so `ocx.toml` is left unchanged. With `required-platforms` set, exits 78 and writes nothing when the new lock misses a build for one of them.
 
 When one name appears in more than one group (for example in `[tools]` and `[group.ci]`), the command cannot tell which to drop and exits 64. Pass `--group` to name the target.
 
@@ -423,15 +423,15 @@ ocx remove [OPTIONS] <BINDINGS>...
 
 Show what ocx.toml and ocx.lock declare, without resolving anything.
 
-Offline and read-only: no registry is contacted, no package metadata is read, and the JSON report selects no platform. No relative `path` value is anchored to the project root.
+Offline and read-only: no registry is contacted, no package metadata is read, and in the JSON report only `skipped` depends on the host. No relative `path` value is anchored to the project root.
 
 It answers on projects other commands refuse. A missing `ocx.lock` (exit 78 for `ocx pull` and `ocx exec`), a drifted one (exit 65) and an unparseable one are reported as payload, and the command still exits 0.
 
 There is no `-g` and no NAME argument: the report is a keyed object a caller narrows itself. `--offline` is accepted and inert.
 
-Plain output marks a binding only where something needs attention: `not locked`, `not locked for this platform`, `ambiguous for this platform` or `orphaned in ocx.lock`. Group headings appear once the project declares more than one group.
+Plain output marks a binding only where something needs attention: `not locked`, `not locked for this platform`, `ambiguous for this platform`, `skipped on this platform` or `orphaned in ocx.lock`. Group headings appear once the project declares more than one group.
 
-The JSON report carries `lock` (with `current`, one of `current`, `stale` or `no_lock`, and `declaration_hash`), `groups.<name>.tools` and `package_settings`; the published reports schema describes it.
+The JSON report carries `lock` (with `current`, one of `current`, `stale` or `no_lock`, and `declaration_hash`), `groups.<name>.tools` (each with `skipped`) and `package_settings`; the published reports schema describes it.
 
 For what the declarations resolve to on this host, use `ocx inspect`.
 
@@ -461,7 +461,9 @@ A bare update on a missing lock resolves every group, and an unchanged result re
 
 With `use-version` in `ocx.toml`, a bare update also moves the OCX version that `ocx.lock` records. `--no-self` leaves it, `--self` moves it and no tool, and `-g` or binding names leave it alone unless `--self` is given.
 
-The command is transactional: any resolution failure writes nothing. It moves only what a declared tag points to and never edits the declaration; to move the tag itself, use `ocx upgrade`.
+The command is transactional: any resolution failure writes nothing. With `required-platforms` set, exits 78 and writes nothing when the new lock misses a build for one of them.
+
+It moves only what a declared tag points to and never edits the declaration; to move the tag itself, use `ocx upgrade`.
 
 `--format json` emits `changes`, `unchanged`, `metadata_changed` and, with `use-version`, `ocx`; `--verbose` lists one row per platform. See https://ocx.sh/docs/guides/update-tools/#project-update-report.
 
@@ -504,7 +506,7 @@ Without `-g` only the default group is considered; `-g ci` selects a group and `
 
 `--check` writes nothing and exits 88 when a tag would move.
 
-Needs an existing `ocx.lock` (exit 78), refuses a drifted `ocx.toml` (exit 65), rejects an unknown group or name (exit 64), and is refused under `--frozen` or `--offline` (exit 81).
+Needs an existing `ocx.lock` (exit 78), refuses a drifted `ocx.toml` (exit 65), rejects an unknown group or name (exit 64), and is refused under `--frozen` or `--offline` (exit 81). With `required-platforms` set, exits 78 and writes nothing when the new lock misses a build for one of them.
 
 Each binding keeps its variant: a `debug-3.28` binding considers only `debug-*` tags, and the new tag must be strictly newer than the declared one. A binding that cannot move is a report row with its reason, never an error.
 
@@ -533,7 +535,7 @@ ocx upgrade [OPTIONS] [NAMES]...
 
 Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` and writes the selected tools' packages, one launcher per exposed name and `manifest.json` to DIR. The directory runs from wherever it is moved; nothing in it names this machine.
 
-`-g` and NAME select as for `ocx exec`; `--platform` names the target and defaults to the host. A tool with no build for that platform exits 78 before anything is downloaded.
+`-g` and NAME select as for `ocx exec`; `--platform` names the target and defaults to the host. A tool whose `platforms` list leaves that platform out is not vendored; any other tool with no build for it exits 78 before anything is downloaded.
 
 `--link-mode` (keep, copy or skip; default keep) sets how symbolic and hard links in package content are written; `--symlink-mode` and `--hardlink-mode` override it per kind. `--manifest-only` writes `manifest.json` alone and cannot be combined with a link flag (exit 64).
 

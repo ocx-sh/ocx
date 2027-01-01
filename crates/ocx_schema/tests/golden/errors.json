@@ -411,6 +411,16 @@
           "exit_code": 64
         },
         {
+          "value": "binding_platform_invalid",
+          "description": "A binding's platforms list holds an invalid platform filter",
+          "exit_code": 78
+        },
+        {
+          "value": "binding_table_invalid",
+          "description": "A binding's value is not a string or a well-formed table",
+          "exit_code": 78
+        },
+        {
           "value": "binding_value_invalid",
           "description": "A binding's value is not a valid identifier",
           "exit_code": 78
@@ -2481,6 +2491,26 @@
           "exit_code": 79
         },
         {
+          "value": "required_platform_invalid",
+          "description": "required-platforms holds an invalid platform",
+          "exit_code": 78
+        },
+        {
+          "value": "required_platform_missing",
+          "description": "A tool has no build for a required platform",
+          "exit_code": 78
+        },
+        {
+          "value": "required_platform_without_arch",
+          "description": "A required platform names no architecture",
+          "exit_code": 78
+        },
+        {
+          "value": "required_platforms_empty",
+          "description": "required-platforms is an empty list",
+          "exit_code": 78
+        },
+        {
           "value": "reserved_env_key",
           "description": "A package env entry sets a reserved OCX key",
           "exit_code": 65
@@ -2879,6 +2909,11 @@
           "value": "too_many_attestations",
           "description": "The target has more attestation referrers than the candidate limit",
           "exit_code": 65
+        },
+        {
+          "value": "tool_skipped_on_platform",
+          "description": "A named tool's platforms list leaves the target platform out",
+          "exit_code": 78
         },
         {
           "value": "toolchain_dir_group_or_world_writable",

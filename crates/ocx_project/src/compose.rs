@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::DEFAULT_GROUP;
 use crate::config::ProjectConfig;
-use crate::lock::{BoundTool, ProjectLock, locked_tool_content_equal};
+use crate::lock::{BoundTool, ProjectLock, SkippedTool, locked_tool_content_equal};
 use ocx_oci::package_ref::error::IdentifierErrorKind;
 use ocx_oci::{PackageRef, Platform};
 use ocx_package::metadata::env::entry::Entry;
@@ -75,6 +75,14 @@ pub struct SelectedTool {
     pub source: ToolSource,
 }
 
+/// What [`select_tool_set`] picked, and what a `platforms` list kept out.
+#[derive(Debug, Clone)]
+pub struct ToolSelection {
+    pub tools: Vec<SelectedTool>,
+    /// Once per group that skipped a binding no selected entry and no positional provides.
+    pub skipped: Vec<SkippedTool>,
+}
+
 /// One positional package; `binding` is explicit (`name=`) or the repository basename.
 #[derive(Debug, Clone)]
 pub struct PositionalPackage {
@@ -139,7 +147,8 @@ pub fn expand_all_keyword(groups: &[String], config: &ProjectConfig) -> Vec<Stri
 }
 
 /// The selection half of [`compose_tool_set`]: group entries stay unresolved so
-/// a caller can filter by name before resolving host leaves.
+/// a caller can filter by name before resolving host leaves. With a `target`,
+/// each entry its own group's `platforms` list rules out is skipped before groups are compared.
 /// Detects but does not report a cross-group duplicate: every caller must run
 /// [`check_duplicate_selection`] over the surviving set.
 ///
@@ -152,7 +161,9 @@ pub fn select_tool_set(
     lock: Option<&ProjectLock>,
     groups: &[String],
     positionals: &[PositionalPackage],
-) -> Result<Vec<SelectedTool>, super::Error> {
+    target: Option<&Platform>,
+) -> Result<ToolSelection, super::Error> {
+    let mut skipped: Vec<SkippedTool> = Vec::new();
     let mut selected: Vec<SelectedTool> = Vec::new();
     // Every push to `selected` pairs with an insert here, or the map goes stale.
     let mut binding_index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -180,6 +191,13 @@ pub fn select_tool_set(
         for bound_tool in &bound {
             let entry = bound_tool.locked();
             if entry.group != *raw {
+                continue;
+            }
+            if target.is_some_and(|target| !config.needs(&entry.group, &entry.name, target)) {
+                skipped.push(SkippedTool {
+                    group: entry.group.clone(),
+                    binding: entry.name.clone(),
+                });
                 continue;
             }
             // Identical content in another selected group collapses; differing
@@ -237,7 +255,12 @@ pub fn select_tool_set(
         }
     }
 
-    Ok(selected)
+    skipped.retain(|skip| selected.iter().all(|tool| tool.binding != skip.binding));
+
+    Ok(ToolSelection {
+        tools: selected,
+        skipped,
+    })
 }
 
 /// Report a binding two selected groups resolve differently. Run after any
@@ -310,7 +333,7 @@ pub fn compose_tool_set(
     positionals: &[PositionalPackage],
     current_platform: &Platform,
 ) -> Result<Vec<ResolvedTool>, super::Error> {
-    let selected = select_tool_set(config, lock, groups, positionals)?;
+    let selected = select_tool_set(config, lock, groups, positionals, Some(current_platform))?.tools;
     check_duplicate_selection(&selected)?;
     resolve_selected_tools(&selected, current_platform)
 }
@@ -536,8 +559,9 @@ mod tests {
             locked("shellcheck", "lint", "ocx.sh", "shellcheck", 'b'),
             locked("cmake", "ci", "ocx.sh", "cmake", 'c'),
         ]);
-        let selected = select_tool_set(&config, Some(&lock), &["ci".into(), "lint".into()], &[])
-            .expect("selection must not error");
+        let selected = select_tool_set(&config, Some(&lock), &["ci".into(), "lint".into()], &[], None)
+            .expect("selection must not error")
+            .tools;
 
         let shellcheck: Vec<_> = selected.iter().filter(|tool| tool.binding == "shellcheck").collect();
         assert_eq!(shellcheck.len(), 2, "both conflicting entries must survive selection");
@@ -566,8 +590,10 @@ mod tests {
             Some(&lock),
             &["ci".into(), "lint".into(), "release".into()],
             &[],
+            None,
         )
-        .expect("selection must not error");
+        .expect("selection must not error")
+        .tools;
 
         let err = check_duplicate_selection(&selected).expect_err("conflict");
         let crate::Error::Project(pe) = err else {
@@ -596,8 +622,10 @@ mod tests {
             Some(&lock),
             &["ci".into(), "lint".into()],
             std::slice::from_ref(&positional),
+            None,
         )
-        .expect("selection must not error");
+        .expect("selection must not error")
+        .tools;
 
         assert_eq!(selected.len(), 1, "the override must collapse both group entries");
         assert_eq!(selected[0].origin, Origin::Explicit);
@@ -657,8 +685,9 @@ mod tests {
         let host = host(); // linux/amd64
 
         // Selection is resolution-free: BOTH entries returned, no NoHostLeaf.
-        let selected = select_tool_set(&config, Some(&lock), &["default".into()], &[])
-            .expect("select must not resolve host leaves");
+        let selected = select_tool_set(&config, Some(&lock), &["default".into()], &[], None)
+            .expect("select must not resolve host leaves")
+            .tools;
         assert_eq!(selected.len(), 2);
 
         // Resolving ONLY the named subset (cmake) succeeds.
@@ -893,7 +922,9 @@ mod tests {
             "[tools]\ncmake = \"ocx.sh/cmake:3.28\"\n",
             vec![locked("cmake", "default", "ocx.sh", "cmake", 'a')],
         );
-        let selected = select_tool_set(&config, Some(&lock), &["default".into()], &[]).expect("selection");
+        let selected = select_tool_set(&config, Some(&lock), &["default".into()], &[], None)
+            .expect("selection")
+            .tools;
         let resolved = resolve_selected_tools(&selected, &host()).expect("host leaf");
         assert_eq!(resolved.len(), 1);
         assert_eq!(resolved[0].origin, Origin::Group("default".into()));
@@ -912,7 +943,7 @@ mod tests {
             "[tools]\ncmake = \"ocx.sh/cmake:3.28\"\n",
             vec![locked("cmake", "default", "ghcr.io", "cmake", 'a')],
         );
-        let err = select_tool_set(&config, Some(&lock), &["default".into()], &[])
+        let err = select_tool_set(&config, Some(&lock), &["default".into()], &[], None)
             .expect_err("a desynced entry must not select");
         let crate::Error::Project(pe) = &err else {
             panic!("expected a project-tier error, got {err:?}");
@@ -934,5 +965,99 @@ mod tests {
             assert!(rendered.contains(needle), "{needle} missing from {rendered:?}");
         }
         assert!(!rendered.contains("declaration_hash"), "{rendered:?}");
+    }
+
+    // ── platform filter ─────────────────────────────────────────────────
+
+    /// Give each `(group, name)` a `platforms` list of `value` and re-bind the lock to the edited config.
+    fn filtered(config: &mut ProjectConfig, lock: &mut ProjectLock, entries: &[(&str, &str)], value: &str) {
+        for (group, name) in entries {
+            let platforms = if *group == DEFAULT_GROUP {
+                &mut config.platforms
+            } else {
+                &mut config.groups.get_mut(*group).expect("declared group").platforms
+            };
+            platforms.insert((*name).into(), vec![value.parse().expect("valid filter")]);
+        }
+        config.invalidate_declaration_hash_cache();
+        lock.metadata.declaration_hash = config.declaration_hash_cached().to_owned();
+    }
+
+    #[test]
+    fn skipped_in_one_group_and_needed_in_another_is_not_reported() {
+        // Different digests: the skipped twin must not raise a conflict either.
+        let (mut config, mut lock) = current_lock(vec![
+            locked("cmake", "ci", "ocx.sh", "cmake", 'a'),
+            locked("cmake", "lint", "ocx.sh", "cmake", 'b'),
+        ]);
+        filtered(&mut config, &mut lock, &[("ci", "cmake")], "windows");
+
+        let selection = select_tool_set(&config, Some(&lock), &["ci".into(), "lint".into()], &[], Some(&host()))
+            .expect("select ok");
+
+        assert_eq!(selection.tools.len(), 1);
+        assert!(matches!(&selection.tools[0].origin, Origin::Group(g) if g == "lint"));
+        assert!(selection.skipped.is_empty());
+        check_duplicate_selection(&selection.tools).expect("a skipped entry conflicts with nothing");
+    }
+
+    #[test]
+    fn skipped_binding_is_listed_once_per_group_unless_a_positional_provides_it() {
+        let (mut config, mut lock) = current_lock(vec![
+            locked("cmake", "ci", "ocx.sh", "cmake", 'a'),
+            locked("cmake", "lint", "ocx.sh", "cmake", 'b'),
+        ]);
+        filtered(&mut config, &mut lock, &[("ci", "cmake"), ("lint", "cmake")], "windows");
+        let groups = ["ci".to_string(), "lint".to_string(), "ci".to_string()];
+
+        let selection = select_tool_set(&config, Some(&lock), &groups, &[], Some(&host())).expect("select ok");
+        assert!(selection.tools.is_empty());
+        let skipped: Vec<&str> = selection.skipped.iter().map(|skip| skip.group.as_str()).collect();
+        assert_eq!(skipped, ["ci", "lint"]);
+
+        let positional = parse_positional("cmake:3", "ocx.sh").expect("ok");
+        let selection =
+            select_tool_set(&config, Some(&lock), &groups, &[positional], Some(&host())).expect("select ok");
+        assert!(selection.skipped.is_empty());
+
+        let unfiltered = select_tool_set(&config, Some(&lock), &groups, &[], None).expect("select ok");
+        assert_eq!(unfiltered.tools.len(), 2, "no target skips nothing");
+    }
+
+    #[test]
+    fn a_needed_tool_without_a_build_still_has_no_host_leaf() {
+        let (config, lock) = current_lock(vec![locked_windows_only("cmake", "ci", "ocx.sh", "cmake", 'a')]);
+
+        let error = compose_tool_set(&config, Some(&lock), &["ci".into()], &[], &host()).expect_err("no build");
+
+        assert!(
+            matches!(&error, crate::Error::Project(e) if matches!(e.kind, ProjectErrorKind::NoHostLeaf { .. })),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn for_platform_splits_the_lock_and_leaves_lock_wide_readers_whole() {
+        let (mut config, mut lock) = current_lock(vec![
+            locked("cmake", "ci", "ocx.sh", "cmake", 'a'),
+            locked("ninja", "ci", "ocx.sh", "ninja", 'b'),
+        ]);
+        filtered(&mut config, &mut lock, &[("ci", "cmake")], "windows");
+        // Stale on purpose: the filter does not depend on currency.
+        lock.metadata.declaration_hash = sha('f');
+
+        let seen = lock.for_platform(Some(&config), &host());
+        assert_eq!(seen.tools().len(), 1);
+        assert_eq!(seen.tools()[0].name, "ninja");
+        assert_eq!(seen.skipped().len(), 1);
+        assert_eq!(seen.skipped()[0].binding, "cmake");
+
+        assert!(lock.for_platform(None, &host()).skipped().is_empty());
+        // Garbage collection and patch sync read this one: a skipped tool stays in it.
+        assert_eq!(lock.lenient_host_identifiers(Some(&config), &host()).len(), 2);
+        let changed = lock
+            .changed_host_identifiers(&config, None, &host())
+            .expect("the skipped tool is not reported");
+        assert_eq!(changed.len(), 1);
     }
 }

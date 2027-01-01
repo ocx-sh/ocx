@@ -155,7 +155,8 @@ impl Add {
                 platform.clone(),
             )
             .await?;
-            render_and_warn(&context, &render_manager, &existing, pinned, &scope, &platform).await;
+            let locked = existing.for_platform(Some(staged.config()), &platform);
+            render_and_warn(&context, &render_manager, &existing, &locked, pinned, &scope, &platform).await;
             report_lock(&context, &existing, &platform)?;
             return Ok(ExitCode::SUCCESS);
         }
@@ -249,6 +250,7 @@ async fn render_and_warn(
     context: &crate::app::Context,
     manager: &ocx_package_manager::PackageManager,
     lock: &ocx_project::ProjectLock,
+    locked: &ocx_project::PlatformLock,
     pinned: bool,
     scope: &ocx_store::file_structure::RenderStampScope,
     platform: &ocx_oci::Platform,
@@ -266,7 +268,7 @@ async fn render_and_warn(
         platform,
     };
 
-    match manager.render_home(lock, pinned, &render, &groups, false).await {
+    match manager.render_home(locked, pinned, &render, &groups, false).await {
         Ok(report) => {
             for line in ocx_package_manager::skipped_render_warnings(&report) {
                 context.ui().warn(line);

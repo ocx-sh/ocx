@@ -41,11 +41,21 @@ A project declares its tools in `ocx.toml`, as the [project toolchain guide][pro
 
 </Steps>
 
-[`ocx lock --check`][cmd-lock] exits non-zero when `ocx.toml` and `ocx.lock` have drifted, which makes it a CI gate.
+[`ocx lock --check`][cmd-lock] writes nothing, which makes it a CI gate. It exits 88 when the lock is stale, and 78 when a [required platform][project-platforms] has no locked build.
 
 An install from `ocx.lock` in a fresh home makes no index request. With no committed root document to read, the package counts as undeclared and installs without the [publisher check][verify-installs]. Setting [`signatures = "required"`][config-registries] refuses that install (exit `81`, `publishers_required`) until [`ocx index update`][cmd-index-update] has committed a root that lists the package's publishers.
 
 The lock can pin OCX too. With [`use-version`][guide-ocx-version] in `ocx.toml`, `ocx.lock` records the OCX release, and every machine that rebuilds runs it.
+
+## When a required build is missing \{#lock-missing-build\}
+
+With [`required-platforms`][project-platforms] set, a release that drops a required platform cannot slip into your lock. [`ocx update`][cmd-update], like every command that writes a changed `ocx.lock`, exits 78 and writes nothing. The message names the tool, the version and the platform. One such tool also holds back the update of the others.
+
+Pick one way out:
+
+- Pin the version that still has the build.
+- Give the tool a `platforms` list without that platform.
+- Remove the platform from `required-platforms`.
 
 ## Freeze version discovery \{#lock-frozen\}
 
@@ -118,5 +128,6 @@ To verify that a subset would not change, without writing, use [`ocx update --ch
 [in-depth-indices-bundled]: ../explanation/indices.md#bundled
 [project-toolchain]: ./project-toolchain.mdx
 [guide-ocx-version]: ./choose-ocx-version.mdx
+[project-platforms]: ./project-toolchain.mdx#project-platforms
 [verify-installs]: ./verify-installs.mdx
 [config-registries]: ../reference/configuration.md#keys-registries

@@ -69,7 +69,7 @@ Only the platforms the publisher ships are recorded: a platform absent from the 
 
 Every key in `[tool.platforms]` must be the canonical grammar spelling of the platform it parses to (`+a,a` or unsorted `+b,a` are rejected, not silently normalized). No two keys may parse to the same platform. Both are checked on load and on every write, so the file's bytes stay the unique canonical form. Two distinct keys pointing at the *same* digest is fine and expected (see [Shared Digests][reference-platforms-shared-digests]); only key-level duplication is rejected.
 
-At install and run time, OCX resolves the host against `[tool.platforms]` through the same [directed compatibility relation][reference-platforms-compatibility] a fresh install uses. A bare `linux/amd64` host can match a `linux/amd64+libc.glibc` entry, and a package that ships only `"any"` matches every host. A host with no compatible entry at all produces a clean pre-network error naming the missing platform. It points to `ocx update <name>` to re-lock if the publisher has since added support.
+At install and run time, OCX resolves the host against `[tool.platforms]` through the same [directed compatibility relation][reference-platforms-compatibility] a fresh install uses. A bare `linux/amd64` host can match a `linux/amd64+libc.glibc` entry, and a package that ships only `"any"` matches every host. A host with no compatible entry at all produces a clean pre-network error naming the missing platform, unless the tool's [`platforms` list][project-platforms] skips it there. It points to `ocx update <name>` to re-lock if the publisher has since added support.
 
 :::caution[`ocx.lock` version 1 and 2 are rejected outright]
 A lock written by an older OCX release fails to load with `unsupported ocx.lock version N;
@@ -297,6 +297,7 @@ Packages can carry signed attestations, attached with [`ocx package attest`][cmd
 [github-actions-docs]: https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/using-pre-written-building-blocks-in-your-workflow
 [bazel-rules]: https://bazel.build/extending/rules
 [user-project]: ../guides/project-toolchain.mdx#project
+[project-platforms]: ../guides/project-toolchain.mdx#project-platforms
 [user-run]: ../guides/run-project-tools.mdx#exec
 [user-guide-global]: ../guides/global-toolchain.mdx
 [env-composition-strict-isolation]: ../reference/env-composition.md#strict-isolation

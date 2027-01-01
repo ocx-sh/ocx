@@ -22,7 +22,7 @@ use ocx_package::{
     metadata::template::SelfEnvScope, metadata::visibility::Visibility, resolved_package::ResolvedDependency,
     resolved_package::ResolvedPackage,
 };
-use ocx_project::{ProjectConfig, ProjectLock, ladder::Ladder, lazy::LazyMode, lazy::LazyModeLadder};
+use ocx_project::{PlatformLock, ProjectConfig, ladder::Ladder, lazy::LazyMode, lazy::LazyModeLadder};
 use ocx_store::{
     file_structure::FileStructure, file_structure::PackageDir, file_structure::PackageKey,
     file_structure::PackageStore, file_structure::RenderStampScope, file_structure::ShimDir,
@@ -1006,7 +1006,7 @@ pub struct ToolchainLinks {
     pub scope: RenderStampScope,
 
     /// The lock the links are compared against.
-    pub lock: ProjectLock,
+    pub lock: PlatformLock,
 
     /// The groups this invocation selected and emits, never the default group alone.
     pub groups: Vec<String>,
@@ -1070,7 +1070,7 @@ impl ComposePaths {
         // Walk order is the tie-break: `groups`, then `lock.tools`.
         let mut candidates: Vec<(PathBuf, PathBuf)> = Vec::new();
         for group in &links.groups {
-            for tool in links.lock.tools.iter().filter(|tool| &tool.group == group) {
+            for tool in links.lock.tools().iter().filter(|tool| &tool.group == group) {
                 let entry = links.home.entry(&tool.group, &tool.name)?;
                 if let Some(target) = super::tasks::render_toolchain::link_target(file_structure, tool, platform) {
                     candidates.push((target, entry));
@@ -7691,7 +7691,7 @@ mod wp15_following_lane_spec_tests {
                 pinned,
                 home: self.home.clone(),
                 scope: self.scope(),
-                lock,
+                lock: lock.for_platform(None, &platform()),
                 groups: groups_of(groups),
             }
         }

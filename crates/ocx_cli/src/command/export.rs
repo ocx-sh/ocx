@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use ocx_package_manager::{ExportRequest, LockPin};
-use ocx_project::LockedTool;
+use ocx_project::{LockedTool, ProjectConfig};
 
 use crate::api::data::export::ExportReport;
 use crate::app::project_context::{ensure_group_segments_nonempty, load_project_with_lock};
@@ -51,7 +51,7 @@ impl Export {
         } else {
             self.groups.effective(&project.config)?
         };
-        let lock_pins = lock_pins(&project.lock.tools, &groups, &self.platforms)?;
+        let lock_pins = lock_pins(&project.config, &project.lock.tools, &groups, &self.platforms)?;
         conventions::warn_archive_name_without_flag(context.ui(), &self.output, self.archive);
         // Export walks the active snapshot only (ADR 7.12.6); without one the patches would silently stay behind.
         let manager = context.manager();
@@ -79,13 +79,15 @@ impl Export {
 }
 
 /// The platform leaves of `tools` in `groups`, one pin each: every leaf the lock records without `platforms`,
-/// else the best leaf for each named platform. A leaf two groups share is pinned once.
+/// else the best leaf for each named platform. A leaf two groups share is pinned once, and a tool its `platforms`
+/// list skips on a named platform is left out of it, so the result can be empty.
 ///
 /// # Errors
 ///
 /// [`ocx_project::ProjectErrorKind::NoHostLeaf`] (exit 78) when a selected tool has no leaf for a named platform;
-/// a usage error (exit 64) when nothing is left to pin.
+/// a usage error (exit 64) when the selection names nothing.
 pub(super) fn lock_pins(
+    config: &ProjectConfig,
     tools: &[LockedTool],
     groups: &[String],
     platforms: &[ocx_oci::Platform],
@@ -96,6 +98,7 @@ pub(super) fn lock_pins(
             pins.push(pin);
         }
     };
+    let mut skipped = false;
     for tool in tools.iter().filter(|tool| groups.contains(&tool.group)) {
         if platforms.is_empty() {
             for (key, digest) in &tool.platforms {
@@ -109,6 +112,10 @@ pub(super) fn lock_pins(
             continue;
         }
         for wanted in platforms {
+            if !config.needs(&tool.group, &tool.name, wanted) {
+                skipped = true;
+                continue;
+            }
             let digest = tool.host_leaf(wanted)?;
             let platform = tool
                 .platforms
@@ -122,7 +129,7 @@ pub(super) fn lock_pins(
             });
         }
     }
-    if pins.is_empty() {
+    if pins.is_empty() && !skipped {
         return Err(crate::error::UsageError::new(
             "the project lock pins nothing for the selected groups and platforms",
         )
@@ -168,15 +175,27 @@ mod tests {
             tool("docs", "docs", &[("linux/amd64", 'e')]),
         ];
 
-        let every = lock_pins(&tools, &groups(&["default", "ci", "docs"]), &[]).expect("pins");
+        let every = lock_pins(
+            &ProjectConfig::default(),
+            &tools,
+            &groups(&["default", "ci", "docs"]),
+            &[],
+        )
+        .expect("pins");
         assert_eq!(every.len(), 5, "every group, every platform");
 
-        let ci_only = lock_pins(&tools, &groups(&["ci"]), &[]).expect("pins");
+        let ci_only = lock_pins(&ProjectConfig::default(), &tools, &groups(&["ci"]), &[]).expect("pins");
         assert_eq!(ci_only.len(), 2, "only the selected group");
         assert!(ci_only.iter().all(|pin| pin.identifier.repository() == "team/lint"));
 
         let arm: Platform = "linux/arm64".parse().expect("platform");
-        let narrowed = lock_pins(&tools, &groups(&["default", "ci"]), std::slice::from_ref(&arm)).expect("pins");
+        let narrowed = lock_pins(
+            &ProjectConfig::default(),
+            &tools,
+            &groups(&["default", "ci"]),
+            std::slice::from_ref(&arm),
+        )
+        .expect("pins");
         assert_eq!(narrowed.len(), 2, "one leaf per tool for the named platform");
         assert!(narrowed.iter().all(|pin| pin.platform == arm));
         assert_eq!(narrowed[0].identifier.digest(), digest('b'));
@@ -188,14 +207,27 @@ mod tests {
             tool("cmake", "default", &[("linux/amd64", 'a')]),
             tool("cmake", "ci", &[("linux/amd64", 'a')]),
         ];
-        let pins = lock_pins(&shared, &groups(&["default", "ci"]), &[]).expect("pins");
+        let pins = lock_pins(&ProjectConfig::default(), &shared, &groups(&["default", "ci"]), &[]).expect("pins");
         assert_eq!(pins.len(), 1, "a leaf two groups share is exported once");
     }
 
     #[test]
     fn lock_pins_refuse_an_empty_selection() {
         let tools = [tool("cmake", "default", &[("linux/amd64", 'a')])];
-        let err = lock_pins(&tools, &groups(&["ci"]), &[]).expect_err("no tool is in the selected group");
+        let err = lock_pins(&ProjectConfig::default(), &tools, &groups(&["ci"]), &[])
+            .expect_err("no tool is in the selected group");
         assert!(err.downcast_ref::<crate::error::UsageError>().is_some(), "{err}");
+    }
+
+    #[test]
+    fn lock_pins_leave_out_a_skipped_tool_and_accept_an_empty_result() {
+        let config = ProjectConfig::from_toml_str(
+            "[tools]\ncmake = { package = \"ocx.sh/cmake:1\", platforms = [\"darwin\"] }\n",
+        )
+        .expect("parse ocx.toml");
+        let tools = [tool("cmake", "default", &[("linux/amd64", 'a')])];
+        let host: Platform = "linux/amd64".parse().expect("platform");
+        let pins = lock_pins(&config, &tools, &groups(&["default"]), std::slice::from_ref(&host)).expect("empty is ok");
+        assert!(pins.is_empty());
     }
 }

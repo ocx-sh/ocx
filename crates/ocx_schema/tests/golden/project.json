@@ -9,12 +9,45 @@
       "type": "string"
     },
     "tools": {
-      "description": "Tools in the reserved `default` group (the top-level `[tools]` table in\n`ocx.toml`). Values are fully-qualified package references.\n\nA binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.",
+      "description": "Tools in the reserved `default` group (the top-level `[tools]` table in\n`ocx.toml`). A value is a fully-qualified package reference, or\n`{ package, platforms }` to skip the tool on every platform no entry of\n`platforms` admits. The list does not make `ocx lock` require a build.\n\nA binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.",
       "type": "object",
       "additionalProperties": {
-        "$ref": "#/$defs/PackageRef"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/PackageRef"
+          },
+          {
+            "description": "A package with the platforms the tool is used on.",
+            "type": "object",
+            "properties": {
+              "package": {
+                "$ref": "#/$defs/PackageRef"
+              },
+              "platforms": {
+                "description": "The tool is used on a platform one of these admits and skipped on every other one. Each value is `os[/arch][+feature]`, for example `linux` or `linux+libc.musl`. The list does not make `ocx lock` require a build; `required-platforms` does that. Asking for a skipped tool by name exits 78.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PlatformFilter"
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "package"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "default": {}
+    },
+    "required-platforms": {
+      "description": "Platforms `ocx.lock` must cover, each as `os/arch[/variant][+feature]`, for\nexample `linux/amd64+libc.glibc`. A changed lock that misses a build for one\nof them is refused; this key never skips a tool. Leave it out to check\nnothing; an empty list is a parse error.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
     },
     "env": {
       "description": "Environment variables for the default group; `[env]` in TOML.\n\nA key is a POSIX name and must not start with `OCX_` or `__OCX_`; either is a parse error (exit 78).\n\nStands to `[group.<name>.env]` as `[tools]` does to\n`[group.<name>.tools]`. It does not change which packages resolve, so an\nedit never forces a re-lock.",
@@ -63,6 +96,10 @@
   "$defs": {
     "PackageRef": {
       "description": "An identifier in the format 'registry/repository[:tag][@digest]'.",
+      "type": "string"
+    },
+    "PlatformFilter": {
+      "description": "A platform filter, `os[/arch][+feature[,feature]]`, for example `linux/amd64+libc.musl`.",
       "type": "string"
     },
     "ProjectEnv": {
@@ -129,7 +166,7 @@
       "type": "object",
       "properties": {
         "tools": {
-          "description": "Tool bindings for this group. A value is a fully-qualified package\nreference, validated exactly as `[tools]` is, or `{ from = \"default\" }`\nto reuse the `[tools]` entry of the same name.\n\nA binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.",
+          "description": "Tool bindings for this group. A value is a fully-qualified package\nreference or a `{ package, platforms }` table, validated exactly as\n`[tools]` is, or `{ from = \"default\" }` to reuse the `[tools]` entry of the\nsame name together with its `platforms`.\n\nA binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.",
           "type": "object",
           "additionalProperties": {
             "oneOf": [
@@ -147,6 +184,27 @@
                 },
                 "required": [
                   "from"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "description": "A package with the platforms the tool is used on.",
+                "type": "object",
+                "properties": {
+                  "package": {
+                    "$ref": "#/$defs/PackageRef"
+                  },
+                  "platforms": {
+                    "description": "The tool is used on a platform one of these admits and skipped on every other one. Each value is `os[/arch][+feature]`, for example `linux` or `linux+libc.musl`. The list does not make `ocx lock` require a build; `required-platforms` does that. Asking for a skipped tool by name exits 78.",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/PlatformFilter"
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "package"
                 ],
                 "additionalProperties": false
               }

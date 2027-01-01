@@ -512,6 +512,27 @@ def test_launcher_directory_from_a_clone_is_not_used(world: World) -> None:
     assert world.prompt(project) == Answer([_launchers(project)], [])
 
 
+def test_a_tool_skipped_here_gets_no_link_back(world: World) -> None:
+    """The prompt repairs the links of a project on another version, except for a tool ``platforms`` leaves out."""
+    project = world.project("app")
+    world.pull(project)
+    link = toolchain_home(project) / "links" / "default" / "tool"
+    link.unlink()
+    world.prompt(project)
+    assert os.path.lexists(link), "a tool used here is linked again"
+
+    manifest = project / "ocx.toml"
+    elsewhere = "linux" if sys.platform == "win32" else "windows"
+    skipped = f'{{ package = "{world.tool}", platforms = ["{elsewhere}"] }}'
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace(f'"{world.tool}"', skipped), encoding="utf-8")
+    world.setup("lock", cwd=project)
+    world.pull(project)
+    assert not os.path.lexists(link)
+    world.new_shell()
+    assert world.prompt(project) == Answer([_launchers(project)], [])
+    assert not os.path.lexists(link)
+
+
 @pytest.mark.parametrize("activate", ["bin", "env"])
 def test_variable_does_not_replace_project_consent(world: World, activate: str) -> None:
     """``OCX_USE_VERSION`` chooses the version; whether the project may apply is another question."""

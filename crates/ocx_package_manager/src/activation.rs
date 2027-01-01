@@ -28,7 +28,7 @@ use ocx_package::metadata::env::modifier::ModifierKind;
 use ocx_project::activate::ActivateMode;
 use ocx_project::consent::{self, ConsentStamp, Decision, LockConsent};
 use ocx_project::use_version::{self, ActivateKey};
-use ocx_project::{Found, LockCurrency, LockedSelf, ProjectLock, lock::lock_path_for};
+use ocx_project::{Found, LockCurrency, LockedSelf, PlatformLock, ProjectLock, lock::lock_path_for};
 use ocx_shell::shell::coexistence;
 use ocx_shell::shell::reconcile::{self, Plan};
 use ocx_store::file_structure;
@@ -741,7 +741,7 @@ async fn project_entries(
             pinned: crate::pinned_for_project(None, config),
             home,
             scope: file_structure::RenderStampScope::Project(project.dir.clone()),
-            lock,
+            lock: lock.for_platform(Some(config), input.target),
             groups: groups.clone(),
         })
     });
@@ -893,7 +893,12 @@ async fn other_version_contribution(
         ActivateMode::None => {}
         ActivateMode::Bin => {
             let Some(home) = home else { return Ok(()) };
-            match bin_mode_entry(input, project, &home, evaluated.lock()).await? {
+            // Best effort, as in `other_identities`: a file this OCX cannot read skips no tool.
+            let config = ocx_project::ProjectConfig::from_path(&project.config_path).await.ok();
+            let lock = evaluated
+                .lock()
+                .map(|lock| lock.for_platform(config.as_ref(), input.target));
+            match bin_mode_entry(input, project, &home, lock.as_ref()).await? {
                 Some(bin) => outcome.project.extend(path_entry(&bin)),
                 None => outcome.messages.push(unrendered_hint(&project.dir)),
             }
@@ -1252,7 +1257,7 @@ async fn running_version_contribution(
         ActivateMode::Bin => {
             let Some(home) = home else { return Ok(()) };
             let lock = current_lock(lock, &config, lock_path)?;
-            match bin_mode_entry(input, project, &home, &lock).await? {
+            match bin_mode_entry(input, project, &home, &lock.for_platform(Some(&config), input.target)).await? {
                 Some(bin) => outcome.project.extend(path_entry(&bin)),
                 None => outcome.messages.push(unrendered_hint(&project.dir)),
             }
@@ -1530,7 +1535,7 @@ pub(crate) async fn bin_mode_entry<'a>(
     input: &SessionInput<'_>,
     project: &ProjectIdentity,
     home: &file_structure::ToolchainHome,
-    lock: impl Into<Option<&'a ProjectLock>>,
+    lock: impl Into<Option<&'a PlatformLock>>,
 ) -> Result<Option<PathBuf>, SessionError> {
     use file_structure::RenderStampScope;
 
@@ -3829,7 +3834,11 @@ mod bin_mode_entry_tests {
     }
 
     /// A one-tool lock in the default group, pinned to `hex` for this host.
-    fn lock_pinning(hex: &str) -> ProjectLock {
+    fn lock_pinning(hex: &str) -> ocx_project::PlatformLock {
+        lock_pinning_in(DEFAULT_GROUP, hex)
+    }
+
+    fn lock_pinning_in(group: &str, hex: &str) -> ocx_project::PlatformLock {
         ProjectLock {
             metadata: LockMetadata {
                 lock_version: LockVersion::V3,
@@ -3841,12 +3850,13 @@ mod bin_mode_entry_tests {
             tools: vec![LockedTool {
                 declared: None,
                 name: "cmake".into(),
-                group: DEFAULT_GROUP.into(),
+                group: group.into(),
                 repository: ocx_oci::Repository::from(&identifier()),
                 platforms: BTreeMap::from([(host().to_string(), ocx_oci::Digest::Sha256(hex.to_owned()))]),
             }],
             locked_self: None,
         }
+        .for_platform(None, &host())
     }
 
     /// Everything one `bin`-mode prompt needs: `$OCX_HOME`, a project at
@@ -4546,8 +4556,7 @@ mod bin_mode_entry_tests {
         std::fs::create_dir_all(arena.package_root(DIGEST_B).join("content")).expect("materialize B");
 
         // The same tool, in a group the prompt does not select.
-        let mut lock = lock_pinning(DIGEST_B);
-        lock.tools[0].group = "ci".into();
+        let lock = lock_pinning_in("ci", DIGEST_B);
 
         let session = Session::new(&arena.file_structure);
         let entry = bin_mode_entry(

@@ -26,7 +26,7 @@ use crate::launcher::{
     TrampolineTarget, host_generation, host_launcher_blob, toolchain_record, trampoline_ocx_binary, write_launcher,
 };
 use ocx_launch::launch::LaunchRecord;
-use ocx_project::{DEFAULT_GROUP, LockedTool, ProjectLock};
+use ocx_project::{DEFAULT_GROUP, LockedTool, PlatformLock};
 use ocx_store::file_structure::{
     BinEntryStamp, DEFAULT_SHELL, FileStructure, RenderStampScope, RenderStampTarget, RenderStampV2,
     TREE_OWN_DEPTH1_NAMES, ToolchainHome,
@@ -63,7 +63,7 @@ pub struct RenderRequest<'a> {
     pub scope: &'a RenderStampScope,
 
     /// The lock this render materialises.
-    pub lock: &'a ProjectLock,
+    pub lock: &'a PlatformLock,
 
     /// The default group's closure from [`PackageManager::toolchain_surface`]; another group's closure
     /// compiles and silently renders `bin/` for the wrong group.
@@ -1016,7 +1016,7 @@ async fn reconcile_links(
 
     for group in &selected {
         let mut expected: BTreeSet<String> = BTreeSet::new();
-        for tool in request.lock.tools.iter().filter(|tool| tool.group == **group) {
+        for tool in request.lock.tools().iter().filter(|tool| tool.group == **group) {
             // `ocx.lock` ships with a hostile clone: names are validated as path components (exit 78).
             let entry = home.entry(&tool.group, &tool.name)?;
             expected.insert(tool.name.clone());
@@ -1050,7 +1050,10 @@ async fn reconcile_links(
     }
 
     // `links/`'s own orphans, keyed on the lock: an unselected group is out of scope, not an orphan.
-    let locked_groups: BTreeSet<&str> = request.lock.tools.iter().map(|tool| tool.group.as_str()).collect();
+    // Skipped tools count, or a render for another platform deletes the links of a group it skips whole.
+    let locked_groups: BTreeSet<&str> = (request.lock.tools().iter().map(|tool| tool.group.as_str()))
+        .chain(request.lock.skipped().iter().map(|skip| skip.group.as_str()))
+        .collect();
     for name in read_dir_link_side_names(&links_root(home)).await {
         if is_expected(&locked_groups, &name, case_insensitive) {
             continue;
@@ -1376,7 +1379,7 @@ pub(crate) async fn heal_links(
     file_structure: &FileStructure,
     home: &ToolchainHome,
     scope: &RenderStampScope,
-    lock: &ProjectLock,
+    lock: &PlatformLock,
     groups: &[String],
     platform: &ocx_oci::Platform,
 ) -> Result<HealOutcome, PackageErrorKind> {
@@ -1423,7 +1426,7 @@ pub(crate) async fn heal_links(
     let selected: BTreeSet<&str> = groups.iter().map(String::as_str).collect();
     let mut candidates: Vec<(&str, PathBuf, PathBuf)> = Vec::new();
     for group in &selected {
-        for tool in lock.tools.iter().filter(|tool| tool.group == **group) {
+        for tool in lock.tools().iter().filter(|tool| tool.group == **group) {
             // A bad `ocx.lock` name is refused before any path is touched — an error, not a degrade.
             let entry = home.entry(&tool.group, &tool.name)?;
 
@@ -1958,7 +1961,7 @@ mod tests {
     use ocx_index::{ChainMode, Index, LocalConfig, LocalIndex};
     use ocx_package::metadata::visibility::Visibility;
     use ocx_package::metadata::{Binaries, BinaryName, EntrypointName};
-    use ocx_project::{DECLARATION_HASH_VERSION, DEFAULT_GROUP, LockMetadata, LockVersion, LockedTool};
+    use ocx_project::{DECLARATION_HASH_VERSION, DEFAULT_GROUP, LockMetadata, LockVersion, LockedTool, ProjectLock};
     use ocx_store::file_structure::RenderStampTarget;
     use ocx_store::reference_manager::ReferenceManager;
 
@@ -2128,7 +2131,11 @@ mod tests {
         }
     }
 
-    fn lock_of(tools: Vec<LockedTool>) -> ProjectLock {
+    fn lock_of(tools: Vec<LockedTool>) -> PlatformLock {
+        project_lock_of(tools).for_platform(None, &platform())
+    }
+
+    fn project_lock_of(tools: Vec<LockedTool>) -> ProjectLock {
         ProjectLock {
             metadata: LockMetadata {
                 lock_version: LockVersion::V3,
@@ -3385,6 +3392,28 @@ mod tests {
             "…and it is gone from disk: {:?}",
             read_dir_names(tree.home.root())
         );
+    }
+
+    /// A render for another platform may skip a whole group; its links are still the lock's.
+    #[tokio::test]
+    async fn an_unselected_group_the_target_skips_whole_keeps_its_links() {
+        let tree = Tree::new();
+        tree.create_home_root();
+        let entry = tree.home.entry("ci", "ninja").expect("an admitted component pair");
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(tree.tmp.path().join("package")).unwrap();
+        ocx_util::fs::symlink::create(tree.tmp.path().join("package"), &entry).unwrap();
+
+        let config = ocx_project::ProjectConfig::from_toml_str(
+            "[group.ci.tools]\nninja = { package = \"example.com/ns/ninja:1\", platforms = [\"windows\"] }\n",
+        )
+        .expect("parse ocx.toml");
+        let lock = project_lock_of(vec![locked_tool("ninja", "ci", "ns/ninja", &[(PLATFORM_KEY, 'a')])])
+            .for_platform(Some(&config), &platform());
+        assert!(lock.tools().is_empty(), "precondition: the group is skipped whole");
+        render_body(&tree, &lock, &[], &groups_of(&[DEFAULT_GROUP]), &[]).await;
+
+        assert!(std::fs::symlink_metadata(&entry).is_ok(), "the link was deleted");
     }
 
     /// C-044, case 16 — a renamed tool key is one render, not two: both old
@@ -7884,7 +7913,7 @@ mod tests {
     /// One `render_with` over `tree`'s own home on a case-sensitive probe, the shape most rows take.
     async fn render_body(
         tree: &Tree,
-        lock: &ProjectLock,
+        lock: &PlatformLock,
         surface: &[ClosureNode],
         groups: &[String],
         unrendered: &[String],

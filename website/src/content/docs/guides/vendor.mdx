@@ -38,7 +38,7 @@ ocx package vendor -o /work/tools -p linux/amd64 ocx.sh/jqlang/jq:1.8
 
 `-o` names a path, relative to the working directory or absolute, that does not exist or is an empty directory. Anything else exits 64 before any request, and the directory stays unchanged. The tree is built beside the target and renamed into place, so a failed run leaves no partial directory.
 
-`-p` takes one platform and defaults to the host. With `ocx vendor`, a binding with no build for that platform at the locked version exits 78 and names the platform. `ocx package vendor` exits 79 before any download, as [`ocx package install`][cmd-package-install] does.
+`-p` takes one platform and defaults to the host. With `ocx vendor`, a tool whose [`platforms` list][project-platforms] leaves that platform out is not vendored. Any other binding with no build for it at the locked version exits 78 and names the platform. `ocx package vendor` exits 79 before any download, as [`ocx package install`][cmd-package-install] does.
 
 ## What the directory holds \{#vendor-layout\}
 
@@ -221,7 +221,7 @@ A launcher starts a program whose path is 260 characters or longer. A working di
 |---|---|---|
 | 64 | `vendor_output_not_empty` | `-o` exists and is not an empty directory |
 | 65 | `vendor_path_unrepresentable` | A launcher or link target breaks the [path rules][ref-manifest-paths], a symlink dangles or leaves its package, two digests share a `<HEX16>`, or a tool name ends in `.launch` |
-| 78 | existing resolution slug | `ocx vendor`: a binding has no build for `-p` at the locked version; the message names the platform |
+| 78 | existing resolution slug | `ocx vendor`: a binding that is not skipped has no build for `-p` at the locked version; the message names the platform |
 | 79 | existing resolution slug | `ocx package vendor`: an identifier has no build for `-p`, refused before any download. With patches on, a matched companion with no build for `-p` also exits 79 (`package_not_found`) |
 
 All other exit codes follow the [exit code reference][ref-exit-codes].
@@ -252,3 +252,4 @@ All other exit codes follow the [exit code reference][ref-exit-codes].
 [explain-patches-modes]: ../explanation/patches.mdx#patches-modes
 [integration-bazel]: ../integration/bazel.mdx
 [ts-read-only]: ../troubleshooting/read-only-packages.mdx
+[project-platforms]: ./project-toolchain.mdx#project-platforms

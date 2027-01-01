@@ -202,7 +202,7 @@ bash, zsh and fish also run under Git Bash, MSYS2 and Cygwin on Windows. There t
 
 `ocx exec` reads exactly two files, `ocx.toml` and its sibling `ocx.lock`. The resolved environment consists of the packages those files declare and no more. A package that is not in `ocx.toml` is not in the child environment, whatever is installed globally or on the parent shell's `PATH`.
 
-Naming a binding subset (`ocx exec node -- …`) narrows composition further. Only the named bindings are resolved to a host leaf and installed. A `-g` group selects which group's names resolve. It is not a mandate that every binding in it be available. An unrelated binding in scope with no leaf for the current host therefore does not block a narrowly-named run. Omit the names and the whole scope must resolve.
+Naming a binding subset (`ocx exec node -- …`) narrows composition further. Only the named bindings are resolved to a host leaf and installed. A `-g` group selects which group's names resolve. It is not a mandate that every binding in it be available. An unrelated binding in scope with no leaf for the current host therefore does not block a narrowly-named run. Omit the names and the whole scope must resolve, except tools whose [`platforms` list][project-platforms] leaves the host out.
 
 `ocx exec` **overlays** the composed environment over the caller's. It prepends the composed `PATH` entries and sets the other composed variables on top, so ambient entries stay reachable after the project's. The set of packages is closed; the surrounding environment is not.
 
@@ -373,5 +373,6 @@ Example: a package that sets `JAVA_HOME` with default (`private`) visibility wil
 [ug-visibility]: ./dependencies.mdx#visibility
 [ug-global-isolation]: ../guides/global-toolchain.mdx#global-toolchain-isolation
 [config-project-env]: ../guides/project-toolchain.mdx#project-env
+[project-platforms]: ../guides/project-toolchain.mdx#project-platforms
 [launcher-forwarding]: ./launcher-forwarding.md
 [shell-integration-windows]: ./shell-integration.mdx#activation-windows

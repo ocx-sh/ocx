@@ -28,8 +28,9 @@ pub struct Upgrade {
     /// Report the tags that would move and exit without writing.
     ///
     /// Exits 0 when every selected binding is up to date and 88 (`PendingWork`)
-    /// when at least one would move. `ocx.toml` and `ocx.lock` are left
-    /// untouched either way.
+    /// when at least one would move. Exits 78 (`ConfigError`) when a newer tag
+    /// misses a build for one of the `required-platforms`. `ocx.toml` and
+    /// `ocx.lock` are left untouched in every case.
     #[arg(long = "check", default_value_t = false)]
     pub check: bool,
 
@@ -210,6 +211,7 @@ impl Upgrade {
         };
 
         if self.check {
+            guard.ensure_required_builds(&staged, &new_lock)?;
             let count = report.upgrades.len();
             let tags = if count == 1 { "tag" } else { "tags" };
             self.emit(&context, report)?;

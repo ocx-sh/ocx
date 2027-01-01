@@ -1473,8 +1473,7 @@ pub struct ExecArgs {
     consent: Option<bool>,
     /// Binding names to compose into the child env. Each name must resolve unambiguously inside the
     /// selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in
-    /// scope that ships no leaf for this host does not block the run. An empty list means "every
-    /// binding in scope"; then every tool must resolve
+    /// scope that ships no leaf for this host does not block the run.
     names: Vec<String>,
     /// Command to execute, with arguments. The command runs with the composed package env. `--` is
     /// mandatory and one or more argv tokens are required
@@ -1582,8 +1581,7 @@ impl ExecArgs {
 
     /// Binding names to compose into the child env. Each name must resolve unambiguously inside the
     /// selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in
-    /// scope that ships no leaf for this host does not block the run. An empty list means "every
-    /// binding in scope"; then every tool must resolve
+    /// scope that ships no leaf for this host does not block the run.
     #[must_use]
     pub fn with_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.names = value.into_iter().map(Into::into).collect();

@@ -8,6 +8,7 @@
 use std::process::ExitCode;
 
 use clap::Parser;
+use ocx_config::env::CommandResolutionError;
 use ocx_config::exec_state::{self, Owner, PinnedTier, ScopeId, Selection, SessionSource};
 use ocx_package::launch::LaunchIdentities;
 use ocx_package::metadata::env::entry::Entry;
@@ -19,7 +20,7 @@ use ocx_package_manager::record::{PackageBinding, RecordInputs, Scope};
 use ocx_project::{Origin, check_duplicate_selection, lazy_mode_for_tool, resolve_selected_tools, select_tool_set};
 
 use crate::app::CliRefusal;
-use crate::app::project_context::{filter_by_names, load_project_with_lock_consenting};
+use crate::app::project_context::{filter_by_names, load_project_with_lock_consenting, refuse_skipped_names};
 use crate::options;
 use ocx_package::metadata::env::apply::{ListSeparatorError, reconcile_list_separators};
 
@@ -71,7 +72,8 @@ pub struct ToolchainExec {
     /// resolve unambiguously inside the selected scope. Only the named
     /// tools are resolved to a host leaf, so an unrelated tool in scope
     /// that ships no leaf for this host does not block the run. An empty
-    /// list means "every binding in scope"; then every tool must resolve.
+    /// list means "every binding in scope", except tools whose `platforms`
+    /// list leaves the host out; then every other tool must resolve.
     // Stops name collection at `--`, so hyphen-prefixed argv is never read as more names.
     #[arg(num_args = 0.., value_terminator = "--")]
     pub names: Vec<String>,
@@ -139,11 +141,30 @@ impl ToolchainExec {
         // ── Phase D: resolution-free selection ────────────────────────────
         // Resolution-free, so an unnamed sibling (no host leaf, a group collision) cannot abort a narrowly-named run.
         let host = ocx_oci::Platform::host_or_any();
-        let selected = select_tool_set(&ctx.config, Some(&ctx.lock), &expanded, &[])?;
+        let selection = select_tool_set(&ctx.config, Some(&ctx.lock), &expanded, &[], Some(&host))?;
+        // A `--with` package replaces a skipped tool as it does a used one, so naming that tool is no refusal.
+        let (replaced, skipped): (Vec<_>, Vec<_>) = selection.skipped.into_iter().partition(|skip| {
+            ocx_project::resolve::declared_identifier(&ctx.config, &skip.group, &skip.binding)
+                .is_some_and(|declared| options::With::overrides(&with_packages, declared))
+        });
+        let names: Vec<String> = self
+            .names
+            .iter()
+            .filter(|name| replaced.iter().all(|skip| &skip.binding != *name))
+            .cloned()
+            .collect();
+        refuse_skipped_names(&names, &skipped, &ctx.config, &host)?;
+        let skipped_names: std::collections::BTreeSet<String> = skipped.into_iter().map(|skip| skip.binding).collect();
+        let skipped_names: Vec<String> = skipped_names.into_iter().collect();
 
         // ── Phase E: NAME filter, then duplicate validation ───────────────
         // Order is load-bearing: the duplicate check must run over the narrowed set only.
-        let mut filtered = filter_by_names(selected, &expanded, &self.names)?;
+        // Every name replaced leaves an empty selection; to the filter, no names means every tool.
+        let mut filtered = if names.is_empty() && !self.names.is_empty() {
+            Vec::new()
+        } else {
+            filter_by_names(selection.tools, &expanded, &names)?
+        };
         // After the name filter (a named, replaced binding is still a valid name), before the duplicate check
         // and host-leaf resolution: a replaced binding must not fail either.
         options::With::drop_overridden(&with_packages, &mut filtered);
@@ -219,6 +240,7 @@ impl ToolchainExec {
             &ctx.lock,
             &expanded,
             self.pinned.pinned(),
+            &host,
         )
         .await?;
         let toolchain_home = toolchain.home.clone();
@@ -334,7 +356,7 @@ impl ToolchainExec {
         let executable = process_env
             .resolve_command_excluding(command, &excluded)
             .map_err(|error| match omitted.is_empty() {
-                true => anyhow::Error::from(error),
+                true => command_error(error, &host, &skipped_names),
                 false => anyhow::Error::from(CliRefusal::CredentialHelperNotInstalled(format!(
                     "credential helper `{command}` is not installed; install it with `ocx pull` using other credentials (`OCX_AUTH_*`)"
                 ))),
@@ -375,6 +397,14 @@ impl ToolchainExec {
         // Diverges on success (`execvp` on Unix, spawn+wait+exit on Windows); only start-up failures return.
         Err(anyhow::Error::from(launch::exec(launch).await))
     }
+}
+
+/// `error`, with the tools skipped on `host` appended when the command was not found.
+fn command_error(error: CommandResolutionError, host: &ocx_oci::Platform, skipped: &[String]) -> anyhow::Error {
+    if skipped.is_empty() || !matches!(error, CommandResolutionError::NotFound { .. }) {
+        return error.into();
+    }
+    CliRefusal::CommandNotFoundWithSkipped(format!("{error}; skipped on {host}: {}", skipped.join(", "))).into()
 }
 
 /// How many `--with` packages survive as roots; they lead the roots, since they are requested first.
@@ -613,7 +643,9 @@ mod tests {
         let groups = vec!["default".to_owned()];
 
         // names = ["cmake"] → resolve only cmake → Ok.
-        let selected = select_tool_set(&config, Some(&lock), &groups, &[]).expect("select ok");
+        let selected = select_tool_set(&config, Some(&lock), &groups, &[], None)
+            .expect("select ok")
+            .tools;
         let named = filter_by_names(selected, &[], &["cmake".to_owned()]).expect("filter ok");
         assert!(
             resolve_selected_tools(&named, &host).is_ok(),
@@ -621,7 +653,9 @@ mod tests {
         );
 
         // names = [] (whole group) → resolve every tool → Err (winonly NoHostLeaf).
-        let selected_all = select_tool_set(&config, Some(&lock), &groups, &[]).expect("select ok");
+        let selected_all = select_tool_set(&config, Some(&lock), &groups, &[], None)
+            .expect("select ok")
+            .tools;
         let unnamed = filter_by_names(selected_all, &[], &[]).expect("filter ok");
         assert!(
             resolve_selected_tools(&unnamed, &host).is_err(),

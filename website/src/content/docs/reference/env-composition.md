@@ -43,7 +43,7 @@ See [Idempotent re-application][env-strict-isolation-idempotent].
 - `--clean`: starts from an empty environment, so only package-declared variables reach the child (on Windows, plus the caller's `SystemRoot`, without which a process cannot start)
 - `--isolate --clean`: a usage error (exit 64)
 - Explicit exec: always composes what it was asked for, whatever is already loaded. The same project and group nested yields each value once, and another group layers on top
-- Named bindings: `ocx exec node -- …` resolves only the named bindings to a host leaf. Omit the names and the whole scope must resolve
+- Named bindings: `ocx exec node -- …` resolves only the named bindings to a host leaf. Omit the names and the whole scope must resolve, except tools whose [`platforms` list][project-platforms] leaves the host out
 - `-g GROUP`: selects the namespace for name resolution, not a mandate that every binding in it be available
 - Revert source: `--isolate` reads the applied values recorded in [`__OCX_ENV_STATE`][env-ocx-env-state]. A value that no longer matches what OCX wrote is left alone, and with no state there is nothing to revert
 - Same flags: `ocx shell`, `ocx package exec`, `ocx package test` and `ocx patch test`
@@ -339,6 +339,7 @@ The caller is whoever holds the environment when the composition is applied:
 [config-patches-no-patches]: ../guides/patch-packages.mdx#patches-config
 [config-patches-scopes]: ../guides/patch-packages.mdx#patches-config
 [config-project-env]: ../guides/project-toolchain.mdx#project-env
+[project-platforms]: ../guides/project-toolchain.mdx#project-platforms
 
 <!-- metadata -->
 [metadata-env-list]: ./metadata/env.md#env-list

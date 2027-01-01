@@ -33,6 +33,8 @@ binding_ambiguous	UsageError	A binding exists in several groups and no group was
 binding_from_invalid	ConfigError	A group binding's from reference is malformed or has no target
 binding_not_found	NotFound	The named binding does not exist in ocx.toml
 binding_not_selected	UsageError	The named binding is declared in no selected group
+binding_platform_invalid	ConfigError	A binding's platforms list holds an invalid platform filter
+binding_table_invalid	ConfigError	A binding's value is not a string or a well-formed table
 binding_value_invalid	ConfigError	A binding's value is not a valid identifier
 binding_value_missing_registry	ConfigError	A binding's identifier names no registry
 blob_dir_io	IoError	Reading or writing a blob directory failed
@@ -63,6 +65,7 @@ client_internal	Failure	A registry operation failed with an unclassified cause
 client_io	IoError	Reading or writing a local file during a registry operation failed
 client_serialization	DataError	A registry document could not be serialized or parsed
 command_not_executable	DataError	The command resolves to a file that is not executable
+command_not_found	DataError	The command does not resolve in the composed environment
 command_not_found	DataError	The command does not resolve in the composed environment
 command_trampoline_refused	DataError	The command resolves to a toolchain launcher that would re-enter itself
 committed_tags_dropped	DataError	The announce would drop tags the index already committed
@@ -482,6 +485,10 @@ repository_escapes_index_home	DataError	An index repository path escapes its sou
 repository_mismatch	DataError	A re-claim supplied a repository other than the committed one
 repository_not_found	NotFound	The registry has no such repository
 required_path_missing	NotFound	A required path does not exist
+required_platform_invalid	ConfigError	required-platforms holds an invalid platform
+required_platform_missing	ConfigError	A tool has no build for a required platform
+required_platform_without_arch	ConfigError	A required platform names no architecture
+required_platforms_empty	ConfigError	required-platforms is an empty list
 reserved_env_key	DataError	A package env entry sets a reserved OCX key
 reserved_group_name	ConfigError	ocx.toml declares a reserved group name
 resolve_timeout	TempFail	Resolving a binding timed out
@@ -568,6 +575,7 @@ template_unknown_token	DataError	An interpolation token is not recognised
 template_value_too_large	DataError	An interpolated value exceeds its size budget
 terminal_output_refused	UsageError	Unsanitized document bytes were bound for a terminal; redirect to a file or a pipe
 too_many_attestations	DataError	The target has more attestation referrers than the candidate limit
+tool_skipped_on_platform	ConfigError	A named tool's platforms list leaves the target platform out
 toolchain_dir_group_or_world_writable	ConfigError	The toolchain_dir directory is writable by other users
 toolchain_dir_inaccessible	ConfigError	The toolchain_dir setting names a path that cannot be inspected
 toolchain_dir_inside_global_toolchain_tree	ConfigError	The toolchain_dir setting resolves inside $OCX_HOME/toolchain

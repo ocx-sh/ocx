@@ -156,7 +156,9 @@ mod tests {
             locked_self: None,
         };
         let host: ocx_oci::Platform = "linux/amd64".parse().unwrap();
-        let mut selection = select_tool_set(&config, Some(&lock), &["default".to_owned()], &[]).unwrap();
+        let mut selection = select_tool_set(&config, Some(&lock), &["default".to_owned()], &[], None)
+            .unwrap()
+            .tools;
         assert!(
             ocx_project::resolve_selected_tools(&selection, &host).is_err(),
             "control: the lock has no host leaf"
