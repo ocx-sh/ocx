@@ -60,7 +60,7 @@ A definite no ranks first, so a rule that clearly misses a package never fails a
 
 A version entry is a version line (`17`) or a range (`>=21 <25`). OCX parses the candidate with its own version grammar. A variant must match the entry's variant. A missing minor or patch reads as `0`.
 
-A prerelease sorts before its release, and a release sorts before its builds, so `17.0.9-rc1 < 17.0.9 < 17.0.9_1`. Prerelease and build text compare in natural order, so `rc2` sorts before `rc10`.
+A prerelease sorts before its release, and a release sorts before its builds, so `17.0.9-rc1 < 17.0.9 < 17.0.9_1`. Prerelease and build ids compare as in [every other place][version-order], so `rc2` sorts before `rc10`.
 
 A bound denotes its whole version line. `>=17` admits `17.0.0-rc1`, and `<17` excludes every `17.x`. The same comparison gates `requires` in configuration documents, with the running OCX version as the candidate. The [rule reference][ref-rule-document] carries the full list of test vectors.
 
@@ -363,6 +363,7 @@ The descriptor `match` glob matched tag-anchored and digest-anchored forms of th
 [maintain-patches]: ../publishing/maintain-patches.mdx
 [patches-maintainer-freeze]: ../publishing/maintain-patches.mdx#patches-maintainer-freeze
 
+[version-order]: ./version-order.mdx
 [ref-rule-document]: ../reference/rule-document.md
 [script-matchers]: ../reference/script-host-api.md#patch-matcher-scripts
 [move-to-v2]: ../guides/move-to-config-v2.mdx

@@ -1,0 +1,71 @@
+---
+title: "How versions are ordered"
+description: "Which of two OCX versions is newer: the rule for pre-release and build ids, why builds have an order, and which tags a push moves."
+---
+{/* doc_type: explanation */}
+
+OCX asks which of two versions is newer when it moves a [rolling tag](./versioning.mdx#cascades), when [`ocx package prune`][cmd-package-prune] keeps the newest builds, and when a [patch rule][patches-versions] names a range. Pre-release ids and build ids follow one rule in all three places.
+
+## The rule \{#version-order-rule\}
+
+1. Split both ids at their dots and compare them part by part. The first different part decides.
+2. Two numbers compare as numbers, at any length.
+3. A number is older than any part that has a letter.
+4. Two parts with letters are read as alternating letters and digits. Letters compare as text and digits compare as numbers.
+5. If one id ends first, the longer one is newer.
+
+| Older | Newer | Why |
+|---|---|---|
+| `17.0.20_8001` | `17.0.20_10001` | Both are numbers |
+| `3.14.7_20261231120000` | `3.14.7_20270101120000` | Timestamps of one format sort by time |
+| `17.0.9_9` | `17.0.9_9.1` | Equal start, so the longer id is newer |
+| `17.0.9_b9` | `17.0.9_b10` | `b` is equal, then 9 is less than 10 |
+| `17.0.9_10001` | `17.0.9_1a` | A number is older than text |
+| `1.0.0-rc9` | `1.0.0-rc10` | `rc` is equal, then 9 is less than 10 |
+| `1.0.0-rc1a` | `1.0.0-rc1b` | `rc` and 1 are equal, then `a` comes before `b` |
+| `1.0.0-rc.9` | `1.0.0-rc.10` | The second part is a number |
+| `1.0.0-rc.1` | `1.0.0-rc.1.1` | Equal start, so the longer id is newer |
+| `1.0.0-rc.1.5` | `1.0.0-rc.2` | The second part decides before the length does |
+
+A pre-release is always older than its release. Leading zeros do not change a number. `_007` and `_7` are still two tags, and plain text decides between them.
+
+## Why builds have an order \{#version-order-why\}
+
+[Semantic Versioning][semver] (clause 10) ignores build metadata when it compares versions, so `3.14.7+1` and `3.14.7+2` rank the same. OCX does not adopt that part.
+
+Many teams deploy continuously. They rebuild the same version, for example to pick up a security fix in a dependency, and only the build timestamp changes. If those builds ranked the same, no rolling tag could follow the newest one.
+
+Raising the patch version for each rebuild is no way out when you package software that someone else releases. `3.14.7` is the upstream number, and a `3.14.8` made up for a rebuild would collide with the real one. With ordered builds, each upstream version maps to exactly one OCX version, and the rebuild goes into the build id.
+
+Pre-release ids follow clause 11 of Semantic Versioning, with one addition: digits inside text compare as numbers (step 4). Semantic Versioning puts `rc10` before `rc9` and expects `rc.10`. Projects publish `rc10` and `b10` all the same, and OCX takes their versions over unchanged.
+
+## Dots order, the underscore rolls \{#version-order-rolling\}
+
+A dot inside an id only affects the order. It never creates a rolling tag. OCX drops a build id as a whole, however many parts it has:
+
+| `ocx package push --cascade` of | Moves | Leaves alone |
+|---|---|---|
+| `17.0.9_9.1` | `17.0.9`, `17.0`, `17`, `latest` | `17.0.9_9` |
+| `1.0.0-rc.1_5` | `1.0.0-rc.1` | `1.0.0-rc`, `1.0.0` |
+| `1.0.0-rc.1` | Nothing | `1.0.0-rc`, `1.0.0` |
+
+A build tag that somebody pinned therefore never moves because of a later push. To publish a tag that follows the newest release candidate, push builds of it: `1.0.0-rc_1` and `1.0.0-rc_2` both move `1.0.0-rc`.
+
+## Keep one style per version \{#version-order-style\}
+
+The order is well defined for every pair of ids, but mixed styles can surprise you:
+
+- **`rc.10` is older than `rc9`.** The first part `rc` is compared with `rc9`, and it ends first.
+- **`_20270101` is older than `_20261231120000`.** It has fewer digits, so it is the smaller number. Do not go from `--build-timestamp=datetime` to `date` within one version.
+- **`_1a` is newer than every number.** After that push, no numeric build moves the rolling tags again.
+
+## See Also
+
+- [Versioning][versioning]: tags, variants, cascades, platforms and locking
+- [Snapshot tracks][snapshot-tracks]: publish canary builds and prune the old ones
+
+[versioning]: ./versioning.mdx
+[snapshot-tracks]: ../publishing/snapshot-tracks.mdx
+[semver]: https://semver.org/
+[cmd-package-prune]: ../reference/command-line/package-consuming.md#package-prune
+[patches-versions]: ./patches.mdx#patches-versions

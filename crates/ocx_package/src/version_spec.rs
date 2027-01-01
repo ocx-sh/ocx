@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
-use crate::version::Version;
+use crate::version::{Version, cmp_identifiers};
 
 /// Bytes of a declarative reason after escaping (§ 7.4.2).
 pub const DECLARATIVE_REASON_MAX_BYTES: usize = 128;
@@ -224,7 +224,7 @@ pub fn compare_stated(candidate: &Version, bound: &Version) -> Ordering {
                 (None, None) => Ordering::Equal,
                 (None, Some(_)) => Ordering::Greater,
                 (Some(_), None) => Ordering::Less,
-                (Some(c), Some(b)) => natural_cmp(&c, &b),
+                (Some(c), Some(b)) => cmp_identifiers(&c, &b),
             };
         }
         if ord == Ordering::Equal
@@ -232,53 +232,11 @@ pub fn compare_stated(candidate: &Version, bound: &Version) -> Ordering {
         {
             ord = match candidate.build() {
                 None => Ordering::Less,
-                Some(c) => natural_cmp(&c, &build),
+                Some(c) => cmp_identifiers(&c, &build),
             };
         }
     }
     ord
-}
-
-/// Natural order: digit runs numerically at any length, other runs by ASCII bytes, digit run before text run.
-fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let (mut a, mut b) = (runs(a), runs(b));
-    loop {
-        match (a.next(), b.next()) {
-            (None, None) => return Ordering::Equal,
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) => {
-                let ord = match (
-                    x.starts_with(|c: char| c.is_ascii_digit()),
-                    y.starts_with(|c: char| c.is_ascii_digit()),
-                ) {
-                    (true, true) => {
-                        let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
-                        x.len().cmp(&y.len()).then_with(|| x.cmp(y))
-                    }
-                    (true, false) => Ordering::Less,
-                    (false, true) => Ordering::Greater,
-                    (false, false) => x.cmp(y),
-                };
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
-        }
-    }
-}
-
-/// Splits into maximal digit and non-digit runs.
-fn runs(s: &str) -> impl Iterator<Item = &str> {
-    let mut rest = s;
-    std::iter::from_fn(move || {
-        let first = rest.chars().next()?;
-        let digit = first.is_ascii_digit();
-        let end = rest.find(|c: char| c.is_ascii_digit() != digit).unwrap_or(rest.len());
-        let (run, tail) = rest.split_at(end);
-        rest = tail;
-        Some(run)
-    })
 }
 
 /// § 7.5.2 step 1: `Version::parse` plus the refusal of a major, minor or patch beyond `u32`.
@@ -337,8 +295,8 @@ mod tests {
         ("gt_admits_next_line_prerelease",       &[">17"], "18.0.0-rc1", Yes),
         ("le_admits_own_line_build",             &["<=17"], "17.9.9_9", Yes),
         ("ge_patch_compares_triple_only",        &[">=17.0.9"], "17.0.9-rc1", Yes),
-        ("ge_prerelease_natural_order_up",       &[">=17.0.9-rc2"], "17.0.9-rc10", Yes),
-        ("ge_prerelease_natural_order_down",     &[">=17.0.9-rc2"], "17.0.9-rc1", No),
+        ("ge_prerelease_digits_in_text_up",       &[">=17.0.9-rc2"], "17.0.9-rc10", Yes),
+        ("ge_prerelease_digits_in_text_down",     &[">=17.0.9-rc2"], "17.0.9-rc1", No),
         ("lt_build_bound_bare_release_before",   &["<17.0.9_9"], "17.0.9", Yes),
         ("lt_build_bound_numeric_build",         &["<17.0.9_9"], "17.0.9_10", No),
         ("range_is_and",                         &[">=21 <25"], "24.0.1", Yes),
@@ -361,7 +319,10 @@ mod tests {
         ("variant_differs_on_bound",             &["<18"], "debug-17.0.1", No),
         ("mixed_variants_in_range_invalid",      &[">=debug-17 <18"], "debug-17.0.1", Invalid),
         ("whitespace_is_not_trimmed",            &[" 17"], "17", Invalid),
-        ("dot_prerelease_is_not_a_version",      &["17"], "17.0.0-alpha.1", No),
+        ("dotted_prerelease_is_a_version",       &["17"], "17.0.0-alpha.1", Yes),
+        ("dotted_prerelease_numeric_part",       &[">=17.0.9-rc.2"], "17.0.9-rc.10", Yes),
+        ("dotted_build_longer_is_newer",         &[">=17.0.9_9"], "17.0.9_9.1", Yes),
+        ("numeric_build_below_text_build",       &[">=17.0.9_1a"], "17.0.9_9", No),
         ("plus_reads_as_build_separator",        &["17.0.9_9"], "17.0.9+9", Yes),
         ("component_beyond_u32_is_not_a_version",&["17"], "17.99999999999", No),
         ("build_digit_run_compared_numerically", &[">=0.6.6_20261112175442"], "0.6.6_20261112175443", Yes),
@@ -388,13 +349,13 @@ mod tests {
         assert!(failures.is_empty(), "{}", failures.join("\n"));
         assert_eq!(
             VECTORS.len(),
-            50,
+            53,
             "every § 7.5.3 row that does not need an annotation is listed"
         );
     }
 
     #[test]
-    fn natural_order_prerelease_and_build() {
+    fn prerelease_and_build_use_the_shared_identifier_order() {
         let v = |s: &str| parse_candidate(s).unwrap();
         let lt = |a: &str, b: &str| compare_stated(&v(a), &v(b)) == Ordering::Less;
         assert!(lt("1.0.0-rc2", "1.0.0-rc10"));
@@ -410,6 +371,10 @@ mod tests {
         assert!(lt("1.0.0_99999999999999999999", "1.0.0_100000000000000000000"));
         // a shorter sequence with an equal prefix sorts first
         assert!(lt("1.0.0-rc", "1.0.0-rc1"));
+        // dotted parts compare one by one, and a number sorts below text
+        assert!(lt("1.0.0-rc.9", "1.0.0-rc.10"));
+        assert!(lt("1.0.0-rc.1", "1.0.0-rc.1.1"));
+        assert!(lt("1.0.0_9", "1.0.0_1a"));
     }
 
     #[test]
@@ -478,8 +443,8 @@ mod tests {
             ">=17 18",
             "17 18",
             ">=17\t<18",
-            "17.0.0-alpha.1",
-            ">=17.0.0-alpha.1",
+            "17.0.0-alpha.",
+            ">=17.0.0-alpha..1",
             "latest",
         ] {
             assert_eq!(

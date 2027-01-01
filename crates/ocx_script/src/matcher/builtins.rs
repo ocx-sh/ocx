@@ -231,8 +231,8 @@ mod tests {
         ("gt_admits_next_line_prerelease",       &[">17"], "18.0.0-rc1", Yes),
         ("le_admits_own_line_build",             &["<=17"], "17.9.9_9", Yes),
         ("ge_patch_compares_triple_only",        &[">=17.0.9"], "17.0.9-rc1", Yes),
-        ("ge_prerelease_natural_order_up",       &[">=17.0.9-rc2"], "17.0.9-rc10", Yes),
-        ("ge_prerelease_natural_order_down",     &[">=17.0.9-rc2"], "17.0.9-rc1", No),
+        ("ge_prerelease_digits_in_text_up",       &[">=17.0.9-rc2"], "17.0.9-rc10", Yes),
+        ("ge_prerelease_digits_in_text_down",     &[">=17.0.9-rc2"], "17.0.9-rc1", No),
         ("lt_build_bound_bare_release_before",   &["<17.0.9_9"], "17.0.9", Yes),
         ("lt_build_bound_numeric_build",         &["<17.0.9_9"], "17.0.9_10", No),
         ("range_is_and",                         &[">=21 <25"], "24.0.1", Yes),
@@ -255,7 +255,10 @@ mod tests {
         ("variant_differs_on_bound",             &["<18"], "debug-17.0.1", No),
         ("mixed_variants_in_range_invalid",      &[">=debug-17 <18"], "debug-17.0.1", Invalid),
         ("whitespace_is_not_trimmed",            &[" 17"], "17", Invalid),
-        ("dot_prerelease_is_not_a_version",      &["17"], "17.0.0-alpha.1", No),
+        ("dotted_prerelease_is_a_version",       &["17"], "17.0.0-alpha.1", Yes),
+        ("dotted_prerelease_numeric_part",       &[">=17.0.9-rc.2"], "17.0.9-rc.10", Yes),
+        ("dotted_build_longer_is_newer",         &[">=17.0.9_9"], "17.0.9_9.1", Yes),
+        ("numeric_build_below_text_build",       &[">=17.0.9_1a"], "17.0.9_9", No),
         ("plus_reads_as_build_separator",        &["17.0.9_9"], "17.0.9+9", Yes),
         ("component_beyond_u32_is_not_a_version",&["17"], "17.99999999999", No),
         ("build_digit_run_compared_numerically", &[">=0.6.6_20261112175442"], "0.6.6_20261112175443", Yes),
@@ -270,7 +273,7 @@ mod tests {
 
     #[test]
     fn parity_declarative_vectors_through_builtins() {
-        assert_eq!(VECTORS.len(), 50);
+        assert_eq!(VECTORS.len(), 53);
         let mut failures = Vec::new();
         for (name, entries, candidate, want) in VECTORS {
             let v = assert_parity("match_version", Kind::Version, Some(candidate), entries);

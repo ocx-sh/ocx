@@ -550,7 +550,7 @@ fn a_bad_invocation_exits_two() {
 }
 
 /// Every row of the version-matcher table of the rule-document reference: entry, candidate, result.
-const ADR_VECTOR_ROWS: usize = 51;
+const ADR_VECTOR_ROWS: usize = 54;
 
 #[test]
 fn rule_document_reference_renders_every_version_vector() {

@@ -131,7 +131,7 @@ version    = [variant-]major[.minor[.patch[-prerelease][_build]]]
 - A bound denotes its whole line, so `>=17` admits `17.0.0-rc1` and `<17` excludes every `17.x`.
 - A candidate with a missing minor or patch reads it as `0`.
 - The candidate variant must equal the entry variant, and every comparator of one range states the same variant.
-- Prerelease and build text compare in natural order, so `rc2` sorts before `rc10`.
+- Prerelease and build ids compare part by part between dots. Two numbers compare as numbers, a number sorts before text, and digits inside text compare as numbers, so `rc2` sorts before `rc10`.
 - Entries are not trimmed. A refused entry is cannot-evaluate with the reason `invalid_value`.
 
 The test vectors every implementation must reproduce:
@@ -153,7 +153,7 @@ The test vectors every implementation must reproduce:
 | `>17` | `18.0.0-rc1` | yes |  |
 | `<=17` | `17.9.9_9` | yes |  |
 | `>=17.0.9` | `17.0.9-rc1` | yes | compared on (17,0,9) only |
-| `>=17.0.9-rc2` | `17.0.9-rc10` | yes | natural order |
+| `>=17.0.9-rc2` | `17.0.9-rc10` | yes | digits inside text compare as a number |
 | `>=17.0.9-rc2` | `17.0.9-rc1` | no |  |
 | `<17.0.9_9` | `17.0.9` | yes | bare release before builds |
 | `<17.0.9_9` | `17.0.9_10` | no |  |
@@ -178,7 +178,10 @@ The test vectors every implementation must reproduce:
 | `<18` | `debug-17.0.1` | no | variant differs |
 | `>=debug-17 <18` | any | cannot-evaluate (`invalid_value`) | mixed variants in one range, refused at publish |
 | `" 17"` | `17` | cannot-evaluate (`invalid_value`) | no trimming, refused at publish |
-| `17` | `17.0.0-alpha.1` | no | `.` is not in the OCX prerelease grammar: not a version |
+| `17` | `17.0.0-alpha.1` | yes | a prerelease may have dotted parts |
+| `>=17.0.9-rc.2` | `17.0.9-rc.10` | yes | dotted parts compare one by one |
+| `>=17.0.9_9` | `17.0.9_9.1` | yes | equal start, so the longer build is newer |
+| `>=17.0.9_1a` | `17.0.9_9` | no | a number is lower than text |
 | `17.0.9_9` | `17.0.9+9` | yes | `+` reads as the build separator |
 | `17` | `17.99999999999` | no | a component beyond `u32` is not a version |
 | `>=0.6.6_20261112175442` | `0.6.6_20261112175443` | yes | a build's digit run is compared numerically at any length |

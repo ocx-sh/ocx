@@ -633,6 +633,85 @@ mod tests {
         assert_eq!(versions, vec![v, parent]);
     }
 
+    // ── dotted identifiers ──────────────────────────────────────
+
+    fn parsed(texts: &[&str]) -> Vec<Version> {
+        texts.iter().map(|text| Version::parse(text).expect(text)).collect()
+    }
+
+    /// Every tag `pushed` moves, itself first, with `existing` already published.
+    fn moved(pushed: &str, existing: &[&str]) -> Vec<String> {
+        let (versions, is_latest) = cascade(&Version::parse(pushed).expect(pushed), parsed(existing));
+        let latest = is_latest.then(|| "latest".to_owned());
+        versions.iter().map(Version::to_string).chain(latest).collect()
+    }
+
+    /// A build is one unit however many dots it has: no push moves another build tag.
+    #[test]
+    fn cascade_drops_a_dotted_build_as_a_whole() {
+        assert_eq!(
+            moved("17.0.9_9.1", &[]),
+            ["17.0.9_9.1", "17.0.9", "17.0", "17", "latest"]
+        );
+        assert_eq!(
+            moved("17.0.9_9.1", &["17.0.9_9", "17.0.9", "17.0", "17"]),
+            ["17.0.9_9.1", "17.0.9", "17.0", "17", "latest"]
+        );
+        assert_eq!(
+            moved("17.0.9_2027.01.02.1", &["17.0.9_2027.01.02"]),
+            ["17.0.9_2027.01.02.1", "17.0.9", "17.0", "17", "latest"]
+        );
+        assert_eq!(
+            moved("debug-17.0.9_9.1", &["debug-17.0.9_9"])[..4],
+            ["debug-17.0.9_9.1", "debug-17.0.9", "debug-17.0", "debug-17"]
+        );
+    }
+
+    #[test]
+    fn cascade_moves_only_the_dotted_prerelease_of_its_build() {
+        assert_eq!(moved("1.0.0-rc.1_9.1", &[]), ["1.0.0-rc.1_9.1", "1.0.0-rc.1"]);
+        assert_eq!(
+            moved("1.0.0-rc.1_2", &["1.0.0-rc.1_1", "1.0.0-rc.1", "1.0.0-rc"]),
+            ["1.0.0-rc.1_2", "1.0.0-rc.1"]
+        );
+        assert_eq!(moved("1.0.0-rc.1", &[]), ["1.0.0-rc.1"]);
+        assert_eq!(moved("1.0.0-rc.1.1", &["1.0.0-rc.1"]), ["1.0.0-rc.1.1"]);
+    }
+
+    #[test]
+    fn cascade_is_blocked_by_every_newer_build() {
+        for (pushed, newer) in [
+            ("17.0.9_9", "17.0.9_9.1"),
+            ("17.0.9_9.1", "17.0.9_9.2"),
+            ("17.0.9_9.9", "17.0.9_9.10"),
+            ("17.0.9_9.9", "17.0.9_10"),
+            ("17.0.9_8001", "17.0.9_10001"),
+            ("17.0.9_b9", "17.0.9_b10"),
+            ("17.0.9_10001", "17.0.9_1a"),
+            ("17.0.9_20270101120000", "17.0.9_20270102120000"),
+            ("1.0.0-rc.1_9", "1.0.0-rc.1_9.1"),
+            ("1.0.0-rc.1_9", "1.0.0-rc.1_10"),
+        ] {
+            assert_eq!(moved(pushed, &[newer]), [pushed], "{newer} is newer");
+            assert!(moved(newer, &[pushed]).len() > 1, "{pushed} does not block {newer}");
+        }
+    }
+
+    /// Neighbours in the order that belong to another pre-release, a zero-padded spelling included.
+    #[test]
+    fn cascade_of_a_prerelease_ignores_every_other_prerelease() {
+        let others = [
+            "1.0.0-rc.1.1_99",
+            "1.0.0-rc.01_99",
+            "1.0.0-rc.2_99",
+            "1.0.0-rc.10",
+            "1.0.0-rc1_99",
+            "1.0.0-rc_99",
+            "1.0.0_99",
+        ];
+        assert_eq!(moved("1.0.0-rc.1_5", &others), ["1.0.0-rc.1_5", "1.0.0-rc.1"]);
+    }
+
     // ── decompose ───────────────────────────────────────────────
 
     #[test]
