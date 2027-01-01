@@ -33,9 +33,9 @@ const GITLAB_REFUSAL: &str =
     (`0.5.0-canary_<build>`) plus its rolling tag (`0.5.0-canary`). A pre-release build \
     cascades only into its own pre-release, so a family never touches `x.y`, `x` or `latest`. \
     `--prerelease` selects from the registry's tag listing, never from the index.\n\n\
-    `--keep-builds N` keeps the newest N builds and the rolling tag. Newest is version order, \
-    which compares build ids as text, so build ids must be fixed-width: push with \
-    `--build-timestamp=datetime`.\n\n\
+    `--keep-builds N` keeps the newest N builds and the rolling tag. Newest is version order: \
+    numbers compare as numbers, and a build id with a letter is newer than every number. \
+    `--build-timestamp=datetime` gives ids that sort by time.\n\n\
     `=date` is not enough, since two builds on one day share a tag.\n\n\
     For a namespace with an index, prune reads the package's root from the configured index \
     URL, never a mirror, to find the registry repository. Before any delete it refuses the \

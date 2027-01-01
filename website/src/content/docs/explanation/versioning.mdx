@@ -49,7 +49,7 @@ For absolute reproducibility without any index, reference the digest directly: `
 
 This is a known ecosystem-wide issue ([distribution-spec#154][oci-dist-issue], open since 2020 and unresolved). The `+` also encodes as a space in URL query strings, which makes it unsafe even if registries accepted it.
 
-OCX uses `_` as the build separator, so every version string is a valid OCI tag by construction. The grammar above is fully unambiguous: `.` separates components, `-` introduces a pre-release, and `_` introduces build metadata.
+OCX uses `_` as the build separator, so every version string is a valid OCI tag by construction. The grammar above is fully unambiguous: `-` introduces a pre-release id and `_` introduces a build id. Each id holds letters and digits, and may have several parts separated by dots, such as `rc.1` or `9.1`. [How versions are ordered][version-order] explains which of two versions is newer.
 
 :::note[Same convention as Helm]
 [Helm][helm-oci] adopted the same `+` → `_` normalization when it moved chart distribution to OCI registries. See [helm/helm#10250][helm-issue] for the original discussion.
@@ -209,6 +209,7 @@ The full pattern lives in [Indices][in-depth-indices]. It covers shipped copies,
 
 
 [user-versioning]: ../guides/choose-versions.mdx#versions
+[version-order]: ./version-order.mdx
 [in-depth-storage]: ./storage.mdx
 [in-depth-storage-packages]: ./storage.mdx#packages
 [in-depth-indices]: ./indices.md

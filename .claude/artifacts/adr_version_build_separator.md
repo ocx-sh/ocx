@@ -128,6 +128,22 @@ All tokens are valid OCI tag characters. The full version string matches `[a-zA-
  (build)       (rolling pre)  (build)   (roll)  (roll) (roll)
 ```
 
+### Identifier order (amended 2027-01-02, ocx-sh/ocx#396)
+
+Pre-release and build ids may have dotted parts, and one comparison orders both: `cmp_identifiers` in `crates/ocx_package/src/version/identifier_order.rs`. Version ranges of patch rules and the `requires` gate use it too.
+
+1. Parts between dots compare left to right. If one id ends first, it is older.
+2. Two all-digit parts compare as numbers. An all-digit part is older than any other.
+3. Two other parts compare run by run, digit runs as numbers: `rc9 < rc10`.
+4. Equal values (`_007`, `_7`) tie on the text in `Version::cmp`, so `Ord` agrees with `Eq`.
+
+Decisions behind it:
+
+- **Builds have an order, against SemVer clause 10.** Continuous deployments rebuild one version with a new timestamp and no patch bump, and an upstream version maps one to one to an OCX version.
+- **Digits inside text are numbers, against SemVer clause 11.** Upstreams publish `rc10` and `b10`.
+- **Whole runs, not the longest common prefix.** The prefix of `a10` and `a1b` ends inside the 10 and gives the cycle `a9 < a10 < a1b < a9`.
+- **Dots never make a rolling tag.** `Version::parent` drops the whole id. A build tag is the fixed one, and a rolling `rc.1` would have to sort above `rc.1.1`, which contradicts rule 1.
+
 ### Cascade example
 
 Publishing `cmake:3.28.1_20260216` with `--cascade`:

@@ -8,7 +8,9 @@ use crate::error::Error;
 type Result<T> = std::result::Result<T, Error>;
 
 pub mod build_meta;
+mod identifier_order;
 pub use build_meta::{BuildTimestampFormat, build_timestamp};
+pub(crate) use identifier_order::cmp_identifiers;
 
 type PatchRest = (Option<String>, Option<String>);
 type MinorRest = Option<(u32, PatchRest)>;
@@ -221,7 +223,7 @@ impl Version {
 
         static VERSION_REGEX: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
-                r"^(([a-z][a-z0-9.]*)-)?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)(-([0-9a-zA-Z]+))?([_+]([0-9a-zA-Z]+))?)?)?$",
+                r"^(([a-z][a-z0-9.]*)-)?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)(-([0-9a-zA-Z]+(?:\.[0-9a-zA-Z]+)*))?([_+]([0-9a-zA-Z]+(?:\.[0-9a-zA-Z]+)*))?)?)?$",
             )
             .expect("Invalid version regex!")
         });
@@ -364,8 +366,10 @@ impl Ord for Version {
         let (lhs_build, lhs_prerelease) = lhs_rest;
         let (rhs_build, rhs_prerelease) = rhs_rest;
 
+        // `_007` and `_7` have one value but are two tags, so the text breaks the tie.
+        let cmp_exact = |lhs: &str, rhs: &str| cmp_identifiers(lhs, rhs).then_with(|| lhs.cmp(rhs));
         match (&lhs_prerelease, &rhs_prerelease) {
-            (Some(lhs_prerelease), Some(rhs_prerelease)) => match lhs_prerelease.cmp(rhs_prerelease) {
+            (Some(lhs_prerelease), Some(rhs_prerelease)) => match cmp_exact(lhs_prerelease, rhs_prerelease) {
                 Ordering::Equal => {}
                 ordering => return ordering,
             },
@@ -374,7 +378,7 @@ impl Ord for Version {
             (None, None) => {}
         };
         match (&lhs_build, &rhs_build) {
-            (Some(lhs_build), Some(rhs_build)) => lhs_build.cmp(rhs_build),
+            (Some(lhs_build), Some(rhs_build)) => cmp_exact(lhs_build, rhs_build),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
             (None, None) => Ordering::Equal,
@@ -653,6 +657,132 @@ mod tests {
         for version in &[version_1, version_1_2, version_1_2_3, version_1_2_3_alpha] {
             assert!(version < &version_2);
             assert!(&version_2 > version);
+        }
+    }
+
+    /// Every pair is asserted: pre-releases, then the release's builds, then the release that rolls over them.
+    #[test]
+    fn identifiers_order_versions_and_a_rolling_tag_stays_above_its_builds() {
+        let ascending = [
+            "1.2.3-9_1",
+            "1.2.3-9",
+            "1.2.3-10",
+            "1.2.3-rc.1_5",
+            "1.2.3-rc.1_5.2",
+            "1.2.3-rc.1_10",
+            "1.2.3-rc.1",
+            "1.2.3-rc.1.1_1",
+            "1.2.3-rc.1.1",
+            "1.2.3-rc.10",
+            "1.2.3-rc01_9",
+            "1.2.3-rc01",
+            "1.2.3-rc1_1",
+            "1.2.3-rc1",
+            "1.2.3-rc9",
+            "1.2.3-rc10",
+            "1.2.3_007",
+            "1.2.3_7",
+            "1.2.3_9",
+            "1.2.3_9.1",
+            "1.2.3_9.1.1",
+            "1.2.3_9.2",
+            "1.2.3_10",
+            "1.2.3_8001",
+            "1.2.3_10001",
+            "1.2.3_20270101120000",
+            "1.2.3_1a",
+            "1.2.3_b08",
+            "1.2.3_b9",
+            "1.2.3_b10",
+            "1.2.3",
+            "1.2.4-rc.1",
+            "1.2.4_1",
+            "1.2.4",
+            "1.2",
+            "1",
+        ]
+        .map(|text| Version::parse(text).expect(text));
+        for (i, lhs) in ascending.iter().enumerate() {
+            for (j, rhs) in ascending.iter().enumerate() {
+                assert_eq!(lhs.cmp(rhs), i.cmp(&j), "{lhs} against {rhs}");
+                assert_eq!(lhs.cmp(rhs).is_eq(), lhs == rhs, "{lhs} against {rhs}");
+            }
+        }
+        let set = ascending
+            .iter()
+            .rev()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(
+            set.iter().eq(&ascending),
+            "a BTreeSet keeps every tag, zero-padded ones included"
+        );
+    }
+
+    #[test]
+    fn dotted_identifiers_parse_and_print_unchanged() {
+        for (text, prerelease, build) in [
+            ("1.2.3-rc.1", Some("rc.1"), None),
+            ("1.2.3-rc.1.1", Some("rc.1.1"), None),
+            ("1.2.3-0.3.7", Some("0.3.7"), None),
+            ("1.2.3_9.1", None, Some("9.1")),
+            ("1.2.3_2027.01.02", None, Some("2027.01.02")),
+            ("1.2.3-rc.1_9.1", Some("rc.1"), Some("9.1")),
+            ("debug-1.2.3-rc.1_9.1", Some("rc.1"), Some("9.1")),
+            ("pgo.lto-1.2.3_b9.1", None, Some("b9.1")),
+        ] {
+            let version = Version::parse(text).expect(text);
+            assert_eq!(version.prerelease().as_deref(), prerelease, "{text}");
+            assert_eq!(version.build().as_deref(), build, "{text}");
+            assert_eq!((version.minor(), version.patch()), (Some(2), Some(3)), "{text}");
+            assert_eq!(version.to_string(), text);
+        }
+        assert_eq!(Version::parse("1.2.3+9.1"), Version::parse("1.2.3_9.1"));
+        assert_eq!(Version::parse("1.2.3-rc.1+9.1"), Version::parse("1.2.3-rc.1_9.1"));
+    }
+
+    #[test]
+    fn a_malformed_identifier_is_not_a_version() {
+        for text in [
+            "1.2.3-",
+            "1.2.3-.",
+            "1.2.3-.1",
+            "1.2.3-rc.",
+            "1.2.3-rc..1",
+            "1.2.3_",
+            "1.2.3_.1",
+            "1.2.3_9.",
+            "1.2.3_9..1",
+            "1.2.3-rc.1_",
+            "1.2.3-rc.1_9.",
+            "1.2.3_9_1",
+            "1.2.3_9-rc.1",
+            "1.2.3-rc-1",
+            "1.2-rc.1",
+            "1.2_9.1",
+            "1-rc.1",
+            "1.2.3.4",
+        ] {
+            assert!(Version::parse(text).is_none(), "{text}");
+        }
+    }
+
+    /// Dots order versions; only `_` and the numeric components make rolling tags.
+    #[test]
+    fn the_parent_drops_the_whole_identifier_never_one_dotted_part() {
+        for (text, parents) in [
+            ("17.0.9_9.1", &["17.0.9", "17.0", "17"][..]),
+            ("17.0.9_9.1.1.1", &["17.0.9", "17.0", "17"]),
+            ("17.0.9_2027.01.02", &["17.0.9", "17.0", "17"]),
+            ("debug-17.0.9_9.1", &["debug-17.0.9", "debug-17.0", "debug-17"]),
+            ("1.0.0-rc.1_9.1", &["1.0.0-rc.1", "1.0.0", "1.0", "1"]),
+            ("1.0.0-rc.1.1", &["1.0.0", "1.0", "1"]),
+        ] {
+            let version = Version::parse(text).expect(text);
+            let walked: Vec<_> = std::iter::successors(version.parent(), Version::parent)
+                .map(|parent| parent.to_string())
+                .collect();
+            assert_eq!(walked, parents, "{text}");
         }
     }
 

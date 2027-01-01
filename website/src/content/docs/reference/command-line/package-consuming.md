@@ -209,7 +209,9 @@ Name the tags to delete, or pass `--prerelease` to select every build of one pre
 
 `--prerelease` selects from the registry's tag listing, never from the index.
 
-`--keep-builds N` keeps the newest N builds and the rolling tag. Newest is version order, which compares build ids as text, so build ids must be fixed-width: push with `--build-timestamp=datetime`.
+`--keep-builds N` keeps the newest N builds and the rolling tag. Newest is version order: numbers compare as numbers, and a build id with a letter is newer than every number.
+
+`--build-timestamp=datetime` gives ids that sort by time.
 
 `=date` is not enough, since two builds on one day share a tag.
 

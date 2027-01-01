@@ -17,7 +17,7 @@ A **track** is one pre-release line, such as `0.5.0-canary` or `0.5.0-mr42`. Its
 
 ## Push snapshots \{#snapshot-tracks-push\}
 
-Push each snapshot with a fixed-width build id and without a keep tag.
+Push each snapshot with a numeric build id and without a keep tag.
 
 <ShellSession>
 
@@ -38,11 +38,11 @@ A push writes a `__ocx.keep.<algorithm>-<hex>` tag for each platform manifest by
 
 Prune deletes only the tag it names. If a keep tag is left on a platform manifest, the manifest and its layers stay reachable, and the registry's garbage collection never reclaims them. Neither prune nor announce checks for keep tags. The failure is silent: every command succeeds and the registry keeps growing.
 
-### Use fixed-width build ids \{#snapshot-tracks-build-ids\}
+### Use numeric build ids \{#snapshot-tracks-build-ids\}
 
-`--keep-builds` decides which builds are most recent by version order. That order compares the build segment as text, so the ids must all have the same width. `--build-timestamp=datetime` does.
+`--keep-builds` decides which builds are most recent by [version order][version-order]. `--build-timestamp=datetime` gives ids that sort by time. Keep one style of build id per track: after a build id with a letter, every numeric one counts as older.
 
-`--build-timestamp=date` does not. Two builds on one day share a tag, and the second push overwrites the first.
+`--build-timestamp=date` is not enough. Two builds on one day share a tag, and the second push overwrites the first.
 
 ## Canary track \{#snapshot-tracks-canary\}
 
@@ -349,6 +349,7 @@ Exit 82 is never transient, so do not retry it. Use a registry or a forge that d
 - [Versioning and cascades][ug-versioning]: why a pre-release build cascades only into its own track.
 
 {/* commands */}
+[version-order]: ../explanation/version-order.mdx
 [cmd-package-prune]: ../reference/command-line/package-consuming.md#package-prune
 [cmd-package-announce]: ../reference/command-line/package-publishing.md#package-announce
 

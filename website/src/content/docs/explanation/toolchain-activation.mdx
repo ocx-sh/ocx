@@ -153,7 +153,7 @@ Each key resolves down a ladder, strongest rung first:
 
 The environment rung is the weakest, not an override. An exported `OCX_TOOLCHAIN_ACTIVATE=none` loses to a file that states `activate = "env"`; the variable decides only where no file states the key. This is the opposite of the usual "environment beats config" reflex, and it is what makes the key mean something a collaborator can rely on. The same rule holds for `pinned`, for the same reason.
 
-Both variables are parsed strictly. `OCX_TOOLCHAIN_ACTIVATE` is case-insensitive (`Bin`, `BIN` and `bin` are equivalent) but does not trim whitespace, so `" bin"` is an unrecognized value, not `bin`. `OCX_TOOLCHAIN_PINNED` takes the truthy and falsy spellings.
+Both variables are parsed strictly. `OCX_TOOLCHAIN_ACTIVATE` is case-insensitive (`Bin` equals `bin`) but does not trim whitespace, so `" bin"` is an unrecognized value. `OCX_TOOLCHAIN_PINNED` takes the truthy and falsy spellings.
 
 For both, an empty value reads as unset, and an unparseable one exits 78 and names the variable. The `ocx.toml` keys are stricter on case: lowercase only. A typo in either place stops the command instead of silently picking another mode.
 
@@ -161,7 +161,7 @@ For both, an empty value reads as unset, and an unparseable one exits 78 and nam
 
 `OCX_TOOLCHAIN_UPDATE` is not on these ladders: it overrides `[update] toolchain` in `config.toml` and, like `OCX_SELF_UPDATE`, beats the file. It sets what the background drift check does, as described under [Update or uninstall OCX][ug-update-ocx]. `OCX_TOOLCHAIN_ACTIVATE`, `OCX_TOOLCHAIN_PINNED` and `OCX_TOOLCHAIN_UPDATE` are not forwarded to child `ocx` processes, because they change how a toolchain reaches `PATH` and never which digest resolves.
 
-`--no-pinned` exists precisely so a project that declares `pinned = true` can still be composed through the links for one invocation; see [`--pinned`][arg-pinned] for the flag pair's own semantics.
+`--no-pinned` exists precisely so a project that declares `pinned = true` can still be composed through the links for one invocation.
 
 The ladder is resolved per toolchain, over that toolchain's own file: a global `activate = "bin"` never reaches a project, and a project's never reaches the global toolchain.
 

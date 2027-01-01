@@ -52,6 +52,7 @@ Tagged enum metadata (`Metadata::Bundle`) supports future format versions, no br
 | `cascade/apply.rs` | Batched, concurrent index PUTs applying a computed repair plan to the registry |
 | `tag.rs` | `Tag` enum: Latest, Internal(InternalTag), Version, LegacyKeep, Other |
 | `version.rs` | `Version` struct: semver-inspired with build + prerelease, rolling tag support |
+| `version/identifier_order.rs` | `cmp_identifiers`: the one order of pre-release and build ids |
 | `install_info.rs` | `InstallInfo`: identifier + metadata + content path |
 | `description.rs` | Package description metadata (title, description, keywords, README, logo) |
 
@@ -122,7 +123,7 @@ Cascade = **publisher convention** (not registry-enforced). `--cascade` automate
 
 - `is_rolling()` — true if no build tag (all rolling: major, minor, patch, prerelease)
 - `parent()` — version without innermost component (build→prerelease→patch→minor→major)
-- Ordering: major.minor.patch by component; prerelease < release; build sorts lexicographically
+- Ordering: major.minor.patch by component; prerelease < release; pre-release and build ids through `version/identifier_order.rs` only, the one comparison (version ranges use it too); dots order, only `_` and the numeric components make rolling tags
 - Build separator: `+` parses but normalizes to `_` in output (OCI forbids `+`)
 
 `Tag` enum: `Latest`, `Internal(InternalTag)`, `Version(Version)`, `LegacyKeep { algorithm, hex }`, `Other(String)`. GC-safety keep tag is `InternalTag::Keep { algorithm, hex }` (`__ocx.keep.<alg>-<hex>`); `LegacyKeep` is the frozen `<alg>.<hex>` read arm, classified but never written.

@@ -804,6 +804,34 @@ async fn keep_builds_keeps_the_newest_builds_by_version_order_and_the_rolling_ta
     assert_eq!(row(&run, &build(5)).digest, Some(root_content(&build(5))));
 }
 
+/// Listed out of order. `_9.1` is newer than `_9`, `_10` newer than both, and a build of `rc.1.1` is no build of `rc.1`.
+#[tokio::test]
+async fn keep_builds_orders_dotted_builds_and_leaves_a_longer_prerelease_alone() {
+    let registry = Registry::new();
+    registry.listing(&[
+        "1.0.0-rc.1_10",
+        "1.0.0-rc.1_9",
+        "1.0.0-rc.1.1_1",
+        "1.0.0-rc.1",
+        "1.0.0-rc.1_9.1",
+        "1.0.0-rc_1",
+    ]);
+    let target = target(&[("1.0.0-rc.1_9", true), ("1.0.0-rc.1_9.1", true)]);
+
+    let run = registry.run(&target, &dry_run(family("1.0.0-rc.1", 1))).await;
+
+    assert!(run.error.is_none(), "got {:?}", run.error);
+    assert_eq!(
+        rows(&run),
+        vec![
+            ("1.0.0-rc.1_9", PruneAction::WouldDelete, None),
+            ("1.0.0-rc.1_9.1", PruneAction::WouldDelete, None),
+            ("1.0.0-rc.1_10", PruneAction::Kept, Some(PruneReason::Newest)),
+            ("1.0.0-rc.1", PruneAction::Kept, Some(PruneReason::Rolling)),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn keep_builds_beyond_the_number_of_builds_deletes_nothing() {
     let registry = Registry::new();

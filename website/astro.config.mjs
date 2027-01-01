@@ -162,6 +162,7 @@ export default defineConfig({
             page('Toolchain tree', '/explanation/toolchain-tree/'),
             page('Toolchain render', '/explanation/toolchain-render/'),
             page('Versioning', '/explanation/versioning/'),
+            page('Version order', '/explanation/version-order/'),
             page('Dependencies', '/explanation/dependencies/'),
             page('Indices', '/explanation/indices/'),
             page('Local index', '/explanation/local-index/'),

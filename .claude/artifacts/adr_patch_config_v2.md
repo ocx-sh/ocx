@@ -512,7 +512,7 @@ Nothing else: no `~`, `^`, `!=`, `||`, `,`, `*`, `=`. A list of entries is OR. T
 1. Parse the candidate with `Version::parse`. Failure → no (`"<text>" is not an OCX version`). A major, minor or patch beyond `u32` is a failure too: `Version::parse` drops such a minor or patch and returns the shorter version `[S]`, so the spec checks those three digit runs itself before it calls the parser. Prerelease and build text are never read as integers (rule 4), so a build such as `20261112175442` is valid. Entries are not trimmed: leading or trailing whitespace makes the entry `invalid_value`.
 2. **Variant**: the candidate's variant must equal the entry's variant (both absent, or the same name). Otherwise no (`variant "debug" differs`). Every comparator of one range entry must state the same variant, else the entry is `invalid_value`. Comparison then ignores the variant. `ocx package push` writes the version annotation without the variant, so variant-specific rules use the identifier or another annotation.
 3. **Candidate padding**: a missing minor or patch reads as `0` (`"3.28"` ≡ `3.28.0`).
-4. **Component keys**, in order: `major`, `minor`, `patch` (numeric), `prerelease`, `build`. Order inside a triple: a prerelease sorts before the release; a bare release sorts before its builds (`17.0.9-rc1 < 17.0.9-rc1_5 < 17.0.9 < 17.0.9_1`). Prerelease and build text compare in **natural order**: split into digit and non-digit runs; digit runs compare numerically at any length (leading zeros stripped, then by length, then by bytes; never through a fixed-width integer), other runs by ASCII bytes; a digit run sorts before a text run; a shorter run sequence with an equal prefix sorts first (`rc2 < rc10`, `alpha < beta < rc`).
+4. **Component keys**, in order: `major`, `minor`, `patch` (numeric), `prerelease`, `build`. Order inside a triple: a prerelease sorts before the release; a bare release sorts before its builds (`17.0.9-rc1 < 17.0.9-rc1_5 < 17.0.9 < 17.0.9_1`). Prerelease and build ids compare in the shared identifier order (amended 2027-01-02, `adr_version_build_separator.md` § Identifier order): dotted parts left to right, an all-digit part before any other; within other parts, split into digit and non-digit runs; digit runs compare numerically at any length (leading zeros stripped, then by length, then by bytes; never through a fixed-width integer), other runs by ASCII bytes; a digit run sorts before a text run; a shorter run sequence with an equal prefix sorts first (`rc2 < rc10`, `alpha < beta < rc`).
 5. **Stated components**: a bound or line states its numeric components as written. If it states `patch`, it also states `prerelease` when written; if it states a `build`, it also states `prerelease` (absent = release).
 6. **Line** `L` admits `C` when `C` equals `L` on every component `L` states (unstated components are wildcards).
 7. **Comparator** `op B` compares `C` with `B` on the components `B` states only, in key order: `>=` ≥, `>` >, `<=` ≤, `<` <.
@@ -565,7 +565,10 @@ Consequence, stated once: a bound denotes its whole line. `>=17` admits `17.0.0-
 | `<18` | `debug-17.0.1` | no | variant differs |
 | `>=debug-17 <18` | any | cannot-evaluate (`invalid_value`) | mixed variants in one range |
 | `" 17"` | `17` | cannot-evaluate (`invalid_value`) | no trimming |
-| `17` | `17.0.0-alpha.1` | no | `.` is not in the OCX prerelease grammar: not a version |
+| `17` | `17.0.0-alpha.1` | yes | a prerelease may have dotted parts |
+| `>=17.0.9-rc.2` | `17.0.9-rc.10` | yes | dotted parts compare one by one |
+| `>=17.0.9_9` | `17.0.9_9.1` | yes | equal start, so the longer build is newer |
+| `>=17.0.9_1a` | `17.0.9_9` | no | a number is lower than text |
 | `17.0.9_9` | `17.0.9+9` | yes | `+` reads as the build separator |
 | `17` | `17.99999999999` | no | a component beyond `u32` is not a version |
 | `>=0.6.6_20261112175442` | `0.6.6_20261112175443` | yes | a build's digit run is compared numerically at any length |
