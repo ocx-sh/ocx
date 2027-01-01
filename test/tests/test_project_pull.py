@@ -31,19 +31,31 @@ Test inventory
 9. ``test_pull_empty_group_segment_exits_64``    — ``-g ci,,lint`` empty segment
 10. ``test_pull_does_not_create_symlinks``        — pull_all-only invariant
 11. ``test_pull_idempotent_second_run_no_changes`` — re-run is no-op
-12. ``test_pull_does_not_modify_ocx_lock``        — ocx pull re-saves the lock with the same bytes (content preserved, mtime advances)
+12. ``test_pull_does_not_modify_ocx_lock``        — ocx pull sets the lock's mtime and leaves its content
 13. ``test_pull_offline_succeeds_when_objects_already_present`` — offline cache hit
 """
 from __future__ import annotations
 
+import contextlib
+import json
+import os
 import re as _re_pull
 import subprocess
+import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
 from src import registry_dir
-from src.helpers import assert_identity_triple, rglob_no_links, write_ocx_toml
+from src.helpers import (
+    assert_identity_triple,
+    make_package,
+    rglob_no_links,
+    write_ocx_toml,
+)
+from src.hiding_registry import _Handler, _Server
+from src.registry import fetch_manifest_raw
 from src.runner import OcxRunner, current_platform
 from src.toolchain_fixtures import published_tool, run_in
 
@@ -799,16 +811,8 @@ b = "{ocx.registry}/{repo_b}:{tag_b}"
 def test_pull_does_not_modify_ocx_lock(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``ocx pull`` re-saves ``ocx.lock`` with byte-identical content so its
-    mtime advances; the lock text itself is not modified.
-
-    After a successful pull the lock is atomically re-written via
-    ``ProjectLock::save`` with the prior lock passed as ``existing`` argument.
-    The ``tools_content_equal`` guard inside ``save`` freezes ``generated_at``
-    when the resolved content is unchanged, so the resulting bytes are
-    identical to the input. The atomic rename still advances the file's mtime,
-    which re-fires ``direnv watch_file ocx.lock`` for consumers that rely on
-    the mtime change. Asserted here via byte-level equality before/after.
+    """``ocx pull`` sets the mtime of ``ocx.lock``, which re-fires ``direnv
+    watch_file ocx.lock``, and does not write its content.
     """
     repo, tag = published_tool(ocx, tmp_path, "readonly_lock", infix="pull")
 
@@ -1439,7 +1443,7 @@ hello = "{ocx.registry}/{repo}:{tag}"
 def test_pull_advances_lock_mtime_on_success(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``ocx pull`` re-saves ``ocx.lock`` (same bytes, new mtime) so that
+    """``ocx pull`` sets the mtime of ``ocx.lock`` (same bytes) so that
     direnv's ``watch_file`` directive re-fires after a successful pull.
 
     We sleep 1 second before pulling to ensure the filesystem mtime granularity
@@ -1833,3 +1837,110 @@ def test_pull_no_consent_flag_writes_no_stamp(
     assert _consent_stamps(ocx_home) == [], (
         "--no-consent must write no consent stamp"
     )
+
+
+# ---------------------------------------------------------------------------
+# A lock committed while ``ocx pull`` downloads stays
+# ---------------------------------------------------------------------------
+
+
+class _HoldingHandler(_Handler):
+    """Answers a GET of the held blob only after ``release``."""
+
+    def do_GET(self) -> None:
+        if self.path.endswith(self.server.held):
+            self.server.reached.set()
+            self.server.release.wait(60)
+        self._forward()
+
+
+@contextlib.contextmanager
+def _holding_registry(upstream: str) -> Iterator[_Server]:
+    server = _Server(upstream, ())
+    server.RequestHandlerClass = _HoldingHandler
+    server.held = "none"
+    server.reached, server.release = threading.Event(), threading.Event()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.release.set()
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def _commit_while_pull_downloads(
+    ocx: OcxRunner, tmp_path: Path, mutate: Callable[[Path], None]
+) -> None:
+    """Run ``mutate`` on the project while ``ocx pull`` is held in a download.
+
+    Asserts that the pull then keeps the committed lock and the rendered links,
+    and says so.
+    """
+    repo, _ = published_tool(ocx, tmp_path, "held", infix="pull")
+    project = tmp_path / "proj"
+    project.mkdir()
+    with _holding_registry(ocx.registry) as server:
+        proxy = f"localhost:{server.server_address[1]}"
+        ocx.env["OCX_INSECURE_REGISTRIES"] = f"{ocx.registry},{proxy}"
+        write_ocx_toml(project, f'[tools]\nhello = "{proxy}/{repo}:1.0.0"\n')
+        lock = _run_lock(ocx, project)
+        assert lock.returncode == EXIT_SUCCESS, lock.stderr
+        leaf = _LEAF_RE_PULL.search((project / "ocx.lock").read_text()).group(1)
+        manifest, _ = fetch_manifest_raw(ocx.registry, repo, f"sha256:{leaf}")
+        server.held = json.loads(manifest)["layers"][0]["digest"]
+        # The same tag moves on, so `ocx update` has a newer build to lock.
+        (tmp_path / "v2").mkdir()
+        make_package(ocx, repo, "1.0.0", tmp_path / "v2", cascade=False)
+
+        pull = subprocess.Popen(
+            _ocx_cmd(ocx, "pull"),
+            cwd=project,
+            env=ocx.env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert server.reached.wait(30), "ocx pull never asked for the layer"
+            mutate(project)
+            committed = (project / "ocx.lock").read_bytes()
+            links = project / ".ocx" / "toolchain" / "links" / "default"
+            rendered = {link.name: os.path.realpath(link) for link in links.iterdir()}
+            assert "hello" in rendered
+            assert pull.poll() is None, "ocx pull ended before the commit"
+            server.release.set()
+            _, stderr = pull.communicate(timeout=60)
+        finally:
+            pull.kill()
+    assert pull.returncode == EXIT_SUCCESS, stderr
+    assert (project / "ocx.lock").read_bytes() == committed
+    assert {link.name: os.path.realpath(link) for link in links.iterdir()} == rendered
+    assert "ocx.lock changed during the pull" in stderr
+
+
+def test_pull_keeps_a_lock_committed_while_it_downloads(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    def update(project: Path) -> None:
+        result = run_in(ocx, project, "update")
+        assert result.returncode == EXIT_SUCCESS, result.stderr
+
+    _commit_while_pull_downloads(ocx, tmp_path, update)
+
+
+def test_pull_keeps_a_binding_added_while_it_downloads(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    extra, tag = published_tool(
+        ocx, tmp_path, "extra", infix="pull", bins=("extra",)
+    )
+
+    def add(project: Path) -> None:
+        result = run_in(ocx, project, "add", f"{ocx.registry}/{extra}:{tag}")
+        assert result.returncode == EXIT_SUCCESS, result.stderr
+
+    _commit_while_pull_downloads(ocx, tmp_path, add)

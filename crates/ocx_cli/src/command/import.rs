@@ -61,7 +61,7 @@ impl Import {
                 context.local_index().clone(),
             )
             .await?;
-        // After the import, as a pull renders after its lock re-save.
+        // After the import, as a pull renders after its downloads.
         super::pull::render_and_warn(&context, &project, &groups, &render_platform, false).await;
         context.api().report(&ImportReport::from_outcome(outcome))?;
         Ok(ExitCode::SUCCESS)
