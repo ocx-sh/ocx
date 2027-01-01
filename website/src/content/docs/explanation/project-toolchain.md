@@ -91,14 +91,8 @@ Do not hand-edit `ocx.lock`. The format is canonicalized — sort order, whitesp
 Tooling that reads `ocx.lock` should validate against the published schema at [`https://ocx.sh/schemas/project-lock/v4.json`][schema-lock]. The schema's top-level `$comment` field carries a machine-readable do-not-edit marker recognizable to JSON Schema processors.
 :::
 
-:::tip[Commit `ocx.lock` and tame merge conflicts]
-`ocx.lock` is what makes the project reproducible — without it, every contributor and CI runner re-resolves advisory tags against whatever the registry surfaces today. Commit it alongside `ocx.toml`. To keep merge conflicts manageable on busy projects, add a [`.gitattributes`][gitattributes] entry that lets `git` union sibling lock entries instead of choking on overlapping diff hunks:
-
-```text title=".gitattributes"
-ocx.lock merge=union
-```
-
-Each `[[tool]]` entry is independent, so concatenation usually produces a syntactically valid lock; running `ocx lock` after the merge normalizes sort order and deduplicates.
+:::tip[Commit `ocx.lock`, and resolve a conflict with `ocx lock`]
+`ocx.lock` is what makes the project reproducible — without it, every contributor and CI runner re-resolves advisory tags against whatever the registry surfaces today. Commit it alongside `ocx.toml`. When two branches both changed it, resolve `ocx.toml` first, keep either side of the lock with `git checkout --ours ocx.lock`, then run `ocx lock`. It adds the bindings that side lacks and keeps every other pin. Do not merge the file line by line, by hand or with `merge=union` in `.gitattributes`: it then holds `declaration_hash` twice, and OCX refuses it (exit 78).
 :::
 
 ### Concurrent writes {#lock-concurrency}
@@ -259,7 +253,6 @@ Packages can carry signed attestations, attached with [`ocx package attest`][cmd
 [vscode-taplo]: https://marketplace.visualstudio.com/items?itemName=tamasfe.even-better-toml
 [neovim-taplo-lsp]: https://github.com/neovim/nvim-lspconfig/blob/master/lua/lspconfig/configs/taplo.lua
 [direnv]: https://direnv.net/
-[gitattributes]: https://git-scm.com/docs/gitattributes
 [rfc-8785]: https://www.rfc-editor.org/rfc/rfc8785
 [mise]: https://mise.jdx.dev/
 [asdf]: https://asdf-vm.com/

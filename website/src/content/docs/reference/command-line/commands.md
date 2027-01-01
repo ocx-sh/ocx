@@ -312,7 +312,7 @@ Each binding records its registry and repository plus a table of every platform 
 
 The command is transactional: either every binding resolves and the file is rewritten atomically, or nothing is written. With `required-platforms` set, exits 78 and writes nothing when the new lock misses a build for one of them.
 
-When no binding's resolved content changed, `generated_at` is preserved so diffs stay minimal. After a successful write it prints a one-line stderr advisory when `.gitattributes` does not declare `ocx.lock merge=union`.
+When no binding's resolved content changed, `generated_at` is preserved so diffs stay minimal.
 
 Re-renders the project toolchain into `<project>/.ocx/toolchain/`, or under the `toolchain_dir` root when one is configured. The `links/<group>/<entry>` tree and the launchers in the `shells/default-<hash>/bin` directory the `active` link names match the lock just written.
 
