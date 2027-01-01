@@ -1864,7 +1864,7 @@ def test_a_deferred_launcher_whose_manifest_blob_was_removed_by_hand_refuses_and
     error = json.loads(detailed.stdout)["error"]
     assert error["detail"] == "package_not_found", error
     assert hex_digest in error["message"], error
-    assert "ocx install" in error["message"], error
+    assert "ocx package install" in error["message"], error
     assert not _is_materialized(ocx, project, pkg), "a refused start must not download the package"
 
 
