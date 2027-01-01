@@ -1839,19 +1839,19 @@ def test_upstream_org_alone_reaches_the_root(
     ocx: OcxRunner, fake_forge: FakeForge
 ) -> None:
     """S-012 (hunt E-33): `--upstream-org "Acme Org"` alone succeeds and the
-    root's `upstream` carries ONLY `org`.
+    root's `upstream` carries `org` and `"disclaimer": null`, the canonical form
+    the index checks the committed bytes against.
 
     The accepted half of the row above, and the one that proves the `requires`
     direction: an anchor that itself required a satellite would refuse this and
     red nothing the plan names.
 
     Asserted as equality on the whole object — an `upstream` that also emitted
-    `repository_url: null` and `disclaimer: null` satisfies
-    `upstream["org"] == "Acme Org"` while changing the document every index
-    consumer reads.
+    `repository_url: null`, or left `disclaimer` out, satisfies
+    `upstream["org"] == "Acme Org"` and the index refuses the root.
 
-    Mutation: invert the `requires` direction; or emit the absent satellites as
-    `null`.
+    Mutation: invert the `requires` direction; emit `repository_url` as `null`;
+    or omit `disclaimer`.
     """
     seed_index_base(fake_forge)
     fake_forge.seed_user(OWNER_LOGIN, OWNER_ID)
@@ -1861,7 +1861,7 @@ def test_upstream_org_alone_reaches_the_root(
     )
 
     root = json.loads(claimed_root_bytes(fake_forge))
-    assert root["upstream"] == {"org": "Acme Org"}
+    assert root["upstream"] == {"org": "Acme Org", "disclaimer": None}
 
 
 @pytest.mark.parametrize(
