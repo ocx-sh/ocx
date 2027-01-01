@@ -503,7 +503,7 @@ impl SelfActivate {
         if claim == Claim::Held && activation::state_is_stat_only(&state, &fingerprint) {
             // The stamp must still advance, or every prompt execs.
             if json_channel(options) {
-                emit_plan_json(&checkpoint_plan(gate_entry(self.shell_pid, &Env::new()).await));
+                emit_plan_json(&checkpoint_plan(gate_entry(self.shell_pid, &Env::new()).await), &[]);
             } else {
                 emit(hook::checkpoint(shell));
             }
@@ -571,10 +571,7 @@ impl SelfActivate {
                 if json_channel(options) {
                     // The shim parses stdout as a `Plan`; a shell line would fail `from json` and lose the write.
                     let (plan, notices) = refusal_plan(&state, messages);
-                    emit_plan_json(&plan);
-                    for notice in notices {
-                        eprintln!("{notice}");
-                    }
+                    emit_plan_json(&plan, &notices);
                 } else {
                     for line in refusal_lines(shell, &state, messages, regated) {
                         println!("{line}");
@@ -618,7 +615,8 @@ impl SelfActivate {
             // Nushell applies the `Plan` as data, so the binary's own writes ride it as ordinary entries.
             let next = activation::next_state(&state, &outcome, &current, &fingerprint);
             let (write, held) = write_or_hold(&state, &next, owes_message(&state, &next, &outcome));
-            let theme = Theme::new(color_config.stderr);
+            // `relayed`, not `stderr`: the shim captures this process's streams and prints the message itself.
+            let theme = Theme::new(color_config.relayed);
             // Before the writes join the plan: the summary names toolchain keys only, and says so for a plan it has seen.
             let messages = if held {
                 Vec::new()
@@ -629,10 +627,7 @@ impl SelfActivate {
             append_state_write(&mut plan, &write);
             plan.sets
                 .extend(closing_entry(self.shell_pid, &current, !held && outcome.finished()).await);
-            emit_plan_json(&plan);
-            for message in messages {
-                eprintln!("{message}");
-            }
+            emit_plan_json(&plan, &messages);
             return Ok(false);
         }
 
@@ -671,7 +666,7 @@ impl SelfActivate {
     ///
     /// The emitted code copies the live value by reference and re-emits the gate, whose first clause skips the hook
     /// while the state equals that copy, so the notice prints once. `unset __OCX_ENV_STATE` re-arms it. Nushell
-    /// has no code to emit, so its copy and checkpoint ride the `Plan` and the notice goes to stderr.
+    /// has no code to emit, so its copy, checkpoint and notice ride the `Plan`.
     async fn stand_down(
         &self,
         options: &ContextOptions,
@@ -683,10 +678,8 @@ impl SelfActivate {
         let notice_owed = received.notice_owed();
         if json_channel(options) {
             let gate = gate_entry(self.shell_pid, &Env::new()).await;
-            emit_plan_json(&stand_down_plan(received.carrier, gate));
-            if notice_owed {
-                eprintln!("{}", activation::printable(&stand_down_notice(header, reason)));
-            }
+            let notice = notice_owed.then(|| activation::printable(&stand_down_notice(header, reason)));
+            emit_plan_json(&stand_down_plan(received.carrier, gate), notice.as_slice());
             return Ok(());
         }
         let shell = self.target_shell()?;
@@ -754,7 +747,7 @@ fn refusal_lines(shell: Shell, previous: &ExecState, messages: Vec<String>, rega
     lines
 }
 
-/// The refusal for nushell's channel: the state write as a `Plan` entry, and the notices for stderr.
+/// The refusal for nushell's channel: the state write as a `Plan` entry, and the notices beside it.
 fn refusal_plan(previous: &ExecState, messages: Vec<String>) -> (Plan, Vec<String>) {
     let (write, notices) = refusal_parts(previous, messages, None);
     let mut plan = empty_plan();
@@ -1016,16 +1009,31 @@ fn emit(line: Option<String>) {
     }
 }
 
-/// Serialize the `Plan` for the nushell channel.
-fn emit_plan_json(plan: &Plan) {
-    match serde_json::to_string(plan) {
+/// The nushell document: the `Plan`, and the lines the shim prints after applying it.
+#[derive(serde::Serialize)]
+struct PlanDocument<'a> {
+    #[serde(flatten)]
+    plan: &'a Plan,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    messages: &'a [String],
+}
+
+/// Serialize the `Plan` and its messages for the nushell channel.
+///
+/// The messages also go to stderr: an `env.nu` written before the `messages` field shows that and ignores the field,
+/// and the current one discards stderr.
+fn emit_plan_json(plan: &Plan, messages: &[String]) {
+    match serde_json::to_string(&PlanDocument { plan, messages }) {
         Ok(json) => println!("{json}"),
         // Never fail a prompt; nushell reads an absent `v` as "apply nothing".
         Err(error) => log::debug!("could not serialize the reconcile plan: {error}"),
     }
+    for message in messages {
+        eprintln!("{message}");
+    }
 }
 
-/// Whether this run answers nushell's channel: a `Plan` as JSON on stdout, diagnostics on stderr.
+/// Whether this run answers nushell's channel: a `Plan` as JSON on stdout.
 fn json_channel(options: &ContextOptions) -> bool {
     matches!(options.format.mode(), options::FormatMode::Json)
 }
@@ -1656,7 +1664,11 @@ mod tests {
             removes: vec![("PATH".to_owned(), "/old".to_owned(), None)],
             restores: vec![("K".to_owned(), None)],
         };
-        let json = serde_json::to_value(&plan).expect("a plan serializes");
+        let json = serde_json::to_value(super::PlanDocument {
+            plan: &plan,
+            messages: &["ocx: m".to_owned()],
+        })
+        .expect("a plan serializes");
         let root = json.as_object().expect("object root");
         let set = root["sets"][0].as_object().expect("a set is an object");
 
@@ -1674,8 +1686,8 @@ mod tests {
         let roots = references("$_ocx_plan.");
         assert_eq!(
             roots.len(),
-            4,
-            "the applier reads the version and the three lists: {roots:?}"
+            5,
+            "the applier reads the version, the three lists and the messages: {roots:?}"
         );
         for name in &roots {
             assert!(
@@ -4943,8 +4955,9 @@ mod session_tests {
     use ocx_shell::shell::reconcile::Plan;
 
     use super::{
-        Login, Received, SelfActivate, append_state_write, checkpoint_plan, claim_login, gate_entry, gate_entry_at,
-        logical_pwd, login_applies_env, stand_down_lines, stand_down_notice, stand_down_plan,
+        Login, PlanDocument, Received, SelfActivate, append_state_write, checkpoint_plan, claim_login, empty_plan,
+        gate_entry, gate_entry_at, logical_pwd, login_applies_env, stand_down_lines, stand_down_notice,
+        stand_down_plan,
     };
 
     fn identity(dir: &str) -> ProjectIdentity {
@@ -5130,6 +5143,19 @@ mod session_tests {
             lines.join("\n").contains("set-env __OCX_ENV_PWD "),
             "the checkpoint is still emitted, or the closure re-runs every prompt: {lines:?}"
         );
+    }
+
+    /// An `env.nu` from before the field reads the same plan, so a plan without messages must not grow a key.
+    #[test]
+    fn messages_ride_beside_the_plan_and_only_when_there_are_any() {
+        let plan = empty_plan();
+        let document = |messages: &[String]| {
+            serde_json::to_value(PlanDocument { plan: &plan, messages }).expect("a plan serializes")
+        };
+        assert_eq!(document(&[]), serde_json::to_value(&plan).expect("a plan serializes"));
+        let with = document(&["ocx: m".to_owned()]);
+        assert_eq!(with["v"], 1);
+        assert_eq!(with["messages"], serde_json::json!(["ocx: m"]));
     }
 
     // ── nushell's Plan carries the binary's own writes ─────────────
