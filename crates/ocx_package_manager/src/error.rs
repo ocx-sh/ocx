@@ -474,12 +474,12 @@ pub enum PackageErrorKind {
         available: Vec<ocx_oci::Platform>,
     },
     /// The reference resolves, but its package is not in the object store.
-    #[error("resolves to {} but is not installed; run `ocx install {}`", _0.digest, _0.identifier)]
+    #[error("resolves to {} but is not installed; run `ocx package install {}`", _0.digest, _0.identifier)]
     #[exit(NotFound, slug = "package_not_found", summary = "The package does not exist")]
     NotInstalled(Box<NotInstalled>),
     /// Offline mode: the tag pointer is cached locally but the manifest blob is not.
     #[error(
-        "manifest {} is not in the local cache; run `ocx install {}` online to populate it",
+        "manifest {} is not in the local cache; run `ocx package install {}` online to populate it",
         _0.digest,
         _0.identifier
     )]
@@ -772,7 +772,7 @@ mod tests {
         let text = kind.to_string();
         assert!(text.contains(&"a".repeat(64)), "{text}");
         assert!(text.contains("is not installed"), "{text}");
-        assert!(text.contains("`ocx install example.com/cmake"), "{text}");
+        assert!(text.contains("`ocx package install example.com/cmake"), "{text}");
     }
 
     use super::*;
