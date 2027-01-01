@@ -3,7 +3,7 @@ lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2027-01-01T13:52:38Z"
+generated_at = "2027-01-01T14:48:04Z"
 
 [[skill]]
 name = "assess"
@@ -672,7 +672,7 @@ hash = "sha256:748be686a4d7ca4396d11231980694233e9617a692febb44557eabc8e7e9c72a"
 [[rule]]
 name = "subsystem-cli-commands"
 path = "./agentic/rules/subsystem-cli-commands.md"
-hash = "sha256:c74e4d0cf34a86c9c4e892d2a8dc345b640bc76619b8062abe7f144f6513217f"
+hash = "sha256:51dc91b31eaae27c6726d21a67545d58c7315fdb3fe1e388484317f5ea8f51fd"
 
 [[rule]]
 name = "subsystem-deps"

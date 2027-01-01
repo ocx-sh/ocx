@@ -21,6 +21,7 @@ use ocx_project::{Origin, check_duplicate_selection, lazy_mode_for_tool, resolve
 
 use crate::app::CliRefusal;
 use crate::app::project_context::{filter_by_names, load_project_with_lock_consenting, refuse_skipped_names};
+use crate::conventions::platform_or_default;
 use crate::options;
 use ocx_package::metadata::env::apply::{ListSeparatorError, reconcile_list_separators};
 
@@ -41,6 +42,9 @@ pub struct ToolchainExec {
 
     #[clap(flatten)]
     pub env: options::EnvOverride,
+
+    #[clap(flatten)]
+    pub platform: options::PlatformOption,
 
     /// Top tier of the `lazy-mode` ladder for every tool this command composes
     /// into the child environment.
@@ -70,10 +74,10 @@ pub struct ToolchainExec {
 
     /// Binding names to compose into the child env. Each name must
     /// resolve unambiguously inside the selected scope. Only the named
-    /// tools are resolved to a host leaf, so an unrelated tool in scope
-    /// that ships no leaf for this host does not block the run. An empty
-    /// list means "every binding in scope", except tools whose `platforms`
-    /// list leaves the host out; then every other tool must resolve.
+    /// tools must have a build for the target platform, so an unrelated tool
+    /// in scope without one does not block the run. An empty list means
+    /// "every binding in scope", except tools whose `platforms` list leaves
+    /// the target platform out; then every other tool must resolve.
     // Stops name collection at `--`, so hyphen-prefixed argv is never read as more names.
     #[arg(num_args = 0.., value_terminator = "--")]
     pub names: Vec<String>,
@@ -140,8 +144,8 @@ impl ToolchainExec {
 
         // ── Phase D: resolution-free selection ────────────────────────────
         // Resolution-free, so an unnamed sibling (no host leaf, a group collision) cannot abort a narrowly-named run.
-        let host = ocx_oci::Platform::host_or_any();
-        let selection = select_tool_set(&ctx.config, Some(&ctx.lock), &expanded, &[], Some(&host))?;
+        let platform = platform_or_default(self.platform.platform.clone());
+        let selection = select_tool_set(&ctx.config, Some(&ctx.lock), &expanded, &[], Some(&platform))?;
         // A `--with` package replaces a skipped tool as it does a used one, so naming that tool is no refusal.
         let (replaced, skipped): (Vec<_>, Vec<_>) = selection.skipped.into_iter().partition(|skip| {
             ocx_project::resolve::declared_identifier(&ctx.config, &skip.group, &skip.binding)
@@ -153,7 +157,7 @@ impl ToolchainExec {
             .filter(|name| replaced.iter().all(|skip| &skip.binding != *name))
             .cloned()
             .collect();
-        refuse_skipped_names(&names, &skipped, &ctx.config, &host)?;
+        refuse_skipped_names(&names, &skipped, &ctx.config, &platform)?;
         let skipped_names: std::collections::BTreeSet<String> = skipped.into_iter().map(|skip| skip.binding).collect();
         let skipped_names: Vec<String> = skipped_names.into_iter().collect();
 
@@ -172,7 +176,7 @@ impl ToolchainExec {
 
         // ── Phase F: resolve host leaves (named subset) + install ─────────
         // Named subset only, so `NoHostLeaf` (78) fires solely for a composed tool.
-        let resolved = resolve_selected_tools(&filtered, &host)?;
+        let resolved = resolve_selected_tools(&filtered, &platform)?;
 
         let manager = context.manager();
 
@@ -204,7 +208,7 @@ impl ToolchainExec {
             Materialization::Install
         };
         let composed = manager
-            .compose_roots(&requests, &host, materialization, context.concurrency())
+            .compose_roots(&requests, &platform, materialization, context.concurrency())
             .await?;
         for advisory in &composed.advisories {
             context.ui().warn(advisory.to_string());
@@ -240,7 +244,7 @@ impl ToolchainExec {
             &ctx.lock,
             &expanded,
             self.pinned.pinned(),
-            &host,
+            &platform,
         )
         .await?;
         let toolchain_home = toolchain.home.clone();
@@ -251,7 +255,7 @@ impl ToolchainExec {
         };
         // Never the self view: dropping each package's own `launchers/` from PATH is a strictly worse toolchain.
         let (mut entries, _, _, admitted) = manager
-            .resolve_env_with_attribution(&install_infos, false, project_scope(composed_env.clone()), &host)
+            .resolve_env_with_attribution(&install_infos, false, project_scope(composed_env.clone()), &platform)
             .await?;
 
         // A shell records `--with` packages as invocation values, so they are composed apart from the
@@ -261,7 +265,7 @@ impl ToolchainExec {
         if frame == Frame::Shell && with_roots > 0 {
             let (with_infos, project_infos) = install_infos.split_at(with_roots);
             (entries, _, _, _) = manager
-                .resolve_env_with_attribution(project_infos, false, project_scope(composed_env), &host)
+                .resolve_env_with_attribution(project_infos, false, project_scope(composed_env), &platform)
                 .await?;
             let with_scope = EnvScope::Project {
                 no_patches: no_patches.clone(),
@@ -269,7 +273,7 @@ impl ToolchainExec {
                 toolchain: None,
             };
             (invocation, _, _, _) = manager
-                .resolve_env_with_attribution(with_infos, false, with_scope, &host)
+                .resolve_env_with_attribution(with_infos, false, with_scope, &platform)
                 .await?;
         }
         invocation.extend(cli_invocation);
@@ -356,7 +360,7 @@ impl ToolchainExec {
         let executable = process_env
             .resolve_command_excluding(command, &excluded)
             .map_err(|error| match omitted.is_empty() {
-                true => command_error(error, &host, &skipped_names),
+                true => command_error(error, &platform, &skipped_names),
                 false => anyhow::Error::from(CliRefusal::CredentialHelperNotInstalled(format!(
                     "credential helper `{command}` is not installed; install it with `ocx pull` using other credentials (`OCX_AUTH_*`)"
                 ))),
@@ -375,7 +379,7 @@ impl ToolchainExec {
                 insecure_registries: context.insecure_hosts(),
                 managed_config_digest: context.managed_config_snapshot().map(|snapshot| &snapshot.digest),
                 patch_snapshot_digest: context.patch_snapshot_digest(),
-                platform: Some(&host),
+                platform: Some(&platform),
                 clean_env: mode == ExecMode::Clean,
                 auto_installed: &auto_installed,
                 scope: Scope::Project {
@@ -399,12 +403,12 @@ impl ToolchainExec {
     }
 }
 
-/// `error`, with the tools skipped on `host` appended when the command was not found.
-fn command_error(error: CommandResolutionError, host: &ocx_oci::Platform, skipped: &[String]) -> anyhow::Error {
+/// `error`, with the tools skipped on `platform` appended when the command was not found.
+fn command_error(error: CommandResolutionError, platform: &ocx_oci::Platform, skipped: &[String]) -> anyhow::Error {
     if skipped.is_empty() || !matches!(error, CommandResolutionError::NotFound { .. }) {
         return error.into();
     }
-    CliRefusal::CommandNotFoundWithSkipped(format!("{error}; skipped on {host}: {}", skipped.join(", "))).into()
+    CliRefusal::CommandNotFoundWithSkipped(format!("{error}; skipped on {platform}: {}", skipped.join(", "))).into()
 }
 
 /// How many `--with` packages survive as roots; they lead the roots, since they are requested first.

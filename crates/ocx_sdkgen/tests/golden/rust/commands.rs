@@ -1452,6 +1452,8 @@ pub struct ExecArgs {
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
     env: Vec<String>,
+    /// Target platform to resolve packages against
+    platform: Option<String>,
     /// Control when a package's content downloads: now, or on first use \[env: `OCX_LAZY_MODE`\]
     lazy_mode: Option<LazyModeChoice>,
     /// Compose digest paths instead of the toolchain links. `true` passes `--pinned`. `false`
@@ -1472,8 +1474,8 @@ pub struct ExecArgs {
     /// ocx.
     consent: Option<bool>,
     /// Binding names to compose into the child env. Each name must resolve unambiguously inside the
-    /// selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in
-    /// scope that ships no leaf for this host does not block the run.
+    /// selected scope. Only the named tools must have a build for the target platform, so an
+    /// unrelated tool in scope without one does not block the run.
     names: Vec<String>,
     /// Command to execute, with arguments. The command runs with the composed package env. `--` is
     /// mandatory and one or more argv tokens are required
@@ -1489,6 +1491,7 @@ impl ExecArgs {
             isolate: false,
             clean: false,
             env: Vec::new(),
+            platform: None,
             lazy_mode: None,
             pinned: None,
             dir: None,
@@ -1527,6 +1530,13 @@ impl ExecArgs {
     #[must_use]
     pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Target platform to resolve packages against
+    #[must_use]
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
         self
     }
 
@@ -1580,8 +1590,8 @@ impl ExecArgs {
     }
 
     /// Binding names to compose into the child env. Each name must resolve unambiguously inside the
-    /// selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in
-    /// scope that ships no leaf for this host does not block the run.
+    /// selected scope. Only the named tools must have a build for the target platform, so an
+    /// unrelated tool in scope without one does not block the run.
     #[must_use]
     pub fn with_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.names = value.into_iter().map(Into::into).collect();
@@ -1594,6 +1604,7 @@ impl ExecArgs {
         argv.switch("isolate", self.isolate);
         argv.switch("clean", self.clean);
         argv.flag("env", &self.env, Presence::Optional, &[]);
+        argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag(
             "lazy-mode",
             self.lazy_mode.map(LazyModeChoice::as_str),

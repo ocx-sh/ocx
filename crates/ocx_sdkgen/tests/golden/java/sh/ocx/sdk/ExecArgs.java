@@ -15,6 +15,7 @@ public final class ExecArgs {
     private final boolean isolate;
     private final boolean clean;
     private final java.util.List<String> env;
+    private final @Nullable String platform;
     private final @Nullable LazyModeChoice lazyMode;
     private final @Nullable Boolean pinned;
     private final java.nio.file.@Nullable Path dir;
@@ -37,6 +38,7 @@ public final class ExecArgs {
                 null,
                 null,
                 null,
+                null,
                 java.util.List.of(),
                 null,
                 java.util.List.of(),
@@ -49,6 +51,7 @@ public final class ExecArgs {
             boolean isolate,
             boolean clean,
             java.util.List<String> env,
+            @Nullable String platform,
             @Nullable LazyModeChoice lazyMode,
             @Nullable Boolean pinned,
             java.nio.file.@Nullable Path dir,
@@ -62,6 +65,7 @@ public final class ExecArgs {
         this.isolate = isolate;
         this.clean = clean;
         this.env = env;
+        this.platform = platform;
         this.lazyMode = lazyMode;
         this.pinned = pinned;
         this.dir = dir;
@@ -81,6 +85,7 @@ public final class ExecArgs {
                 this.isolate,
                 this.clean,
                 this.env,
+                this.platform,
                 this.lazyMode,
                 this.pinned,
                 this.dir,
@@ -101,6 +106,7 @@ public final class ExecArgs {
                 value,
                 this.clean,
                 this.env,
+                this.platform,
                 this.lazyMode,
                 this.pinned,
                 this.dir,
@@ -122,6 +128,7 @@ public final class ExecArgs {
                 this.isolate,
                 value,
                 this.env,
+                this.platform,
                 this.lazyMode,
                 this.pinned,
                 this.dir,
@@ -143,6 +150,28 @@ public final class ExecArgs {
                 this.isolate,
                 this.clean,
                 java.util.List.copyOf(value),
+                this.platform,
+                this.lazyMode,
+                this.pinned,
+                this.dir,
+                this.name,
+                this.with,
+                this.consent,
+                this.names,
+                this.argv
+        );
+    }
+
+    /**
+     * Target platform to resolve packages against
+     */
+    public ExecArgs withPlatform(String value) {
+        return new ExecArgs(
+                this.groups,
+                this.isolate,
+                this.clean,
+                this.env,
+                value,
                 this.lazyMode,
                 this.pinned,
                 this.dir,
@@ -163,6 +192,7 @@ public final class ExecArgs {
                 this.isolate,
                 this.clean,
                 this.env,
+                this.platform,
                 value,
                 this.pinned,
                 this.dir,
@@ -186,6 +216,7 @@ public final class ExecArgs {
                 this.isolate,
                 this.clean,
                 this.env,
+                this.platform,
                 this.lazyMode,
                 value,
                 this.dir,
@@ -207,6 +238,7 @@ public final class ExecArgs {
                 this.isolate,
                 this.clean,
                 this.env,
+                this.platform,
                 this.lazyMode,
                 this.pinned,
                 value,
@@ -228,6 +260,7 @@ public final class ExecArgs {
                 this.isolate,
                 this.clean,
                 this.env,
+                this.platform,
                 this.lazyMode,
                 this.pinned,
                 this.dir,
@@ -248,6 +281,7 @@ public final class ExecArgs {
                 this.isolate,
                 this.clean,
                 this.env,
+                this.platform,
                 this.lazyMode,
                 this.pinned,
                 this.dir,
@@ -271,6 +305,7 @@ public final class ExecArgs {
                 this.isolate,
                 this.clean,
                 this.env,
+                this.platform,
                 this.lazyMode,
                 this.pinned,
                 this.dir,
@@ -284,10 +319,10 @@ public final class ExecArgs {
 
     /**
      * Binding names to compose into the child env. Each name must resolve unambiguously inside the
-     * selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in
-     * scope that ships no leaf for this host does not block the run. An empty list means "every
-     * binding in scope", except tools whose <code>platforms</code> list leaves the host out; then
-     * every other tool must resolve
+     * selected scope. Only the named tools must have a build for the target platform, so an
+     * unrelated tool in scope without one does not block the run. An empty list means "every
+     * binding in scope", except tools whose <code>platforms</code> list leaves the target platform
+     * out; then every other tool must resolve
      */
     public ExecArgs withNames(java.util.List<String> value) {
         return new ExecArgs(
@@ -295,6 +330,7 @@ public final class ExecArgs {
                 this.isolate,
                 this.clean,
                 this.env,
+                this.platform,
                 this.lazyMode,
                 this.pinned,
                 this.dir,
@@ -311,6 +347,12 @@ public final class ExecArgs {
         argv.switchFlag("isolate", this.isolate);
         argv.switchFlag("clean", this.clean);
         argv.flag("env", this.env, Argv.Presence.OPTIONAL, java.util.List.of());
+        argv.flag(
+                "platform",
+                this.platform == null ? java.util.List.of() : java.util.List.of(this.platform),
+                Argv.Presence.OPTIONAL,
+                java.util.List.of()
+        );
         argv.flag(
                 "lazy-mode",
                 this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode.value()),

@@ -10777,6 +10777,26 @@
             }
           },
           {
+            "id": "platform",
+            "long": "--platform",
+            "short": "-p",
+            "value_name": "PLATFORM",
+            "value_type": "platform",
+            "arity": {
+              "min": 1,
+              "max": 1
+            },
+            "help": "Target platform to resolve packages against",
+            "provenance": {
+              "long": "native",
+              "short": "native",
+              "value_name": "native",
+              "value_type": "native",
+              "arity": "native",
+              "help": "native"
+            }
+          },
+          {
             "id": "lazy_mode",
             "long": "--lazy-mode",
             "value_name": "MODE",
@@ -10948,7 +10968,7 @@
               "min": 0
             },
             "position": 0,
-            "help": "Binding names to compose into the child env. Each name must resolve unambiguously inside the selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in scope that ships no leaf for this host does not block the run. An empty list means \"every binding in scope\", except tools whose `platforms` list leaves the host out; then every other tool must resolve",
+            "help": "Binding names to compose into the child env. Each name must resolve unambiguously inside the selected scope. Only the named tools must have a build for the target platform, so an unrelated tool in scope without one does not block the run. An empty list means \"every binding in scope\", except tools whose `platforms` list leaves the target platform out; then every other tool must resolve",
             "provenance": {
               "value_name": "native",
               "value_type": "native",
