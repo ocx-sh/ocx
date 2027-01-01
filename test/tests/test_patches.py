@@ -6768,3 +6768,139 @@ def test_the_read_only_switch_reaches_the_base_under_patch_test(
     result = ocx.plain(*args, "--", "sh", "-c", f'echo x >> "${home}/bin/hello"', check=False)
 
     assert (result.returncode == 0) != read_only, result.stderr
+
+
+# ---------------------------------------------------------------------------
+# `ocx clean` and companions of a platform other than the host's
+# ---------------------------------------------------------------------------
+
+
+_HOST = current_platform()
+_FOREIGN = "linux/arm64" if _HOST != "linux/arm64" else "linux/amd64"
+
+
+def _publish_env_builds(
+    ocx: OcxRunner, repo: str, tmp_path: Path, env_key: str, platforms: list[str], **kwargs
+) -> PackageInfo:
+    """One env-only build of `repo:1.0.0` per platform; each build's value names its platform."""
+    for platform in platforms:
+        work = tmp_path / f"{repo}_{platform.replace('/', '_')}"
+        work.mkdir()
+        package = make_package(
+            ocx, repo, "1.0.0", work, bins=[], platform=platform, cascade=True,
+            env=[{"key": env_key, "type": "constant", "value": f"{repo}@{platform}", "visibility": "public"}],
+            **kwargs,
+        )
+    return package
+
+
+def _stored_values(ocx: OcxRunner) -> set[str]:
+    """Every env value of every package in the store, to see which builds `clean` left."""
+    packages = Path(ocx.env["OCX_HOME"]) / "packages"
+    return {
+        entry.get("value")
+        for metadata in packages.rglob("metadata.json")
+        for entry in json.loads(metadata.read_text()).get("env", [])
+    }
+
+
+def _lock_project(ocx: OcxRunner, project: Path, tool: str) -> None:
+    project.mkdir()
+    (project / "ocx.toml").write_text(f"[tools]\ntool = {tool}\n")
+    lock = run_in(ocx, project, "lock")
+    assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
+
+
+def _offline_env(ocx: OcxRunner, project: Path, platform: str) -> dict[str, str]:
+    result = run_in(ocx, project, "--offline", "--format", "json", "env", "-p", platform)
+    assert result.returncode == 0, f"offline env -p {platform} failed:\n{result.stderr}"
+    return {entry["key"]: entry["value"] for entry in json.loads(result.stdout)["items"]}
+
+
+@pytest.mark.parametrize("case", ["companion_per_platform", "no_host_build", "dependency_only_rule"])
+def test_clean_keeps_companion_of_foreign_platform_pull(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, registry: str, case: str
+) -> None:
+    """`ocx clean` keeps the companion of every locked platform whose package it keeps,
+    not only the host's: a later offline `env -p <other>` still composes it."""
+    companion_repo = f"{unique_repo}_comp"
+    companion_platforms = [_HOST, _FOREIGN] if case == "companion_per_platform" else ["any"]
+    _publish_env_builds(ocx, companion_repo, tmp_path, "FOREIGN_CA", companion_platforms)
+    base_platforms = [_FOREIGN] if case == "no_host_build" else [_HOST, _FOREIGN]
+
+    dependencies: dict[str, list[dict]] = {}
+    matched_repo = f"{unique_repo}_base"
+    if case == "dependency_only_rule":
+        matched_repo = f"{unique_repo}_dep"
+        # Only the foreign build has the dependency, so nothing of the host's can match the rule.
+        _publish_env_builds(ocx, matched_repo, tmp_path, "DEP", [_FOREIGN])
+        digest = fetch_platform_manifest_digest(registry, matched_repo, "1.0.0", platform=_FOREIGN)
+        dependencies[_FOREIGN] = [{"identifier": f"{registry}/{matched_repo}:1.0.0@{digest}", "visibility": "public"}]
+    for platform in base_platforms:
+        work = tmp_path / f"base_{platform.replace('/', '_')}"
+        work.mkdir()
+        make_package(
+            ocx, f"{unique_repo}_base", "1.0.0", work, bins=[], platform=platform, cascade=True,
+            dependencies=dependencies.get(platform),
+        )
+
+    project = tmp_path / "project"
+    tool = f'"{registry}/{unique_repo}_base:1.0.0"'
+    if case == "no_host_build":
+        tool = f'{{ package = {tool}, platforms = ["{_FOREIGN}"] }}'
+    # Locked before the patch tier exists, so only `pull -p` and `patch sync` install companions.
+    _lock_project(ocx, project, tool)
+
+    descriptor_path = tmp_path / "descriptor.json"
+    _write_descriptor(
+        descriptor_path,
+        rules=[{"match": f"{registry}/{matched_repo}:*", "packages": [f"{registry}/{companion_repo}:1.0.0"]}],
+    )
+    _write_config(ocx, registry)
+    _publish_descriptor_global(ocx, descriptor_path)
+    pull = run_in(ocx, project, "pull", "-p", _FOREIGN)
+    assert pull.returncode == 0, f"ocx pull must succeed:\n{pull.stderr}"
+    if case == "dependency_only_rule":
+        # `pull` does not install a companion matched only through a dependency; `patch sync` does.
+        ocx.plain("patch", "sync")
+
+    expected = f"{companion_repo}@{_FOREIGN if case == 'companion_per_platform' else 'any'}"
+    assert _offline_env(ocx, project, _FOREIGN)["FOREIGN_CA"] == expected, "precondition"
+
+    # Twice: the second run reads the companion's image index from what the first one kept.
+    for _ in range(2):
+        clean = run_in(ocx, project, "clean")
+        assert clean.returncode == 0, f"ocx clean must succeed:\n{clean.stderr}"
+        assert _offline_env(ocx, project, _FOREIGN)["FOREIGN_CA"] == expected
+
+
+def test_clean_collects_companion_no_kept_package_needs(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, registry: str
+) -> None:
+    """Of two projects pulled for another platform, deleting one lets `ocx clean` collect
+    that project's companion and keep the other's."""
+    rules = []
+    for name in ("kept", "gone"):
+        _publish_env_builds(ocx, f"{unique_repo}_{name}_comp", tmp_path, f"CA_{name}", [_HOST, _FOREIGN])
+        _publish_env_builds(ocx, f"{unique_repo}_{name}", tmp_path, "BASE", [_HOST, _FOREIGN])
+        rules.append(
+            {"match": f"{registry}/{unique_repo}_{name}:*", "packages": [f"{registry}/{unique_repo}_{name}_comp:1.0.0"]}
+        )
+        _lock_project(ocx, tmp_path / name, f'"{registry}/{unique_repo}_{name}:1.0.0"')
+    descriptor_path = tmp_path / "descriptor.json"
+    _write_descriptor(descriptor_path, rules=rules)
+    _write_config(ocx, registry)
+    _publish_descriptor_global(ocx, descriptor_path)
+    for name in ("kept", "gone"):
+        pull = run_in(ocx, tmp_path / name, "pull", "-p", _FOREIGN)
+        assert pull.returncode == 0, f"ocx pull must succeed:\n{pull.stderr}"
+    kept = f"{unique_repo}_kept_comp@{_FOREIGN}"
+    gone = f"{unique_repo}_gone_comp@{_FOREIGN}"
+    assert {kept, gone} <= _stored_values(ocx), "precondition: both companions are stored"
+
+    shutil.rmtree(tmp_path / "gone")
+    ocx.plain("clean")
+
+    values = _stored_values(ocx)
+    assert kept in values, "the companion of the remaining project must stay"
+    assert gone not in values, "a companion no kept package needs must be collected"

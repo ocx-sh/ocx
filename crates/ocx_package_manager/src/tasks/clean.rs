@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -121,7 +121,7 @@ async fn collect_ocx_roots(
 }
 
 /// GC roots from every live registered project's `ocx.lock` and from
-/// `$OCX_HOME/ocx.lock`, its locked OCX included, with their patch bases for `platform`; one lock that cannot be
+/// `$OCX_HOME/ocx.lock`, its locked OCX (for `platform`) included, with their patch bases; one lock that cannot be
 /// read in full yields [`CollectedRoots::RetainAll`].
 pub(crate) async fn collect_project_roots(
     ocx_home: &Path,
@@ -173,7 +173,16 @@ pub(crate) async fn collect_project_roots(
                             return LockLoad::Indeterminate;
                         }
                     };
-                    let patch_bases = super::patch_sync::lock_bases(&lock, config.as_ref(), &platform);
+                    // Every locked platform, not the host's: each present build is rooted, so its companions are too.
+                    let patch_bases = lock
+                        .tools
+                        .iter()
+                        .flat_map(|tool| tool.platforms.keys())
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .filter_map(|key| key.parse::<ocx_oci::Platform>().ok())
+                        .flat_map(|locked| super::patch_sync::lock_bases(&lock, config.as_ref(), &locked))
+                        .collect();
                     LockLoad::Loaded(LoadedLock {
                         lock_path,
                         tools: lock.tools,
