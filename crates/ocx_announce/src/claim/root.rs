@@ -91,9 +91,11 @@ pub(crate) fn build_root(
         if let Some(url) = &upstream.repository_url {
             object.insert("repository_url".to_string(), Value::from(url.as_str()));
         }
-        if let Some(disclaimer) = &upstream.disclaimer {
-            object.insert("disclaimer".to_string(), Value::from(disclaimer.as_str()));
-        }
+        // Always present: the index's canonical form spells an absent disclaimer as `null`, and it refuses other bytes.
+        object.insert(
+            "disclaimer".to_string(),
+            upstream.disclaimer.as_deref().map_or(Value::Null, Value::from),
+        );
         root.insert("upstream".to_string(), Value::Object(object));
     } else if let Some(carried_upstream) = carried_field("upstream").filter(|value| !value.is_null()) {
         // Never carry a committed `null`: the root schema refuses it.
@@ -398,17 +400,14 @@ mod tests {
         );
     }
 
-    /// C-047, as amended — `upstream`'s **inner** optionals omit rather than
-    /// emit `null`.
+    /// C-047, as amended: an absent `repository_url` leaves no key, an absent `disclaimer` is `null`.
     ///
-    /// The contract states the omission rule for the outer object only, so the
-    /// natural symmetric implementation ships `Option` fields serialized as
-    /// `null` — a root the live schema refuses, because it sets
-    /// `additionalProperties: false` and takes no placeholder null.
+    /// The index compares the committed bytes with its own canonical form and refuses any other
+    /// (indexbot `docs/reference/contracts.md` §14).
     ///
-    /// Reds on: dropping `skip_serializing_if` from either inner field.
+    /// Reds on: omitting `disclaimer`; emitting `repository_url` as `null`.
     #[test]
-    fn upstream_inner_fields_omit_rather_than_null() {
+    fn upstream_inner_fields_follow_the_canonical_root_form() {
         let _seam = ClockSeam::pinned(PINNED_INSTANT);
 
         let org_only = Upstream {
@@ -416,25 +415,22 @@ mod tests {
             repository_url: None,
             disclaimer: None,
         };
+        let rendered_org_only = rendered(&[alice()], Some(&org_only));
         assert!(
-            rendered(&[alice()], Some(&org_only)).contains("\"upstream\": {\n    \"org\": \"Acme Org\"\n  },\n"),
-            "org alone emits exactly one key inside the object: {}",
-            rendered(&[alice()], Some(&org_only))
+            rendered_org_only.contains("\"upstream\": {\n    \"org\": \"Acme Org\",\n    \"disclaimer\": null\n  },\n"),
+            "{rendered_org_only}"
         );
 
-        let url_only = Upstream {
-            org: "Acme Org".to_string(),
+        let without_disclaimer = Upstream {
             repository_url: Some("https://github.com/acme/widget".to_string()),
-            disclaimer: None,
+            ..org_only
         };
-        let rendered_url_only = rendered(&[alice()], Some(&url_only));
+        let rendered_url = rendered(&[alice()], Some(&without_disclaimer));
         assert!(
-            rendered_url_only.contains("\"repository_url\": \"https://github.com/acme/widget\""),
-            "a given optional is emitted: {rendered_url_only}"
-        );
-        assert!(
-            !rendered_url_only.contains("disclaimer"),
-            "an absent optional leaves no key behind: {rendered_url_only}"
+            rendered_url.contains(
+                "    \"repository_url\": \"https://github.com/acme/widget\",\n    \"disclaimer\": null\n  },\n"
+            ),
+            "{rendered_url}"
         );
     }
 
