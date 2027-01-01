@@ -132,7 +132,7 @@ Verification runs top-down, so a verified `org` makes its units verifiable. See 
 
 ## Require signatures for documents \{#supply-chain-require-documents\}
 
-Set `signatures = "required"` on the registry that hosts your documents to refuse any document that has no covering policy and a valid signature. Host the documents in a registry of their own. On a registry that also hosts packages, the setting applies to every package there too, and each `ocx package install` exits 81 unless the package [lists publishers][declare-publishers]:
+Set `signatures = "required"` on the registry that hosts your documents to refuse any document that has no covering policy and a valid signature. Host the documents in a registry of their own. On a registry that also hosts packages, the setting applies to every package there too. An install that has to unpack a package then exits 81 unless the package [lists publishers][declare-publishers]:
 
 \<\<\< @/_scripts/user-guide/document-required.sh\{toml title="config.toml"\}
 

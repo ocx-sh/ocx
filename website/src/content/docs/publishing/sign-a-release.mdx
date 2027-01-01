@@ -175,7 +175,7 @@ ocx package verify \
 
 A match exits 0 and prints a `Field` and `Value` table. The table holds the subject digest, the referrer digest, the certificate identity and issuer, and the signing time. An identity or issuer that differs from the one you passed exits 77. The [exit codes reference][exit-codes] lists every code.
 
-Consumers should not have to pass those flags on every install. Tell them to [pin your signer identity][guide-pin-signer], and every `ocx package install` then checks it. To check installs by hand, see [Verify what you install][guide-verify-installs]. A private Sigstore stack needs its own trust root, covered in [Self-hosted Sigstore][guide-self-hosted-sigstore].
+Consumers should not have to pass those flags on every install. Tell them to [pin your signer identity][guide-pin-signer], and `ocx package install` then checks it when it unpacks a package. To check installs by hand, see [Verify what you install][guide-verify-installs]. A private Sigstore stack needs its own trust root, covered in [Self-hosted Sigstore][guide-self-hosted-sigstore].
 
 ## Attach an SBOM or provenance \{#sbom-and-provenance\}
 

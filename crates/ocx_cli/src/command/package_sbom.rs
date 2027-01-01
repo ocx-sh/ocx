@@ -28,6 +28,7 @@ use crate::api::data::sanitize_for_terminal;
 use crate::api::data::sbom::{ListingVerification, RefusedEntry, SbomEntry, SbomListingReport, SbomSummaryOut};
 use crate::app::CliRefusal;
 use crate::command::package_sign_common;
+use crate::command::package_verify::local_first;
 use crate::options;
 
 /// List the SBOM attestations a published package carries, verified or not.
@@ -296,70 +297,84 @@ impl PackageSbom {
             &instance,
         )?;
 
-        let client = context.verify_client();
         let offline = context.is_offline();
         let requested = inherited.or_else(|| self.verification.requested());
         let (verification, rounds) = self.mode(context, identifier, key, &rekor_url, requested).await?;
 
         let selected_override = package_sign_common::selected_trust_root_override(self.trusted_root.as_deref());
-        let report = match verification {
-            VerificationMode::Permissive => {
-                // `TrustRoot::default()` has no anchors, so leaked into a signed pass it fails closed (`NoCtLogKey`).
-                let options = SbomOptions {
-                    policies: &[],
-                    client,
-                    trust_root: &TrustRoot::default(),
-                    rekor_url: &rekor_url,
-                    offline,
-                    state: &context.file_structure().state,
-                    no_cache: self.no_cache,
-                    predicate_type: self.predicate_type.clone(),
-                    verification,
-                    signature_format,
-                    transparency: Transparency::Verify,
-                };
-                // Re-rooted on the bare `VerifyError` (`PackageError` has no `#[source]`), or every failure exits 1
-                // (`each_verify_kind_keeps_its_own_exit_code_through_the_wrapper`).
-                context
-                    .manager()
-                    .sbom_rounds(identifier, platform, &rounds, options)
-                    .await
-                    .map_err(package_sign_common::verify_error_into_anyhow)?
-            }
-            VerificationMode::Demand => {
-                // One pass per instance a keyless entry names; the flag and the variable override the selected one only.
-                let passes = package_sign_common::InstancePasses {
-                    context,
-                    identifier,
-                    rounds: &rounds,
-                    selected: &instance,
-                    rekor_url: &rekor_url,
-                    selected_override: selected_override.as_deref(),
-                    offline,
-                    warned,
-                };
-                Box::pin(passes.run(async |pass_rounds, trust, pass_rekor| {
+        let local = context.local_verify_client(identifier.registry());
+        let (report, is_local) = local_first(local.as_ref(), context.verify_client(), async |client| {
+            let report = match verification {
+                VerificationMode::Permissive => {
+                    // `TrustRoot::default()` has no anchors, so leaked into a signed pass it fails closed (`NoCtLogKey`).
                     let options = SbomOptions {
                         policies: &[],
                         client,
-                        trust_root: &trust.root,
-                        rekor_url: pass_rekor,
+                        trust_root: &TrustRoot::default(),
+                        rekor_url: &rekor_url,
                         offline,
                         state: &context.file_structure().state,
                         no_cache: self.no_cache,
                         predicate_type: self.predicate_type.clone(),
                         verification,
                         signature_format,
-                        transparency: trust.transparency,
+                        transparency: Transparency::Verify,
                     };
+                    // Re-rooted on the bare `VerifyError` (`PackageError` has no `#[source]`), or every failure exits 1
+                    // (`each_verify_kind_keeps_its_own_exit_code_through_the_wrapper`).
                     context
                         .manager()
-                        .sbom_rounds(identifier, platform, pass_rounds, options)
+                        .sbom_rounds(identifier, platform, &rounds, options)
                         .await
-                }))
-                .await?
+                        .map_err(package_sign_common::verify_error_into_anyhow)?
+                }
+                VerificationMode::Demand => {
+                    // One pass per instance a keyless entry names; the flag and the variable override the selected one only.
+                    let passes = package_sign_common::InstancePasses {
+                        context,
+                        identifier,
+                        rounds: &rounds,
+                        selected: &instance,
+                        rekor_url: &rekor_url,
+                        selected_override: selected_override.as_deref(),
+                        offline,
+                        warned,
+                    };
+                    Box::pin(passes.run(async |pass_rounds, trust, pass_rekor| {
+                        let options = SbomOptions {
+                            policies: &[],
+                            client,
+                            trust_root: &trust.root,
+                            rekor_url: pass_rekor,
+                            offline,
+                            state: &context.file_structure().state,
+                            no_cache: self.no_cache,
+                            predicate_type: self.predicate_type.clone(),
+                            verification,
+                            signature_format,
+                            transparency: trust.transparency,
+                        };
+                        context
+                            .manager()
+                            .sbom_rounds(identifier, platform, pass_rounds, options)
+                            .await
+                    }))
+                    .await?
+                }
+            };
+            // A local signature is an attestation too, and must not end the search for the SBOM.
+            if client.blob_overlay_mode().is_some() {
+                return require_sbom(identifier, self.predicate_type.as_ref(), report);
             }
-        };
+            Ok(report)
+        })
+        .await?;
+        if is_local {
+            log::warn!(
+                "the SBOM of {} is a local copy; the registry may hold a newer one",
+                sanitize_for_terminal(&identifier.to_string())
+            );
+        }
         Ok(PackageScan { verification, report })
     }
 
@@ -557,6 +572,32 @@ impl PackageSbom {
                 reason_kind: SUMMARY_FAILED,
             })
     }
+}
+
+/// `report` when it holds what the request selects: any entry under `--type`, else an SBOM.
+///
+/// The error is the first refused candidate's, else "not found".
+fn require_sbom(
+    identifier: &ocx_oci::PackageRef,
+    requested: Option<&PredicateType>,
+    report: SbomReport,
+) -> anyhow::Result<SbomReport> {
+    let is_sbom = |uri: &str| uri == PredicateType::CycloneDx.uri() || uri == PredicateType::Spdx.uri();
+    let holds = report
+        .attestations
+        .iter()
+        .map(|found| found.attestation.predicate_type.as_str())
+        .chain(report.unverified.iter().map(|found| found.predicate_type.as_str()))
+        .any(|uri| requested.is_some() || is_sbom(uri));
+    if holds {
+        return Ok(report);
+    }
+    let kind = report
+        .refused
+        .into_iter()
+        .next()
+        .map_or(VerifyErrorKind::AttestationNotFound, |refused| refused.reason);
+    Err(VerifyError::new(identifier.clone(), kind).into())
 }
 
 /// One package's scan with the mode it ran under.
@@ -1573,6 +1614,7 @@ mod tests {
                 signature_format: ocx_sign::sign::SignatureFormat::Bundle,
                 discovery_method: ocx_sign::verify::DiscoveryMethod::ReferrersApi,
                 rekor_log_index: None,
+                source: Default::default(),
             },
             referrer_created_at: None,
             attestation: ocx_sign::verify::VerifiedAttestation {

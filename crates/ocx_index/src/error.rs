@@ -14,7 +14,17 @@ pub fn index_url_from_mirrors(upstream: &str) -> String {
 /// Hands `error` to a singleflight leader's cohort and returns the leader's own
 /// [`Error::SourceFetchFailed`] carrying the same [`ArcError`].
 pub fn broadcast_failure<V: Clone>(handle: ocx_util::singleflight::Handle<V>, error: Error) -> Error {
-    let shared = ArcError::from(error);
+    // An error an inner group already broadcast is not wrapped twice: `coalesced_cause` peels one layer.
+    let shared = match error {
+        Error::SourceFetchFailed(shared) => shared,
+        Error::SingleflightFailed(ocx_util::singleflight::Error::Failed(ref failed)) => {
+            std::error::Error::source(failed)
+                .and_then(|cause| cause.downcast_ref::<ArcError>())
+                .cloned()
+                .unwrap_or_else(|| ArcError::from(error))
+        }
+        other => ArcError::from(other),
+    };
     handle.fail(shared.clone());
     Error::SourceFetchFailed(shared)
 }
@@ -26,7 +36,7 @@ pub fn broadcast_failure<V: Clone>(handle: ocx_util::singleflight::Handle<V>, er
 pub fn coalesced_cause(error: &Error) -> &Error {
     use std::error::Error as _;
     match error {
-        // One hop suffices: `OcxIndex::resolve_root` never has config and root fetches in flight together.
+        // One hop suffices: `broadcast_failure` never wraps an error an inner group already broadcast.
         Error::SourceFetchFailed(arc) => arc.as_error(),
         // Peel a waiter's type-erased leader error too, or the held-vs-propagated verdict depends on who won.
         // Only `Failed` peels: the other singleflight errors carry no leader error and must propagate.

@@ -169,7 +169,7 @@
         },
         "env": "OCX_OFFLINE",
         "global": true,
-        "help": "Disable all network access [env: OCX_OFFLINE]",
+        "help": "Disable network access, except to read a signature or SBOM when no local copy passes the check [env: OCX_OFFLINE]",
         "provenance": {
           "long": "native",
           "value_type": "native",

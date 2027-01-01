@@ -1291,9 +1291,10 @@ def test_patch_sync_installs_a_shared_companion_once(
     second = make_package(ocx, _unique_repo("shared_second"), "1.0.0", tmp_path / "second", cascade=True)
     companion_fq = _publish_private_companion(ocx, tmp_path, registry, "shared_companion")
     companion_repo = companion_fq.removeprefix(f"{registry}/").rpartition(":")[0]
-    _publish_global_rules(ocx, tmp_path, registry, [{"match": "*", "packages": [companion_fq]}])
     ocx.plain("package", "install", first.short)
     ocx.plain("package", "install", second.short)
+    # After the installs: the sync itself must unpack the companion, because only that announces it.
+    _publish_global_rules(ocx, tmp_path, registry, [{"match": "*", "packages": [companion_fq]}])
 
     sync_result = ocx.run("patch", "sync", format="json", check=False)
     assert sync_result.returncode == 0, f"sync failed: {sync_result.stderr}"

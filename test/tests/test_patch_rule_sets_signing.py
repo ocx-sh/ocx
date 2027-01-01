@@ -462,8 +462,13 @@ def test_signatures_required_after_acceptance_stops_use_until_sync(
     # The unsigned rule set is refused at the sync (81, DP-19), never accepted again.
     assert rig.sync(check=False).returncode == 81
 
-    # After signing, a sync restores it; the companion, a package, must itself be admitted on a required registry.
+    # After signing, a sync restores it. Its companion is already unpacked, so it is not checked again.
     rig.push(rig.rules_toml(companion), mode=key_mode)
+    restored = rig.sync(check=False)
+    assert restored.returncode == 0, restored.stderr
+
+    # A companion the sync has to unpack must itself be admitted on a required registry.
+    rig.push(rig.rules_toml(rig.companion("b")), mode=key_mode)
     result = rig.sync(check=False)
     assert result.returncode == 81, (
         "the unsigned companion is refused at the sync (DP-19)"

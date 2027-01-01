@@ -22,7 +22,7 @@ Most CI systems already set `CI`, which turns off the background checks. The oth
 | [`OCX_NO_CONSENT`][env-no-consent] | `1` | Writes no shell-activation consent stamp. See [Consent](#unattended-consent). |
 | [`OCX_USE_VERSION`][env-use-version] | `none` | Runs the installed OCX, whatever a [project names][guide-ocx-version]. Set it in jobs that check out code of strangers. |
 | [`OCX_FROZEN`][env-frozen] | `1` | An unknown tag errors instead of resolving fresh. See [Freeze](#unattended-frozen). |
-| [`OCX_OFFLINE`][env-offline] | `1` | No network at all. Use it for the run after a pull. |
+| [`OCX_OFFLINE`][env-offline] | `1` | No downloads. Use it for the run after a pull. |
 | [`OCX_CACHE_DIR`][env-cache-dir] | a directory | Keeps downloads for later jobs. See [Cache packages on CI runners][guide-cache]. |
 | [`OCX_JOBS`][env-ocx-jobs] | a number | Caps parallel pulls on a small runner. |
 | [`OCX_NO_CONFIG`][env-no-config] | `1` | Skips the user, `$OCX_HOME` and managed config tiers. A system-tier policy in `/etc/ocx/config.toml` still loads, cut to its locked sections. |
@@ -51,7 +51,7 @@ A pipeline should fail when its inputs move. OCX does most of that by default an
 
 **`--frozen` closes version discovery.** [`ocx --frozen pull`][arg-frozen] resolves a tag only from the local index or the lock. An unknown tag exits 81. Digest-pinned content still downloads, so frozen is not a network ban.
 
-**`--offline` closes the network.** [`--offline`][arg-offline] resolves from the local index and the object store only. With both flags, offline wins.
+**`--offline` stops downloads.** [`--offline`][arg-offline] resolves from the local index and the object store only. A [signature](../guides/verify-installs.mdx#supply-chain-auto-verify-offline) with no local copy is still read from the registry. With both flags, offline wins.
 
 A job that pulls once and then runs offline looks like this:
 

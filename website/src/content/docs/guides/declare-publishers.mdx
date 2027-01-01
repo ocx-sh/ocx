@@ -9,7 +9,9 @@ List the identities that sign a package's releases in its root document, so a cl
 
 ## Declare publishers in the index {#supply-chain-publishers}
 
-A package's root document can list who signs its releases, in a `publishers` array. The list lives in the index, so it reaches a client with the root and needs no operator configuration. Before a pull, OCX reads the committed root and checks the release signature against the list: the signature must match at least one entry. A package that lists no publishers is verified only if an operator [`[[trust.policy]]`][config-trust] covers it. Under `signatures = "required"`, such a package is refused instead.
+A package's root document can list who signs its releases, in a `publishers` array. The list lives in the index, so it reaches a client with the root and needs no operator configuration. OCX uses the saved list, and reads the package's index entry before the download when the home has none. The release signature must match at least one entry.
+
+A package that lists no publishers is verified only if an operator [`[[trust.policy]]`][config-trust] covers it. Under `signatures = "required"`, such a package is refused instead.
 
 The index maintainer adds the array to the package's root document in the index repository. Publishers do not set it with a command.
 

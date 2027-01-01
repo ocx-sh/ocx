@@ -89,11 +89,8 @@ pub enum RoundsError {
         /// Why each entry is malformed.
         reasons: Vec<String>,
     },
-    /// `signatures = "required"` for the registry and the package declares no publishers.
-    #[error(
-        "registry {registry} requires declared publishers and {package} declares none; fetch its root with \
-         `ocx index update {root}`"
-    )]
+    /// `signatures = "required"` for the registry and ocx knows no publisher list for the package.
+    #[error("{}", required_message(package, registry, root))]
     #[exit(
         PolicyBlocked,
         slug = "publishers_required",
@@ -104,9 +101,40 @@ pub enum RoundsError {
         package: String,
         /// The package's logical registry.
         registry: String,
-        /// The repository whose root `ocx index update` refreshes (the default registry is left implicit).
-        root: String,
+        /// What `ocx index update` refreshes, and whether the index in use is an export's.
+        root: RequiredRoot,
     },
+}
+
+/// The repository whose root `ocx index update` refreshes (the default registry is left implicit).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequiredRoot {
+    pub name: String,
+    /// The index in use lies in an export, whose own list does not count.
+    pub in_export: bool,
+}
+
+impl From<&str> for RequiredRoot {
+    fn from(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            in_export: false,
+        }
+    }
+}
+
+fn required_message(package: &str, registry: &str, root: &RequiredRoot) -> String {
+    let RequiredRoot { name: root, in_export } = root;
+    if *in_export {
+        return format!(
+            "registry {registry} requires a publisher list the home knows, and the signer list of an export used in \
+             place does not count for {package}; fetch it with `ocx index update {root}` and import the export"
+        );
+    }
+    format!(
+        "registry {registry} requires declared publishers and ocx knows no publisher list for {package}; fetch its \
+         root with `ocx index update {root}`"
+    )
 }
 
 fn mismatch_message(package: &str, root: &str, reason: Option<&VerifyErrorKind>, keyless_skipped: bool) -> String {
@@ -127,7 +155,7 @@ fn mismatch_message(package: &str, root: &str, reason: Option<&VerifyErrorKind>,
 }
 
 /// The repository `ocx index update` refreshes for `package`; the default registry is left implicit.
-fn index_update_target(package: &PackageRef) -> String {
+pub(super) fn index_update_target(package: &PackageRef) -> String {
     if package.registry() == ocx_oci::DEFAULT_REGISTRY {
         package.repository().to_string()
     } else {
@@ -335,33 +363,41 @@ pub struct SignerRoundsInput<'a> {
 /// A matched, malformed operator policy (`TrustPolicyInvalid`, exit 78), or an unreadable committed index root
 /// (fails closed rather than reading as "undeclared").
 pub async fn signer_rounds(input: SignerRoundsInput<'_>) -> Result<RoundsDecision, crate::Error> {
-    decide_rounds(input, PublishersSource::Effective).await
+    signer_rounds_with(input, ExportList::default()).await
 }
 
-/// [`signer_rounds`] for an install the user named by digest or an `ocx.lock` pin: only the locally committed
-/// root declares publishers, so a root the resolve fetched for routing adds no check.
+/// What an export adds to the rounds of one package.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct ExportList<'a> {
+    /// The list an export being imported carries; used only when the index has none.
+    pub carried: Option<&'a serde_json::Value>,
+    /// The index in use lies in an export, so its list is not one the home knows, online or offline.
+    pub index_is_export: bool,
+}
+
+/// [`signer_rounds`] with what an export adds.
+///
+/// `signatures = "required"` accepts neither: only a list the home knows.
 ///
 /// # Errors
 /// As [`signer_rounds`].
-pub async fn signer_rounds_for_pinned(input: SignerRoundsInput<'_>) -> Result<RoundsDecision, crate::Error> {
-    decide_rounds(input, PublishersSource::CommittedOnly).await
-}
-
-#[derive(Clone, Copy)]
-enum PublishersSource {
-    Effective,
-    CommittedOnly,
-}
-
-async fn decide_rounds(input: SignerRoundsInput<'_>, source: PublishersSource) -> Result<RoundsDecision, crate::Error> {
+pub(super) async fn signer_rounds_with(
+    input: SignerRoundsInput<'_>,
+    export: ExportList<'_>,
+) -> Result<RoundsDecision, crate::Error> {
     let logical = input.logical;
     let requirement = input.config.signature_requirement(logical.registry());
 
-    let declared = match (&requirement, source) {
-        (SignatureRequirement::Off, _) => DeclaredPublishers::Undeclared,
-        (_, PublishersSource::Effective) => input.index.declared_publishers(logical).await?,
-        (_, PublishersSource::CommittedOnly) => input.index.committed_publishers(logical).await?,
+    let declared = match requirement {
+        SignatureRequirement::Off => DeclaredPublishers::Undeclared,
+        SignatureRequirement::Required if export.index_is_export => DeclaredPublishers::Undeclared,
+        _ => input.index.declared_publishers(logical).await?,
     };
+    let carried = export.carried.filter(|_| {
+        declared == DeclaredPublishers::Undeclared
+            && !matches!(requirement, SignatureRequirement::Off | SignatureRequirement::Required)
+    });
+    let declared = carried.map_or(declared, |list| DeclaredPublishers::Declared(list.clone()));
 
     let publishers = match declared {
         DeclaredPublishers::Diverged => {
@@ -388,7 +424,10 @@ async fn decide_rounds(input: SignerRoundsInput<'_>, source: PublishersSource) -
             return Ok(RoundsDecision::Refused(RoundsError::PublishersRequired {
                 package: logical.to_string(),
                 registry: logical.registry().to_owned(),
-                root: index_update_target(logical),
+                root: RequiredRoot {
+                    name: index_update_target(logical),
+                    in_export: export.index_is_export,
+                },
             }));
         }
         DeclaredPublishers::Undeclared => None,

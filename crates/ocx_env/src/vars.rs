@@ -25,13 +25,14 @@ crate::env_vars! {
     /// toolchain manifest, reached only through `--global`, never by upward discovery.
     pub OCX_HOME: Path, Public, on_invalid = Default, propagation = SetupWritten;
     /// Boolean — disables network access when truthy. Mirrors `--offline`.
+    /// A signature or SBOM is still read from the registry when no local copy passes the check.
     ///
     /// Tag-to-digest resolution must come from the local index or a digest pin; an unpinned tag
     /// missing locally errors immediately. `--offline` takes precedence.
     ///
-    /// With `OCX_REMOTE` it is pinned-only mode. For `ocx package verify` it scopes to the Sigstore
-    /// trust services (Rekor key, TUF), not the registry. It needs a pinned Rekor key from a
-    /// trust-root rung or the cache. Without one it exits 81 and never skips verification.
+    /// With `OCX_REMOTE` it is pinned-only mode. `ocx package verify` and `ocx package sbom` read
+    /// local copies first, then the registry, and never the Sigstore trust services. A keyless signature check needs a
+    /// pinned Rekor key from a trust-root rung or the cache. Without one it exits 81 and never skips verification.
     pub OCX_OFFLINE: Bool, Public, on_invalid = ErrorAlways, propagation = UserInput;
     /// Boolean — a tag-only reference missing from the local index errors instead of
     /// being fetched; digest-pinned content still fetches. Mirrors `--frozen`.
@@ -39,7 +40,7 @@ crate::env_vars! {
     /// A tag in the local index resolves from cache; a digest or `ocx.lock` pin still fetches. An
     /// unpinned tag missing from it exits 81, as does a frozen `ocx index update`.
     ///
-    /// Unlike `OCX_OFFLINE` it is not a network ban; patch companions and the managed-config tier
+    /// Unlike `OCX_OFFLINE` it still downloads; patch companions and the managed-config tier
     /// are unaffected. The flag takes precedence; combining with `OCX_REMOTE` is a usage error
     /// (exit 64), with `OCX_OFFLINE` offline wins.
     pub OCX_FROZEN: Bool, Public, on_invalid = ErrorAlways, propagation = UserInput;

@@ -12,7 +12,7 @@ ceiling updates its row in the same commit.
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
 | `macos` | 599 | 4 | `verify-deep.yml` run 53172088228, `Acceptance (macOS) / merged`: 597 skipped, plus 2 cases added since |
-| `windows` | 2408 | 2 | `verify-deep.yml` run 53172088228, `Acceptance (Windows) / merged`: 2399 skipped, plus 9 cases added since |
+| `windows` | 2410 | 2 | `verify-deep.yml` run 53172088228, `Acceptance (Windows) / merged`: 2399 skipped, plus 11 cases added since |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -124,3 +124,7 @@ Nine more cases of `test_shell_notices.py` cover a state another ocx version wro
 nine skip on `win32` because the module does. Two of them drive elvish, which no runner has, and two drive zsh, which the
 Linux runner lacks. The `windows` and `windows-release` ceilings each rose by nine, the `macos` and `macos-release`
 ceilings by two, and the Linux and `linux-release` ceilings by four. The release numbers are not measured by a run.
+
+`test_an_unreadable_local_place_is_not_the_reported_refusal` and
+`test_a_read_only_home_without_a_kept_signature_still_runs` in `test_publisher_trust_offline.py` need permission bits
+the host enforces, so they skip on `win32`. The `windows` and `windows-release` ceilings each rose by two.

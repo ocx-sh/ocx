@@ -207,7 +207,7 @@ Set a time limit for every job that uses a network drive. In our tests, an SMB s
 
 ## Jobs of different trust \{#jobs-of-different-trust\}
 
-A job that can write the cache cannot change what another job installs. OCX checks every blob against its digest on every read. It does not read the list of a package's signatures and SBOMs from the cache.
+A job that can write the cache cannot change what another job installs. OCX checks every blob against its digest on every read. OCX writes to the cache's list only signatures an install accepted. It verifies each one it reads back, so a planted entry cannot pass a check.
 
 A shared cache still crosses a trust boundary in other ways:
 
@@ -237,7 +237,7 @@ ocx --offline pull
 
 The cache holds no tags. A command that names a tag also needs a local index, so see [Work offline][guide-offline].
 
-The cache does not list the signatures and SBOMs of a package. `ocx --offline package export` therefore fails with exit code 81 when no other source holds the complete list. Run it online, or pass `--no-referrers`.
+The cache keeps the signature an install accepted, so an [offline install check](./verify-installs.mdx#supply-chain-auto-verify-offline) can use it. It holds no complete list of a package's signatures and SBOMs. `ocx --offline package export` therefore fails with exit code 81 when no other source holds the complete list. Run it online, or pass `--no-referrers`.
 
 ## Remove a home \{#remove-a-home\}
 

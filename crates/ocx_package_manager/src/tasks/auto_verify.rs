@@ -4,12 +4,13 @@
 //! Policy-gated auto-verify hook fired at the metadata-first pull seam.
 //!
 //! Runs after resolve and before any layer download, so a fail-closed abort leaves no package or symlink state.
-//! Called only from `setup_impl`: an install path that bypasses it installs unverified.
+//! Called from the store's unpack path and from vendoring: a new unpack path that bypasses it installs unverified.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use ocx_config::Config;
 use tokio::sync::OnceCell;
@@ -28,11 +29,12 @@ use ocx_trust::{CompiledPolicy, PolicyBackend, SigstoreAuthority, TrustPolicy};
 
 use super::super::PackageManager;
 use super::signer_rounds::{
-    RoundKind, RoundsDecision, RoundsError, SignerRounds, SignerRoundsInput, keep_key_backends, note_keyless_skipped,
-    publisher_round_error, signer_rounds, signer_rounds_for_pinned,
+    ExportList, RoundKind, RoundsDecision, RoundsError, SignerRounds, SignerRoundsInput, keep_key_backends,
+    note_keyless_skipped, publisher_round_error, signer_rounds_with,
 };
 use super::verify::VerifyOptions;
 use ocx_sign::verify::VerifyContentMode;
+use ocx_sign::verify::pipeline::{SignatureSource, VerifyResult};
 
 /// Where verification reads a subject's referrers from.
 #[derive(Debug, Clone, Default)]
@@ -82,22 +84,26 @@ pub struct AutoVerify {
     instance_trust_roots: Arc<Mutex<HashMap<SigstoreAuthority, Arc<OnceCell<TrustRoot>>>>>,
     /// WARN-once latch, shared across a batch install.
     warned: Arc<AtomicBool>,
-    /// Packages already said to have no trust policy: one command can check one package twice.
-    uncovered_said: Arc<Mutex<HashSet<String>>>,
     /// WARN-once latch for dropped keyless signers, shared across a batch install.
     keyless_skipped_warned: Arc<AtomicBool>,
-    /// Whether each logical repository declares publishers, memoized per batch for the origin gate.
-    declarations: Arc<Mutex<HashMap<DeclarationKey, Arc<OnceCell<bool>>>>>,
+    /// WARN-once latch for a package installed with an unknown signer list, shared across a batch install.
+    unknown_list_warned: Arc<AtomicBool>,
     /// Where referrers come from; [`ReferrerSource::Registry`] unless an import narrows it.
     referrer_source: ReferrerSource,
     /// One lookup-only overlay client per logical registry, built on first use.
     overlay_clients: Arc<Mutex<HashMap<String, ocx_oci::Client>>>,
     /// Signatures a [`ReferrerSource::LookupOnly`] verify accepted, as `(registry, subject, referrer)`.
     accepted: Arc<Mutex<Vec<(String, ocx_oci::Digest, ocx_oci::Digest)>>>,
+    /// Set while importing: the signer lists the export carries.
+    export_lists: Option<Arc<HashMap<DeclarationKey, serde_json::Value>>>,
 }
 
-/// `(registry, repository, committed_only)`: a digest request reads the committed root alone, a tag request the effective list.
-type DeclarationKey = (String, String, bool);
+/// `(registry, repository)`.
+type DeclarationKey = (String, String);
+
+fn declaration_key(logical: &ocx_oci::PackageRef) -> DeclarationKey {
+    (logical.registry().to_ascii_lowercase(), logical.repository().to_owned())
+}
 
 /// Caller-provided inputs for [`AutoVerify::new`].
 pub struct AutoVerifyInput {
@@ -142,12 +148,12 @@ impl AutoVerify {
             local_trust_root: Arc::new(OnceCell::new()),
             instance_trust_roots: Arc::new(Mutex::new(HashMap::new())),
             warned: Arc::new(AtomicBool::new(false)),
-            uncovered_said: Arc::new(Mutex::new(HashSet::new())),
             keyless_skipped_warned: Arc::new(AtomicBool::new(false)),
-            declarations: Arc::new(Mutex::new(HashMap::new())),
+            unknown_list_warned: Arc::new(AtomicBool::new(false)),
             referrer_source: ReferrerSource::default(),
             overlay_clients: Arc::new(Mutex::new(HashMap::new())),
             accepted: Arc::new(Mutex::new(Vec::new())),
+            export_lists: None,
         }
     }
 
@@ -159,8 +165,8 @@ impl AutoVerify {
         ocx_trust::instance_trusted_root_under(sigstore_dir, instance)
     }
 
-    /// The referrer digests a lookup-only verify accepted for `subject` on `registry`: the referrer manifest, or
-    /// its layer blob for a simplesigning signature.
+    /// The referrer manifest digests a lookup-only verify accepted for `subject` on `registry`; a signature no
+    /// referrer manifest lists records its own digest.
     pub(crate) fn accepted_referrers(&self, registry: &str, subject: &ocx_oci::Digest) -> Vec<ocx_oci::Digest> {
         self.accepted
             .lock()
@@ -173,40 +179,9 @@ impl AutoVerify {
             .collect()
     }
 
-    /// Whether `logical` declares publishers, read once per batch: every `find` consults it, and a declaration
-    /// read parses the whole committed root.
-    ///
-    /// # Errors
-    /// An unreadable committed root fails closed rather than reading as undeclared.
-    async fn declares_publishers(
-        &self,
-        index: &ocx_index::Index,
-        logical: &ocx_oci::PackageRef,
-        committed_only: bool,
-    ) -> Result<bool, PackageErrorKind> {
-        let key = (
-            logical.registry().to_ascii_lowercase(),
-            logical.repository().to_owned(),
-            committed_only,
-        );
-        let cell = self
-            .declarations
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(key)
-            .or_default()
-            .clone();
-        cell.get_or_try_init(|| async {
-            let declared = if committed_only {
-                index.committed_publishers(logical).await
-            } else {
-                index.declared_publishers(logical).await
-            }
-            .map_err(|error| PackageErrorKind::Internal(error.into()))?;
-            Ok(!matches!(declared, ocx_index::DeclaredPublishers::Undeclared))
-        })
-        .await
-        .copied()
+    /// Whether an install from `registry` runs any signer check: not opted out, and not `signatures = "off"`.
+    pub(super) fn checks(&self, registry: &str) -> bool {
+        !self.user_opted_out && self.config.signature_requirement(registry) != ocx_config::SignatureRequirement::Off
     }
 
     /// Refuse the opt-out where the system config locks `signatures` to `required` for `registry`: an operator
@@ -233,6 +208,19 @@ impl AutoVerify {
             self.offline = true;
         }
         self.referrer_source = source;
+        self
+    }
+
+    /// Checks an import against the signer lists its export carries, keyed `(registry, repository)`, wherever the
+    /// home knows none.
+    #[must_use]
+    pub(crate) fn with_export_lists(mut self, lists: HashMap<(String, String), serde_json::Value>) -> Self {
+        self.export_lists = Some(Arc::new(
+            lists
+                .into_iter()
+                .map(|((registry, repository), list)| ((registry.to_ascii_lowercase(), repository), list))
+                .collect(),
+        ));
         self
     }
 
@@ -307,91 +295,267 @@ impl AutoVerify {
 }
 
 impl PackageManager {
-    /// Whether already-installed content may be handed out without a pull.
+    /// The signer check of a package about to be unpacked: asks the index for a signer list the home has not
+    /// saved, then runs the index-declared publisher round and the operator-policy round. Every way of naming the
+    /// package gets the same answer; a no-op when no [`AutoVerify`] is configured.
     ///
-    /// A package its index declares publishers for counts as installed only when `refs/verified/` holds a marker
-    /// for its logical repository: written only after a publisher round passed, so content installed while
-    /// undeclared, opted out or from a lock without a committed root is verified before it is served under a
-    /// declared name. Undeclared packages, a `signatures = "off"` registry, `--no-verify` and a manager with no
-    /// [`AutoVerify`] keep the plain store-hit fast path.
-    ///
-    /// `committed_only` is whether the request named a digest, which reads the committed root alone as the
-    /// install-side rounds do (`signer_rounds_for_pinned`).
-    pub(crate) async fn origin_gate_open(
-        &self,
-        logical: &ocx_oci::PackageRef,
-        info: &ocx_package::install_info::InstallInfo,
-        committed_only: bool,
-    ) -> Result<bool, PackageErrorKind> {
-        let Some(auto_verify) = self.auto_verify() else {
-            return Ok(true);
-        };
-        auto_verify
-            .refuse_locked_opt_out(logical.registry())
-            .map_err(|refusal| PackageErrorKind::Internal(refusal.into()))?;
-        if auto_verify.user_opted_out
-            || auto_verify.config.signature_requirement(logical.registry()) == ocx_config::SignatureRequirement::Off
-        {
-            return Ok(true);
-        }
-        if !auto_verify
-            .declares_publishers(self.index(), logical, committed_only)
-            .await?
-        {
-            return Ok(true);
-        }
-        let open = ocx_store::file_structure::is_verified(info.dir(), logical).await;
-        if !open {
-            log::debug!(
-                "No verified marker for '{}/{}' on a declared package; falling through to the pull.",
-                logical.registry(),
-                logical.repository()
-            );
-        }
-        Ok(open)
-    }
-
-    /// Auto-verify for a resolved package: the index-declared publisher round, then the operator-policy round;
-    /// a no-op when no [`AutoVerify`] is configured.
+    /// Only unpacking calls it. Content already in the store was decided when it was unpacked, so finding, running
+    /// or re-installing it checks nothing.
     ///
     /// `resolved` must be the platform-selected leaf (`ResolvedChain.pinned`): verification does not narrow.
+    /// Returns the signatures the check accepted, for [`Self::keep_signatures`]; none while importing.
     ///
     /// # Errors
     /// Returns a [`PackageErrorKind`] (fail-closed) when a covered package fails either round, when the
-    /// publishers refuse it (a `RoundsError`, unless opted out), when a matched policy is malformed (exit 78), or
-    /// when required trust material is unavailable (exit 78, or 81 offline with no pinned Rekor key).
-    pub async fn maybe_auto_verify(&self, resolved: &ocx_oci::PackageRef) -> Result<(), PackageErrorKind> {
-        self.maybe_auto_verify_with(resolved, false).await.map(drop)
+    /// publishers refuse it (a `RoundsError`, unless opted out), when a matched policy is malformed (exit 78),
+    /// when required trust material is unavailable (exit 78, or 81 offline with no pinned Rekor key), or as
+    /// [`Self::list_stays_unknown`].
+    pub(crate) async fn check_before_install(
+        &self,
+        resolved: &ocx_oci::PackageRef,
+    ) -> Result<Vec<VerifyResult>, PackageErrorKind> {
+        let list_unknown = self.list_stays_unknown(resolved).await?;
+        let exported = self.index_is_exported().await;
+        self.verify_signers(resolved, list_unknown, exported).await
     }
 
-    /// [`Self::maybe_auto_verify`] for a package installed on `requested`: a request that names a digest (a digest
-    /// install or an `ocx.lock` pin) asks the index for no declaration, so only the committed root declares
-    /// Publishers.
-    ///
-    /// Returns whether a publisher round ran and passed, the one fact the verified marker may be written on.
+    /// Whether the index in use (`--index` / `OCX_INDEX`) lies in an export directory.
+    async fn index_is_exported(&self) -> bool {
+        let store = self.effective_index_store();
+        // Resolved first: `.` and a symlink name the export's index without naming the export.
+        let Ok(root) = tokio::fs::canonicalize(store.root()).await else {
+            return false;
+        };
+        let Some(parent) = root.parent() else {
+            return false;
+        };
+        let marker = parent.join(ocx_oci::blob_lookup::export_marker::MARKER_FILE);
+        tokio::fs::metadata(marker).await.is_ok_and(|found| found.is_file())
+    }
+
+    /// Learns `logical`'s signer list from its index where none is saved; `true` when it stays unknown.
     ///
     /// # Errors
-    /// As [`Self::maybe_auto_verify`].
-    pub async fn maybe_auto_verify_requested(
-        &self,
-        resolved: &ocx_oci::PackageRef,
-        requested: &ocx_oci::PackageRef,
-    ) -> Result<bool, PackageErrorKind> {
-        self.maybe_auto_verify_with(resolved, requested.digest().is_some())
+    /// An unreadable saved root, and every source failure that is not an outage.
+    async fn list_stays_unknown(&self, logical: &ocx_oci::PackageRef) -> Result<bool, PackageErrorKind> {
+        // No check runs, so no list is read: an opted-out install must not fail on an unreadable saved root.
+        if !self
+            .auto_verify()
+            .is_some_and(|auto_verify| auto_verify.checks(logical.registry()))
+        {
+            return Ok(false);
+        }
+        let adoption = self
+            .index()
+            .adopt_publishers(logical)
             .await
+            .map_err(|error| PackageErrorKind::Internal(error.into()))?;
+        Ok(matches!(
+            adoption,
+            ocx_index::PublishersAdoption::Offline | ocx_index::PublishersAdoption::Unreachable
+        ))
     }
 
-    async fn maybe_auto_verify_with(
+    /// The clients of the local rounds, in the order they are tried: the home, each blob directory, the cache, and
+    /// what an import kept in the home without checking it.
+    fn local_signature_clients(
+        &self,
+        auto_verify: &AutoVerify,
+        resolved: &ocx_oci::PackageRef,
+    ) -> Vec<(PathBuf, ocx_oci::Client)> {
+        let home = self.file_structure().blobs.root();
+        let lookup = Arc::new(self.blob_lookup().clone());
+        let cache = lookup.cache().map(|cache| {
+            (
+                cache.root().to_path_buf(),
+                ocx_oci::blob_lookup::MAX_REFERRERS_PER_SUBJECT,
+            )
+        });
+        let types = SIGNATURE_ARTIFACT_TYPES.map(str::to_owned).to_vec();
+        let carried = auto_verify.registry_client.clone().with_carried_listing(
+            home.to_path_buf(),
+            Arc::default(),
+            resolved.registry(),
+            types.clone(),
+        );
+        std::iter::once(home)
+            .chain(lookup.dirs().iter().map(PathBuf::as_path))
+            .map(|root| (root.to_path_buf(), ocx_oci::blob_lookup::MAX_MARKER_NAMES_PER_ROOT))
+            .chain(cache)
+            .map(|(root, names)| {
+                let client = auto_verify.registry_client.clone().with_signature_listing(
+                    root.clone(),
+                    names,
+                    home.to_path_buf(),
+                    Arc::clone(&lookup),
+                    resolved.registry(),
+                    types.clone(),
+                );
+                (root, client)
+            })
+            // Its own round, and last: an import never judged these, so they must not use up the examination limit
+            // of the signatures a check accepted.
+            .chain(std::iter::once((home.to_path_buf(), carried)))
+            .collect()
+    }
+
+    /// Keeps the signatures a check accepted, so a later `--offline` check can read them: blobs and marker in the
+    /// home, linked from the installed package at `content`, and a copy in the blob cache.
+    ///
+    /// # Errors
+    /// The first signature that could not be kept, after every other one was tried. The check has passed by then,
+    /// so no caller fails on it.
+    pub(super) async fn keep_signatures(
+        &self,
+        pinned: &ocx_oci::PinnedPackageRef,
+        content: &std::path::Path,
+        signatures: &[VerifyResult],
+    ) -> Result<(), crate::Error> {
+        let mut kept = Ok(());
+        for signature in signatures {
+            kept = kept.and(self.keep_signature(pinned, content, signature).await);
+        }
+        kept
+    }
+
+    async fn keep_signature(
+        &self,
+        pinned: &ocx_oci::PinnedPackageRef,
+        content: &std::path::Path,
+        signature: &VerifyResult,
+    ) -> Result<(), crate::Error> {
+        let registry = pinned.registry();
+        let Some((manifest_digest, manifest)) = &signature.source.manifest else {
+            return Ok(());
+        };
+        let mut blobs = self.signature_blobs(registry, manifest, &signature.source).await?;
+        // Last, so a marker never names a manifest whose blobs are missing.
+        blobs.push((manifest_digest.clone(), manifest.clone()));
+        // Its own failure: a read-only home still fills a writable cache, and the reverse.
+        let cached = self
+            .cache_signature(registry, &signature.subject_digest, manifest_digest, &blobs)
+            .await;
+
+        let store = &self.file_structure().blobs;
+        let mut links = Vec::with_capacity(blobs.len());
+        for (digest, bytes) in &blobs {
+            // Rewritten only when it differs, which also heals a corrupt copy.
+            if store.read_blob(registry, digest).await?.as_ref() != Some(bytes) {
+                store.replace_blob(registry, digest, bytes).await?;
+            }
+            let link = pinned.as_identifier().clone_with_digest(digest.clone());
+            links.push(ocx_oci::PinnedPackageRef::try_from(link)?);
+        }
+        write_marker(
+            store.root().to_path_buf(),
+            registry,
+            &signature.subject_digest,
+            manifest_digest,
+        )
+        .await?;
+        super::common::reference_manager(self.file_structure())
+            .link_blobs(content, &links)
+            .await?;
+        cached
+    }
+
+    /// The config and layer blobs `manifest` names: from what the check read, the empty object, the home, a blob
+    /// directory or the cache, else fetched from where the manifest came. Each matches its digest.
+    async fn signature_blobs(
+        &self,
+        registry: &str,
+        manifest: &[u8],
+        source: &SignatureSource,
+    ) -> Result<Vec<(ocx_oci::Digest, Vec<u8>)>, crate::Error> {
+        let manifest: ocx_oci::ImageManifest = serde_json::from_slice(manifest)?;
+        if manifest.layers.len() > MAX_SIGNATURE_LAYERS {
+            return Err(unkept(
+                self.file_structure().blobs.root(),
+                format!("it lists more than {MAX_SIGNATURE_LAYERS} layers"),
+            ));
+        }
+        let mut blobs = Vec::with_capacity(manifest.layers.len() + 2);
+        for descriptor in std::iter::once(&manifest.config).chain(&manifest.layers) {
+            let digest = ocx_oci::Digest::try_from(descriptor.digest.as_str())?;
+            let matches = |bytes: &[u8]| digest.algorithm().hash(bytes) == digest;
+            let bytes = if matches(&source.blob) {
+                source.blob.clone()
+            } else if matches(b"{}") {
+                b"{}".to_vec()
+            } else {
+                let local = match self.file_structure().blobs.read_blob(registry, &digest).await? {
+                    Some(bytes) if matches(&bytes) => Some(bytes),
+                    _ => self
+                        .blob_lookup()
+                        .read_metadata(registry, &digest, MAX_SIGNATURE_BLOB_BYTES as u64)
+                        .await
+                        .unwrap_or_else(|error| {
+                            log::debug!("signature blob {digest} not read locally: {error}");
+                            None
+                        }),
+                };
+                match local {
+                    Some(bytes) => bytes,
+                    None => {
+                        let fetched = match self.auto_verify() {
+                            Some(auto_verify) => {
+                                let client = auto_verify.client_for(self.file_structure().blobs.root(), registry);
+                                let fetch = source.fetch_blob(&client, &digest, MAX_SIGNATURE_BLOB_BYTES);
+                                let failed = |reason: String| {
+                                    let reason = format!("its blob {digest} could not be fetched: {reason}");
+                                    unkept(self.file_structure().blobs.root(), reason)
+                                };
+                                tokio::time::timeout(SIGNATURE_BLOB_TIMEOUT, fetch)
+                                    .await
+                                    .map_err(|elapsed| failed(elapsed.to_string()))?
+                                    .map_err(|error| failed(ocx_util::error::render_chain(&error)))?
+                            }
+                            None => None,
+                        };
+                        match fetched {
+                            Some(bytes) if matches(&bytes) => bytes,
+                            _ => {
+                                let reason = format!("its blob {digest} was not read");
+                                return Err(unkept(self.file_structure().blobs.root(), reason));
+                            }
+                        }
+                    }
+                }
+            };
+            blobs.push((digest, bytes));
+        }
+        Ok(blobs)
+    }
+
+    async fn cache_signature(
+        &self,
+        registry: &str,
+        subject: &ocx_oci::Digest,
+        manifest: &ocx_oci::Digest,
+        blobs: &[(ocx_oci::Digest, Vec<u8>)],
+    ) -> Result<(), crate::Error> {
+        let Some(cache) = self.blob_lookup().cache() else {
+            return Ok(());
+        };
+        let failed = |error| unkept(cache.root(), format!("blob cache: {error}"));
+        for (digest, bytes) in blobs {
+            cache.write_verified(registry, digest, bytes).await.map_err(failed)?;
+        }
+        cache.write_marker(registry, subject, manifest).await.map_err(failed)
+    }
+
+    async fn verify_signers(
         &self,
         resolved: &ocx_oci::PackageRef,
-        committed_only: bool,
-    ) -> Result<bool, PackageErrorKind> {
+        list_unknown: bool,
+        exported: bool,
+    ) -> Result<Vec<VerifyResult>, PackageErrorKind> {
         let Some(auto_verify) = self.auto_verify() else {
-            return Ok(false);
+            return Ok(Vec::new());
         };
         // Boxed: the rounds' state would otherwise widen every install command's future and, through the root
         // dispatch, overflow a debug test thread's stack.
-        Box::pin(self.auto_verify_rounds(auto_verify, resolved, committed_only)).await
+        Box::pin(self.auto_verify_rounds(auto_verify, resolved, list_unknown, exported)).await
     }
 
     fn warn_skipped_once(&self, auto_verify: &AutoVerify) {
@@ -404,8 +568,9 @@ impl PackageManager {
         &self,
         auto_verify: &AutoVerify,
         resolved: &ocx_oci::PackageRef,
-        committed_only: bool,
-    ) -> Result<bool, PackageErrorKind> {
+        list_unknown: bool,
+        exported: bool,
+    ) -> Result<Vec<VerifyResult>, PackageErrorKind> {
         auto_verify
             .refuse_locked_opt_out(resolved.registry())
             .map_err(|refusal| PackageErrorKind::Internal(refusal.into()))?;
@@ -416,12 +581,15 @@ impl PackageManager {
             operator_policies: &auto_verify.operator_policies,
             project_policies: &auto_verify.project_policies,
         };
-        let decision = match if committed_only {
-            signer_rounds_for_pinned(input).await
-        } else {
-            signer_rounds(input).await
-        } {
-            Ok(decision) => decision,
+        let export = ExportList {
+            carried: auto_verify
+                .export_lists
+                .as_ref()
+                .and_then(|lists| lists.get(&declaration_key(resolved))),
+            index_is_export: exported,
+        };
+        let decision = match signer_rounds_with(input, export).await {
+            Ok(decided) => decided,
             // Only an unreadable or unparseable committed root yields to the opt-out; any other error, a malformed operator policy included, still refuses.
             Err(
                 error @ (crate::Error::InternalFile(..)
@@ -434,66 +602,78 @@ impl PackageManager {
                     chain = ocx_util::error::render_chain(&error)
                 );
                 self.warn_skipped_once(auto_verify);
-                return Ok(false);
+                return Ok(Vec::new());
             }
             Err(error) => return Err(PackageErrorKind::Internal(error)),
         };
 
+        // What did not get checked: no publisher round ran, whether or not an operator policy covers the package.
+        let unchecked = match &decision {
+            RoundsDecision::Uncovered => Some("; it is installed without a signature check"),
+            RoundsDecision::Covered(rounds) if rounds.publishers.is_none() => Some(""),
+            RoundsDecision::Covered(_) | RoundsDecision::Refused(_) => None,
+        };
+        if list_unknown && let Some(unchecked) = unchecked {
+            warn_unknown_list(auto_verify, resolved, unchecked);
+        }
+
         if matches!(decision, RoundsDecision::Uncovered) {
-            let first = auto_verify
-                .uncovered_said
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(resolved.to_string());
-            if first {
-                log::info!(
-                    "no trust policy covers '{}/{}'; installing '{resolved}' without signature verification",
-                    resolved.registry(),
-                    resolved.repository()
-                );
-            }
-            return Ok(false);
+            log::info!(
+                "no trust policy covers '{}/{}'; installing '{resolved}' without signature verification",
+                resolved.registry(),
+                resolved.repository()
+            );
+            return Ok(Vec::new());
         }
 
         // Covered or refused from here: every exit is a verify or the explicit opt-out, never a silent skip.
         if auto_verify.user_opted_out {
             self.warn_skipped_once(auto_verify);
-            return Ok(false);
+            return Ok(Vec::new());
         }
         let mut rounds = match decision {
             RoundsDecision::Covered(rounds) => rounds,
             RoundsDecision::Refused(refusal) => return Err(PackageErrorKind::Internal(refusal.into())),
-            RoundsDecision::Uncovered => return Ok(false),
+            RoundsDecision::Uncovered => return Ok(Vec::new()),
         };
 
         let (trust_roots, transparency, keyless_skipped) = self.round_trust(auto_verify, resolved, &mut rounds).await?;
 
+        let mut accepted = Vec::new();
         // Publisher round first: its refusal names the publishers, which is the more useful message when both fail.
         if let Some(publishers) = &rounds.publishers {
-            self.verify_round(
-                auto_verify,
-                resolved,
-                std::slice::from_ref(publishers),
-                &trust_roots,
-                transparency,
-            )
-            .await
-            .map_err(|kind| {
-                let kind = publisher_round_error(resolved, std::slice::from_ref(publishers), kind);
-                if keyless_skipped {
-                    note_keyless_skipped(kind)
-                } else {
-                    kind
-                }
-            })?;
+            let signatures = self
+                .verify_round(
+                    auto_verify,
+                    resolved,
+                    std::slice::from_ref(publishers),
+                    &trust_roots,
+                    transparency,
+                )
+                .await
+                .map_err(|kind| {
+                    let kind = publisher_round_error(resolved, std::slice::from_ref(publishers), kind);
+                    if keyless_skipped {
+                        note_keyless_skipped(kind)
+                    } else {
+                        kind
+                    }
+                })?;
+            accepted.extend(signatures);
         }
         if !rounds.operator.is_empty() {
-            self.verify_round(auto_verify, resolved, &rounds.operator, &trust_roots, transparency)
-                .await?;
+            accepted.extend(
+                self.verify_round(auto_verify, resolved, &rounds.operator, &trust_roots, transparency)
+                    .await?,
+            );
         }
 
         log::debug!("auto-verify passed for '{resolved}'");
-        Ok(rounds.publishers.is_some())
+        // An import keeps the referrers itself, within its own limits.
+        if matches!(auto_verify.referrer_source, ReferrerSource::LookupOnly(_)) {
+            accepted.clear();
+        }
+        Ok(accepted)
     }
 
     /// The trust roots and transparency treatment for this package's rounds, one root per Sigstore instance a
@@ -685,14 +865,33 @@ impl PackageManager {
         policies: &[CompiledPolicy],
         trust_roots: &[TrustRoot],
         transparency: Transparency,
-    ) -> Result<Vec<ocx_sign::verify::pipeline::VerifyResult>, PackageErrorKind> {
+    ) -> Result<Vec<VerifyResult>, PackageErrorKind> {
         let home_blobs = self.file_structure().blobs.root();
-        let client = auto_verify.client_for(home_blobs, resolved.registry());
+        // Under `--offline` each local place is its own round first, so junk in one cannot use up another's
+        // examination limit; the registry read below stays last.
+        let (places, mut clients): (Vec<PathBuf>, Vec<_>) = match auto_verify.referrer_source {
+            ReferrerSource::Registry if auto_verify.offline => {
+                self.local_signature_clients(auto_verify, resolved).into_iter().unzip()
+            }
+            _ => Default::default(),
+        };
+        let local_rounds = clients.len();
+        clients.push(auto_verify.client_for(home_blobs, resolved.registry()));
         let mut first_refusal = None;
-        for trust_root in trust_roots {
+        let mut local_refusal = None;
+        // One warning per path, however many rounds and trust roots read it.
+        let mut unreadable = BTreeSet::new();
+        // Collected first: a borrowing adapter chain held across `.await` costs the future its `Send`.
+        let mut attempts = Vec::new();
+        for (place, client) in clients.iter().enumerate() {
+            for trust_root in trust_roots {
+                attempts.push((place, client, trust_root));
+            }
+        }
+        for (place, client, trust_root) in attempts {
             let options = VerifyOptions {
                 policies,
-                client: &client,
+                client,
                 trust_root,
                 rekor_url: &auto_verify.rekor_url,
                 offline: auto_verify.offline,
@@ -709,26 +908,52 @@ impl PackageManager {
                 transparency,
             };
             match self.verify_one(resolved, None, options).await {
-                Ok(report) => {
+                Ok(mut report) => {
+                    if place < local_rounds {
+                        // Found without a request, so keeping it makes none either.
+                        for signature in &mut report.signatures {
+                            signature.source.image = None;
+                        }
+                    }
                     if matches!(auto_verify.referrer_source, ReferrerSource::LookupOnly(_)) {
                         auto_verify
                             .accepted
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
                             .extend(report.signatures.iter().map(|signature| {
+                                // The manifest, which `referrer_digest` is not for a simplesigning signature.
+                                let referrer = signature.source.manifest.as_ref().map(|(digest, _)| digest);
                                 (
                                     resolved.registry().to_owned(),
                                     signature.subject_digest.clone(),
-                                    signature.referrer_digest.clone(),
+                                    referrer.unwrap_or(&signature.referrer_digest).clone(),
                                 )
                             }));
                     }
                     return Ok(report.signatures);
                 }
-                Err(error) => {
+                Err(error) if place >= local_rounds => {
                     first_refusal.get_or_insert(error);
                 }
+                // A place holding no signature, or one that could not be read, says nothing about the package.
+                Err(error) if is_read_failure(&error.kind) => {
+                    if unreadable.insert(&places[place]) {
+                        log::warn!(
+                            "could not read the signatures under '{}', trying elsewhere: {}",
+                            places[place].display(),
+                            ocx_util::error::render_chain(&error.kind)
+                        );
+                    }
+                }
+                Err(error) if !is_no_signature(&error.kind) => {
+                    local_refusal.get_or_insert(error);
+                }
+                Err(_) => {}
             }
+        }
+        // An unreachable registry judged nothing, so what a local copy was refused for is the answer.
+        if first_refusal.as_ref().is_some_and(|error| is_outage(&error.kind)) {
+            first_refusal = local_refusal.or(first_refusal);
         }
         match first_refusal {
             Some(error) => {
@@ -748,6 +973,75 @@ impl PackageManager {
             None => Err(verify_kind(resolved, VerifyErrorKind::TrustRootUnavailable)),
         }
     }
+}
+
+/// Ceilings on the layers of one kept signature, and on one blob of it fetched for keeping.
+const MAX_SIGNATURE_LAYERS: usize = 16;
+const MAX_SIGNATURE_BLOB_BYTES: usize = 512 * 1024;
+
+/// How long one blob of a signature may take to arrive: the check has passed, so keeping never holds up a command.
+const SIGNATURE_BLOB_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Says once per process that `package`'s publisher check did not run; `unchecked` says what that leaves.
+fn warn_unknown_list(auto_verify: &AutoVerify, package: &ocx_oci::PackageRef, unchecked: &str) {
+    if auto_verify.unknown_list_warned.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    // Plain `log::warn!`: `ocx exec` logs `diagnostic_warn!` at DEBUG.
+    log::warn!(
+        "the signer list of '{}/{}' is unknown, so its publisher check did not run{unchecked}; to check it, run \
+         'ocx index update {}/{}' and then 'ocx package verify {package}' while online; other packages may follow",
+        package.registry(),
+        package.repository(),
+        package.registry(),
+        package.repository(),
+    );
+}
+
+/// `path` is the blob root the signature was being kept under.
+fn unkept(path: &Path, reason: String) -> crate::Error {
+    crate::Error::InternalFile(path.to_path_buf(), std::io::Error::other(reason))
+}
+
+async fn write_marker(
+    root: PathBuf,
+    registry: &str,
+    subject: &ocx_oci::Digest,
+    referrer: &ocx_oci::Digest,
+) -> Result<(), crate::Error> {
+    let (registry, subject, referrer) = (registry.to_owned(), subject.clone(), referrer.clone());
+    let at = root.clone();
+    tokio::task::spawn_blocking(move || {
+        ocx_oci::blob_lookup::markers::write_marker(&root, &registry, &subject, &referrer)
+    })
+    .await
+    .map_err(|join| crate::error::join_error(at.clone(), join))?
+    .map_err(|error| unkept(&at, error.to_string()))
+}
+
+fn is_no_signature(error: &PackageErrorKind) -> bool {
+    matches!(
+        error,
+        PackageErrorKind::Internal(crate::Error::Verify(verify))
+            if ocx_sign::verify::pipeline::found_nothing(&verify.kind)
+    )
+}
+
+fn is_read_failure(error: &PackageErrorKind) -> bool {
+    matches!(
+        error,
+        PackageErrorKind::Internal(crate::Error::Verify(verify))
+            if ocx_sign::verify::pipeline::is_read_failure(&verify.kind)
+    )
+}
+
+/// Whether the registry could not answer, rather than reaching a verdict.
+fn is_outage(error: &PackageErrorKind) -> bool {
+    matches!(
+        error,
+        PackageErrorKind::Internal(crate::Error::Verify(verify))
+            if ocx_sign::verify::pipeline::is_unanswered(&verify.kind)
+    )
 }
 
 /// Whether `error` is the failure to reach the Sigstore trust root that a key signer does not need.
@@ -1660,44 +1954,36 @@ mod tests {
         );
     }
 
-    /// A root only a source fetched (the routing read of a digest or lock install) declares nothing for
-    /// a request that names a digest; `required` then refuses 81 naming `ocx index update`.
+    /// A list only a source fetched binds a digest request as it binds a tag request.
     #[tokio::test(flavor = "multi_thread")]
-    async fn r8_a_digest_request_ignores_a_root_only_a_source_fetched() {
+    async fn r8_a_digest_request_reads_a_root_only_a_source_fetched() {
         let (subject, target) = golden_subject();
         let root = TempDir::new().unwrap();
-        let declared = || {
-            Some(serde_json::json!([golden_keyless_publisher(
-                "someone-else@example.com"
-            )]))
-        };
-        let tagged = target.clone_with_tag("1.0");
+        let trusted_root = root.path().join("trusted_root.json");
+        std::fs::write(&trusted_root, GOLDEN_TRUSTED_ROOT).unwrap();
 
-        let installs = GoldenScenario::new(declared());
-        golden_manager(root.path(), golden_transport_data(&subject), installs)
-            .maybe_auto_verify_requested(&target, &target)
-            .await
-            .expect("a digest request installs undeclared");
+        for request in [target.clone(), target.clone_with_tag("1.0")] {
+            let wrong = GoldenScenario {
+                trusted_root: Some(trusted_root.clone()),
+                ..GoldenScenario::new(Some(serde_json::json!([golden_keyless_publisher(
+                    "someone-else@example.com"
+                )])))
+            };
+            let error = golden_manager(root.path(), golden_transport_data(&subject), wrong)
+                .maybe_auto_verify(&request)
+                .await
+                .expect_err("nobody listed signed the subject");
+            assert!(matches!(rounds_refusal(error), RoundsError::PublisherMismatch { .. }));
+        }
 
         let required = GoldenScenario {
             signatures: Some("required"),
-            ..GoldenScenario::new(declared())
+            ..declared_scenario()
         };
-        let error = golden_manager(root.path(), golden_transport_data(&subject), required)
-            .maybe_auto_verify_requested(&target, &target)
+        golden_manager(root.path(), golden_transport_data(&subject), required)
+            .maybe_auto_verify(&target)
             .await
-            .expect_err("required refuses an undeclared digest install");
-        match rounds_refusal(error) {
-            RoundsError::PublishersRequired { root, .. } => assert!(!root.is_empty()),
-            other => panic!("expected PublishersRequired, got {other:?}"),
-        }
-
-        // A tag request adopts the fetched list, so the same source refuses (control: the digest is what differs).
-        let tagged_scenario = GoldenScenario::new(declared());
-        golden_manager(root.path(), golden_transport_data(&subject), tagged_scenario)
-            .maybe_auto_verify_requested(&target, &tagged)
-            .await
-            .expect_err("a tag request verifies against the fetched publishers");
+            .expect("`required` accepts a fetched list on a digest request");
     }
 
     /// `--no-verify` skips a refusal too, with exactly one warning for the batch.
@@ -1767,31 +2053,6 @@ mod tests {
         assert!(manager.auto_verify().expect("attached").warned.load(Ordering::Relaxed));
     }
 
-    /// The find fast path refuses too: a locked `required` must not hand out store content on `--no-verify`.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn d13_a_locked_required_refuses_the_opt_out_on_the_fast_path() {
-        let (_, target) = golden_subject();
-        let scenario = |signatures_locked| GoldenScenario {
-            signatures: Some("required"),
-            signatures_locked,
-            user_opted_out: true,
-            ..declared_scenario()
-        };
-
-        let root = TempDir::new().unwrap();
-        let manager = golden_manager(root.path(), StubTransportData::new(), scenario(true));
-        install_golden_content(&manager, &target);
-        let error = find_golden(&manager, &golden_tag()).await.expect_err("locked refuses");
-        assert!(matches!(rounds_refusal(error), RoundsError::NoVerifyRefused { .. }));
-
-        let root = TempDir::new().unwrap();
-        let manager = golden_manager(root.path(), StubTransportData::new(), scenario(false));
-        install_golden_content(&manager, &target);
-        find_golden(&manager, &golden_tag())
-            .await
-            .expect("unlocked opt-out keeps the fast path");
-    }
-
     /// A committed root that cannot be read (a directory stands in for the file: the read fails with an I/O
     /// error other than NotFound, and unlike `chmod 000` that holds for root) or does not parse yields to an
     /// unlocked opt-out, and still errors without one.
@@ -1817,12 +2078,10 @@ mod tests {
                 } else {
                     std::fs::write(&path, b"{ not json").unwrap();
                 }
-                let outcome = manager.maybe_auto_verify_requested(&target, &target).await;
+                let outcome = manager.check_before_install(&target).await;
                 if user_opted_out {
-                    assert!(
-                        !outcome.expect("the opt-out proceeds past the unreadable root"),
-                        "no publisher round ran"
-                    );
+                    let signatures = outcome.expect("the opt-out proceeds past the unreadable root");
+                    assert!(signatures.is_empty(), "no signature was checked");
                     assert!(manager.auto_verify().expect("attached").warned.load(Ordering::Relaxed));
                 } else {
                     outcome.expect_err("without the opt-out the root error stands");
@@ -1873,13 +2132,10 @@ mod tests {
         assert!(manager.auto_verify().expect("attached").warned.load(Ordering::Relaxed));
     }
 
-    // ── the origin gate ───────────────────────────────────────────────
+    // ── installed content ─────────────────────────────────────────────
 
-    /// Places the golden subject's content in the store (no origin marker) and returns its directory.
-    fn install_golden_content(
-        manager: &PackageManager,
-        target: &ocx_oci::PackageRef,
-    ) -> ocx_store::file_structure::PackageDir {
+    /// Places the golden subject's content in the store, as an install without a check leaves it.
+    fn install_golden_content(manager: &PackageManager, target: &ocx_oci::PackageRef) {
         let pinned = ocx_oci::PinnedPackageRef::try_from(target.clone()).expect("the golden target is pinned");
         let dir = ocx_store::file_structure::PackageDir {
             dir: manager.file_structure().packages.path(&pinned),
@@ -1887,7 +2143,6 @@ mod tests {
         std::fs::create_dir_all(dir.content()).unwrap();
         std::fs::write(dir.metadata(), r#"{"type":"bundle","version":1}"#).unwrap();
         std::fs::write(dir.resolve(), r#"{"dependencies":[]}"#).unwrap();
-        dir
     }
 
     /// The request a user types: a tag, which reads the effective publisher list.
@@ -1917,91 +2172,6 @@ mod tests {
         manager.find(request, ocx_oci::Platform::any()).await.map(drop)
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn c011_declared_content_without_a_verified_marker_is_not_installed() {
-        let (_, target) = golden_subject();
-        let root = TempDir::new().unwrap();
-        let manager = golden_manager(root.path(), StubTransportData::new(), declared_scenario());
-        install_golden_content(&manager, &target);
-
-        let error = find_golden(&manager, &golden_tag())
-            .await
-            .expect_err("unverified content of a declared package must fall through to the pull");
-        assert!(matches!(error, PackageErrorKind::NotFound), "got {error:?}");
-    }
-
-    /// An installed package with no verified marker stays refused: installed content alone is not a publisher check.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn c011_installed_content_without_a_verified_marker_does_not_open_the_gate() {
-        let (_, target) = golden_subject();
-        let root = TempDir::new().unwrap();
-        let manager = golden_manager(root.path(), StubTransportData::new(), declared_scenario());
-        let dir = install_golden_content(&manager, &target);
-
-        let error = find_golden(&manager, &golden_tag())
-            .await
-            .expect_err("installed content does not prove its publisher was checked");
-        assert!(matches!(error, PackageErrorKind::NotFound), "got {error:?}");
-
-        // Control: the verified marker is what opens it.
-        ocx_store::file_structure::record_verified(&dir, &target).await.unwrap();
-        find_golden(&manager, &golden_tag())
-            .await
-            .expect("a verified marker for this repository opens the gate");
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn c011_a_marker_for_another_repository_does_not_open_the_gate() {
-        let (_, target) = golden_subject();
-        let root = TempDir::new().unwrap();
-        let manager = golden_manager(root.path(), StubTransportData::new(), declared_scenario());
-        let dir = install_golden_content(&manager, &target);
-        let elsewhere =
-            ocx_oci::PackageRef::new_registry("other", REGISTRY).clone_with_digest(target.digest().unwrap());
-        ocx_store::file_structure::record_verified(&dir, &elsewhere)
-            .await
-            .unwrap();
-
-        let error = find_golden(&manager, &golden_tag())
-            .await
-            .expect_err("a marker for a different repository proves nothing here");
-        assert!(matches!(error, PackageErrorKind::NotFound), "got {error:?}");
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn c011_undeclared_content_keeps_the_store_hit_fast_path() {
-        let (_, target) = golden_subject();
-        let root = TempDir::new().unwrap();
-        let manager = golden_manager(root.path(), StubTransportData::new(), GoldenScenario::new(None));
-        install_golden_content(&manager, &target);
-
-        find_golden(&manager, &golden_tag())
-            .await
-            .expect("an undeclared package needs no marker");
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn c011_opt_out_and_off_keep_the_fast_path_for_declared_content() {
-        let (_, target) = golden_subject();
-        for scenario in [
-            GoldenScenario {
-                user_opted_out: true,
-                ..declared_scenario()
-            },
-            GoldenScenario {
-                signatures: Some("off"),
-                ..declared_scenario()
-            },
-        ] {
-            let root = TempDir::new().unwrap();
-            let manager = golden_manager(root.path(), StubTransportData::new(), scenario);
-            install_golden_content(&manager, &target);
-            find_golden(&manager, &golden_tag())
-                .await
-                .expect("opting out or `off` skips the origin gate");
-        }
-    }
-
     /// Marks the golden content's install as complete, as a finished pull does.
     async fn mark_golden_installed(manager: &PackageManager, target: &ocx_oci::PackageRef) {
         // The stub index serves a manifest that does not hash to its digest; a staged blob skips that fetch.
@@ -2021,154 +2191,114 @@ mod tests {
         .unwrap();
     }
 
+    /// The check belongs to unpacking: content in the store is found, probed and pulled with no signer check,
+    /// however strict the setting and although no signature exists.
     #[tokio::test(flavor = "multi_thread")]
-    async fn c011_verified_content_already_in_the_store_takes_the_fast_path_with_no_verify_call() {
-        let (subject, target) = golden_subject();
-        let root = TempDir::new().unwrap();
-        let data = golden_transport_data(&subject);
-        let manager = golden_manager(root.path(), data.clone(), declared_scenario());
-        let dir = install_golden_content(&manager, &target);
-        mark_golden_installed(&manager, &target).await;
-        assert!(matches!(
-            find_golden(&manager, &golden_tag()).await,
-            Err(PackageErrorKind::NotFound)
-        ));
-
-        manager
-            .pull(&golden_tag(), ocx_oci::Platform::any())
-            .await
-            .expect("the pull verifies and finds the content present");
-        let verify_calls = data.read().calls.len();
-        assert!(verify_calls > 0, "the leader verified");
-        assert!(ocx_store::file_structure::is_verified(&dir, &target).await);
-
-        find_golden(&manager, &golden_tag())
-            .await
-            .expect("the verified marker opens the gate");
-        assert_eq!(data.read().calls.len(), verify_calls, "the fast path verifies nothing");
-    }
-
-    /// Content installed while the package was undeclared is verified before it is served under the declaration.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn c011_content_installed_undeclared_is_verified_once_the_package_is_declared() {
-        let (subject, target) = golden_subject();
-        let root = TempDir::new().unwrap();
-        let data = golden_transport_data(&subject);
-        let undeclared = golden_manager(root.path(), data.clone(), GoldenScenario::new(None));
-        let dir = install_golden_content(&undeclared, &target);
-        mark_golden_installed(&undeclared, &target).await;
-        undeclared
-            .pull(&golden_tag(), ocx_oci::Platform::any())
-            .await
-            .expect("an undeclared install passes with no check");
-        assert!(!ocx_store::file_structure::is_verified(&dir, &target).await);
-
-        let declared = golden_manager(root.path(), data.clone(), declared_scenario());
-        let error = find_golden(&declared, &golden_tag())
-            .await
-            .expect_err("the declaration appeared after the install");
-        assert!(matches!(error, PackageErrorKind::NotFound), "got {error:?}");
-
-        declared
-            .pull(&golden_tag(), ocx_oci::Platform::any())
-            .await
-            .expect("the fall-through verifies the listed publisher");
-        find_golden(&declared, &golden_tag()).await.expect("verified now");
-    }
-
-    /// `--no-verify` skips the publisher round, so the install it leaves is not a verified one.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn c011_a_no_verify_install_is_still_verified_by_the_next_plain_find() {
+    async fn installed_content_is_never_checked_again() {
         let (_, target) = golden_subject();
-        let root = TempDir::new().unwrap();
-        let opted_out = golden_manager(
-            root.path(),
-            StubTransportData::new(),
-            GoldenScenario {
-                user_opted_out: true,
-                ..declared_scenario()
-            },
-        );
-        let dir = install_golden_content(&opted_out, &target);
-        mark_golden_installed(&opted_out, &target).await;
-        opted_out
-            .pull(&golden_tag(), ocx_oci::Platform::any())
-            .await
-            .expect("opted out");
-        find_golden(&opted_out, &golden_tag())
-            .await
-            .expect("the opt-out opens the gate for its own invocation");
-        assert!(!ocx_store::file_structure::is_verified(&dir, &target).await);
-
-        let plain = golden_manager(root.path(), StubTransportData::new(), declared_scenario());
-        let error = find_golden(&plain, &golden_tag())
-            .await
-            .expect_err("a later invocation without the opt-out verifies first");
-        assert!(matches!(error, PackageErrorKind::NotFound), "got {error:?}");
+        let platform = ocx_oci::Platform::any();
+        for (scenario, what) in [
+            (declared_scenario(), "declared"),
+            (
+                GoldenScenario {
+                    signatures: Some("required"),
+                    ..declared_scenario()
+                },
+                "required, declared",
+            ),
+            (
+                GoldenScenario {
+                    signatures: Some("required"),
+                    ..GoldenScenario::new(None)
+                },
+                "required, undeclared",
+            ),
+        ] {
+            let root = TempDir::new().unwrap();
+            let data = StubTransportData::new();
+            let manager = golden_manager(root.path(), data.clone(), scenario);
+            install_golden_content(&manager, &target);
+            mark_golden_installed(&manager, &target).await;
+            for request in [&golden_tag(), &target] {
+                find_golden(&manager, request).await.expect(what);
+                manager.pull(request, platform.clone()).await.expect(what);
+            }
+            manager.local_root(&target, &platform).await.expect(what);
+            assert!(data.read().calls.is_empty(), "{what}: no signature was looked for");
+        }
     }
 
+    /// The other half: the same package is refused when it still has to be unpacked. The check runs before the
+    /// staging lock is taken, so a slow index in one process never times out another one's wait for the lock.
     #[tokio::test(flavor = "multi_thread")]
-    async fn c011_failed_verification_records_no_marker() {
-        let (subject, target) = golden_subject();
-        let root = TempDir::new().unwrap();
-
-        // Positive control: the same flow with the signatures present records the marker.
-        let good = golden_manager(root.path(), golden_transport_data(&subject), declared_scenario());
-        let dir = install_golden_content(&good, &target);
-        mark_golden_installed(&good, &target).await;
-        good.pull(&golden_tag(), ocx_oci::Platform::any())
-            .await
-            .expect("the control verifies");
-        assert!(ocx_store::file_structure::is_verified(&dir, &target).await);
-        std::fs::remove_dir_all(dir.refs_verified_dir()).unwrap();
-
-        // No signatures in the transport: the declared publisher cannot verify.
-        let bad = golden_manager(root.path(), StubTransportData::new(), declared_scenario());
-        let error = bad
-            .pull(&golden_tag(), ocx_oci::Platform::any())
-            .await
-            .expect_err("unverifiable content is refused");
-        // A pull reports the leader's failure wrapped for its waiters; the cause is still the missing signature.
-        assert!(format!("{error:?}").contains("NoSignaturesFound"), "got {error:?}");
-        assert!(!ocx_store::file_structure::is_verified(&dir, &target).await);
-    }
-
-    /// A digest request reads the committed root alone, as the install-side rounds do: a root a source
-    /// fetched declares nothing for it, a committed one still does.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn r8_the_gate_reads_the_committed_root_for_a_digest_request() {
+    async fn content_about_to_be_unpacked_is_checked_without_the_staging_lock() {
         let (_, target) = golden_subject();
         let root = TempDir::new().unwrap();
         let manager = golden_manager(root.path(), StubTransportData::new(), declared_scenario());
         install_golden_content(&manager, &target);
-
-        find_golden(&manager, &target)
+        mark_golden_installed(&manager, &target).await;
+        let pinned = ocx_oci::PinnedPackageRef::try_from(target.clone()).expect("pinned");
+        let package = manager.file_structure().packages.path(&pinned);
+        std::fs::remove_dir_all(&package).unwrap();
+        let _held = super::super::pull::acquire_temp_dir(manager.file_structure(), &pinned, Duration::ZERO)
             .await
-            .expect("only a source declares it, so a digest request stays on the fast path");
+            .expect("nobody else holds it");
 
-        let committed = TempDir::new().unwrap();
-        commit_golden_root(committed.path(), serde_json::json!([golden_key_publisher()])).await;
-        let manager = golden_manager(committed.path(), StubTransportData::new(), GoldenScenario::new(None));
-        install_golden_content(&manager, &target);
-        let error = find_golden(&manager, &target)
+        let error = manager
+            .pull(&golden_tag(), ocx_oci::Platform::any())
             .await
-            .expect_err("a committed declaration gates a digest request");
-        assert!(matches!(error, PackageErrorKind::NotFound), "got {error:?}");
+            .expect_err("nobody signed it");
+        assert!(format!("{error:?}").contains("NoSignaturesFound"), "got {error:?}");
+        assert!(!package.exists(), "a refusal leaves no package");
+    }
+
+    /// One batch naming a package by digest and by tag shares one setup, so whichever leads must run the check
+    /// the other owes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_digest_and_a_tag_request_in_one_batch_are_checked_in_either_order() {
+        let (subject, target) = golden_subject();
+        for order in [[target.clone(), golden_tag()], [golden_tag(), target.clone()]] {
+            for signed in [false, true] {
+                let root = TempDir::new().unwrap();
+                let data = if signed {
+                    golden_transport_data(&subject)
+                } else {
+                    StubTransportData::new()
+                };
+                let manager = golden_manager(root.path(), data, declared_scenario());
+                manager
+                    .file_structure()
+                    .blobs
+                    .write_blob(REGISTRY, &subject, GOLDEN_SUBJECT_MANIFEST.as_bytes())
+                    .await
+                    .unwrap();
+                let error = manager
+                    .pull_all(
+                        &order,
+                        ocx_oci::Platform::any(),
+                        crate::concurrency::Concurrency::cores(),
+                        true,
+                    )
+                    .await
+                    .expect_err("the subject is no package, so even a signed one stops after its check");
+                let refused = format!("{error:?}").contains("NoSignaturesFound");
+                assert_eq!(refused, !signed, "{order:?}: {error:?}");
+            }
+        }
     }
 
     /// `ocx exec` over an `ocx.lock` pin (tag and digest) in a fresh home resolves the pin in `find`, which
-    /// records a routing pointer before the install hook reads the committed root. The pointer must not carry the
-    /// source's `publishers`, or the install is held to a declaration the user never adopted: exit 79
-    /// `no signatures found` where an undeclared install, or 81 under `required`, is expected.
+    /// records a routing pointer. The pointer keeps the source's `publishers`, and the pin is checked against them.
     #[tokio::test(flavor = "multi_thread")]
-    async fn s016_a_lock_pin_resolved_in_a_fresh_home_adopts_no_publishers() {
-        let (subject, target) = golden_subject();
+    async fn s016_a_lock_pin_resolved_in_a_fresh_home_keeps_and_checks_the_publishers() {
+        let (subject, _) = golden_subject();
         let pin = golden_tag().clone_with_digest(subject.clone());
         for signatures in [None, Some("required")] {
             let root = TempDir::new().unwrap();
+            let data = golden_transport_data(&subject);
             let manager = golden_manager(
                 root.path(),
-                golden_transport_data(&subject),
+                data.clone(),
                 GoldenScenario {
                     routes: true,
                     signatures,
@@ -2178,7 +2308,6 @@ mod tests {
             let miss = find_golden(&manager, &pin).await.expect_err("nothing is installed");
             assert!(matches!(miss, PackageErrorKind::NotInstalled(_)), "got {miss:?}");
 
-            // Non-vacuity: the resolve did commit a pointer; it just declares nothing.
             let store = ocx_index::IndexStore::machine_local(manager.file_structure());
             let committed = store
                 .read_root_document_bytes(REGISTRY, REPO)
@@ -2186,71 +2315,14 @@ mod tests {
                 .unwrap()
                 .expect("the resolve recorded the routing pointer");
             let committed: serde_json::Value = serde_json::from_slice(&committed).unwrap();
-            assert!(committed.get("publishers").is_none(), "{committed}");
+            assert_eq!(committed["publishers"], serde_json::json!([golden_key_publisher()]));
 
-            let outcome = manager.maybe_auto_verify_requested(&target, &pin).await;
-            match signatures {
-                None => assert!(!outcome.expect("an undeclared pin installs")),
-                Some(_) => match rounds_refusal(outcome.expect_err("required refuses an undeclared pin")) {
-                    RoundsError::PublishersRequired { .. } => {}
-                    other => panic!("expected PublishersRequired, got {other:?}"),
-                },
-            }
+            manager.maybe_auto_verify(&pin).await.expect("the listed key signed it");
+            assert!(!data.read().calls.is_empty(), "a publisher round ran on the pin");
         }
     }
 
-    /// Every `find` consults the gate, so the declaration is read once per repository per batch, not per find.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn c011_the_declaration_is_read_once_per_batch() {
-        let (_, target) = golden_subject();
-        let root = TempDir::new().unwrap();
-        commit_golden_root(root.path(), serde_json::json!([golden_key_publisher()])).await;
-        let manager = golden_manager(root.path(), StubTransportData::new(), GoldenScenario::new(None));
-        install_golden_content(&manager, &target);
-        assert!(matches!(
-            find_golden(&manager, &target).await,
-            Err(PackageErrorKind::NotFound)
-        ));
-
-        let store = ocx_index::IndexStore::machine_local(manager.file_structure());
-        std::fs::remove_file(store.root_document_path(REGISTRY, REPO)).unwrap();
-        assert!(
-            matches!(find_golden(&manager, &target).await, Err(PackageErrorKind::NotFound)),
-            "the batch's memo answers; the root is not read again"
-        );
-
-        let fresh = golden_manager(root.path(), StubTransportData::new(), GoldenScenario::new(None));
-        find_golden(&fresh, &target)
-            .await
-            .expect("control: a new batch reads the (now absent) root and finds nothing declared");
-    }
-
-    /// `--no-pull` serves digest-pinned roots through `find_plain`, which has no gate of its own: the composer's
-    /// local probe must close it for a declared package whose content carries no verified marker.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn c011_the_no_pull_local_probe_honours_the_gate() {
-        let (_, target) = golden_subject();
-        let platform = ocx_oci::Platform::any();
-        let root = TempDir::new().unwrap();
-        commit_golden_root(root.path(), serde_json::json!([golden_key_publisher()])).await;
-        let manager = golden_manager(root.path(), StubTransportData::new(), GoldenScenario::new(None));
-        let dir = install_golden_content(&manager, &target);
-
-        let error = manager
-            .local_root(&target, &platform)
-            .await
-            .expect_err("content no publisher check covered must not be served");
-        assert!(matches!(error, PackageErrorKind::NotFound), "got {error:?}");
-
-        // Control: the same probe serves the content once a publisher round has passed for it.
-        ocx_store::file_structure::record_verified(&dir, &target).await.unwrap();
-        manager
-            .local_root(&target, &platform)
-            .await
-            .expect("verified content is served");
-    }
-
-    /// The counter-case of the gate's alignment: a digest install in a home with a committed root still verifies.
+    /// A digest install in a home with a committed root verifies against it.
     #[tokio::test(flavor = "multi_thread")]
     async fn r8_a_digest_install_with_a_committed_root_still_verifies_and_refuses_a_wrong_signer() {
         let (subject, target) = golden_subject();
@@ -2273,7 +2345,7 @@ mod tests {
             },
         );
         let error = manager
-            .maybe_auto_verify_requested(&target, &target)
+            .maybe_auto_verify(&target)
             .await
             .expect_err("the committed publisher did not sign the subject");
         assert!(matches!(rounds_refusal(error), RoundsError::PublisherMismatch { .. }));
@@ -2281,11 +2353,21 @@ mod tests {
 
     // ── a key candidate needs no Sigstore trust root ──────────────────
 
+    impl PackageManager {
+        /// The rounds alone, with no ask before them.
+        async fn maybe_auto_verify(
+            &self,
+            resolved: &ocx_oci::PackageRef,
+        ) -> Result<Vec<VerifyResult>, PackageErrorKind> {
+            self.verify_signers(resolved, false, false).await
+        }
+    }
+
     async fn verify_golden_with(scenario: GoldenScenario) -> Result<(), PackageErrorKind> {
         let (subject, target) = golden_subject();
         let root = TempDir::new().unwrap();
         let manager = golden_manager(root.path(), golden_transport_data(&subject), scenario);
-        manager.maybe_auto_verify(&target).await
+        manager.maybe_auto_verify(&target).await.map(drop)
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2461,5 +2543,106 @@ mod tests {
             matches!(round_outcome(error), Ok(VerifyErrorKind::OfflineNoPinnedRekorKey)),
             "the public entry still needs the public root"
         );
+    }
+
+    /// A verified bundle signature of [`golden_subject`] whose referrer manifest names `config`.
+    fn kept_signature(config: &[u8], bundle: &[u8]) -> (ocx_oci::Digest, VerifyResult) {
+        let descriptor = |bytes: &[u8]| {
+            serde_json::json!({
+                "mediaType": "application/octet-stream",
+                "digest": ocx_oci::Algorithm::Sha256.hash(bytes).to_string(),
+                "size": bytes.len(),
+            })
+        };
+        let manifest = serde_json::to_vec(&serde_json::json!({
+            "schemaVersion": 2,
+            "config": descriptor(config),
+            "layers": [descriptor(bundle)],
+        }))
+        .expect("serializes");
+        let digest = ocx_oci::Algorithm::Sha256.hash(&manifest);
+        let result = VerifyResult {
+            subject_digest: golden_subject().0,
+            referrer_digest: digest.clone(),
+            key_backend: ocx_trust::key_ref::KeyBackendKind::File,
+            certificate_identity: None,
+            certificate_oidc_issuer: None,
+            signed_at: None,
+            signature_format: ocx_sign::sign::SignatureFormat::Bundle,
+            discovery_method: ocx_sign::verify::DiscoveryMethod::ReferrersApi,
+            rekor_log_index: None,
+            source: SignatureSource {
+                manifest: Some((digest.clone(), manifest)),
+                blob: bundle.to_vec(),
+                // Set, so a fetch is possible and its absence is an observation.
+                image: Some("registry.example/repo:latest".parse().expect("reference")),
+            },
+        };
+        (digest, result)
+    }
+
+    async fn keep(root: &std::path::Path, data: StubTransportData, signatures: &[VerifyResult]) -> bool {
+        let manager = golden_manager(root, data, GoldenScenario::new(None));
+        let pinned = ocx_oci::PinnedPackageRef::try_from(golden_subject().1).expect("pinned");
+        let content = root.join("package/content");
+        std::fs::create_dir_all(&content).expect("content dir");
+        manager.keep_signatures(&pinned, &content, signatures).await.is_ok()
+    }
+
+    async fn is_kept(root: &std::path::Path, digest: &ocx_oci::Digest) -> bool {
+        FileStructure::with_root(root.to_path_buf())
+            .blobs
+            .read_blob(REGISTRY, digest)
+            .await
+            .expect("readable")
+            .is_some()
+    }
+
+    #[tokio::test]
+    async fn a_signature_that_cannot_be_kept_does_not_drop_the_next() {
+        let root = TempDir::new().unwrap();
+        let (_, mut broken) = kept_signature(b"{}", b"first");
+        broken.source.manifest = Some((ocx_oci::Algorithm::Sha256.hash(b"x"), b"not a manifest".to_vec()));
+        let (second, good) = kept_signature(b"{}", b"second");
+
+        let all_kept = keep(root.path(), StubTransportData::new(), &[broken, good]).await;
+
+        assert!(!all_kept, "the first failure is still reported");
+        assert!(is_kept(root.path(), &second).await);
+    }
+
+    #[tokio::test]
+    async fn keeping_a_signature_with_an_empty_config_sends_no_request() {
+        let root = TempDir::new().unwrap();
+        let data = StubTransportData::new();
+        let (digest, signature) = kept_signature(b"{}", b"bundle");
+
+        assert!(keep(root.path(), data.clone(), &[signature]).await);
+
+        assert!(is_kept(root.path(), &digest).await);
+        let inner = data.read();
+        assert!(
+            inner.calls.is_empty() && inner.auth_calls.is_empty(),
+            "{:?}",
+            inner.calls
+        );
+    }
+
+    #[tokio::test]
+    async fn a_fetched_blob_that_does_not_match_its_digest_is_neither_written_nor_kept() {
+        let root = TempDir::new().unwrap();
+        let config = br#"{"architecture":""}"#;
+        let config_digest = ocx_oci::Algorithm::Sha256.hash(config);
+        let data = StubTransportData::new();
+        data.write()
+            .blobs
+            .insert(config_digest.to_string(), b"other bytes".to_vec());
+        let (digest, signature) = kept_signature(config, b"bundle");
+
+        assert!(!keep(root.path(), data.clone(), &[signature]).await);
+
+        assert!(!data.read().calls.is_empty(), "the blob was fetched");
+        assert!(!is_kept(root.path(), &config_digest).await);
+        assert!(!is_kept(root.path(), &digest).await);
     }
 }

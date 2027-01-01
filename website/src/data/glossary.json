@@ -433,7 +433,7 @@
     "variants": [
       "offline"
     ],
-    "definition": "A mode, set by `--offline`, in which OCX makes no network request at all and fails on anything not already local.",
+    "definition": "A mode, set by `--offline`, that uses only local copies. A signature or SBOM still comes from the registry when no local copy passes.",
     "learnMore": "guides/work-offline/#offline-modes",
     "category": "index",
     "excludePages": [

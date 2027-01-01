@@ -1522,10 +1522,36 @@ impl Context {
     /// The registry client `ocx package verify` reads through, built on first call and present
     /// even under `--offline`.
     ///
-    /// Offline blocks only the Sigstore trust services (check [`Self::is_offline`]); the artifact
-    /// and its signature referrer still come from the registry.
+    /// Offline blocks only the Sigstore trust services (check [`Self::is_offline`]); what
+    /// [`Self::local_verify_client`] cannot satisfy still comes from the registry.
     pub fn verify_client(&self) -> &ocx_oci::Client {
         self.registry_client_cell.get_or_init(|| self.client_builder().build())
+    }
+
+    /// Under `--offline`, [`Self::verify_client`] answering for `registry` from the home and the blob
+    /// directories alone, never a network; `None` online.
+    pub fn local_verify_client(&self, registry: &str) -> Option<ocx_oci::Client> {
+        use ocx_oci::referrer::media_types as types;
+
+        let accepted = [
+            types::SIGSTORE_BUNDLE_V03,
+            types::COSIGN_SIG_ARTIFACT_TYPE,
+            types::COSIGN_SBOM_ARTIFACT_TYPE,
+            types::COSIGN_SBOM_SPDX_JSON,
+            types::COSIGN_SBOM_CYCLONEDX_XML,
+        ];
+        self.offline.then(|| {
+            self.verify_client().clone().with_carried_listing(
+                self.file_structure.blobs.root().to_path_buf(),
+                self.blob_lookup.clone(),
+                registry,
+                accepted
+                    .iter()
+                    .chain(types::SBOM_ARTIFACT_TYPES)
+                    .map(|&declared| declared.to_owned())
+                    .collect(),
+            )
+        })
     }
 }
 

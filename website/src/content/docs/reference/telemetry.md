@@ -106,7 +106,7 @@ The registry host and the repository path, private ones included, are sent in pl
 
 ## Failure records {#failure-records}
 
-A failure record is written once the registry has confirmed the package, at the three steps after resolve: signature verification, setup and the verified marker. It names the resolved digest, the role the package held, `pulled`, `failure` and `error.type`, with a purl that has no `arch` qualifier and no store, size or duration keys.
+A failure record is written once the registry has confirmed the package, at the two steps after resolve: signature verification and setup. It names the resolved digest, the role the package held, `pulled`, `failure` and `error.type`, with a purl that has no `arch` qualifier and no store, size or duration keys.
 
 A failure before resolve writes no package record, because the registry never confirmed the name. Not found, authentication refused, a bad identifier and offline are such failures, and the command record still carries its `error.type`.
 

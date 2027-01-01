@@ -185,7 +185,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Disable all network access [env: OCX_OFFLINE]",
+        "help": "Disable network access, except to read a signature or SBOM when no local copy passes the check [env: OCX_OFFLINE]",
         "env": "OCX_OFFLINE"
       },
       {

@@ -183,6 +183,42 @@ pub enum Transparency {
     VerifyIfRootAvailable,
 }
 
+/// The bytes a verified signature was read from, so a caller can keep it without fetching it again.
+#[derive(Debug, Default)]
+pub struct SignatureSource {
+    /// The referrer manifest and its digest; `None` for a signature no referrer manifest lists (a `.sig` tag).
+    pub manifest: Option<(Digest, Vec<u8>)>,
+    /// The signed blob: the Sigstore bundle, or the simplesigning payload.
+    pub blob: Vec<u8>,
+    /// Where the manifest was read from: the routed, mirrored reference, never the logical name.
+    pub image: Option<native::Reference>,
+}
+
+impl SignatureSource {
+    /// Reads a blob the check did not, from where the manifest came, at most `cap` bytes; `None` without one.
+    ///
+    /// The bytes are unverified: the caller checks them against `digest`.
+    ///
+    /// # Errors
+    /// The registry's, or [`VerifyErrorKind`]'s over-cap refusal.
+    pub async fn fetch_blob(
+        &self,
+        client: &Client,
+        digest: &Digest,
+        cap: usize,
+    ) -> Result<Option<Vec<u8>>, VerifyErrorKind> {
+        let Some(image) = &self.image else {
+            return Ok(None);
+        };
+        let transport = client.transport();
+        transport
+            .ensure_auth(image, ocx_oci::RegistryOperation::Pull)
+            .await
+            .map_err(map_client_error)?;
+        pull_blob_capped(transport, image, digest, cap).await.map(Some)
+    }
+}
+
 /// Result emitted by a successful verify pipeline run.
 #[derive(Debug)]
 pub struct VerifyResult {
@@ -207,6 +243,8 @@ pub struct VerifyResult {
     ///
     /// Only ever set from an entry that passed [`verify_rekor_set`], never a synthesized one.
     pub rekor_log_index: Option<u64>,
+    /// What this signature was read from. Empty for an attestation scan.
+    pub source: SignatureSource,
 }
 
 /// A verified signature plus the raw bytes the dedup key falls back on, kept off the reported [`VerifyResult`].
@@ -865,9 +903,7 @@ impl VerifyPipeline {
         if client.blob_overlay_mode() != Some(ocx_oci::client::OverlayMode::LookupOnly) {
             ocx_oci::ssrf::guard_physical_dial(&ctx.dial, &resolved, &physical)
                 .await
-                .map_err(|error| VerifyErrorKind::ForbiddenRegistryTarget {
-                    reason: error.to_string(),
-                })?;
+                .map_err(dial_refusal)?;
         }
         // Every registry-facing reference goes through `transport_reference`, or `[mirrors]` stops applying.
         let image = client.transport_reference(&physical);
@@ -1212,7 +1248,14 @@ impl VerifyPipeline {
             .await
             {
                 Ok(found) => {
-                    scan.verified.extend(found.verified);
+                    let mut verified = found.verified;
+                    if let Ok(digest) = Digest::try_from(descriptor.digest.as_str()) {
+                        for signature in &mut verified {
+                            signature.result.source.manifest = Some((digest.clone(), manifest_bytes.clone()));
+                            signature.result.source.image = Some(target.image.clone());
+                        }
+                    }
+                    scan.verified.extend(verified);
                     scan.refused.extend(found.refused);
                 }
                 Err(reason) => scan.refused.push(RefusedCandidate {
@@ -1348,6 +1391,8 @@ impl VerifyPipeline {
 
         // Blocking thread: up to 32 MiB of serde passes inline would starve the scan's sibling blob pulls.
         let bundle_cap = caps.bundle_bytes;
+        // Signatures only: an attestation scan would hold every document twice.
+        let signed_blob = matches!(ctx.content, VerifyContentMode::Signature).then(|| bundle_bytes.clone());
         let content = ctx.content.clone();
         let target_digest = subject_digest.clone();
         let parsed = tokio::task::spawn_blocking(move || {
@@ -1561,6 +1606,14 @@ impl VerifyPipeline {
             .map(|signature| signature.sig.clone())
             .unwrap_or_default();
 
+        let source = signed_blob
+            .map(|blob| SignatureSource {
+                manifest: Some((referrer_digest.clone(), referrer_bytes)),
+                blob,
+                image: Some(image.clone()),
+            })
+            .unwrap_or_default();
+
         Ok(CandidateOutcome::Verified {
             verified: VerifiedSignature {
                 result: VerifyResult {
@@ -1573,6 +1626,7 @@ impl VerifyPipeline {
                     signature_format: SignatureFormat::Bundle,
                     discovery_method: via,
                     rekor_log_index,
+                    source,
                 },
                 signature,
             },
@@ -2546,6 +2600,50 @@ pub fn verify_target_from_resolution(
     Ok((target, members))
 }
 
+/// A failed name lookup is an outage, not a verdict on the target; either way nothing is dialled.
+fn dial_refusal(refused: ocx_oci::ssrf::PhysicalDialRefused) -> VerifyErrorKind {
+    match refused.source {
+        error @ ocx_oci::ssrf::SsrfError::Resolution { .. } => VerifyErrorKind::Internal(Box::new(error)),
+        ocx_oci::ssrf::SsrfError::ForbiddenTarget { .. } => VerifyErrorKind::ForbiddenRegistryTarget {
+            reason: refused.to_string(),
+        },
+    }
+}
+
+/// Whether the check could not read its input, and so judged nothing: [`VerifyErrorKind::Internal`] with an
+/// I/O cause. A digest mismatch is `Internal` too, and is a judgement.
+pub fn is_read_failure(kind: &VerifyErrorKind) -> bool {
+    let VerifyErrorKind::Internal(cause) = kind else {
+        return false;
+    };
+    let cause: &(dyn std::error::Error + 'static) = cause.as_ref();
+    std::iter::successors(Some(cause), |error| error.source()).any(|error| error.is::<std::io::Error>())
+}
+
+/// Whether the registry could not answer: [`VerifyErrorKind::Internal`], unless its cause is data the registry did
+/// serve and that is corrupt. A rejected credential is no answer.
+pub fn is_unanswered(kind: &VerifyErrorKind) -> bool {
+    let VerifyErrorKind::Internal(cause) = kind else {
+        return false;
+    };
+    let cause: &(dyn std::error::Error + 'static) = cause.as_ref();
+    !std::iter::successors(Some(cause), |error| error.source()).any(|error| {
+        error
+            .downcast_ref::<ClientError>()
+            .is_some_and(|client| ocx_exit::ClassifyExitCode::classify(client) == Some(ocx_exit::ExitCode::DataError))
+    })
+}
+
+/// Whether a signature or attestation search ended with nothing to judge.
+pub fn found_nothing(kind: &VerifyErrorKind) -> bool {
+    matches!(
+        kind,
+        VerifyErrorKind::NoSignaturesFound
+            | VerifyErrorKind::NoSignaturesOnIndex
+            | VerifyErrorKind::AttestationNotFound
+    )
+}
+
 /// Map the shared `--platform` decision's refusals into the verify taxonomy.
 fn map_resolve_target_error(error: ResolveTargetError) -> VerifyErrorKind {
     match error {
@@ -2594,6 +2692,20 @@ mod tests {
             super::rekor_key_send_failure(error),
             VerifyErrorKind::ProxyAuthRefused
         ));
+    }
+
+    /// Corrupt data is an answer; a refused credential or a dead connection is not.
+    #[test]
+    fn corrupt_registry_data_is_not_an_outage() {
+        let corrupt = map_client_error(ClientError::DigestMismatch {
+            expected: "a".into(),
+            actual: "b".into(),
+        });
+        assert!(!is_unanswered(&corrupt));
+        let refused = map_client_error(ClientError::Authentication(Box::new(std::io::Error::other("401"))));
+        assert!(is_unanswered(&refused));
+        let unread = VerifyErrorKind::Internal(Box::new(std::io::Error::other("reset")));
+        assert!(is_unanswered(&unread));
     }
 
     /// The ordering key is the same bytes-in, seconds-out reading for a signed and an unsigned referrer.
@@ -3650,6 +3762,30 @@ mod tests {
     //   `transparency_body_binding_*` tests above.
 
     #[tokio::test]
+    async fn a_failed_name_lookup_at_the_dial_site_is_an_outage_and_dials_nothing() {
+        // `.invalid` never resolves (RFC 2606).
+        let (outcome, calls, _state) =
+            drive_verify_at("registry.invalid/acme/tool:1.0", ocx_oci::client::MirrorMap::default()).await;
+        let Err(error) = outcome else {
+            panic!("an unresolvable rewrite target must be refused");
+        };
+        let VerifyErrorKind::Internal(cause) = &error.kind else {
+            panic!("expected an outage, got: {error}");
+        };
+        assert!(
+            matches!(
+                cause.downcast_ref::<ocx_oci::ssrf::SsrfError>(),
+                Some(ocx_oci::ssrf::SsrfError::Resolution { .. })
+            ),
+            "expected the failed lookup, got: {cause}",
+        );
+        assert!(
+            calls.is_empty(),
+            "nothing is dialled after a failed lookup, got: {calls:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn verify_refuses_a_rewritten_registry_that_resolves_into_a_forbidden_range() {
         // The read-side half of the same CWE-918 hole: a hostile index rewrite
         // makes the verify pipeline dial an internal address with the caller's
@@ -3860,6 +3996,7 @@ mod tests {
                     signature_format: SignatureFormat::Bundle,
                     discovery_method: DiscoveryMethod::ReferrersApi,
                     rekor_log_index: None,
+                    source: Default::default(),
                 },
                 None,
             )
@@ -3954,6 +4091,7 @@ mod tests {
                         signature_format: SignatureFormat::Bundle,
                         discovery_method: DiscoveryMethod::ReferrersApi,
                         rekor_log_index: None,
+                        source: Default::default(),
                     },
                     None,
                 )
@@ -4005,6 +4143,7 @@ mod tests {
                 signature_format: SignatureFormat::Bundle,
                 discovery_method: DiscoveryMethod::ReferrersApi,
                 rekor_log_index: None,
+                source: Default::default(),
             },
             None,
         );
@@ -8555,6 +8694,7 @@ mod tests {
                     signature_format: SignatureFormat::Simplesigning,
                     discovery_method: via,
                     rekor_log_index: log_index,
+                    source: Default::default(),
                 },
                 signature: signature.to_vec(),
             }

@@ -5962,7 +5962,7 @@ pub(crate) mod phase4_spec_tests {
     }
 
     /// A pinned companion already installed answers `install_companion` from the store: a pull
-    /// would re-verify its signatures over the network on every compose.
+    /// would resolve it again on every compose.
     ///
     /// The manager has no client and a source-less index, so any pull fails; success proves none ran.
     #[tokio::test(flavor = "multi_thread")]
@@ -5984,7 +5984,7 @@ pub(crate) mod phase4_spec_tests {
         assert_eq!(installed.identifier().digest().to_string(), sha256('c').to_string());
     }
 
-    /// Install and pull re-verify and repair a pinned, installed companion: the store shortcut is
+    /// Install and pull resolve and repair a pinned, installed companion again: the store shortcut is
     /// compose-only. The manager cannot pull, so reaching the pull fails.
     #[tokio::test(flavor = "multi_thread")]
     async fn revalidate_pulls_a_pinned_installed_companion() {

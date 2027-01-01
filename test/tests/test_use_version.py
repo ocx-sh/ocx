@@ -1838,6 +1838,39 @@ def test_publisher_check_applies(world: World, image: OcxImage, saved: bool) -> 
     assert _ok(world.run("--use-version", "0.8.4", "version")) == "0.8.4\n"
 
 
+def test_a_locked_version_is_checked(world: World, image: OcxImage) -> None:
+    """A version the lock names is refused like one by tag when no listed signer signed it."""
+    listed, other = _signer(world.tmp / "a"), _signer(world.tmp / "b")
+    world.ocx.env.update(_NO_SIGSTORE)
+    image.publishers = [listed.entry]
+    published, calls = _signed(world, image, "0.8.3", other)
+    project = world.locked("app", "0.8.3", "0.8.3", published.digest)
+
+    refused = world.run("--format", "json", "version", cwd=project)
+
+    assert _document(refused) == (77, "publisher_mismatch"), refused.stderr
+    assert not calls.exists()
+
+
+def test_required_signatures_refuse_a_version_without_listed_signers(
+    world: World, image: OcxImage
+) -> None:
+    published, calls = world.stand_in(image, "0.8.3")
+    project = world.locked("app", "0.8.3", "0.8.3", published.digest)
+    config = world.home / "config.toml"
+    table = f'[registries."{image.namespace}"]\n'
+    text = config.read_text(encoding="utf-8")
+    assert table in text
+    config.write_text(
+        text.replace(table, f'{table}signatures = "required"\n'), encoding="utf-8"
+    )
+
+    refused = world.run("--format", "json", "version", cwd=project)
+
+    assert _document(refused) == (81, "publishers_required"), refused.stderr
+    assert not calls.exists()
+
+
 def test_swapped_publisher_list_is_refused(world: World, image: OcxImage) -> None:
     """A replaced publisher list does not pass, and an added publisher never reaches the saved list."""
     listed, added = _signer(world.tmp / "a"), _signer(world.tmp / "b")

@@ -15,7 +15,7 @@ use crate::client::error::ClientError;
 use crate::client::{CappedManifest, Client, DeleteOutcome, ManifestPresence, NotFoundCode, OciTransport, ProgressFn};
 use crate::{Descriptor, Digest, Manifest, native};
 
-use super::markers::read_markers;
+use super::markers::{read_carried, read_markers};
 use super::{BlobLookup, LookupError, MAX_MARKER_NAMES_PER_ROOT, MAX_REFERRERS_PER_SUBJECT};
 
 /// Ceiling on a manifest read through the lookup.
@@ -76,6 +76,10 @@ pub struct LookupTransport {
     lookup: Arc<BlobLookup>,
     registry: String,
     accept_artifact_types: Vec<String>,
+    /// Set by [`Self::listing_only`]: the one root whose markers are listed, and how many names are read there.
+    listing: Option<(PathBuf, usize)>,
+    /// Set by [`Self::with_carried`]: the `carried/` names are listed too.
+    carried: bool,
 }
 
 impl LookupTransport {
@@ -149,7 +153,25 @@ impl LookupTransport {
             lookup,
             registry: registry.to_string(),
             accept_artifact_types,
+            listing: None,
+            carried: false,
         }
+    }
+
+    /// Lists the markers of `root` alone, at most `names` of them per subject; digest reads are unchanged.
+    ///
+    /// The one way a blob cache is listed: for a signature check, which verifies whatever it lists.
+    #[must_use]
+    pub(crate) fn listing_only(mut self, root: PathBuf, names: usize) -> Self {
+        self.listing = Some((root, names));
+        self
+    }
+
+    /// Lists the referrers an import kept without accepting them too, after the accepted ones of every root.
+    #[must_use]
+    pub(crate) fn with_carried(mut self) -> Self {
+        self.carried = true;
+        self
     }
 
     pub fn mode(&self) -> OverlayMode {
@@ -283,6 +305,8 @@ impl Clone for LookupTransport {
             lookup: Arc::clone(&self.lookup),
             registry: self.registry.clone(),
             accept_artifact_types: self.accept_artifact_types.clone(),
+            listing: self.listing.clone(),
+            carried: self.carried,
         }
     }
 }
@@ -471,9 +495,11 @@ impl OciTransport for LookupTransport {
         Err(read_only())
     }
 
-    /// In `Live` the inner listing comes first; marker candidates from the home, then the blob directories (never
-    /// the cache) follow, each kept only when its verified manifest names `subject` and carries an accepted
-    /// `artifactType`, and counted against `MAX_REFERRERS_PER_SUBJECT` per root only then.
+    /// In `Live` the inner listing comes first; marker candidates from the home, then the blob directories, follow,
+    /// or from the one root a `listing_only` transport names (the cache among them). Each is kept only when its
+    /// verified manifest names `subject` and carries an accepted `artifactType`, and counted against
+    /// `MAX_REFERRERS_PER_SUBJECT` per root only then. A root that cannot be listed is warned about; its error is
+    /// returned only when no other place holds a candidate or a complete listing.
     async fn list_referrers(
         &self,
         image: &native::Reference,
@@ -494,14 +520,47 @@ impl OciTransport for LookupTransport {
             };
         }
         let mut seen: HashSet<String> = listed.iter().map(|descriptor| descriptor.digest.clone()).collect();
-        for root in std::iter::once(&self.home_blobs).chain(self.lookup.dirs()) {
-            let (root, registry, subject) = (root.clone(), self.registry.clone(), subject_digest.clone());
-            let markers = tokio::task::spawn_blocking(move || {
-                read_markers(&root, &registry, &subject, MAX_MARKER_NAMES_PER_ROOT)
-            })
-            .await
-            .map_err(ClientError::internal)?
-            .map_err(lookup_error)?;
+        let roots: Vec<(&PathBuf, usize)> = match &self.listing {
+            Some((root, names)) => vec![(root, *names)],
+            None => std::iter::once(&self.home_blobs)
+                .chain(self.lookup.dirs())
+                .map(|root| (root, MAX_MARKER_NAMES_PER_ROOT))
+                .collect(),
+        };
+        type Reader =
+            fn(&Path, &str, &Digest, usize) -> std::result::Result<super::markers::ReferrerMarkers, LookupError>;
+        // Each listing has its own limit, so carried names never use up the accepted ones'.
+        let carried = roots
+            .iter()
+            .filter(|_| self.carried)
+            .map(|&(root, names)| (root, names, read_carried as Reader));
+        let listings: Vec<_> = roots
+            .iter()
+            .map(|&(root, names)| (root, names, read_markers as Reader))
+            .chain(carried)
+            .collect();
+        let mut unlisted = None;
+        // The registry's listing, any candidate of whatever type, or a complete listing is an answer, even when the
+        // filter matches nothing.
+        let mut answered = self.live_inner().is_some();
+        for (root, names, read) in listings {
+            let (dir, registry, subject) = (root.clone(), self.registry.clone(), subject_digest.clone());
+            let markers = match tokio::task::spawn_blocking(move || read(&dir, &registry, &subject, names))
+                .await
+                .map_err(ClientError::internal)?
+            {
+                Ok(markers) => markers,
+                Err(error) => {
+                    log::warn!(
+                        "could not list the referrers in '{}': {}",
+                        root.display(),
+                        ocx_util::error::render_chain(&error)
+                    );
+                    unlisted.get_or_insert(error);
+                    continue;
+                }
+            };
+            answered |= markers.complete || !markers.digests.is_empty();
             let mut accepted = 0usize;
             for candidate in markers.digests {
                 if seen.contains(&candidate.to_string()) {
@@ -520,7 +579,10 @@ impl OciTransport for LookupTransport {
                 }
             }
         }
-        Ok(listed)
+        match unlisted {
+            Some(error) if !answered => Err(lookup_error(error)),
+            _ => Ok(listed),
+        }
     }
 
     fn box_clone(&self) -> Box<dyn OciTransport> {
@@ -714,6 +776,58 @@ mod tests {
             .unwrap();
 
         assert_eq!(listed.len(), MAX_REFERRERS_PER_SUBJECT);
+    }
+
+    #[tokio::test]
+    async fn an_unlistable_directory_does_not_end_the_listing_unless_nothing_else_answers() {
+        let rig = Rig::new();
+        let broken = tempfile::tempdir().unwrap();
+        let markers = crate::blob_lookup::blob_dir_path(broken.path(), REG, &rig.subject);
+        std::fs::create_dir_all(&markers).unwrap();
+        // A file where the marker directory belongs cannot be listed, for root too.
+        std::fs::write(markers.join("referrers"), b"").unwrap();
+        let lookup = Arc::new(BlobLookup::new(
+            vec![broken.path().to_path_buf(), rig.dir.path().to_path_buf()],
+            None,
+        ));
+        let transport =
+            LookupTransport::lookup_only(rig.home.path().to_path_buf(), lookup, REG, vec![SIGNATURE.to_string()]);
+
+        let nothing = transport.list_referrers(&reference(), &rig.subject, None).await;
+        assert!(nothing.is_err(), "no place answered: {nothing:?}");
+
+        write_complete(rig.dir.path(), REG, &rig.subject).unwrap();
+        let empty = transport.list_referrers(&reference(), &rig.subject, None).await;
+        assert!(
+            empty.as_ref().is_ok_and(Vec::is_empty),
+            "a complete empty listing is an answer: {empty:?}"
+        );
+
+        let good = rig.referrer(rig.dir.path(), &rig.subject, SIGNATURE, 1);
+        let listed = transport
+            .list_referrers(&reference(), &rig.subject, None)
+            .await
+            .unwrap();
+        assert_eq!(digests(&listed), vec![good.to_string()]);
+        let filtered = transport
+            .list_referrers(&reference(), &rig.subject, Some(SBOM))
+            .await
+            .unwrap();
+        assert!(filtered.is_empty(), "no match is an answer: {filtered:?}");
+
+        let live = LookupTransport::over(
+            Box::new(StubTransport::new(StubTransportData::new())),
+            OverlayMode::Live,
+            rig.home.path().to_path_buf(),
+            Arc::new(BlobLookup::new(vec![broken.path().to_path_buf()], None)),
+            REG,
+            vec![SIGNATURE.to_string()],
+        );
+        let empty = live.list_referrers(&reference(), &rig.subject, None).await;
+        assert!(
+            empty.as_ref().is_ok_and(Vec::is_empty),
+            "the registry's empty listing is an answer: {empty:?}"
+        );
     }
 
     #[tokio::test]

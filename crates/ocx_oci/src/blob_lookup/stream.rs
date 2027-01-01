@@ -94,6 +94,13 @@ fn record_use(file: &File, path: &Path, metadata: Metadata) -> Metadata {
     }
 }
 
+/// [`record_use`] for the cache entry at `path`, which the caller has not open; a link is left alone. Blocking.
+pub(super) fn record_use_at(path: &Path) {
+    if let Ok(Some((file, metadata))) = ocx_util::fs::open_regular_no_follow(path) {
+        record_use(&file, path, metadata);
+    }
+}
+
 /// What a walk found once every source was tried without a clean copy and no directory held a bad one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WalkEnd {
@@ -409,6 +416,24 @@ mod tests {
         let env = ocx_env::overrides::lock();
         env.set(&ocx_env::__OCX_TESTING_CACHE_CLOCK_OFFSET, "-2592000");
         assert!(hit_refreshes(SystemTime::now() - HOUR).await);
+    }
+
+    /// An install that fetched what the cache already holds uses the entry as much as one that read it.
+    #[tokio::test]
+    async fn a_write_refreshes_an_entry_already_there() {
+        let _env = ocx_env::overrides::lock();
+        let root = tempfile::tempdir().unwrap();
+        let digest = put_blob(root.path(), REG, b"payload");
+        let data = blob_data_path(root.path(), REG, &digest);
+        set_modified(&data, SystemTime::now() - 2 * DAY);
+        let cache = BlobCacheDir::at(root.path().to_path_buf());
+
+        cache.write_verified(REG, &digest, b"payload").await.unwrap();
+
+        let off = SystemTime::now()
+            .duration_since(modified(&data))
+            .unwrap_or_else(|e| e.duration());
+        assert!(off < HOUR, "{off:?}");
     }
 
     #[tokio::test]

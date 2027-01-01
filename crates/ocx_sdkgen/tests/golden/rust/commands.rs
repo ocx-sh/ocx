@@ -429,7 +429,8 @@ pub struct GlobalOptions {
     /// Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of
     /// the local index \[env: `OCX_REMOTE`\]
     remote: bool,
-    /// Disable all network access \[env: `OCX_OFFLINE`\]
+    /// Disable network access, except to read a signature or SBOM when no local copy passes the
+    /// check \[env: `OCX_OFFLINE`\]
     offline: bool,
     /// Freeze tag resolution to the local index; never fetch an unknown tag \[env: `OCX_FROZEN`\]
     frozen: bool,
@@ -494,7 +495,8 @@ impl GlobalOptions {
         self
     }
 
-    /// Disable all network access \[env: `OCX_OFFLINE`\]
+    /// Disable network access, except to read a signature or SBOM when no local copy passes the
+    /// check \[env: `OCX_OFFLINE`\]
     #[must_use]
     pub fn with_offline(mut self, value: bool) -> Self {
         self.offline = value;

@@ -169,7 +169,8 @@ SUITE = REPO_ROOT / "test"
 #: tests 5120 -> 5166, parametrized 521 -> 533: the floors follow the tests of the cache limits and of a killed ocx.
 #: tests 5166 -> 5173: the tests of a chosen OCX version together with those limits.
 #: tests 5173 -> 5174: a chosen OCX version whose program is gone, at the prompt.
-PINNED = {"tests": 5174, "skipped": 200, "xfailed": 2, "parametrized": 533}
+#: skipped 200 -> 202: two cases in `test_publisher_trust_offline.py` need permission bits the host enforces.
+PINNED = {"tests": 5174, "skipped": 202, "xfailed": 2, "parametrized": 533}
 
 #: Which way each number may move on its own. DEC-38 pinned all four to
 #: equality for the duration of the crate split, so that a refactor could not

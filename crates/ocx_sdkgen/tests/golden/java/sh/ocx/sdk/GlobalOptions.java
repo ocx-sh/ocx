@@ -186,7 +186,8 @@ public final class GlobalOptions {
     }
 
     /**
-     * Disable all network access [env: OCX_OFFLINE]
+     * Disable network access, except to read a signature or SBOM when no local copy passes the
+     * check [env: OCX_OFFLINE]
      */
     public GlobalOptions withOffline(boolean value) {
         return new GlobalOptions(

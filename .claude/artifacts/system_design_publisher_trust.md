@@ -23,7 +23,7 @@ Later slices (release signing, index ingest gate, catalog signature with `expire
 | Crate | Component | Change |
 |---|---|---|
 | `ocx_index` | `wire::IndexRoot` | + `publishers: Option<serde_json::Value>` (C-001) |
-| `ocx_index` | `Index::declared_publishers` | new local-only read (C-003) |
+| `ocx_index` | `Index::declared_publishers`, `Index::adopt_publishers` | new local-only read (C-003); the one request before an unpack (C-011) |
 | `ocx_index` | `merge_root` | **unchanged** (C-002 pins it) |
 | `ocx_trust` | `publishers` module | strict parse + compile of index entries (C-004, C-005) |
 | `ocx_trust` | `claims` module | claim-key vocabulary (C-006) |
@@ -34,7 +34,7 @@ Later slices (release signing, index ingest gate, catalog signature with `expire
 | `ocx_config` | `RegistryConfig.signatures`, `Config::signature_requirement` | new (C-009) |
 | `ocx_package_manager` | `tasks::signer_rounds` (new module) | one decision for install and the verify commands; `RoundsError` with the four new rows (C-010, C-014) |
 | `ocx_package_manager` | `tasks::auto_verify` | always constructed; rounds; lazy trust root (C-010, C-012, C-013, C-015) |
-| `ocx_package_manager` | `tasks::{find,find_or_install}` | origin gate for declared packages (C-011) |
+| `ocx_package_manager` | `tasks::{find,find_or_install}` | no gate: installed content is found, not checked (C-011) |
 | `ocx_package_manager` | `tasks::{attest,sbom,verify}` | both rounds bind one document; newest wins over the eligible set (C-016, C-017) |
 | `ocx_cli` | `app::context` | build `AutoVerify` unconditionally (C-010) |
 | `ocx_cli` | `command::package_verify`, `package_sbom`, `package_sign_common` | use `signer_rounds` (C-016) |
@@ -60,9 +60,10 @@ graph LR
 ## 2. Data flow (install of a package not yet in the store)
 
 1. `setup_impl` resolves the identifier (today's rules; a first resolve may commit the root).
-2. Leader only, always: no skip for installed content. `find` / `find_or_install` of a declared package treat content as installed only with an origin marker (C-011).
+2. Only for a package about to be unpacked: content already in the store returns before this step and is never checked (C-011).
+   `Index::adopt_publishers(logical)` asks the index source for the root, once per process, when the saved root holds no `publishers`; not under `--offline`.
 3. `signer_rounds(logical, …)` (C-010):
-   a. `Index::declared_publishers(logical)` → `Option<Value>`, the effective list of C-003, no request. No root known (lock or digest install on an empty home) → `None`.
+   a. `Index::declared_publishers(logical)` → `Option<Value>`, the effective list of C-003, no request. The list could not be learned in step 2 → one warning per process, or 81 under `signatures = "required"`.
    b. `Config::signature_requirement(logical.registry())`.
    c. `ocx_trust::parse_publishers` + `compile` → publisher round or refusal.
    d. `resolve_tiered(operator, project, target)` → operator round.
@@ -166,16 +167,16 @@ Each contract names its test seam. Error rows give variant, exit code, slug.
 - **Edge:** `"publishers": null` → `Some(Value::Null)` (treated invalid by C-004).
 - **Test:** unit in `wire.rs` over the six shapes; install-level test that `"publishers": null` refuses 65.
 
-### C-002 — the local merge does not change
+### C-002 — the local merge fills a missing list, never replaces one
 
 - **Input:** `merge_root(committed, fetched, scope)` with `publishers` in either side.
-- **Output:** first sight (no usable committed root) carries the fetched `publishers`; `RootScope::Package` overwrites it when the fetched root carries a different value; `RootScope::Tags` and `RootScope::Routing` leave it alone, and a routing pointer's first write (a lock or digest pin resolved in a fresh home) does not adopt it (execution amendment, S-016); a fetched root without the key never removes it.
-- **Test:** four characterisation unit tests in `local_index.rs` (these pin existing behaviour; they pass before any change).
+- **Output:** first sight (no usable committed root) carries the fetched `publishers`; `RootScope::Package` overwrites it when the fetched root carries a different value; `RootScope::Tags` and `RootScope::Routing` write it where the saved root has none and leave a saved value alone, `null` included, and a routing pointer's first write (a lock or digest pin resolved in a fresh home) carries it byte for byte; a fetched root without the key never removes it.
+- **Test:** unit tests in `local_index.rs`, one per scope and saved state.
 
 ### C-003 — `Index::declared_publishers` makes no request
 
 - **Input:** a logical `PackageRef`.
-- **Output (as built):** `DeclaredPublishers { Undeclared, Declared(value), Diverged }` — the effective list. Committed present and a root fetched by this process present (the `OcxIndex` memo, shared across clones) → the element-wise intersection (JSON value equality); committed absent, fetched present → fetched; fetched absent → committed; neither → `None`. An empty intersection of two non-empty lists is `Diverged`, refused 77 `publisher_mismatch` with a message saying the lists share no entry and naming `ocx index update <pkg>`; a declared `[]` is `Declared([])`, refused 65 by C-004. Never widens the committed list. `Index::committed_publishers` reads the committed root alone; digest and lock requests use it (R-8). A derived (plain OCI) source yields `None`.
+- **Output (as built):** `DeclaredPublishers { Undeclared, Declared(value), Diverged }` — the effective list. Committed present and a root fetched by this process present (the `OcxIndex` memo, shared across clones) → the element-wise intersection (JSON value equality); committed absent, fetched present → fetched; fetched absent → committed; neither → `None`. An empty intersection of two non-empty lists is `Diverged`, refused 77 `publisher_mismatch` with a message saying the lists share no entry and naming `ocx index update <pkg>`; a declared `[]` is `Declared([])`, refused 65 by C-004. Never widens the committed list. Tag, digest and lock requests all read this one list. A derived (plain OCI) source yields `None`.
 - **Errors:** an unreadable or unparsable committed root is an error (fails closed), not `None`.
 - **Edge:** `ReadOnly` views (inspect, patch companions) find the memo, not the local copy.
 - **Test:** unit with a transport stub asserting zero calls, one test per effective-list row and one corrupt-root refusal; acceptance request count (S-010).
@@ -253,12 +254,13 @@ Each contract names its test seam. Error rows give variant, exit code, slug.
 - **`AutoVerify`:** constructed on every context (`build_auto_verify` no longer returns `None`), so the hook always runs; with no coverage it costs one local read.
 - **Test:** unit over the ADR check table, one row per case.
 
-### C-011 — origin gate on the find fast path
+### C-011 — the check follows the unpack
 
-- **Input:** `find` / `find_or_install` (and the `--no-pull` local probe) of a package whose root declares `publishers` (C-003); the content's `refs/verified/`.
-- **Output:** the content counts as installed only when `refs/verified/` holds a marker for that logical repository, written only after that repository's publisher round ran and passed (execution amendment after review: `refs/origins/` is written by every genuine fetch, undeclared and `--no-verify` included, so it cannot vouch for a check). Under an explicit opt-out the gate is open for that invocation and no marker is written. Otherwise it falls through to the pull, which verifies. Undeclared packages keep today's fast path. The declaration is memoised per batch. Every `setup_impl` leader verifies, as today; there is no "skip when installed".
-- **Edge:** content installed by `pull_local` or `--no-verify` under another name has no marker for the declared repository, so it is verified before it is linked (S-017).
-- **Test:** unit with a store fixture (no marker → falls through to the pull); acceptance S-017 and a declared package with its marker (zero requests).
+- **Input:** a package about to be unpacked, however it was named: tag, digest, `ocx.lock`, dependency, patch companion, a deferred tool's first run, `ocx vendor`.
+- **Output:** the saved root has a list → that list. None saved → `adopt_publishers` reads the root from the index source, saves the list unless the run is `--frozen` or the write policy forbids it, and the fetched list feeds the check either way. A package the index does not list has no list. An outage, `--offline`, or a home entry the index no longer lists → the list is unknown: one warning per process naming the commands that check later, 81 `publishers_required` under `required`. Any other source error fails the install.
+- **Not checked:** content already in the package store. `find` returns it with no request, for every command, also with `--verify`, under `required` and after a policy or list was added. The package directory records nothing about checks. `ocx vendor` checks every package it places, installed or not.
+- **Kept:** an install keeps each signature it accepted, online or `--offline`: blobs and a `referrers/` marker in the home, linked from the package's `refs/blobs/`, and a copy in the blob cache. An `--offline` check reads the home, each `--blob-dir`, the cache and the referrers an import carried, each as its own round, then the registry.
+- **Test:** acceptance `test_publisher_trust_pinned.py` and `test_publisher_trust_offline.py`.
 
 ### C-012 — per-candidate transparency
 
@@ -362,21 +364,21 @@ Runner workflow `.github/workflows/client-e2e.yml` lives in `ocx-sh/e2e-index`, 
 | S-007 | root lists publisher P; operator `[[trust.policy]]` covers with key K | installs only with both P's and K's signatures | missing K → 77 `identity_mismatch` (operator round); missing P → 77 `publisher_mismatch` |
 | S-008 | `signatures = "off"` for the registry, operator policy covers | only the operator signature is checked | — |
 | S-009 | `--no-verify` (or `OCX_NO_VERIFY=1`) on a publisher-only package signed by nobody | installs; one warning line | — |
-| S-010 | `ocx exec` / find of an already-installed package carrying its origin marker, `--offline`, `--frozen` or `ocx.lock` | zero index requests; zero registry requests when installed | content not installed under `--offline`: today's offline rules |
+| S-010 | `ocx exec` / find of an already-installed package, online, `--offline`, `--frozen` or from `ocx.lock` | zero index requests; zero registry requests | content not installed under `--offline`: today's offline rules |
 | S-011 | `ocx package sbom` on a package with two SBOMs by a listed signer | the newer SBOM | one unlogged (key) candidate among them → 65 `multiple_attestations` |
 | S-012 | `ocx package verify --attestation` with no flags, SBOM by another signer | exit 77 `publisher_mismatch` | explicit `--certificate-identity` → verified against that identity only |
 | S-013 | previous ocx release installs a package whose root carries `publishers` | installs, unverified | — |
 | S-014 | root adds a second publisher; fresh `$OCX_HOME` | releases signed by either install | committed home: after `ocx index update <pkg>` |
 | S-015 | config sets `signatures = "strict"` (a future value) | treated as `required`, one WARN | — |
-| S-016 | fresh home, `ocx.lock` pinning a declared package | installs undeclared with the INFO line; operator policy still applies | `signatures = "required"` → 81 `publishers_required` naming `ocx index update <pkg>` |
-| S-017 | content installed via an undeclared repository at digest D, then a declared package whose tag resolves to D is run with `ocx exec` | it is verified (origin gate, C-011) | signed by nobody listed → 77 `publisher_mismatch` |
+| S-016 | fresh home, `ocx.lock` pinning a declared package | the index is asked once, the list is checked before the download | unlisted signer → 77 `publisher_mismatch`; unsigned → 79; index not reachable → one warning, or 81 `publishers_required` under `signatures = "required"` |
+| S-017 | content installed via an undeclared repository at digest D, then a declared package whose tag resolves to D is run with `ocx exec` | it runs: installed content is not checked (C-011) | `ocx package verify` reports 77 `publisher_mismatch` when nobody listed signed it |
 
 ## 6. Non-functional
 
 | Metric | Target | Measured by |
 |---|---|---|
 | Index requests added by the feature | 0 on every path | stub-transport unit test; acceptance request count |
-| Requests on a find of installed content carrying its origin marker (declared) or any installed undeclared package | 0 | C-011 acceptance, S-010 |
+| Requests on a find of installed content, declared or not | 0 | C-011 acceptance, S-010 |
 | Sigstore requests for a key-only check with no local trust root | 0 | C-012 tests |
 | Extra cost on an uncovered package | one local root read (committed + memo) | — |
 | Referrer fetches when both rounds apply | ≤ 2 × the per-round cap (16) | existing cap tests |
@@ -415,3 +417,4 @@ None blocking slice 1. Carried from the ADR: third-party namespaces before a pub
 | 2026-10-25 | architect (Opus) | Initial design (option B), then C1 (TUF) |
 | 2026-11-13 | architect (Opus) | Rewritten for slice 1 of option E: client-checked `publishers`, claims, `signatures`, contracts C-001…C-020, scenarios S-001…S-015. TUF design deleted |
 | 2026-11-13 | hex-plan review | Round 1 fixes R-1…R-14, P-D-1, P-D-2 |
+| 2027-01-01 | owner ruling of 2026-12-31, [ocx-sh/ocx#902](https://github.com/ocx-sh/ocx/issues/902) | The check follows the unpack: C-002, C-003 and C-011 rewritten (ask before a download, one list, no origin gate, accepted signatures kept), § 2, S-010, S-016, S-017 |

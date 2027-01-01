@@ -450,7 +450,9 @@ ocx package description push [OPTIONS] <PACKAGE>
 
 Each package is exported with its dependencies, its metadata and, unless `--no-referrers` is given, the signatures, SBOMs and attestations anchored to it. The directory holds a restricted copy of the index for the exported tags (`index/`), the blobs (`blobs/`) and the marker `ocx-export.json`, which is written last.
 
-Exporting into an existing export directory adds to it. With `--archive` the same content is written as one file at the `-o` PATH instead, and nothing is merged: an existing file is replaced and an existing directory there exits 65.
+`index/` also holds each package's signer list, when one is known. Exporting into an existing export directory adds to it.
+
+With `--archive` the same content is written as one file at the `-o` PATH instead, and nothing is merged: an existing file is replaced and an existing directory there exits 65.
 
 A package is `registry/repository:tag`, which exports every platform the tag publishes, or `registry/repository@sha256:<hex>`, which names one platform manifest and needs exactly one `--platform`. A tag is resolved as `ocx package pull` resolves it, so a tag the local index has not seen yet is recorded there.
 
@@ -458,7 +460,7 @@ A package is `registry/repository:tag`, which exports every platform the tag pub
 
 An unknown registry, package, tag or platform exits 79. A directory that is not a usable export, or two registries whose names differ only in case, exits 65.
 
-A write failure exits 74.
+A write failure exits 74. A saved and a current signer list that share no signer exit 77.
 
 Move the directory or file to the other machine and run `ocx package import` there.
 

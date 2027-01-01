@@ -384,11 +384,53 @@ impl Client {
                 accept_artifact_types,
             )),
         };
+        self.with_overlay_transport(mode, transport)
+    }
+
+    /// This client's settings over `transport`, in a fresh cell that no clone of `self` shares.
+    fn with_overlay_transport(self, mode: OverlayMode, transport: Box<dyn OciTransport>) -> Self {
         Self {
             transport_cell: std::sync::Arc::new(std::sync::OnceLock::from(transport)),
             overlay_mode: Some(mode),
             ..self
         }
+    }
+
+    /// A `LookupOnly` client that lists the signatures marked under `root` alone, for one signature check.
+    ///
+    /// `root` may be the blob cache, which no other listing reads: a signature proves itself, a listing does not.
+    #[must_use]
+    pub fn with_signature_listing(
+        self,
+        root: std::path::PathBuf,
+        names: usize,
+        home_blobs: std::path::PathBuf,
+        lookup: std::sync::Arc<crate::blob_lookup::BlobLookup>,
+        registry: &str,
+        accept_artifact_types: Vec<String>,
+    ) -> Self {
+        use crate::blob_lookup::transport::LookupTransport;
+
+        let transport =
+            LookupTransport::lookup_only(home_blobs, lookup, registry, accept_artifact_types).listing_only(root, names);
+        self.with_overlay_transport(OverlayMode::LookupOnly, Box::new(transport))
+    }
+
+    /// A `LookupOnly` client over `home_blobs` and `lookup` that also lists what an import carried: for `sbom`,
+    /// `verify`, and the last local round of an offline signer check.
+    #[must_use]
+    pub fn with_carried_listing(
+        self,
+        home_blobs: std::path::PathBuf,
+        lookup: std::sync::Arc<crate::blob_lookup::BlobLookup>,
+        registry: &str,
+        accept_artifact_types: Vec<String>,
+    ) -> Self {
+        use crate::blob_lookup::transport::LookupTransport;
+
+        let transport =
+            LookupTransport::lookup_only(home_blobs, lookup, registry, accept_artifact_types).with_carried();
+        self.with_overlay_transport(OverlayMode::LookupOnly, Box::new(transport))
     }
 
     /// The mode of the overlay this client was built with, `None` for a client without one.

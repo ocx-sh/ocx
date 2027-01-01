@@ -3,8 +3,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::reference_manager::ReferenceManager;
-
 type Result<T> = std::result::Result<T, ocx_util::error::FileError>;
 
 /// Failure deriving a package root; the arms map to different exit codes (74 vs 1), so never fold them.
@@ -77,11 +75,6 @@ impl PackageDir {
 
     pub fn refs_blobs_dir(&self) -> PathBuf {
         self.dir.join("refs").join("blobs")
-    }
-
-    /// Publisher-verified markers written by [`record_verified`]: regular files, outside the GC graph.
-    pub fn refs_verified_dir(&self) -> PathBuf {
-        self.dir.join("refs").join("verified")
     }
 
     pub fn entrypoints(&self) -> PathBuf {
@@ -241,66 +234,6 @@ fn package_dir_for_content(path: &Path) -> std::result::Result<PathBuf, PackageD
     }
 }
 
-/// `<registry>/<repository-path>`, host lowercased; never truncated to the consent source, or finer questions become unanswerable.
-#[must_use]
-fn origin_of(identifier: &ocx_oci::PackageRef) -> String {
-    format!(
-        "{}/{}",
-        identifier.registry().to_ascii_lowercase(),
-        identifier.repository()
-    )
-}
-
-/// A name collision cannot forge an origin: the marker's content, not its name, is the record.
-fn origin_marker_name(origin: &str) -> String {
-    ReferenceManager::name_for_path(Path::new(origin))
-}
-
-/// Records that the publisher round passed for `identifier`'s logical repository on this digest; idempotent.
-///
-/// Lets a package its index declares publishers for be handed out without a pull. Write it only after a publisher
-/// round ran and passed, never for an undeclared, opted-out or digest-only install.
-///
-/// # Errors
-///
-/// Creating the directory or writing the marker fails.
-pub async fn record_verified(pkg: &PackageDir, identifier: &ocx_oci::PackageRef) -> Result<()> {
-    write_marker(&pkg.refs_verified_dir(), &origin_of(identifier)).await
-}
-
-/// Whether [`record_verified`] ran for `identifier`'s logical repository on this digest; reads the one marker, never lists.
-///
-/// A marker whose content does not hash to its own name reads as absent.
-pub async fn is_verified(pkg: &PackageDir, identifier: &ocx_oci::PackageRef) -> bool {
-    let origin = origin_of(identifier);
-    let marker = pkg.refs_verified_dir().join(origin_marker_name(&origin));
-    match tokio::fs::read_to_string(&marker).await {
-        Ok(content) => content.trim() == origin,
-        Err(e) => {
-            log::debug!("No verified marker at '{}': {e}", marker.display());
-            false
-        }
-    }
-}
-
-async fn write_marker(dir: &Path, origin: &str) -> Result<()> {
-    tokio::fs::create_dir_all(dir)
-        .await
-        .map_err(|e| ocx_util::error::FileError::new(dir, e))?;
-
-    // Attests a local pull, not registry vouching: a cached digest mints a marker with no wire contact (ocx-sh/ocx#348).
-    let marker = dir.join(origin_marker_name(origin));
-    if tokio::fs::try_exists(&marker)
-        .await
-        .map_err(|e| ocx_util::error::FileError::new(marker.clone(), e))?
-    {
-        return Ok(());
-    }
-    tokio::fs::write(&marker, origin.as_bytes())
-        .await
-        .map_err(|e| ocx_util::error::FileError::new(marker, e))
-}
-
 const MAX_WALK_DEPTH: usize = 1 + super::cas_path::CAS_SHARD_DEPTH;
 
 const PACKAGE_SKIP_NAMES: &[&str] = &["content", "refs"];
@@ -340,43 +273,6 @@ mod tests {
         let id_b = pinned("example.com", "ninja");
         // Different repos, same digest and registry -> same path
         assert_eq!(store.path(&id_a), store.path(&id_b));
-    }
-
-    /// A verified marker is per logical repository, and a clobbered one reads as absent.
-    #[tokio::test]
-    async fn a_verified_marker_is_per_repository_and_integrity_checked() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = PackageStore::new(dir.path());
-        let id = pinned("example.com", "acme/cmake");
-        let other = pinned("example.com", "acme/ninja");
-        let pkg = store.package_dir(&id);
-
-        assert!(!is_verified(&pkg, id.as_identifier()).await, "nothing recorded yet");
-
-        record_verified(&pkg, id.as_identifier()).await.unwrap();
-        record_verified(&pkg, id.as_identifier()).await.unwrap();
-        assert!(is_verified(&pkg, id.as_identifier()).await, "positive control");
-        assert!(
-            !is_verified(&pkg, other.as_identifier()).await,
-            "verification is per logical repository, not per digest"
-        );
-
-        let marker = pkg
-            .refs_verified_dir()
-            .join(origin_marker_name("example.com/acme/cmake"));
-        std::fs::write(&marker, "example.com/acme/other").unwrap();
-        assert!(
-            !is_verified(&pkg, id.as_identifier()).await,
-            "a clobbered marker is discarded"
-        );
-    }
-
-    #[test]
-    fn origin_of_lowercases_the_host_and_keeps_the_whole_repository_path() {
-        let id = ocx_oci::PackageRef::new_registry("Acme/tools/cmake", "GHCR.IO");
-        assert_eq!(origin_of(&id), "ghcr.io/Acme/tools/cmake");
-        let ported = ocx_oci::PackageRef::new_registry("acme/tool", "localhost:5000");
-        assert_eq!(origin_of(&ported), "localhost:5000/acme/tool", "the port is preserved");
     }
 
     #[test]

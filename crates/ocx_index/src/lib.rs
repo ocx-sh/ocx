@@ -38,7 +38,7 @@ mod chained_index;
 pub mod export;
 mod file_transport;
 mod index_impl;
-pub use index_impl::DeclaredPublishers;
+pub use index_impl::{DeclaredPublishers, PublishersAdoption};
 mod local_index;
 mod oci_index;
 mod ocx_index;
@@ -237,6 +237,19 @@ impl Index {
         }
     }
 
+    /// The index of an import: `cache` and `content_store` alone, with nothing to ask and nothing to dial.
+    ///
+    /// A signature check asks where its subject lives, which an offline chain refuses for an index-served name that
+    /// has no saved root. An import reads by digest from the export, so here such a name is located at itself.
+    pub fn for_import(cache: LocalIndex, content_store: ocx_store::file_structure::BlobStore) -> Self {
+        let chain = chained_index::ChainedIndex::new_dialling_nothing(cache).with_content_store(content_store);
+        Self {
+            inner: Box::new(chain),
+            rules: ocx_oci::ssrf::proxy_rules(),
+            blob_lookup: Arc::default(),
+        }
+    }
+
     /// Like [`Self::from_chained`], but never commits a tag pointer: the caller's lock
     /// file records tag -> digest (`adr_toolchain_update_family.md`).
     pub fn from_chained_lock_scoped(cache: LocalIndex, sources: Vec<Index>, mode: ChainMode) -> Self {
@@ -393,11 +406,14 @@ impl Index {
         self.inner.declared_publishers(logical).await
     }
 
-    /// The `publishers` of the root committed locally, ignoring any root a source fetched in this process.
+    /// Learns `logical`'s `publishers` where no saved root holds a list, before its content is installed;
+    /// see `IndexImpl::adopt_publishers`.
     ///
-    /// Never issues a request; an unreadable committed root fails closed like [`Self::declared_publishers`].
-    pub async fn committed_publishers(&self, logical: &ocx_oci::PackageRef) -> Result<DeclaredPublishers> {
-        self.inner.committed_publishers(logical).await
+    /// # Errors
+    ///
+    /// An unreadable saved root, and every source failure that is not an outage.
+    pub async fn adopt_publishers(&self, logical: &ocx_oci::PackageRef) -> Result<PublishersAdoption> {
+        self.inner.adopt_publishers(logical).await
     }
 
     /// [`Self::route`] plus the dial-site SSRF floor, for a caller that dials the registry
@@ -2186,6 +2202,28 @@ mod tests {
             .await
             .expect("a registry no index owns routes to itself");
         assert_eq!(routed, ocx_oci::OciIdentifier::passthrough(&registry_backed));
+    }
+
+    /// An import dials nothing, so the name an offline chain refuses above is located at itself.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_import_locates_an_index_owned_name_without_a_root_at_itself() {
+        let directory = tempfile::tempdir().unwrap();
+        let import = Index::for_import(
+            LocalIndex::new(LocalConfig {
+                index_store: crate::IndexStore::new(directory.path().join("index")),
+            })
+            .with_index_namespaces(std::collections::HashSet::from(["example.com".to_string()])),
+            ocx_store::file_structure::BlobStore::new(directory.path().join("blobs")),
+        );
+
+        let logical = versioned_logical_id();
+        let located = import.route(&logical).await.expect("located at itself");
+        assert_eq!(located, ocx_oci::OciIdentifier::passthrough(&logical));
+        assert_eq!(
+            import.adopt_publishers(&logical).await.unwrap(),
+            PublishersAdoption::Offline,
+            "an import asks no index for a signer list"
+        );
     }
 
     /// A name in a registry an index serves authoritatively, which that index

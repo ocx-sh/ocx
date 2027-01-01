@@ -40,14 +40,22 @@ ocx package verify \
 Exit 0 means the signature matched the identity and issuer you passed. Any other exit code is a failure from the table below.
 
 :::tip[Want this to happen automatically?]
-Once you [pin a signer identity](./pin-signer-identity.mdx#supply-chain-trust-policy), or the package's root document [lists publishers][index-publishers], [`ocx package install`][cmd-package-install] and [`ocx package pull`][cmd-package-pull] run this same check on every install. You pass no flags and add no step. See [Verify by default](#supply-chain-auto-verify).
+Once you [pin a signer identity](./pin-signer-identity.mdx#supply-chain-trust-policy), or the package's root document [lists publishers][index-publishers], [`ocx package install`][cmd-package-install] and [`ocx package pull`][cmd-package-pull] run this same check when they unpack a package. You pass no flags and add no step. See [Verify by default](#supply-chain-auto-verify).
 :::
 
 ## Verify without network access \{#supply-chain-offline\}
 
 Verification normally reaches Sigstore's public trust services to learn the [Rekor][rekor] public key. An air-gapped or hardened runner has no such egress. It still needs to prove that the binary it will run was signed by the right identity.
 
-Verification has two separate network surfaces. One is the registry that holds the artifact and its signature. In an air-gapped setup that is a local mirror you already run. The other is the Sigstore trust services. `--offline` removes only the second surface, and the registry is still read.
+Verification has two separate network surfaces. One is the registry that holds the artifact and its signature. In an air-gapped setup that is a local mirror you already run. The other is the Sigstore trust services. `--offline` stops every call to the trust services.
+
+Under `--offline`, `ocx package verify` and [`ocx package sbom`][cmd-package-sbom] read local copies first. They look in `$OCX_HOME` and then in each [`--blob-dir`][arg-blob-dir]. They read the registry only when nothing local satisfies the request. A local signature or SBOM passes the same checks as a remote one.
+
+`ocx package sbom` shows the most recent local SBOM and warns that the registry can hold a later one:
+
+```text
+the SBOM of <package> is a local copy; the registry may hold a newer one
+```
 
 So you supply the trust material locally. A [Sigstore trusted-root JSON][env-sigstore-trusted-root] carries the Fulcio CA, the certificate-transparency log keys and the pinned Rekor key together, so OCX fetches nothing:
 
@@ -76,7 +84,7 @@ A [`[[trust.policy]]`][config-trust] entry only helps if the check it describes 
 
 Two sources can cover a package. A policy in the operator `config.toml` covers it by scope. A root that lists [`publishers`][index-publishers] covers it with no local configuration. When both apply, both must accept the signature.
 
-Once a package is covered, every command that fetches it verifies its signature. That includes [`ocx package install`][cmd-package-install] and [`ocx package pull`][cmd-package-pull]. It also includes every command that installs on demand: [`ocx package exec`][cmd-package-exec], [`ocx package env`][cmd-package-env], [`ocx exec`][cmd-run], [`ocx env`][cmd-env-root], and patch discovery ([`ocx patch why`][cmd-patch-why] and [`ocx patch test`][cmd-patch-test]). You add no flag and no separate step. With a `ghcr.io/acme/*` [trust policy][pin-signer-identity] in place:
+Once a package is covered, every command that unpacks it verifies its signature. That includes [`ocx package install`][cmd-package-install] and [`ocx package pull`][cmd-package-pull]. It also includes every command that installs on demand: [`ocx package exec`][cmd-package-exec], [`ocx package env`][cmd-package-env], [`ocx exec`][cmd-run], [`ocx env`][cmd-env-root], and patch discovery ([`ocx patch why`][cmd-patch-why] and [`ocx patch test`][cmd-patch-test]). You add no flag and no separate step. With a `ghcr.io/acme/*` [trust policy][pin-signer-identity] in place:
 
 <ShellSession>
 
@@ -102,7 +110,19 @@ Nothing has reached the object store or a symlink yet, so a rejected artifact co
 
 Trust applies per package. A package whose root lists no publishers and that lies outside every `[[trust.policy]]` scope installs unverified. OCX logs an `INFO` line that nothing covered it, and nothing blocks. The same rule applies to transitive dependencies, which are verified only if their own root or a policy covers them.
 
-A registry can demand coverage with `signatures = "required"`, which refuses a package that lists no publishers. See [Registry policy][index-publishers-signatures] for the values. An install from `ocx.lock` in a fresh home makes no index request, so it installs without the publisher check. A CI that wants the check there sets `signatures = "required"`. That refuses the package (exit 81, `publishers_required`) until `ocx index update` has committed a root that lists its publishers.
+A registry can demand coverage with `signatures = "required"`, which refuses a package that lists no publishers. See [Registry policy][index-publishers-signatures] for the values.
+
+OCX checks signatures when it unpacks a package, and never when it runs one. Installs by tag, by digest, from `ocx.lock` and as a dependency all get the same check. OCX uses the saved list of publishers, and reads the package's index entry before a download when the home has none.
+
+A package that is already unpacked is not checked again. That holds for a second install, for a stricter policy you add later, and for a package installed with `--no-verify`. Run [`ocx package verify`][cmd-package-verify] to check it. [`ocx vendor`][cmd-vendor] is different: it writes a new tree, so it checks every package it places.
+
+Sometimes OCX cannot learn the list, because the run is offline or the index is unreachable:
+
+- Content from a blob directory or a cache installs without the publisher check, with one warning. A `[[trust.policy]]` that covers it still applies.
+- To check it later, run `ocx index update <package>` while online. Then run `ocx package verify <package>@<digest>` with the installed digest, because the update can move a tag.
+- With `signatures = "required"`, OCX refuses it (exit `81`, `publishers_required`).
+- Under `--offline`, OCX never asks. Under `--frozen`, it asks but does not save the answer.
+- A download that needs the unreachable index fails with exit `75`.
 
 Pin a broad scope such as `ghcr.io/acme/*` to verify a whole dependency closure, and use `exclude` to carve out any subtree that must stay unsigned.
 
@@ -122,7 +142,15 @@ Every other command honours only the variable. A skipped check leaves the record
 
 Under [`--offline`][arg-offline], a policy-covered install needs its trust material locally. Put a Sigstore trusted-root JSON at `$OCX_HOME/sigstore/trusted-root.json` or in a [`[sigstore."<host>"]` table][in-depth-self-hosted-sigstore], or rely on the cache a prior online verify wrote to `$OCX_HOME/state/trust_root/`. Offline never reaches the TUF fetch. With neither available, the install fails closed with exit `81` (`PolicyBlocked`, slug `offline_mode`) instead of installing something it could not check. This is the same rule that [verifying without network access](#supply-chain-offline) describes for the standalone command.
 
-Publishers a root already committed to the local index apply offline too, so a declared package is checked against them with no index request.
+Publishers saved in the local index apply offline too, so a declared package is checked with no index request.
+
+An install keeps the signature it accepted, in `$OCX_HOME` and in the [`--cache-dir`][arg-cache-dir]. Under `--offline`, an install check reads signatures from the home, then each [`--blob-dir`][arg-blob-dir], then the cache, then signatures an import kept, then the registry. A listed signer found locally passes with no request. When nothing local passes and the registry cannot be read, OCX reports why it refused a local signature.
+
+- A kept signature counts for the same bytes in any repository of that registry whose list names the signer.
+- To revoke a signer, remove it from the list. A home that saved the list applies the removal after `ocx index update <package>`, given without a tag. A home that never saw the package reads the current list.
+- A removed signer does not stop a package that is already unpacked. To find one, run `ocx index update <package>` and then `ocx package verify <package>@<digest>` with the installed digest.
+- Deleting the signature at the registry does not revoke a kept copy.
+- Signatures that exist only as a cosign `.sig` tag are not kept.
 
 ### Key publishers without a trust root \{#supply-chain-key-fallback\}
 
@@ -165,7 +193,11 @@ Document verification reads the host-local tiers only. A project `ocx.toml` neve
 [cmd-package-exec]: ../reference/command-line/package-consuming.md#package-exec
 [cmd-package-env]: ../reference/command-line/package-consuming.md#package-env
 [cmd-package-pull]: ../reference/command-line/package-consuming.md#package-pull
+[cmd-package-sbom]: ../reference/command-line/package-consuming.md#package-sbom
+[arg-blob-dir]: ../reference/command-line/index.md#arg-blob-dir
+[arg-cache-dir]: ../reference/command-line/index.md#arg-cache-dir
 [cmd-env-root]: ../reference/command-line/commands.md#env-root
+[cmd-vendor]: ../reference/command-line/commands.md#vendor
 [cmd-patch-why]: ../reference/command-line/patch.md#patch-why
 [cmd-patch-test]: ../reference/command-line/patch.md#patch-test
 [arg-offline]: ../reference/command-line/index.md#arg-offline

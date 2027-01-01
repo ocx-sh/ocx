@@ -335,6 +335,17 @@ acceptance_suite(
         # Imports `attest` helpers from a sibling; `fixtures/cosign.py` mints the
         # per-test keys through `ocx --project <root>/ocx.toml env`.
         "tests/test_publisher_trust.py": ["tests/test_attest.py"] + _PROJECT_TOOLCHAIN,
+        # Imports the fixtures and helpers of `test_publisher_trust.py`.
+        "tests/test_publisher_trust_pinned.py": [
+            "tests/test_attest.py",
+            "tests/test_publisher_trust.py",
+        ] + _PROJECT_TOOLCHAIN,
+        # Imports the helpers of both publisher trust modules.
+        "tests/test_publisher_trust_offline.py": [
+            "tests/test_attest.py",
+            "tests/test_publisher_trust.py",
+            "tests/test_publisher_trust_pinned.py",
+        ] + _PROJECT_TOOLCHAIN,
         # The previous release comes from the same toolchain lookup.
         "tests/test_publisher_trust_previous.py": _PROJECT_TOOLCHAIN,
         # The previous release and cosign come from the same toolchain lookup.

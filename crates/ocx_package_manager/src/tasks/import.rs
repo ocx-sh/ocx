@@ -3,7 +3,7 @@
 
 //! `ocx package import` and `ocx import`: assemble packages from an export directory with no registry traffic.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,12 +19,12 @@ use ocx_oci::{Digest, Manifest, PackageRef, PinnedPackageRef, Platform, Selectio
 use ocx_store::file_structure::FileStructure;
 
 use super::auto_verify::{ReferrerSource, SIGNATURE_ARTIFACT_TYPES};
-use super::common::{find_in_store, lookup_error};
+use super::common::{find_in_store, load_config_metadata, lookup_error};
 use super::document_trust::TrustInputs;
 use super::export::LockPin;
 use super::export_archive;
 use super::patch_discovery::ChainDelegations;
-use super::resolve::{PatchRootScope, snapshot_companion_roots};
+use super::resolve::{ChainRole, PatchRootScope, snapshot_companion_roots};
 use crate::PackageManager;
 use crate::error::{Error, PackageErrorKind, Result};
 use crate::patch::admit::AdmitSource;
@@ -185,9 +185,9 @@ impl PackageManager {
         let mut outcome = ImportOutcome::default();
         for pin in pins {
             let identifier = PackageRef::from(pin.identifier.clone());
-            let view = self.import_view(local_index, &export.dir, identifier.registry());
+            let view = self.export_view(local_index, &export, identifier.registry());
             let leaf = self
-                .import_leaf(&export, &view, &identifier, pin.platform.clone())
+                .import_leaf(&export, &view, &identifier, pin.platform.clone(), &[])
                 .await?;
             outcome.items.push(ImportedPackage {
                 identifier,
@@ -258,14 +258,16 @@ impl PackageManager {
             .chain(self.snapshot_v3_companions());
         for (identifier, digest) in companions {
             let pinned = identifier.clone_with_digest(digest.clone());
-            let view = self.import_view(local_index, &export.dir, pinned.registry());
+            let view = self.export_view(local_index, export, pinned.registry());
             let fetched = view
                 .index()
                 .fetch_manifest_raw_bytes(&pinned)
                 .await?
                 .ok_or_else(|| export.not_found(format!("patch companion '{pinned}'")))?;
+            let mut dispatches = Vec::new();
             let leaves = match fetched.2 {
                 Manifest::ImageIndex(index) => {
+                    dispatches.push(digest.clone());
                     let wanted = if platforms.is_empty() {
                         vec![Platform::any()]
                     } else {
@@ -281,7 +283,7 @@ impl PackageManager {
                     continue;
                 }
                 let leaf = identifier.clone_with_digest(leaf_digest.clone());
-                self.import_leaf(export, &view, &leaf, platform).await?;
+                self.import_leaf(export, &view, &leaf, platform, &dispatches).await?;
                 done.push(leaf_digest);
             }
         }
@@ -290,10 +292,7 @@ impl PackageManager {
             let Some((registry, _)) = key.split_once('/') else {
                 continue;
             };
-            let lookup = self
-                .import_view(local_index, &export.dir, registry)
-                .blob_lookup()
-                .clone();
+            let lookup = self.export_view(local_index, export, registry).blob_lookup().clone();
             let missing = || export.not_found(format!("patch descriptor {digest} of '{key}'"));
             let manifest_bytes = lookup
                 .read_metadata(registry, digest, MAX_REFERRER_BYTES)
@@ -394,6 +393,8 @@ struct ExportRoot {
     registry: String,
     repository: String,
     tags: BTreeMap<String, Digest>,
+    /// The root's `publishers`, uninterpreted.
+    publishers: Option<serde_json::Value>,
 }
 
 /// One package to import: the tags it adopts, or the single digest a digest identifier names.
@@ -513,9 +514,13 @@ impl ExportDir {
                 let tags = parse_root_tags(&bytes).map_err(|reason| {
                     export.invalid(format!("root of '{registry}/{repository}': {reason}; re-run export"))
                 })?;
+                let publishers = serde_json::from_slice::<serde_json::Value>(&bytes)?
+                    .get("publishers")
+                    .cloned();
                 export.roots.push(ExportRoot {
                     registry: registry.clone(),
                     repository,
+                    publishers,
                     tags,
                 });
             }
@@ -525,13 +530,13 @@ impl ExportDir {
 
     /// Which packages and tags to import: every root when nothing is named, else the named ones.
     fn plan(&self, named: &[PackageRef]) -> Result<Vec<PackagePlan>> {
+        // A root without tags only carries a signer list; it names nothing to import.
+        let tagged = || self.roots.iter().filter(|root| !root.tags.is_empty());
         if named.is_empty() {
-            if self.roots.is_empty() {
+            if tagged().next().is_none() {
                 return Err(self.invalid("it has no index to import; a project export imports with `ocx import`"));
             }
-            return Ok(self
-                .roots
-                .iter()
+            return Ok(tagged()
                 .map(|root| PackagePlan {
                     identifier: PackageRef::new_registry(&root.repository, &root.registry),
                     named: false,
@@ -559,9 +564,7 @@ impl ExportDir {
                 });
                 continue;
             }
-            let root = self
-                .roots
-                .iter()
+            let root = tagged()
                 .find(|root| root.registry == package.registry() && root.repository == package.repository())
                 .ok_or_else(|| self.not_found(format!("package '{}/{}'", package.registry(), package.repository())))?;
             let tags = match package.tag() {
@@ -585,6 +588,17 @@ impl ExportDir {
             });
         }
         Ok(plans)
+    }
+
+    /// The signer lists the roots carry, keyed `(registry, repository)`.
+    fn signer_lists(&self) -> HashMap<(String, String), serde_json::Value> {
+        self.roots
+            .iter()
+            .filter_map(|root| {
+                let key = (root.registry.clone(), root.repository.clone());
+                root.publishers.clone().map(|list| (key, list))
+            })
+            .collect()
     }
 }
 
@@ -689,7 +703,7 @@ impl PackageManager {
         for entry in rule_sets {
             let source = parse_source(&entry.source, self.default_registry())?;
             let registry = source.registry();
-            let mut view = self.import_view(local_index, &export.dir, registry);
+            let mut view = self.export_view(local_index, export, registry);
             // The admission fetch reads through the view's lookup-only client, so it never dials the registry.
             view.managed_config_client = view.client.clone();
             let referrers = ReferrerSource::LookupOnly(Arc::clone(&view.blob_lookup));
@@ -703,9 +717,19 @@ impl PackageManager {
                 referrers,
             )
             .await?;
-            self.import_referrers(export, &view, registry, &entry.digest).await?;
+            self.carry_referrers(export, &view, registry, std::slice::from_ref(&entry.digest))
+                .await?;
         }
         Ok(())
+    }
+
+    /// [`Self::import_view`] that also checks against the signer lists `export` carries.
+    fn export_view(&self, local_index: &LocalIndex, export: &ExportDir, registry: &str) -> Self {
+        let mut view = self.import_view(local_index, &export.dir, registry);
+        view.auto_verify = view
+            .auto_verify
+            .map(|verify| verify.with_export_lists(export.signer_lists()));
+        view
     }
 
     /// A manager that reads blobs from `DIR/blobs` and the configured lookup and never from `registry`'s
@@ -724,14 +748,9 @@ impl PackageManager {
                 Vec::new(),
             );
         Self {
-            // No source and Offline mode: a leaf the export lacks fails here, never over the network.
-            index: ocx_index::Index::from_chained_with_content_store(
-                local_index.clone(),
-                Vec::new(),
-                ocx_index::ChainMode::Offline,
-                self.file_structure().blobs.clone(),
-            )
-            .with_blob_lookup(Arc::clone(&lookup)),
+            // Nothing to dial: a leaf the export lacks fails here, never over the network.
+            index: ocx_index::Index::for_import(local_index.clone(), self.file_structure().blobs.clone())
+                .with_blob_lookup(Arc::clone(&lookup)),
             client: Some(client),
             auto_verify: self
                 .auto_verify
@@ -750,7 +769,7 @@ impl PackageManager {
         local_index: &LocalIndex,
     ) -> Result<ImportedPackage> {
         let registry = plan.identifier.registry().to_owned();
-        let view = self.import_view(local_index, &export.dir, &registry);
+        let view = self.export_view(local_index, export, &registry);
 
         let home = match plan.digest {
             Some(_) => BTreeMap::new(),
@@ -769,6 +788,8 @@ impl PackageManager {
         dispatches.sort();
         dispatches.dedup();
         let mut leaves: Vec<(Digest, Platform)> = Vec::new();
+        // The image indexes that list each leaf, the only ones its referrers are carried with.
+        let mut listed_by: BTreeMap<Digest, Vec<Digest>> = BTreeMap::new();
         for dispatch in &dispatches {
             let bytes = export
                 .index
@@ -797,7 +818,11 @@ impl PackageManager {
                     plan.identifier
                 )));
             };
-            leaves.extend(select_leaves(export, &plan.identifier, &index, platforms)?);
+            let selected = select_leaves(export, &plan.identifier, &index, platforms)?;
+            for (leaf, _) in &selected {
+                listed_by.entry(leaf.clone()).or_default().push(dispatch.clone());
+            }
+            leaves.extend(selected);
         }
         if let Some(digest) = &plan.digest {
             let named = plan.identifier.clone_with_digest(digest.clone());
@@ -808,7 +833,11 @@ impl PackageManager {
                 .ok_or_else(|| export.not_found(format!("'{named}'")))?;
             match fetched.2 {
                 Manifest::ImageIndex(index) => {
-                    leaves.extend(select_leaves(export, &plan.identifier, &index, platforms)?)
+                    let selected = select_leaves(export, &plan.identifier, &index, platforms)?;
+                    for (leaf, _) in &selected {
+                        listed_by.entry(leaf.clone()).or_default().push(digest.clone());
+                    }
+                    leaves.extend(selected);
                 }
                 Manifest::Image(_) => leaves.push((
                     digest.clone(),
@@ -824,11 +853,9 @@ impl PackageManager {
 
         let mut assembled = Vec::with_capacity(leaves.len());
         for (digest, platform) in leaves {
+            let indexes = listed_by.get(&digest).map(Vec::as_slice).unwrap_or_default();
             let leaf = plan.identifier.clone_with_digest(digest);
-            assembled.push(self.import_leaf(export, &view, &leaf, platform).await?);
-        }
-        for dispatch in &dispatches {
-            self.import_referrers(export, &view, &registry, dispatch).await?;
+            assembled.push(self.import_leaf(export, &view, &leaf, platform, indexes).await?);
         }
 
         let tags = if plan.digest.is_some() {
@@ -852,13 +879,15 @@ impl PackageManager {
 }
 
 impl PackageManager {
-    /// Pulls one digest-pinned leaf through `view` and carries its referrers into the home.
+    /// Pulls one digest-pinned leaf through `view` and carries the referrers of it, of `dispatches` and of its
+    /// dependencies into the home.
     async fn import_leaf(
         &self,
         export: &ExportDir,
         view: &Self,
         leaf: &PackageRef,
         platform: Platform,
+        dispatches: &[Digest],
     ) -> Result<ImportedPlatform> {
         let pinned = PinnedPackageRef::try_from(leaf.clone())
             .map_err(|_| export.invalid(format!("'{leaf}' cannot be pinned")))?;
@@ -873,7 +902,7 @@ impl PackageManager {
             }
             kind => peel_missing(Error::package(leaf.clone(), kind)),
         })?;
-        self.import_referrers(export, view, leaf.registry(), &digest).await?;
+        self.carry_package(export, view, leaf, &platform, dispatches).await?;
         Ok(ImportedPlatform {
             platform,
             digest,
@@ -885,33 +914,321 @@ impl PackageManager {
         })
     }
 
-    /// Copies the referrer manifests and blobs `view`'s lookup holds for `subject` into the home. A marker
-    /// names a referrer only once auto-verify accepted it for `subject`, so an untrusted export cannot fill the
-    /// home's candidate list.
-    async fn import_referrers(&self, export: &ExportDir, view: &Self, registry: &str, subject: &Digest) -> Result<()> {
-        let accepted = view
-            .auto_verify()
-            .map(|verify| verify.accepted_referrers(registry, subject))
-            .unwrap_or_default();
-        copy_referrers(
-            view.blob_lookup(),
-            &export.shown,
-            self.file_structure().blobs.root(),
-            registry,
-            subject,
-            &accepted,
-            &SIGNATURE_ARTIFACT_TYPES,
-        )
-        .await
+    /// Carries the referrers of `leaf` and of each package in its dependency closure into the home and links them
+    /// from that package, so `ocx clean` keeps and collects them with it.
+    async fn carry_package(
+        &self,
+        export: &ExportDir,
+        view: &Self,
+        leaf: &PackageRef,
+        platform: &Platform,
+        dispatches: &[Digest],
+    ) -> Result<()> {
+        let mut pending = vec![(leaf.clone(), dispatches.to_vec())];
+        let mut visited = HashSet::new();
+        while let Some((reference, mut subjects)) = pending.pop() {
+            let failed = |kind| Error::package(reference.clone(), kind);
+            let resolved = view.resolve(&reference, platform.clone()).await.map_err(failed)?;
+            if !visited.insert(resolved.pinned.strip_advisory()) {
+                continue;
+            }
+            let Some(info) = view.find_plain(&resolved.pinned).await.map_err(failed)? else {
+                continue;
+            };
+            subjects.extend(
+                resolved
+                    .chain
+                    .iter()
+                    .filter(|blob| matches!(blob.role, ChainRole::Index | ChainRole::Manifest))
+                    .map(|blob| blob.identifier.digest()),
+            );
+            let package = resolved.pinned.as_identifier();
+            let mut links = Vec::new();
+            for digest in self
+                .carry_referrers(export, view, package.registry(), &subjects)
+                .await?
+            {
+                links.push(
+                    PinnedPackageRef::try_from(package.clone_with_digest(digest))
+                        .map_err(|_| export.invalid(format!("'{package}' cannot be pinned")))?,
+                );
+            }
+            super::common::reference_manager(self.file_structure())
+                .link_blobs(&info.dir().content(), &links)
+                .await
+                .map_err(crate::Error::from)?;
+            let metadata = load_config_metadata(view.index(), &resolved.pinned, &resolved.final_manifest)
+                .await
+                .map_err(failed)?;
+            pending.extend(
+                metadata
+                    .dependencies()
+                    .iter()
+                    .map(|dependency| (dependency.identifier.as_identifier().clone(), Vec::new())),
+            );
+        }
+        Ok(())
+    }
+
+    /// Copies what `view`'s lookup holds of the referrer trees of `subjects`, one package's worth under one set of
+    /// limits, and returns the blobs to keep. A referrer auto-verify accepted is marked for signer checks, every
+    /// other one only as carried, so an untrusted export cannot fill the list a signer check reads.
+    async fn carry_referrers(
+        &self,
+        export: &ExportDir,
+        view: &Self,
+        registry: &str,
+        subjects: &[Digest],
+    ) -> Result<Vec<Digest>> {
+        let accepted = |subject: &Digest| {
+            view.auto_verify()
+                .map(|verify| verify.accepted_referrers(registry, subject))
+                .unwrap_or_default()
+        };
+        // Subjects with an accepted signature first, so another one's junk cannot use up the limits before them.
+        let mut subjects = subjects.to_vec();
+        let mut listed = HashSet::new();
+        subjects.retain(|subject| listed.insert(subject.clone()));
+        subjects.sort_by_key(|subject| accepted(subject).is_empty());
+        let mut carry = Carry::default();
+        carry
+            .walk(
+                view.blob_lookup(),
+                &export.shown,
+                self.file_structure().blobs.root(),
+                registry,
+                &subjects,
+                &accepted,
+                &SIGNATURE_ARTIFACT_TYPES,
+            )
+            .await?;
+        Ok(carry.kept)
     }
 }
 
-/// Copies the referrers `lookup` lists for `subject` into `home`, marking only those in `accepted`.
-///
-/// Every referrer whose manifest names `subject` is copied, whatever its type. The cap counts only such
-/// candidates, never raw marker names, and takes those typed in `preferred_types` first, so junk names or
-/// junk-typed referrers cannot push a signature past the cap.
+/// Depth of the referrer trees carried for one package.
+const MAX_CARRIED_DEPTH: usize = 8;
+
+/// Limits on the referrer trees carried for one package; past one, the rest is skipped with a warning.
+#[derive(Debug, Clone, Copy)]
+struct CarryLimits {
+    referrers: usize,
+    names: usize,
+    manifest_bytes: u64,
+    bytes: u64,
+}
+
+impl Default for CarryLimits {
+    fn default() -> Self {
+        Self {
+            referrers: MAX_REFERRERS_PER_SUBJECT,
+            names: 4096,
+            manifest_bytes: 256 * 1024,
+            bytes: 1 << 30,
+        }
+    }
+}
+
+/// What carrying one package's referrers has used of its limits, and what it kept.
+#[derive(Default)]
+struct Carry {
+    limits: CarryLimits,
+    referrers: usize,
+    names: usize,
+    bytes: u64,
+    /// Ends a cycle and copies a referrer listed twice once.
+    seen: HashSet<Digest>,
+    /// Every kept referrer, its blobs and the subjects they hang from.
+    kept: Vec<Digest>,
+}
+
+impl Carry {
+    /// Copies the referrers `lookup` lists for `roots`, and the referrers of those, into `home`, one depth at a time.
+    ///
+    /// Every referrer whose manifest names its subject is copied, whatever its type. The cap counts only such
+    /// candidates, never raw marker names, and takes at each depth the accepted ones first, then those typed in
+    /// `preferred_types`, so junk names or junk-typed referrers cannot push a signature past the cap.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one caller and the tests, each argument a different thing"
+    )]
+    async fn walk(
+        &mut self,
+        lookup: &BlobLookup,
+        export_dir: &Path,
+        home: &Path,
+        registry: &str,
+        roots: &[Digest],
+        accepted: &(dyn Fn(&Digest) -> Vec<Digest> + Sync),
+        preferred_types: &[&str],
+    ) -> Result<()> {
+        let mut level = roots.to_vec();
+        for _ in 0..MAX_CARRIED_DEPTH {
+            let mut next = Vec::new();
+            let mut found = Vec::new();
+            for subject in &level {
+                let accepted = accepted(subject);
+                for (preferred, referrer, image) in self
+                    .candidates(lookup, export_dir, registry, subject, preferred_types)
+                    .await?
+                {
+                    let accepted = accepted.contains(&referrer);
+                    found.push((accepted, preferred, subject, referrer, image));
+                }
+            }
+            // Stable, so listing order holds within a rank.
+            found.sort_by_key(|&(accepted, preferred, ..)| (!accepted, !preferred));
+            for (accepted, _, subject, referrer, image) in found {
+                if !self.seen.insert(referrer.clone()) {
+                    continue;
+                }
+                if self.referrers >= self.limits.referrers {
+                    log::warn!(
+                        "more than {} referrers of one package in the export; the rest are ignored",
+                        self.limits.referrers
+                    );
+                    return Ok(());
+                }
+                self.referrers += 1;
+                let mut blobs = Vec::with_capacity(image.layers.len() + 2);
+                blobs.push(referrer.clone());
+                for descriptor in std::iter::once(&image.config).chain(&image.layers) {
+                    match Digest::try_from(descriptor.digest.as_str()) {
+                        Ok(digest) => blobs.push(digest),
+                        Err(error) => log::warn!("referrer {referrer} lists an unreadable digest: {error}"),
+                    }
+                }
+                let mut complete = true;
+                for blob in &blobs {
+                    let cap = self.limits.bytes.saturating_sub(self.bytes).min(MAX_REFERRER_BYTES);
+                    let Some(size) = copy_into_home(lookup, export_dir, home, registry, blob, cap).await? else {
+                        if cap < MAX_REFERRER_BYTES {
+                            log::warn!("referrer {referrer} not kept: past {} bytes copied", self.limits.bytes);
+                        }
+                        complete = false;
+                        break;
+                    };
+                    self.bytes += size;
+                    self.kept.push(blob.clone());
+                }
+                if !complete {
+                    continue;
+                }
+                // Only the referrer manifest itself being accepted earns the signer-check marker: a layer or
+                // config blob shared with an accepted referrer proves nothing about this manifest.
+                let write = if accepted {
+                    markers::write_marker
+                } else {
+                    markers::write_carried
+                };
+                let (at, registry, marked, named) = (
+                    home.to_path_buf(),
+                    registry.to_owned(),
+                    subject.clone(),
+                    referrer.clone(),
+                );
+                tokio::task::spawn_blocking(move || write(&at, &registry, &marked, &named))
+                    .await
+                    .map_err(|join| crate::error::join_error(PathBuf::new(), join))?
+                    .map_err(|error| lookup_error(export_dir, error))?;
+                // The subject holds the marker, so it lives as long as the referrer.
+                self.kept.push(subject.clone());
+                next.push(referrer);
+            }
+            if next.is_empty() {
+                return Ok(());
+            }
+            level = next;
+        }
+        for subject in &level {
+            let listing = lookup
+                .referrers(registry, subject)
+                .await
+                .map_err(|error| lookup_error(export_dir, error))?;
+            if !listing.digests.is_empty() {
+                log::warn!("referrers more than {MAX_CARRIED_DEPTH} deep below {subject} are ignored");
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// The listed referrers of `subject` whose manifest names it, each with whether its type is preferred.
+    async fn candidates(
+        &mut self,
+        lookup: &BlobLookup,
+        export_dir: &Path,
+        registry: &str,
+        subject: &Digest,
+        preferred_types: &[&str],
+    ) -> Result<Vec<(bool, Digest, ocx_oci::ImageManifest)>> {
+        let mut listed = lookup
+            .referrers(registry, subject)
+            .await
+            .map_err(|error| lookup_error(export_dir, error))?
+            .digests;
+        let left = self.limits.names.saturating_sub(self.names);
+        if listed.len() > left {
+            log::warn!(
+                "more than {} referrer markers in the export; the rest are ignored",
+                self.limits.names
+            );
+            listed.truncate(left);
+        }
+        self.names += listed.len();
+        let mut found = Vec::new();
+        for referrer in listed {
+            // A candidate that is absent, corrupt or does not name `subject` is untrusted input: skipped, never fatal.
+            let manifest = match lookup
+                .read_metadata(registry, &referrer, self.limits.manifest_bytes)
+                .await
+            {
+                Ok(Some(bytes)) => serde_json::from_slice::<Manifest>(&bytes).ok(),
+                Ok(None) => {
+                    let stored = lookup.open_stream(registry, &referrer).await.ok().flatten();
+                    if stored.is_some_and(|stream| stream.size > self.limits.manifest_bytes) {
+                        log::warn!(
+                            "skipping referrer {referrer}: its manifest exceeds {} bytes",
+                            self.limits.manifest_bytes
+                        );
+                    }
+                    None
+                }
+                Err(error) => {
+                    log::warn!("skipping referrer {referrer} of {subject}: {error}");
+                    None
+                }
+            };
+            let image = match manifest {
+                Some(Manifest::Image(image)) => image,
+                Some(Manifest::ImageIndex(_)) => {
+                    log::warn!("referrer {referrer} of {subject} is an image index; it is not imported");
+                    continue;
+                }
+                None => continue,
+            };
+            if image.subject.as_ref().map(|named| named.digest.as_str()) != Some(subject.to_string().as_str()) {
+                continue;
+            }
+            // The OCI rule: an absent `artifactType` is the config media type.
+            let artifact_type = image
+                .artifact_type
+                .as_deref()
+                .unwrap_or(image.config.media_type.as_str());
+            found.push((preferred_types.contains(&artifact_type), referrer, image));
+        }
+        Ok(found)
+    }
+}
+
+/// [`Carry::walk`] from one subject under fresh `limits`.
+#[cfg(test)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "`Carry::walk` with one subject, the tests its only callers"
+)]
 async fn copy_referrers(
+    limits: CarryLimits,
     lookup: &BlobLookup,
     export_dir: &Path,
     home: &Path,
@@ -920,94 +1237,44 @@ async fn copy_referrers(
     accepted: &[Digest],
     preferred_types: &[&str],
 ) -> Result<()> {
-    let listing = lookup
-        .referrers(registry, subject)
-        .await
-        .map_err(|error| lookup_error(export_dir, error))?;
-    let mut preferred = Vec::new();
-    let mut others = Vec::new();
-    for referrer in &listing.digests {
-        // A candidate that is absent, corrupt or does not name `subject` is untrusted input: skipped, never fatal.
-        let manifest = match lookup.read_metadata(registry, referrer, MAX_REFERRER_BYTES).await {
-            Ok(Some(bytes)) => serde_json::from_slice::<Manifest>(&bytes).ok(),
-            Ok(None) => None,
-            Err(error) => {
-                log::warn!("skipping referrer {referrer} of {subject}: {error}");
-                None
-            }
-        };
-        let Some(Manifest::Image(image)) = manifest else {
-            continue;
-        };
-        if image.subject.as_ref().map(|named| named.digest.as_str()) != Some(subject.to_string().as_str()) {
-            continue;
-        }
-        // The OCI rule: an absent `artifactType` is the config media type.
-        let artifact_type = image
-            .artifact_type
-            .as_deref()
-            .unwrap_or(image.config.media_type.as_str());
-        if preferred_types.contains(&artifact_type) {
-            preferred.push((referrer, image));
-        } else {
-            others.push((referrer, image));
-        }
+    let accepted = |_: &Digest| accepted.to_vec();
+    Carry {
+        limits,
+        ..Default::default()
     }
-    if preferred.len() + others.len() > MAX_REFERRERS_PER_SUBJECT {
-        log::warn!("more than {MAX_REFERRERS_PER_SUBJECT} referrers of {subject} in the export; the rest are ignored");
-    }
-    for (referrer, image) in preferred.into_iter().chain(others).take(MAX_REFERRERS_PER_SUBJECT) {
-        let mut blobs = Vec::with_capacity(image.layers.len() + 2);
-        blobs.push(referrer.clone());
-        for descriptor in std::iter::once(&image.config).chain(&image.layers) {
-            match Digest::try_from(descriptor.digest.as_str()) {
-                Ok(digest) => blobs.push(digest),
-                Err(error) => log::warn!("referrer {referrer} lists an unreadable digest: {error}"),
-            }
-        }
-        let mut complete = true;
-        for blob in &blobs {
-            if !copy_into_home(lookup, export_dir, home, registry, blob).await? {
-                complete = false;
-                break;
-            }
-        }
-        // Only the referrer manifest itself being accepted earns a marker: a layer or config blob shared with an
-        // accepted referrer proves nothing about this manifest.
-        if complete && accepted.contains(referrer) {
-            let (home, registry, subject, referrer) = (
-                home.to_path_buf(),
-                registry.to_owned(),
-                subject.clone(),
-                referrer.clone(),
-            );
-            tokio::task::spawn_blocking(move || markers::write_marker(&home, &registry, &subject, &referrer))
-                .await
-                .map_err(|join| crate::error::join_error(PathBuf::new(), join))?
-                .map_err(|error| lookup_error(export_dir, error))?;
-        }
-    }
-    Ok(())
+    .walk(
+        lookup,
+        export_dir,
+        home,
+        registry,
+        std::slice::from_ref(subject),
+        &accepted,
+        preferred_types,
+    )
+    .await
 }
 
-/// Puts one verified referrer blob from `lookup` into the home; `false` when no source holds a good copy.
+/// Puts one verified referrer blob from `lookup` into the home and returns its size; `None` when no source holds a
+/// good copy of at most `cap` bytes.
 async fn copy_into_home(
     lookup: &BlobLookup,
     export_dir: &Path,
     home: &Path,
     registry: &str,
     digest: &Digest,
-) -> Result<bool> {
-    let bytes = match lookup.read_metadata(registry, digest, MAX_REFERRER_BYTES).await {
+    cap: u64,
+) -> Result<Option<u64>> {
+    let bytes = match lookup.read_metadata(registry, digest, cap).await {
         Ok(Some(bytes)) => bytes,
-        Ok(None) => return Ok(false),
+        Ok(None) => return Ok(None),
         Err(error) => {
             log::warn!("referrer blob {digest} not copied: {error}");
-            return Ok(false);
+            return Ok(None);
         }
     };
+    let size = bytes.len() as u64;
     write_blob_to_home(export_dir, home, registry, digest, bytes).await?;
-    Ok(true)
+    Ok(Some(size))
 }
 
 /// Writes `bytes` as `digest`'s blob in the home; the writer rejects bytes that do not hash to it.
@@ -1633,6 +1900,15 @@ mod tests {
         );
     }
 
+    /// Limits small enough to overrun with a handful of files, each written through the synced writers.
+    fn few() -> CarryLimits {
+        CarryLimits {
+            referrers: 4,
+            names: 8,
+            ..Default::default()
+        }
+    }
+
     /// A signature-shaped referrer of `package`'s leaf, its manifest and empty config written into `blobs`.
     async fn write_referrer(blobs: &std::path::Path, package: &Package) -> (Digest, Digest) {
         write_typed_referrer(
@@ -1673,7 +1949,7 @@ mod tests {
         let package = Package::layerless();
         let blobs = export.path().join("blobs");
         let mut junk = Vec::new();
-        for index in 0..MAX_REFERRERS_PER_SUBJECT + 44 {
+        for index in 0..few().referrers + 2 {
             let (digest, _) = write_typed_referrer(&blobs, &package, "application/x-junk", index).await;
             markers::write_marker(&blobs, REGISTRY, &package.leaf, &digest).unwrap();
             junk.push(digest);
@@ -1697,6 +1973,7 @@ mod tests {
         let lookup = BlobLookup::new(vec![blobs], None);
 
         copy_referrers(
+            few(),
             &lookup,
             export.path(),
             home.path(),
@@ -1727,6 +2004,7 @@ mod tests {
         let lookup = BlobLookup::new(vec![blobs], None);
 
         copy_referrers(
+            CarryLimits::default(),
             &lookup,
             export.path(),
             home.path(),
@@ -1756,7 +2034,7 @@ mod tests {
         let blobs = export.path().join("blobs");
         let (referrer, _) = write_referrer(&blobs, &package).await;
         // Sorted ahead of the real referrer, and more of them than the cap allows.
-        for index in 0..MAX_REFERRERS_PER_SUBJECT + 44 {
+        for index in 0..few().referrers + 2 {
             let junk = Digest::try_from(format!("sha256:{index:064x}")).unwrap();
             markers::write_marker(&blobs, REGISTRY, &package.leaf, &junk).unwrap();
         }
@@ -1764,6 +2042,7 @@ mod tests {
         let lookup = BlobLookup::new(vec![blobs], None);
 
         copy_referrers(
+            few(),
             &lookup,
             export.path(),
             home.path(),
@@ -1795,6 +2074,7 @@ mod tests {
 
         // Auto-verify accepted a blob this manifest merely lists, not the manifest.
         copy_referrers(
+            CarryLimits::default(),
             &lookup,
             export.path(),
             home.path(),
@@ -1814,6 +2094,7 @@ mod tests {
         );
 
         copy_referrers(
+            CarryLimits::default(),
             &lookup,
             export.path(),
             home.path(),
@@ -1827,6 +2108,285 @@ mod tests {
 
         let listed = markers::read_markers(home.path(), REGISTRY, &package.leaf, 4096).unwrap();
         assert_eq!(listed.digests, vec![referrer]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn junk_is_carried_and_never_listed_for_a_signer_check() {
+        let home = TempDir::new().unwrap();
+        let export = TempDir::new().unwrap();
+        let package = Package::layerless();
+        let blobs = export.path().join("blobs");
+        let (signature, _) = write_referrer(&blobs, &package).await;
+        markers::write_marker(&blobs, REGISTRY, &package.leaf, &signature).unwrap();
+        for index in 0..few().referrers + 2 {
+            let (digest, _) = write_typed_referrer(&blobs, &package, "application/x-junk", index).await;
+            markers::write_marker(&blobs, REGISTRY, &package.leaf, &digest).unwrap();
+        }
+        let lookup = BlobLookup::new(vec![blobs], None);
+
+        copy_referrers(
+            few(),
+            &lookup,
+            export.path(),
+            home.path(),
+            REGISTRY,
+            &package.leaf,
+            std::slice::from_ref(&signature),
+            &SIGNATURE_ARTIFACT_TYPES,
+        )
+        .await
+        .unwrap();
+
+        let listed = markers::read_markers(home.path(), REGISTRY, &package.leaf, 4096).unwrap();
+        assert_eq!(listed.digests, vec![signature]);
+        let carried = markers::read_carried(home.path(), REGISTRY, &package.leaf, 4096).unwrap();
+        assert_eq!(carried.digests.len(), few().referrers - 1, "one limit over both");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn junk_on_one_subject_does_not_drop_the_accepted_signature_on_another() {
+        let home = TempDir::new().unwrap();
+        let export = TempDir::new().unwrap();
+        let package = Package::layerless();
+        let blobs = export.path().join("blobs");
+        for index in 0..few().referrers + 2 {
+            let (digest, _) = write_typed_referrer(&blobs, &package, "application/x-junk", index).await;
+            markers::write_marker(&blobs, REGISTRY, &package.leaf, &digest).unwrap();
+        }
+        let other = Package {
+            leaf: package.dispatch.clone(),
+            ..Package::layerless()
+        };
+        let (signature, _) = write_referrer(&blobs, &other).await;
+        markers::write_marker(&blobs, REGISTRY, &other.leaf, &signature).unwrap();
+        let lookup = BlobLookup::new(vec![blobs], None);
+        let accepted = |subject: &Digest| {
+            if *subject == other.leaf {
+                vec![signature.clone()]
+            } else {
+                Vec::new()
+            }
+        };
+
+        let subjects = [package.leaf.clone(), other.leaf.clone()];
+        Carry {
+            limits: few(),
+            ..Default::default()
+        }
+        .walk(&lookup, export.path(), home.path(), REGISTRY, &subjects, &accepted, &[])
+        .await
+        .unwrap();
+
+        let listed = markers::read_markers(home.path(), REGISTRY, &other.leaf, 4096).unwrap();
+        assert_eq!(listed.digests, vec![signature.clone()]);
+    }
+
+    /// Production's limits, so a change to one is a decision.
+    #[test]
+    fn the_default_carry_limits() {
+        let limits = CarryLimits::default();
+        assert_eq!(
+            (limits.referrers, limits.names, limits.manifest_bytes, limits.bytes),
+            (256, 4096, 256 * 1024, 1 << 30)
+        );
+    }
+
+    /// Whether carrying under `limits` puts `digest` into `home`.
+    async fn carries(limits: CarryLimits, export: &std::path::Path, package: &Package, digest: &Digest) -> bool {
+        let home = TempDir::new().unwrap();
+        let lookup = BlobLookup::new(vec![export.join("blobs")], None);
+        copy_referrers(limits, &lookup, export, home.path(), REGISTRY, &package.leaf, &[], &[])
+            .await
+            .unwrap();
+        blob_dir_path(home.path(), REGISTRY, digest).join("data").is_file()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_referrer_manifest_over_the_limit_is_not_carried() {
+        let export = TempDir::new().unwrap();
+        let package = Package::layerless();
+        let blobs = export.path().join("blobs");
+        let (referrer, _) = write_referrer(&blobs, &package).await;
+        markers::write_marker(&blobs, REGISTRY, &package.leaf, &referrer).unwrap();
+        let size = std::fs::metadata(blob_dir_path(&blobs, REGISTRY, &referrer).join("data"))
+            .unwrap()
+            .len();
+
+        for (manifest_bytes, carried) in [(size, true), (size - 1, false)] {
+            let limits = CarryLimits {
+                manifest_bytes,
+                ..Default::default()
+            };
+            assert_eq!(
+                carries(limits, export.path(), &package, &referrer).await,
+                carried,
+                "a {size}-byte manifest under a {manifest_bytes}-byte limit"
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn marker_names_past_the_limit_are_not_read() {
+        let export = TempDir::new().unwrap();
+        let package = Package::layerless();
+        let blobs = export.path().join("blobs");
+        let (referrer, _) = write_referrer(&blobs, &package).await;
+        markers::write_marker(&blobs, REGISTRY, &package.leaf, &referrer).unwrap();
+        // Sorted ahead of the real referrer.
+        for index in 0..few().names {
+            let junk = Digest::try_from(format!("sha256:{index:064x}")).unwrap();
+            markers::write_marker(&blobs, REGISTRY, &package.leaf, &junk).unwrap();
+        }
+
+        assert!(!carries(few(), export.path(), &package, &referrer).await);
+        let one_more = CarryLimits {
+            names: few().names + 1,
+            ..few()
+        };
+        assert!(carries(one_more, export.path(), &package, &referrer).await);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn referrers_past_the_byte_budget_are_not_carried() {
+        let export = TempDir::new().unwrap();
+        let package = Package::layerless();
+        let blobs = export.path().join("blobs");
+        let (referrer, config) = write_referrer(&blobs, &package).await;
+        markers::write_marker(&blobs, REGISTRY, &package.leaf, &referrer).unwrap();
+        let size = |digest: &Digest| {
+            std::fs::metadata(blob_dir_path(&blobs, REGISTRY, digest).join("data"))
+                .unwrap()
+                .len()
+        };
+        let whole = size(&referrer) + size(&config);
+
+        for (bytes, carried) in [(whole, true), (whole - 1, false)] {
+            let limits = CarryLimits {
+                bytes,
+                ..Default::default()
+            };
+            assert_eq!(
+                carries(limits, export.path(), &package, &config).await,
+                carried,
+                "{whole} bytes under a budget of {bytes}"
+            );
+        }
+    }
+
+    /// A tag's image index is a subject of its own platforms only, not of every imported tag's.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_package_links_only_the_referrers_of_the_indexes_that_list_it() {
+        let home = TempDir::new().unwrap();
+        let export = TempDir::new().unwrap();
+        let package = Package::layerless();
+        package.write_export_dir(export.path(), false).await;
+        // A second tag: its own leaf, its own index.
+        let mut other_leaf: serde_json::Value = serde_json::from_slice(&package.leaf_bytes).unwrap();
+        other_leaf["annotations"] = serde_json::json!({ "nonce": "other" });
+        let other_leaf_bytes = serde_json::to_vec(&other_leaf).unwrap();
+        let other_leaf = ocx_oci::Algorithm::Sha256.hash(&other_leaf_bytes);
+        let other_index_bytes = String::from_utf8(package.dispatch_bytes.clone())
+            .unwrap()
+            .replace(&package.leaf.to_string(), &other_leaf.to_string())
+            .replace(
+                &format!(r#""size":{}"#, package.leaf_bytes.len()),
+                &format!(r#""size":{}"#, other_leaf_bytes.len()),
+            )
+            .into_bytes();
+        let other_index = ocx_oci::Algorithm::Sha256.hash(&other_index_bytes);
+        let store = ocx_index::IndexStore::new(export.path().join("index"));
+        store
+            .write_dispatch_object(REGISTRY, REPO, &other_index, &other_index_bytes)
+            .await
+            .unwrap();
+        let root = format!(
+            r#"{{"repository":"oci://ghcr.io/ocx-contrib/{REPO}","tags":{{"3.28":{{"content":"{}"}},"4.0":{{"content":"{other_index}"}}}}}}"#,
+            package.dispatch
+        );
+        let mut transaction = store.begin_catalog_transaction(REGISTRY).await.unwrap();
+        transaction.write_root(REPO, root.as_bytes(), |_| Ok(())).await.unwrap();
+        transaction.commit().await.unwrap();
+        let blobs = export.path().join("blobs");
+        let blob_store = ocx_store::file_structure::BlobStore::new(blobs.clone());
+        blob_store
+            .write_blob(REGISTRY, &other_leaf, &other_leaf_bytes)
+            .await
+            .unwrap();
+        let mut referrers = Vec::new();
+        for (subject, nonce) in [(&package.dispatch, 1), (&other_index, 2)] {
+            let below = Package {
+                leaf: subject.clone(),
+                ..Package::layerless()
+            };
+            let (referrer, _) = write_typed_referrer(&blobs, &below, "application/x-on-index", nonce).await;
+            markers::write_marker(&blobs, REGISTRY, subject, &referrer).unwrap();
+            referrers.push(referrer);
+        }
+        let manager = offline_manager(home.path());
+
+        manager
+            .import(request(export.path(), Vec::new()), bare_local_index(&manager))
+            .await
+            .unwrap();
+
+        for (leaf, own, foreign) in [
+            (&package.leaf, &referrers[0], &referrers[1]),
+            (&other_leaf, &referrers[1], &referrers[0]),
+        ] {
+            let pinned =
+                PinnedPackageRef::try_from(PackageRef::new_registry(REPO, REGISTRY).clone_with_digest(leaf.clone()))
+                    .unwrap();
+            let info = manager.find_plain(&pinned).await.unwrap().expect("imported");
+            let linked: Vec<_> = std::fs::read_dir(info.dir().refs_blobs_dir())
+                .unwrap()
+                .map(|entry| std::fs::read_link(entry.unwrap().path()).unwrap())
+                .collect();
+            let links = |digest: &Digest| linked.contains(&manager.file_structure().blobs.data(REGISTRY, digest));
+            assert!(links(own), "its own index's referrer is linked: {linked:?}");
+            assert!(!links(foreign), "another tag's referrer is not: {linked:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chain_of_referrers_stops_at_the_depth_limit() {
+        let home = TempDir::new().unwrap();
+        let export = TempDir::new().unwrap();
+        let package = Package::layerless();
+        let blobs = export.path().join("blobs");
+        let mut chain = Vec::new();
+        let mut subject = package.leaf.clone();
+        for nonce in 0..MAX_CARRIED_DEPTH + 2 {
+            let below = Package {
+                leaf: subject.clone(),
+                ..Package::layerless()
+            };
+            let (digest, _) = write_typed_referrer(&blobs, &below, "application/x-nested", nonce).await;
+            markers::write_marker(&blobs, REGISTRY, &subject, &digest).unwrap();
+            chain.push(digest.clone());
+            subject = digest;
+        }
+        let lookup = BlobLookup::new(vec![blobs], None);
+
+        copy_referrers(
+            CarryLimits::default(),
+            &lookup,
+            export.path(),
+            home.path(),
+            REGISTRY,
+            &package.leaf,
+            &[],
+            &[],
+        )
+        .await
+        .unwrap();
+
+        for (depth, digest) in chain.iter().enumerate() {
+            assert_eq!(
+                blob_dir_path(home.path(), REGISTRY, digest).join("data").is_file(),
+                depth < MAX_CARRIED_DEPTH,
+                "referrer {depth} deep"
+            );
+        }
     }
 
     #[test]
@@ -2101,6 +2661,7 @@ mod tests {
         let lookup = BlobLookup::new(vec![blobs], None);
 
         copy_referrers(
+            CarryLimits::default(),
             &lookup,
             export.path(),
             home.path(),

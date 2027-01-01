@@ -63,13 +63,13 @@ pub struct ContextOptions {
     /// the result to the local index - use `ocx index update` to refresh the local index
     /// explicitly. Implies network access.
     ///
-    /// Combined with `--offline` the result is "pinned-only mode": no source contact. Any
-    /// tag-addressed resolution that cannot be satisfied locally errors instead of silently falling
-    /// back.
+    /// Combined with `--offline` the result is "pinned-only mode": no tag or catalog lookup contacts
+    /// a source. Any tag-addressed resolution that cannot be satisfied locally errors instead of
+    /// silently falling back.
     #[arg(short = 'r', long, global = true)]
     pub remote: bool,
 
-    /// Disable all network access.
+    /// Disable network access, except to read a signature or SBOM when no local copy passes the check.
     ///
     /// Tag->digest resolution must be satisfied by the local index or a digest-pinned identifier;
     /// unpinned tags missing from the local index exit 81. Run `ocx index update` online first,

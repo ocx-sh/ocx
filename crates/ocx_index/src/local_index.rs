@@ -653,20 +653,20 @@ impl LocalIndex {
         Ok(Some(physical.at_version_of(identifier)))
     }
 
-    /// The committed root's raw `publishers`; `Ok(None)` when no root is committed or it omits the key.
+    /// The saved root's raw `publishers`: `Ok(None)` when no root is saved, `Ok(Some(None))` when it omits the key.
     ///
     /// # Errors
     ///
-    /// An unreadable or unparsable committed root: a root that cannot be read must never read as undeclared.
-    pub(super) async fn committed_publishers(
+    /// An unreadable or unparsable saved root: a root that cannot be read must never read as undeclared.
+    pub(super) async fn saved_root_publishers(
         &self,
         identifier: &ocx_oci::PackageRef,
         kind: SourceKind,
-    ) -> Result<Option<serde_json::Value>> {
+    ) -> Result<Option<Option<serde_json::Value>>> {
         Ok(self
             .read_root_by_kind(identifier.registry(), identifier.repository(), kind)
             .await?
-            .and_then(|result| result.root.publishers))
+            .map(|result| result.root.publishers))
     }
 
     /// [`commit_published_root`](Self::commit_published_root), then sweep the dispatch objects no
@@ -967,11 +967,12 @@ pub(super) enum DispatchResolution {
 /// How much of a fetched published root a write may adopt; no scope ever deletes a tag.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum RootScope<'a> {
-    /// The named tags' entries only; sibling pins and package-level fields stay as committed.
+    /// The named tags' entries only, plus `publishers` where none is saved; sibling pins and every other
+    /// package-level field stay as committed.
     Tags(&'a [&'a str]),
     /// Every listed tag plus the package-level fields, including a `repository` migration.
     Package,
-    /// The package-level fields and no tags, written only when no root is committed yet;
+    /// The package-level fields and no tags. Over a committed root only a missing `publishers` is written;
     /// migrating a committed `repository` is [`Self::Package`]'s alone.
     Routing,
 }
@@ -1036,6 +1037,14 @@ fn publishers_replaced(committed: Option<&[u8]>, merged: &[u8]) -> Option<(usize
     (added + removed > 0).then_some((added, removed))
 }
 
+/// Whether `fetched` carries a `publishers` key and the saved bytes have none.
+fn lacks_publishers(committed: Option<&[u8]>, fetched: &serde_json::Value) -> bool {
+    fetched.get("publishers").is_some()
+        && committed
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+            .is_some_and(|root| root.get("publishers").is_none())
+}
+
 /// Merge a fetched published root into `committed` within `scope`; `None` when nothing in scope changed.
 ///
 /// Walked as a [`serde_json::Value`], not the typed [`super::wire::IndexRoot`], which would drop
@@ -1070,7 +1079,10 @@ fn merge_root(committed: Option<&[u8]>, fetched: &[u8], scope: RootScope<'_>) ->
             .flatten()
             .map(|(tag, entry)| (tag.clone(), entry.clone()))
             .collect(),
-        RootScope::Routing if committed.is_some() => return None,
+        // Over a saved root the routing scope writes a missing `publishers` and nothing else.
+        RootScope::Routing if committed.is_some() && !(usable && lacks_publishers(committed, &fetched_root)) => {
+            return None;
+        }
         RootScope::Routing => Vec::new(),
     };
 
@@ -1081,10 +1093,6 @@ fn merge_root(committed: Option<&[u8]>, fetched: &[u8], scope: RootScope<'_>) ->
             let mut base = fetched_root.clone();
             if let Some(object) = base.as_object_mut() {
                 object.insert("tags".to_string(), serde_json::Value::Object(serde_json::Map::new()));
-                // The pointer only: `publishers` is adopted by a tag or package write, never by routing.
-                if matches!(scope, RootScope::Routing) {
-                    object.remove("publishers");
-                }
             }
             base
         }
@@ -1094,6 +1102,13 @@ fn merge_root(committed: Option<&[u8]>, fetched: &[u8], scope: RootScope<'_>) ->
         return Some(fetched.to_vec());
     };
     let mut changed = false;
+    // Filled, never overwritten: a saved value, `null` included, stays, or a source could swap the signer list.
+    if !object.contains_key("publishers")
+        && let Some(publishers) = fetched_root.get("publishers")
+    {
+        object.insert("publishers".to_string(), publishers.clone());
+        changed = true;
+    }
     if let RootScope::Package = scope {
         // Overwrite-only: a field the remote dropped stays.
         for (key, value) in fetched_root.as_object().into_iter().flatten() {
@@ -2370,24 +2385,54 @@ mod tests {
         assert_eq!(publishers_of(&merged), Some(serde_json::json!([{"kind": "key"}])));
     }
 
-    /// A routing pointer is recorded by a digest or lock resolve with nothing committed, and the install-side
-    /// rounds read `publishers` off the committed root alone: carrying the fetched list would make the pointer
-    /// a declaration the user never adopted, and refuse a lock install in a fresh home.
+    /// A digest or lock resolve saves the first root of a package: it keeps the list, readable or not.
     #[test]
-    fn publishers_routing_first_sight_commits_the_pointer_without_the_list() {
-        let fetched = root_with_publishers(Some(r#"[{"kind":"key"}]"#), '1');
-        let merged = merge_root(None, fetched.as_bytes(), RootScope::Routing).expect("first sight writes");
-        assert_eq!(publishers_of(&merged), None);
-        let root: serde_json::Value = serde_json::from_slice(&merged).unwrap();
-        assert_eq!(
-            root["repository"],
-            format!("oci://{REGISTRY}/{REPO}"),
-            "the pointer itself is kept"
-        );
+    fn publishers_routing_first_sight_commits_the_pointer_with_the_list() {
+        for raw in [r#"[{"kind":"key"}]"#, "null", r#""keyless""#, r#"[{"kind":"future"}]"#] {
+            let fetched = root_with_publishers(Some(raw), '1');
+            let merged = merge_root(None, fetched.as_bytes(), RootScope::Routing).expect("first sight writes");
+            assert_eq!(
+                publishers_of(&merged),
+                Some(serde_json::from_str(raw).unwrap()),
+                "{raw}"
+            );
+            let root: serde_json::Value = serde_json::from_slice(&merged).unwrap();
+            assert_eq!(root["repository"], format!("oci://{REGISTRY}/{REPO}"));
+            assert_eq!(root["tags"], serde_json::json!({}), "routing names no tag");
+        }
+    }
 
-        // Control: the scope is what differs, not the fixture.
-        let adopted = merge_root(None, fetched.as_bytes(), RootScope::Package).expect("first sight writes");
-        assert_eq!(publishers_of(&adopted), Some(serde_json::json!([{"kind": "key"}])));
+    #[test]
+    fn publishers_fill_a_saved_root_that_has_none_and_move_nothing_else() {
+        let committed = format!(
+            r#"{{"repository":"oci://saved.example/{REPO}","tags":{{"a":{{"content":"{}"}}}}}}"#,
+            content_for('1')
+        );
+        let fetched = root_with_publishers(Some(r#"[{"kind":"key"}]"#), '1');
+        for scope in [RootScope::Routing, RootScope::Tags(&["a"])] {
+            let merged = merge_root(Some(committed.as_bytes()), fetched.as_bytes(), scope).expect("a fill writes");
+            assert_eq!(
+                publishers_of(&merged),
+                Some(serde_json::json!([{"kind": "key"}])),
+                "{scope:?}"
+            );
+            let mut merged: serde_json::Value = serde_json::from_slice(&merged).unwrap();
+            merged.as_object_mut().unwrap().remove("publishers");
+            let before: serde_json::Value = serde_json::from_str(&committed).unwrap();
+            assert_eq!(merged, before, "{scope:?}");
+        }
+    }
+
+    #[test]
+    fn publishers_never_fill_over_a_saved_null() {
+        let committed = root_with_publishers(Some("null"), '1');
+        let fetched = root_with_publishers(Some(r#"[{"kind":"key"}]"#), '1');
+        for scope in [RootScope::Routing, RootScope::Tags(&["a"])] {
+            assert!(
+                merge_root(Some(committed.as_bytes()), fetched.as_bytes(), scope).is_none(),
+                "{scope:?}"
+            );
+        }
     }
 
     #[test]

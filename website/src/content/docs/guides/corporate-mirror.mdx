@@ -144,7 +144,7 @@ Tiers merge `[mirrors]` **field-wise**. OCX normalizes every value to its two ro
 
 | Concern | Behavior |
 |---------|----------|
-| `--offline` | No network activity at all, and mirrors are not consulted |
+| `--offline` | No network activity, except [signature reads](./verify-installs.mdx#supply-chain-offline) when no local copy passes the check |
 | `--remote` | Mutable lookups (tag list, tag to digest resolution) hit the **mirror**, not the origin |
 | `push` | Not mirror-redirected. The canonical upstream host is contacted, because proxy repositories are read-only and redirecting a push would fail confusingly |
 | `ocx index catalog`, `ocx index update` | For a registry name resolved through the ocx-index protocol, every fetch honors that host's **index** role only. Against a plain OCI registry mirror, the catalog lists only repositories a proxy-type mirror has cached, which is a registry-side constraint |

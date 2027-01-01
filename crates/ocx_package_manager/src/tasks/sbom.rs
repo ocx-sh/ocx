@@ -285,6 +285,7 @@ mod tests {
                 signature_format: ocx_sign::sign::SignatureFormat::Bundle,
                 discovery_method: ocx_sign::verify::DiscoveryMethod::ReferrersApi,
                 rekor_log_index: None,
+                source: Default::default(),
             },
             attestation: attestation(predicate, predicate_type),
             referrer_created_at: None,
