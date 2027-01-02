@@ -119,6 +119,8 @@ Weights sum to 1.0. Scores 1 to 5, 5 is best.
 
 ### Decision 1 — Export directory layout and the root marker
 
+*Amended 2027-01-01: `referrers.json` replaces the `referrers/` marker layout below. See [adr_referrer_storage.md](./adr_referrer_storage.md).*
+
 An export directory `DIR` holds a marker and two subtrees in the home's grammar:
 
 ```
@@ -152,7 +154,7 @@ DIR/
 **What `blobs/` holds.** Image indexes, manifests, configs, layer archives, referrer manifests and the blobs they reference. A home's `blobs/` holds no layer archives; an export's does.
 
 - `referrers/<alg>-<hex>` is an empty marker named by a referrer manifest digest. The grammar is Decision 5's.
-- `referrers/.complete` is written once the subject's referrer listing was read in full, even when it was empty. So "this subject has no referrers" differs from "its referrers were not exported".
+- `referrers/.complete` is written once the subject's referrer listing was read in full, even when it was empty. So "this subject has no referrers" differs from "its referrers were not exported". *(Amended 2027-01-01: the annotation `complete` in `referrers.json` replaces `.complete`, see [adr_referrer_storage.md](./adr_referrer_storage.md).)*
 - `index/` also holds a root for every visited package whose signer list is known, dependencies and lock pins included: `publishers`, `repository` and its exported tags, or `"tags": {}` when it was not named by tag. The list is the effective one, the saved list intersected with the fetched one; two lists that share no entry fail the export with 77 (`publisher_mismatch`). An export that could not learn a list warns and names the package. `format_version` stays 1.
 - `blobs/.tmp/` holds in-flight writes. No reader scans it.
 
@@ -242,7 +244,7 @@ Every digest-addressed read walks one order:
 - **One path function.** `ocx_oci::blob_lookup::blob_data_path(root, registry, digest)` returns `<root>/<to_relaxed_slug(registry)>/<cas_shard_path(digest)>/data`. `BlobStore`, `BlobWriter` and `BlobLookup` all call it. `cas_shard_path` moves from `ocx_store` into `ocx_oci::cas_path`; the `ocx_store` copy is deleted.
 - **Not a transport wrapper.** A wrapper sees the physical host after mirror routing, and blobs are keyed by the logical registry. Each seam passes the logical registry explicitly.
 
-**Referrer marker grammar** lives in `ocx_oci::blob_lookup`, beside `blob_data_path`, and is used by the home `BlobStore` too.
+**Referrer marker grammar** lives in `ocx_oci::blob_lookup`, beside `blob_data_path`, and is used by the home `BlobStore` too. *(Amended 2027-01-01: no markers; `referrers.json` lists the referrers, limits as in C-010 and C-017, see [adr_referrer_storage.md](./adr_referrer_storage.md).)*
 
 - A marker is an empty file `referrers/<alg>-<hex>` in the subject's blob directory. Its name is the referrer manifest digest.
 - **Filter before the cap.** A marker counts as a candidate only after its referrer manifest is read, digest-checked, names this subject in `subject`, and carries an `artifactType` verify accepts. Only then does `MAX_SIGNATURE_CANDIDATES` apply.
@@ -259,7 +261,7 @@ Every digest-addressed read walks one order:
 - **By tag: ships.** Copy already resolves an index-served source tag through the index chain: `Publisher::copy` calls `Index::resolve_version`, which asks the local index for an index-served name (`crates/ocx_package/src/publisher/copy.rs:364-386`, `crates/ocx_index/src/lib.rs:346-368`). So `ocx --index DIR/index --blob-dir DIR/blobs package copy reg/repo:1 -i mirror/repo:1` works today for an index-served namespace. For a derived name `resolve_version` returns `Registry`, a live tag read. This ADR changes one rule: when the blob lookup is not empty, a derived name also resolves through the local index first, and live only on a miss. Reason: attaching a blob directory says the user is copying from local content.
 - **Keep tags** are written at the target from the copied leaf digest (`publisher/copy.rs:239`); they need nothing from the source.
 - **Description (`__ocx.desc`).** `--with-description` reads the description from the source registry, canonical and unrouted (`crates/ocx_cli/src/command/package_copy.rs:152-168`, `crates/ocx_package/src/publisher.rs:351-357`). An export carries no tags, so it cannot carry it. With the source unreachable that flag fails as today, after the package landed; `ocx package description push --from` copies it later.
-- **Cosign sidecar tags** (`<alg>-<hex>.sig`, `.att`, `.sbom`) are HEADed by tag at the source (`copy.rs:236-306`). When the source registry cannot be reached and the leaf came from the lookup, the sweep is skipped with one warning naming the leaf. Reason: a sidecar tag is a tag, and an export holds none; the signatures that matter travel as OCI 1.1 referrers.
+- **Cosign sidecar tags** (`<alg>-<hex>.sig`, `.att`, `.sbom`) are HEADed by tag at the source (`copy.rs:236-306`). When the source registry cannot be reached and the leaf came from the lookup, the sweep is skipped with one warning naming the leaf. Reason: a sidecar tag is a tag, and an export holds none; the signatures that matter travel as OCI 1.1 referrers. *(Amended 2027-01-01: an export carries the three cosign tags and the warning goes, see [adr_referrer_storage.md](./adr_referrer_storage.md).)*
 
 ### Decision 6 — Check 4: path lists on Windows
 
@@ -321,6 +323,8 @@ Reused: `digest_mismatch` (65), `invalid_manifest` (65), `no_signatures_found` (
 
 ### Decision 8 — Writer and cache protocol
 
+*Amended 2027-01-01: the prune and what counts as a use stay (C-008), a gap is normal (C-009), the cache write rule is C-015. See [adr_referrer_storage.md](./adr_referrer_storage.md).*
+
 **What the cache receives.** A network fetch writes every blob it fetched: metadata through `ChainedIndex`'s write-through, layer archives through a tee in the layer pipeline. A blob-directory hit is not copied into the cache. The home never keeps a layer archive.
 
 **Tee point.** Between `.take(blob_total_size)` and `HashingAsyncReader::new` (`client.rs:921-923`). The whole reader chain is polled on a blocking thread: each decoder arm runs `tokio::task::spawn_blocking` over `SyncIoBridge::new(decoder)`, and the hasher sits inside the decoder (`client.rs:958-1006`). So the tee may write with `std::fs` on that thread. No channel and no `tokio::fs` is needed.
@@ -363,6 +367,8 @@ Reused: `digest_mismatch` (65), `invalid_manifest` (65), `no_signatures_found` (
 - **Root `ocx export`.** Every entry of `ocx.lock`, or of `$OCX_HOME/ocx.lock` under `--global`, for the selected groups (`-g`, default every group) and every locked platform unless filtered. `--project <PATH>` selects the project as everywhere else. With an active patch snapshot beside the lock, its companions and descriptors travel too.
 
 ### Decision 10 — Import behaviour
+
+*Amended 2027-01-01: an import writes entries of a list, not markers and links. See [adr_referrer_storage.md](./adr_referrer_storage.md).*
 
 **Import is a pull with the export attached, plus a pin update. Without names it only adds pins; a named package's pins may move.**
 
@@ -544,7 +550,7 @@ Unit proofs sit beside each contract in system design § 13.
 - **A later `--format oci-layout` export**, one OCI layout per registry as in option A′, as the oras and skopeo interop route. It would sit beside this format, never replace it.
 - **Cache eviction, shared volumes, network file systems, permissions:** [ocx-sh/ocx#760](https://github.com/ocx-sh/ocx/issues/760).
 - **An inventory of an export's contents** beyond what `index/` lists.
-- **Carrying cosign sidecar tags and `__ocx.desc`** in an export (Decision 5).
+- **Carrying cosign sidecar tags and `__ocx.desc`** in an export (Decision 5). *(Amended 2027-01-01: cosign tags are now carried; `__ocx.desc` stays out, see [adr_referrer_storage.md](./adr_referrer_storage.md).)*
 - **`ocx env`, `ocx shell`, `ocx direnv export` registration** (Decision 13; stays on #759).
 - **A switch to disable a config-set cache per invocation.** Unset it in the environment or config instead.
 

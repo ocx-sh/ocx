@@ -25,6 +25,7 @@ from src import (
     assert_symlink_exists,
     current_platform,
     make_package,
+    referrer_storage,
     registry_dir,
 )
 from src.export_dir import (
@@ -868,7 +869,7 @@ def test_import_junk_referrer_markers_do_not_hide_a_real_one(
     registry: str,
     tmp_path: Path,
 ) -> None:
-    """More than 256 junk referrer markers beside one real referrer: the import succeeds and the real one lands."""
+    """More than 256 junk list entries beside one real referrer: the import succeeds and the real one lands."""
     _mkdirs(tmp_path, "src")
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path / "src")
     leaf = fetch_platform_manifest_digest(registry, unique_repo, "1.0.0")
@@ -883,17 +884,19 @@ def test_import_junk_referrer_markers_do_not_hide_a_real_one(
     out = tmp_path / "export"
     _export(ocx, out, pkg.fq)
     slug = registry_dir(registry)
-    markers = blob_path(out, slug, leaf).parent / "referrers"
-    assert (markers / referrer.replace(":", "-")).is_file(), (
-        "precondition: the export marks the real referrer"
-    )
-    for index in range(300):
-        (markers / f"sha256-{index:064x}").write_bytes(b"")
+    blobs = out / "blobs"
+    document = referrer_storage.read_list(blobs, leaf)
+    (real,) = document["manifests"]
+    assert real["digest"] == referrer, "precondition: the export lists the real referrer"
+    # Ahead of the real one, in the list and by digest.
+    junk = [{**real, "digest": f"sha256:{index:064x}"} for index in range(300)]
+    document["manifests"] = [*junk, real]
+    referrer_storage.rewrite_list(referrer_storage.list_file(blobs, leaf), document)
 
     _guarded(second_home, registry_guard)
     _imported(_import(second_home, out))
 
     assert blob_path(second_home.ocx_home / "blobs", slug, referrer).is_file(), (
-        "the real referrer was pushed out by junk marker names"
+        "the real referrer was pushed out by junk list entries"
     )
     assert registry_guard.count == 0

@@ -17,7 +17,7 @@ Installed packages are read-only, and both commands remove them anyway. To delet
 
 ## Sweep the store \{#cleanup-sweep\}
 
-[`ocx clean`][cmd-clean] sweeps the whole store in one pass. It removes every package that has no live install symlink and no [forward-ref][in-depth-storage-gc] from a dependent package. Layers and blobs that become unreachable go with them.
+[`ocx clean`][cmd-clean] sweeps the whole store in one pass. It removes every package that has no live install symlink and no [forward-ref][in-depth-storage-gc] from a dependent package. Layers and blobs that become unreachable go with them. The signatures, SBOMs and attestations stored for a package stay as long as the package does.
 
 The sweep also retires launcher directories that a newer launcher generation superseded. These are `launchers/<generation>/` inside a package, the matching `deferred/<generation>/` subtrees, and older render directories under `<home>/toolchain/shells/`. Each retired directory is reported as kind `launcher`. A directory of the current generation stays, and so does a render directory the render marker names.
 
@@ -61,6 +61,8 @@ A blank cell means the entry is unreferenced and will be collected. A filled cel
 
 Do not run `clean` while other OCX commands run. A concurrent install may reference an object that `clean` is about to remove, and the install then fails.
 
+When `clean` cannot read a manifest or a [`referrers.json`][in-depth-storage-blobs], it deletes no blob in that run. It warns with the path.
+
 The rendered toolchain tree under `<home>/toolchain/` sits outside the reference graph. It is derived state that `ocx pull` rewrites, so `clean` never walks its links. Only render directories under `shells/` that a newer render superseded are retired. The packages its links point at stay live through the project's own lock.
 
 `ocx clean` skips a toolchain tree whose `active` link cannot be read, and prints a warning. That tree's render directories stay.
@@ -81,6 +83,7 @@ Each swept stamp is reported as a `consent` entry, and `--dry-run` names the sta
 [cmd-update]: ../reference/command-line/commands.md#update
 [in-depth-storage-packages]: ../explanation/storage.mdx#packages
 [in-depth-storage-gc]: ../explanation/storage.mdx#gc
+[in-depth-storage-blobs]: ../explanation/storage.mdx#blobs
 [in-depth-dependencies-gc]: ../explanation/dependencies.mdx#gc
 [in-depth-shell-integration-consent]: ../explanation/shell-integration.mdx#consent
 [in-depth-project-multi-project-retention]: ../explanation/project-toolchain.md#multi-project-retention

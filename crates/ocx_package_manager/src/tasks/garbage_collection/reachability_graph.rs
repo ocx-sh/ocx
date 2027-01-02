@@ -10,6 +10,8 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+use ocx_oci::blob_lookup::LookupError;
+use ocx_oci::blob_lookup::referrers::{ManifestFacts, ReferrerList};
 use ocx_store::file_structure::{CasTier, FileStructure, ShimDir};
 
 use super::project_roots::ProjectRootDigests;
@@ -123,7 +125,14 @@ impl ReachabilityGraph {
             &mut roots_attribution,
         );
 
-        add_index_retention_edges(&blob_dirs, &mut edges).await;
+        if let Some(unreadable) = add_blob_edges(&blob_dirs, &mut edges).await {
+            // What it names is unknown, so no blob can be called unused. One that is no entry is never deleted.
+            log::warn!(
+                "keeping every blob in this run: {}",
+                ocx_util::error::render_chain(&unreadable)
+            );
+            all_entries.retain(|_, tier| *tier != CasTier::Blob);
+        }
 
         // Propagate attribution to reachable layers and blobs; one BFS over interned ids keeps it O(E).
         if !roots_attribution.is_empty() {
@@ -206,88 +215,113 @@ impl ReachabilityGraph {
     }
 }
 
-/// Adds `child_leaf_blob → index_blob` edges, so an index `ocx.lock` never pins stays alive while a child is reachable.
-async fn add_index_retention_edges(
+/// Adds the edges every blob names ([`blob_edges`]), and returns the first blob that could not be read.
+async fn add_blob_edges(
     blob_dirs: &[ocx_store::file_structure::BlobDir],
     edges: &mut HashMap<PathBuf, Vec<PathBuf>>,
-) {
+) -> Option<LookupError> {
     let sem = Arc::new(Semaphore::new(BUILD_CONCURRENCY));
     let mut tasks = JoinSet::new();
 
     for (order, blob) in blob_dirs.iter().enumerate() {
-        // Three levels up: .../{registry_slug}/{algo}/{2hex}/{30hex}
-        let Some(registry_root) = blob.dir.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) else {
-            continue;
-        };
-        let registry_root = registry_root.to_path_buf();
-        let data_path = blob.data();
-        let blob_dir = blob.dir.clone();
+        let blob = ocx_store::file_structure::BlobDir { dir: blob.dir.clone() };
         let sem = Arc::clone(&sem);
 
         tasks.spawn(async move {
             // `sem` is never closed, so `acquire_owned` cannot fail.
             let _permit = sem.acquire_owned().await.expect("semaphore closed");
-            let pairs = index_retention_pairs(&data_path, &blob_dir, &registry_root).await;
-            (order, pairs)
+            let named = tokio::task::spawn_blocking(move || blob_edges(&blob)).await;
+            (order, named.expect("task panicked"))
         });
     }
 
-    let mut collected: Vec<(usize, Vec<(PathBuf, PathBuf)>)> = Vec::with_capacity(blob_dirs.len());
+    let mut collected = Vec::with_capacity(blob_dirs.len());
     while let Some(result) = tasks.join_next().await {
         collected.push(result.expect("task panicked"));
     }
     collected.sort_by_key(|(order, _)| *order);
 
-    for (_, pairs) in collected {
-        for (child_dir, index_dir) in pairs {
-            edges.entry(child_dir).or_default().push(index_dir);
+    let mut unreadable = None;
+    for (_, named) in collected {
+        match named {
+            Ok(named) => {
+                for (from, to) in named {
+                    edges.entry(from).or_default().push(to);
+                }
+            }
+            Err(error) => {
+                unreadable.get_or_insert(error);
+            }
         }
     }
+    unreadable
 }
 
-/// The `(child_blob_dir, index_blob_dir)` pairs of one blob; empty unless it is a readable image index.
-async fn index_retention_pairs(data_path: &Path, blob_dir: &Path, registry_root: &Path) -> Vec<(PathBuf, PathBuf)> {
+/// The edges one blob adds, as `(from, to)` blob directories: from each child of an image index to the index, which no
+/// `ocx.lock` pins; from a manifest to its config and layers; from a subject to what its `referrers.json` names.
+///
+/// # Errors
+///
+/// The blob or the list is there and cannot be read. Blocking.
+fn blob_edges(blob: &ocx_store::file_structure::BlobDir) -> Result<Vec<(PathBuf, PathBuf)>, LookupError> {
+    // Three levels up: .../{registry_slug}/{algo}/{2hex}/{30hex}
+    let Some(registry_root) = blob.dir.ancestors().nth(3) else {
+        return Ok(Vec::new());
+    };
+    let dir = canonicalize_or_keep(&blob.dir);
+    let named =
+        |digest: &ocx_oci::Digest| canonicalize_or_keep(&registry_root.join(ocx_oci::cas_path::cas_shard_path(digest)));
+
+    let referrers = ReferrerList::named_in(&blob.dir)?;
+    let mut edges: Vec<_> = referrers
+        .iter()
+        .map(|referrer| (dir.clone(), named(referrer)))
+        .collect();
+
+    let data = blob.data();
+    let bytes = read_manifest_candidate_blob(&data).map_err(|source| LookupError::Io { path: data, source })?;
     // Over-ceiling blobs are skipped unread, never truncated, or a large valid index loses its retention edge.
-    let Some(bytes) = read_manifest_candidate_blob(data_path).await else {
-        return Vec::new();
+    let Some(bytes) = bytes else {
+        return Ok(edges);
     };
-    let Ok(ocx_oci::Manifest::ImageIndex(index)) = serde_json::from_slice::<ocx_oci::Manifest>(&bytes) else {
-        return Vec::new();
-    };
-
-    let index_dir = canonicalize_or_keep(blob_dir);
-    let mut pairs = Vec::with_capacity(index.manifests.len());
-    for entry in &index.manifests {
-        let Ok(child_digest) = ocx_oci::Digest::try_from(entry.digest.as_str()) else {
-            continue;
-        };
-        let child_dir = canonicalize_or_keep(&registry_root.join(ocx_oci::cas_path::cas_shard_path(&child_digest)));
-        pairs.push((child_dir, index_dir.clone()));
+    match serde_json::from_slice::<ocx_oci::Manifest>(&bytes) {
+        Ok(ocx_oci::Manifest::ImageIndex(index)) => edges.extend(
+            index
+                .manifests
+                .iter()
+                .filter_map(|entry| ocx_oci::Digest::try_from(entry.digest.as_str()).ok())
+                .map(|child| (named(&child), dir.clone())),
+        ),
+        Ok(ocx_oci::Manifest::Image(_)) => edges.extend(
+            ManifestFacts::parse(&bytes)
+                .iter()
+                .flat_map(ManifestFacts::content)
+                .map(|content| (dir.clone(), named(&content))),
+        ),
+        Err(_) => {}
     }
-    pairs
+    Ok(edges)
 }
 
-/// Reads a blob whole, never truncated, or `None` if over [`INDEX_MANIFEST_MAX_BYTES`] or unreadable.
+/// Reads a blob whole, never truncated; `None` when it is gone or over [`INDEX_MANIFEST_MAX_BYTES`].
 ///
 /// A truncated read would drop a live index's retention edge and let GC collect it.
-async fn read_manifest_candidate_blob(path: &Path) -> Option<Vec<u8>> {
-    use tokio::io::AsyncReadExt;
+fn read_manifest_candidate_blob(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read as _;
 
-    let file = tokio::fs::File::open(path).await.ok()?;
-    if file.metadata().await.ok()?.len() > INDEX_MANIFEST_MAX_BYTES {
-        return None;
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if file.metadata()?.len() > INDEX_MANIFEST_MAX_BYTES {
+        return Ok(None);
     }
 
     // Bounded anyway: a file that grew after the stat, or a pipe reporting 0 bytes, would read unbounded.
     let mut buf = Vec::new();
-    file.take(INDEX_MANIFEST_MAX_BYTES + 1)
-        .read_to_end(&mut buf)
-        .await
-        .ok()?;
-    if buf.len() as u64 > INDEX_MANIFEST_MAX_BYTES {
-        return None;
-    }
-    Some(buf)
+    file.take(INDEX_MANIFEST_MAX_BYTES + 1).read_to_end(&mut buf)?;
+    Ok((buf.len() as u64 <= INDEX_MANIFEST_MAX_BYTES).then_some(buf))
 }
 
 /// The deferred tree of this ocx's launcher generation, `None` on a host with no embedded launcher blob.
@@ -397,6 +431,8 @@ pub mod tests {
     use std::path::{Path, PathBuf};
 
     use super::ReachabilityGraph;
+    use crate::test_support::export_fixture::merge_list;
+    use ocx_oci::blob_lookup::referrers::Referrer;
     use ocx_store::file_structure::CasTier;
 
     fn path(name: &str) -> PathBuf {
@@ -551,7 +587,7 @@ pub mod tests {
     /// valid index parsed as truncated JSON → was skipped → its parent index
     /// blob lost the retention edge and GC could delete a live index.
     ///
-    /// Drives [`add_index_retention_edges`] against a real on-disk blob holding
+    /// Drives [`add_blob_edges`] against a real on-disk blob holding
     /// a > 16 KiB valid OCI image index (padded with many annotated child
     /// descriptors). The retention edge for an advertised child must exist.
     #[tokio::test]
@@ -561,7 +597,7 @@ pub mod tests {
 
         let tmp = tempfile::tempdir().expect("tempdir");
         // Blob layout: {root}/{registry_slug}/{algo}/{2hex}/{30hex}/data — the
-        // index lives at its own digest shard; `add_index_retention_edges`
+        // index lives at its own digest shard; `add_blob_edges`
         // resolves children under the SAME registry slug.
         let registry_root = tmp.path().join("registry_slug");
 
@@ -625,7 +661,7 @@ pub mod tests {
             dir: index_blob_dir.clone(),
         }];
         let mut edges: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-        super::add_index_retention_edges(&blob_dirs, &mut edges).await;
+        super::add_blob_edges(&blob_dirs, &mut edges).await;
 
         // The advertised child leaf's blob dir must carry an edge to the index
         // blob dir — proving the large index was parsed (not truncated/skipped).
@@ -733,6 +769,143 @@ pub mod tests {
             ocx_lock_path: lock_path.to_path_buf(),
             digests: digests.to_vec(),
         }]
+    }
+
+    // ── referrer lists and manifests as edges ──────────────────────────────
+
+    const REGISTRY: &str = "example.com";
+
+    /// A blob entry holding `bytes` under its own digest; returns the digest and the entry directory.
+    async fn put(file_structure: &FileStructure, bytes: &[u8]) -> (ocx_oci::Digest, PathBuf) {
+        let digest = ocx_oci::Algorithm::Sha256.hash(bytes);
+        file_structure.blobs.write_blob(REGISTRY, &digest, bytes).await.unwrap();
+        let dir = super::canonicalize_or_keep(&file_structure.blobs.path(REGISTRY, &digest));
+        (digest, dir)
+    }
+
+    /// An image manifest naming `content[0]` as its config and the rest as layers.
+    fn image(content: &[&ocx_oci::Digest]) -> Vec<u8> {
+        let descriptor = |digest: &ocx_oci::Digest| serde_json::json!({"mediaType": "application/octet-stream", "digest": digest.to_string(), "size": 1});
+        serde_json::to_vec(&serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": descriptor(content[0]),
+            "layers": content[1..].iter().map(|digest| descriptor(digest)).collect::<Vec<_>>(),
+        }))
+        .unwrap()
+    }
+
+    fn name(file_structure: &FileStructure, subject: &ocx_oci::Digest, referrer: &ocx_oci::Digest) {
+        merge_list(
+            file_structure.blobs.root(),
+            REGISTRY,
+            subject,
+            &[Referrer::of_manifest(referrer, b"{}")],
+        );
+    }
+
+    /// A subject, its signature with config and layer, and a signature over that signature.
+    async fn signed_tree(file_structure: &FileStructure) -> (PathBuf, Vec<PathBuf>) {
+        let (subject, subject_dir) = put(file_structure, b"subject").await;
+        let (config, config_dir) = put(file_structure, b"config").await;
+        let (layer, layer_dir) = put(file_structure, b"layer").await;
+        let (signature, signature_dir) = put(file_structure, &image(&[&config, &layer])).await;
+        let (deeper, deeper_dir) = put(file_structure, b"countersignature").await;
+        name(file_structure, &subject, &signature);
+        name(file_structure, &signature, &deeper);
+        (subject_dir, vec![config_dir, layer_dir, signature_dir, deeper_dir])
+    }
+
+    #[tokio::test]
+    async fn a_list_keeps_what_it_names_through_all_levels_while_the_subject_is_reachable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file_structure = home(&tmp);
+        let (subject, tree) = signed_tree(&file_structure).await;
+
+        let graph = ReachabilityGraph::build(&file_structure, &[]).await.unwrap();
+
+        let kept = graph.bfs([subject.clone()]);
+        for entry in &tree {
+            assert!(kept.contains(entry), "{}", entry.display());
+        }
+        // No root at all: the subject takes its whole tree with it.
+        assert!(graph.reachable().is_empty());
+        for entry in tree.iter().chain([&subject]) {
+            assert!(graph.all_entries.contains_key(entry), "{}", entry.display());
+        }
+    }
+
+    #[tokio::test]
+    async fn lists_that_name_each_other_end_the_walk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file_structure = home(&tmp);
+        let (first, first_dir) = put(&file_structure, b"first").await;
+        let (second, second_dir) = put(&file_structure, b"second").await;
+        name(&file_structure, &first, &second);
+        name(&file_structure, &second, &first);
+
+        let graph = ReachabilityGraph::build(&file_structure, &[]).await.unwrap();
+
+        assert_eq!(graph.bfs([first_dir.clone()]), HashSet::from([first_dir, second_dir]));
+    }
+
+    #[tokio::test]
+    async fn an_image_index_does_not_keep_its_children() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file_structure = home(&tmp);
+        let (child, child_dir) = put(&file_structure, b"child").await;
+        let index = format!(
+            r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"{child}","size":5}}]}}"#
+        );
+        let (_, index_dir) = put(&file_structure, index.as_bytes()).await;
+
+        let graph = ReachabilityGraph::build(&file_structure, &[]).await.unwrap();
+
+        assert!(!graph.bfs([index_dir.clone()]).contains(&child_dir));
+        assert!(graph.bfs([child_dir]).contains(&index_dir), "a child keeps its index");
+    }
+
+    #[tokio::test]
+    async fn a_list_that_is_no_index_names_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file_structure = home(&tmp);
+        let (_, dir) = put(&file_structure, b"subject").await;
+        std::fs::write(dir.join("referrers.json"), b"not an index").unwrap();
+
+        let graph = ReachabilityGraph::build(&file_structure, &[]).await.unwrap();
+
+        assert_eq!(graph.bfs([dir.clone()]), HashSet::from([dir.clone()]));
+        assert!(
+            graph.all_entries.contains_key(&dir),
+            "and it stops nothing from being collected"
+        );
+    }
+
+    /// What an unreadable file names is unknown, so no blob can be called unused; a package still can.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unreadable_data_or_list_keeps_every_blob_and_no_package() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        for file in ["data", "referrers.json"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let file_structure = home(&tmp);
+            let (subject, dir) = put(&file_structure, b"subject").await;
+            name(&file_structure, &subject, &digest_of('a'));
+            let (_, stray) = put(&file_structure, b"stray").await;
+            let package = seed_package(&file_structure, &pin(REGISTRY, "tool", 'b')).await;
+            let unreadable = dir.join(file);
+            std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+            if std::fs::read(&unreadable).is_ok() {
+                return; // running as root: permissions refuse nothing
+            }
+
+            let graph = ReachabilityGraph::build(&file_structure, &[]).await.unwrap();
+
+            assert!(!graph.all_entries.contains_key(&dir), "{file}");
+            assert!(!graph.all_entries.contains_key(&stray), "{file}");
+            assert!(graph.all_entries.contains_key(&package), "{file}");
+        }
     }
 
     // ── shim_entries: the shim tier is edge-bearing, not passive ───────────
@@ -1281,7 +1454,7 @@ pub mod tests {
             let Some(registry_root) = blob.dir.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) else {
                 continue;
             };
-            let Some(bytes) = super::read_manifest_candidate_blob(&blob.data()).await else {
+            let Some(bytes) = super::read_manifest_candidate_blob(&blob.data()).expect("readable") else {
                 continue;
             };
             let Ok(ocx_oci::Manifest::ImageIndex(index)) = serde_json::from_slice::<ocx_oci::Manifest>(&bytes) else {
@@ -1377,7 +1550,7 @@ pub mod tests {
 
         // Warm the page cache so both variants read from the same warm state.
         let mut warm: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-        super::add_index_retention_edges(&blob_dirs, &mut warm).await;
+        super::add_blob_edges(&blob_dirs, &mut warm).await;
         let edge_count: usize = warm.values().map(|v| v.len()).sum();
         assert_eq!(
             edge_count,
@@ -1399,7 +1572,7 @@ pub mod tests {
 
             let mut edges = HashMap::new();
             let start = std::time::Instant::now();
-            super::add_index_retention_edges(&blob_dirs, &mut edges).await;
+            super::add_blob_edges(&blob_dirs, &mut edges).await;
             parallel_total += start.elapsed();
             parallel_edges = edges;
         }

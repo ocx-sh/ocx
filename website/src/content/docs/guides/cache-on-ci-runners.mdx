@@ -11,7 +11,7 @@ import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
 
 Stop a CI job from downloading the same packages again, without carrying a whole OCX home from job to job.
 
-A job needs two directories. The [OCX home][env-ocx-home] holds installed packages, links and state. The cache directory holds only what was downloaded from a registry: manifests, configs and layer archives.
+A job needs two directories. The [OCX home][env-ocx-home] holds installed packages, links and state. The cache directory holds only what was downloaded from a registry: manifests, configs, layer archives and signatures.
 
 Keep the cache between jobs and give each job a new home. Every byte read from the cache is checked against its digest. A home carries installed files, and their permissions, into the next job.
 
@@ -95,6 +95,8 @@ ocx cache prune --max-size 2GB
 
 Several jobs may use one cache at the same time. No setup is needed, because every writer of a digest writes the same bytes.
 
+The list of signatures for a manifest is the exception, because writers add to it. Two homes that add to it at the same moment can lose one entry. An offline install that needs the lost signature then refuses. An online install in a new home writes it again.
+
 A problem with the cache never fails a pull. A damaged, oversized or unreadable entry is one warning, and OCX downloads it again. A cache directory that cannot be used is one warning too.
 
 Cache files get their permissions from the [umask][umask] of the process that wrote them. Jobs that run as different users need a umask and a group that let them read and write.
@@ -114,7 +116,11 @@ max_size = "20GB"
 
 [`max_age`][cfg-cache-max-age] takes a [duration][fmt-duration], and [`max_size`][cfg-cache-max-size] takes a [size][fmt-size]. A prune first removes every entry older than `max_age`. While the cache is above `max_size`, it then removes the entry unused for longest.
 
-The age counts from the last use, not from the download. OCX refreshes the time of a used entry at most once a day, so keep `max_age` well above one day.
+The age counts from the last use, not from the download. Only the cache's own reads and writes count as a use. A layer that an install already finds in its home is not read from the cache. Its cached copy ages and may be removed.
+
+A prune removes single entries, so a package can stay with some of its pieces gone. Online, OCX downloads the missing blob. Under `--offline`, the command refuses.
+
+OCX refreshes the time of a used entry at most once a day, so keep `max_age` well above one day.
 
 ### When a prune runs \{#limits-when\}
 

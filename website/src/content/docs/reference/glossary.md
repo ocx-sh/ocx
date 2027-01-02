@@ -1044,6 +1044,12 @@ Supply-chain Levels for Software Artifacts: a framework whose provenance format 
 
 See [Sign a release](/docs/publishing/sign-a-release/#sbom-and-provenance).
 
+### tag-based discovery {#tag-based-discovery}
+
+Finding a package's signatures, SBOMs and attestations through cosign's tags, such as `sha256-<hex>.sig`, instead of the Referrers API.
+
+See [Signing](/docs/explanation/signing/#tag-based-discovery).
+
 ### trust policy {#trust-policy}
 
 A `[[trust.policy]]` entry naming the signer identities OCX accepts for every package under one registry scope.

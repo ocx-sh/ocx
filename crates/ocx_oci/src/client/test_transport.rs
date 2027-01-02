@@ -92,6 +92,8 @@ pub struct StubTransportInner {
     /// When true, both referrer methods fail with [`ClientError::ReferrersUnsupported`], unlike an empty
     /// `referrers` map.
     pub referrers_unsupported: bool,
+    /// `referrers` key → registry error for that subject's listing.
+    pub referrers_errors: HashMap<String, String>,
     /// Count of captured manifest PUTs to a tag; `manifests` cannot show a tag written twice.
     pub tag_manifest_writes: usize,
     /// Count of captured manifest PUTs to a digest (leaf uploads).
@@ -583,6 +585,9 @@ impl OciTransport for StubTransport {
             return Err(ClientError::ReferrersUnsupported {
                 registry: image.resolve_registry().to_string(),
             });
+        }
+        if let Some(message) = inner.referrers_errors.get(&referrers_key(image, subject_digest)) {
+            return Err(ClientError::Registry(message.clone().into()));
         }
         Ok(inner
             .referrers

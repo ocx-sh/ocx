@@ -21,7 +21,7 @@ use super::error::VerifyErrorKind;
 use super::identity::{self, matching_policies, oidc_issuer, parse_certificate, subject_identity};
 use super::pipeline::{
     MAX_SIGNATURE_CANDIDATES, PolicyDeferredToOcx, RefusedCandidate, RekorKeyMemo, SignatureSource, VerifiedSignature,
-    VerifyResult, check_layer, fetch_sidecar_manifest, map_verification_error, pull_blob_capped,
+    VerifyResult, check_layer, map_verification_error, pull_blob_capped,
 };
 use super::signing_instant::SigningInstant;
 use super::tlog;
@@ -96,29 +96,6 @@ pub struct SidecarScan {
     pub verified: Vec<VerifiedSignature>,
     /// Every simplesigning layer examined and refused, in manifest order, keyed by **layer** digest.
     pub refused: Vec<RefusedCandidate>,
-}
-
-/// Fetch a cosign sidecar tag and verify every simplesigning layer it carries; `Ok(None)` when the tag is absent.
-///
-/// # Errors
-///
-/// A registry failure other than a missing manifest, or an over-cap or unparseable sidecar manifest.
-/// A layer failure lands in [`SidecarScan::refused`] instead.
-pub async fn read_sidecar_tag(
-    transport: &dyn OciTransport,
-    image: &native::Reference,
-    subject_digest: &Digest,
-    kind: SidecarKind,
-    verify: &SidecarVerification<'_>,
-    via: DiscoveryMethod,
-) -> Result<Option<SidecarScan>, VerifyErrorKind> {
-    let Some((bytes, _digest)) = fetch_sidecar_manifest(transport, image, sidecar_tag(subject_digest, kind)).await?
-    else {
-        return Ok(None);
-    };
-    read_sidecar_manifest(transport, image, &bytes, subject_digest, verify, via)
-        .await
-        .map(Some)
 }
 
 /// Verify every simplesigning layer of an already-fetched sidecar manifest; other layers are skipped, not refused.
@@ -591,6 +568,7 @@ mod tests {
     //! `test/sigstore`, so every keyless assertion here runs fully offline with
     //! no container.
     use super::*;
+    use crate::verify::pipeline::fetch_sidecar_manifests;
     use crate::verify::trust_root::TrustRoot;
     use ocx_oci::client::sibling_tag_reference;
     use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
@@ -1200,19 +1178,17 @@ mod tests {
             .expect("test reference");
         let unsigned = Digest::try_from("sha256:0000000000000000000000000000000000000000000000000000000000000002")
             .expect("a well-formed digest");
-        let policies = [key_policy(COSIGN_PUBLIC_KEY_PEM)];
 
-        let absent = read_sidecar_tag(
+        let absent = fetch_sidecar_manifests(
             &StubTransport::new(StubTransportData::new()),
             &image,
             &unsigned,
-            SidecarKind::Signature,
-            &gate(&verifier(), &policies, &trust_root(), &rekor_url()),
-            DiscoveryMethod::SidecarTag,
+            sidecar_tag(&unsigned, SidecarKind::Signature),
+            MAX_SIGNATURE_CANDIDATES,
         )
         .await
         .expect("a missing sidecar tag is not an error");
-        assert!(absent.is_none());
+        assert!(absent.is_empty());
     }
 
     /// **S-013, the positive half.** A `.sig` sidecar seeded at exactly the tag
@@ -1221,7 +1197,7 @@ mod tests {
     ///
     /// Restored from the `SidecarKind::ALL` sweep deleted with the `.sbom`
     /// variant: that sweep's one irreplaceable assertion was that
-    /// [`read_sidecar_tag`] reaches a sidecar which *exists*. Its sibling above
+    /// the tag reader reaches a sidecar which *exists*. Its sibling above
     /// asserts only `Ok(None)`, which a reader that addressed the wrong tag —
     /// or the wrong suffix — would satisfy just as well.
     #[tokio::test]
@@ -1240,24 +1216,31 @@ mod tests {
                 target.to_string(),
                 (
                     KEY_MANIFEST.as_bytes().to_vec(),
-                    ocx_oci::OCI_IMAGE_MEDIA_TYPE.to_owned(),
+                    ocx_oci::Algorithm::Sha256.hash(KEY_MANIFEST.as_bytes()).to_string(),
                 ),
             );
             inner.blobs.insert(layer.digest.clone(), KEY_PAYLOAD.to_vec());
         }
         let policies = [key_policy(COSIGN_PUBLIC_KEY_PEM)];
+        let transport = StubTransport::new(data);
+        let tag = sidecar_tag(&subject, SidecarKind::Signature);
+        let manifests = fetch_sidecar_manifests(&transport, &image, &subject, tag, MAX_SIGNATURE_CANDIDATES)
+            .await
+            .expect("the seeded sidecar reads");
+        let [(_, bytes)] = manifests.as_slice() else {
+            panic!("a seeded sidecar tag is found, not reported absent: {manifests:?}");
+        };
 
-        let scan = read_sidecar_tag(
-            &StubTransport::new(data),
+        let scan = read_sidecar_manifest(
+            &transport,
             &image,
+            bytes,
             &subject,
-            SidecarKind::Signature,
             &gate(&verifier(), &policies, &trust_root(), &rekor_url()),
             DiscoveryMethod::SidecarTag,
         )
         .await
-        .expect("the seeded sidecar reads")
-        .expect("a seeded sidecar tag is found, not reported absent");
+        .expect("the seeded manifest reads");
 
         assert!(scan.refused.is_empty(), "{:?}", scan.refused);
         assert_eq!(scan.verified.len(), 1);

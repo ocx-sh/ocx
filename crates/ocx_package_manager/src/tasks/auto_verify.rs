@@ -17,12 +17,14 @@ use tokio::sync::OnceCell;
 use url::Url;
 
 use crate::error::PackageErrorKind;
+use ocx_oci::blob_lookup::referrers::Referrer;
+use ocx_oci::client::Listing;
 use ocx_oci::{self};
 use ocx_sign::sign::state::SigningStatePaths;
 use ocx_sign::verify::trust_cache::cache_key_for_rekor;
 use ocx_sign::verify::{
-    Transparency, TrustRoot, VerifyError, VerifyErrorKind, resolve_instance_trust_root, resolve_local_trust_root,
-    resolve_trust_root,
+    DiscoveryMethod, SidecarKind, Transparency, TrustRoot, VerifyError, VerifyErrorKind, resolve_instance_trust_root,
+    resolve_local_trust_root, resolve_trust_root,
 };
 use ocx_store::file_structure::StateStore;
 use ocx_trust::{CompiledPolicy, PolicyBackend, SigstoreAuthority, TrustPolicy};
@@ -39,14 +41,14 @@ use ocx_sign::verify::pipeline::{SignatureSource, VerifyResult};
 /// Where verification reads a subject's referrers from.
 #[derive(Debug, Clone, Default)]
 pub enum ReferrerSource {
-    /// The registry's listing first, then any exported markers.
+    /// The registry, and under `--offline` every local place before it.
     #[default]
     Registry,
-    /// Markers and blobs the lookup holds, and never the registry (import).
+    /// The home and what the lookup holds, and never the registry (import).
     LookupOnly(Arc<ocx_oci::blob_lookup::BlobLookup>),
 }
 
-/// The `artifactType`s a signature referrer declares; a lookup-only listing keeps nothing else.
+/// The `artifactType`s a signature referrer declares; a local listing for a check keeps nothing else.
 pub(super) const SIGNATURE_ARTIFACT_TYPES: [&str; 2] = [
     ocx_oci::referrer::media_types::SIGSTORE_BUNDLE_V03,
     ocx_oci::referrer::media_types::COSIGN_SIG_ARTIFACT_TYPE,
@@ -89,11 +91,7 @@ pub struct AutoVerify {
     /// WARN-once latch for a package installed with an unknown signer list, shared across a batch install.
     unknown_list_warned: Arc<AtomicBool>,
     /// Where referrers come from; [`ReferrerSource::Registry`] unless an import narrows it.
-    referrer_source: ReferrerSource,
-    /// One lookup-only overlay client per logical registry, built on first use.
-    overlay_clients: Arc<Mutex<HashMap<String, ocx_oci::Client>>>,
-    /// Signatures a [`ReferrerSource::LookupOnly`] verify accepted, as `(registry, subject, referrer)`.
-    accepted: Arc<Mutex<Vec<(String, ocx_oci::Digest, ocx_oci::Digest)>>>,
+    pub(super) referrer_source: ReferrerSource,
     /// Set while importing: the signer lists the export carries.
     export_lists: Option<Arc<HashMap<DeclarationKey, serde_json::Value>>>,
 }
@@ -151,8 +149,6 @@ impl AutoVerify {
             keyless_skipped_warned: Arc::new(AtomicBool::new(false)),
             unknown_list_warned: Arc::new(AtomicBool::new(false)),
             referrer_source: ReferrerSource::default(),
-            overlay_clients: Arc::new(Mutex::new(HashMap::new())),
-            accepted: Arc::new(Mutex::new(Vec::new())),
             export_lists: None,
         }
     }
@@ -163,20 +159,6 @@ impl AutoVerify {
     fn home_root_of(&self, instance: &SigstoreAuthority) -> Option<PathBuf> {
         let sigstore_dir = self.home_trusted_root.as_deref()?.parent()?;
         ocx_trust::instance_trusted_root_under(sigstore_dir, instance)
-    }
-
-    /// The referrer manifest digests a lookup-only verify accepted for `subject` on `registry`; a signature no
-    /// referrer manifest lists records its own digest.
-    pub(crate) fn accepted_referrers(&self, registry: &str, subject: &ocx_oci::Digest) -> Vec<ocx_oci::Digest> {
-        self.accepted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .filter(|(accepted_registry, accepted_subject, _)| {
-                accepted_registry == registry && accepted_subject == subject
-            })
-            .map(|(_, _, referrer)| referrer.clone())
-            .collect()
     }
 
     /// Whether an install from `registry` runs any signer check: not opted out, and not `signatures = "off"`.
@@ -224,39 +206,9 @@ impl AutoVerify {
         self
     }
 
-    /// The client a verify round reads through for `registry`: the registry client, or under
-    /// [`ReferrerSource::LookupOnly`] an overlay that answers from the lookup alone, built once per logical registry.
-    fn client_for(&self, home_blobs: &std::path::Path, registry: &str) -> ocx_oci::Client {
-        let ReferrerSource::LookupOnly(lookup) = &self.referrer_source else {
-            return self.registry_client.clone();
-        };
-        self.overlay_clients
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(registry.to_owned())
-            .or_insert_with(|| {
-                self.registry_client.clone().with_blob_overlay(
-                    ocx_oci::client::OverlayMode::LookupOnly,
-                    home_blobs.to_path_buf(),
-                    Arc::clone(lookup),
-                    registry,
-                    SIGNATURE_ARTIFACT_TYPES
-                        .iter()
-                        .map(|&declared| declared.to_owned())
-                        .collect(),
-                )
-            })
-            .clone()
-    }
-
-    /// Under [`ReferrerSource::LookupOnly`], an empty verdict for a subject whose exported listing is not marked
-    /// complete reads "referrers were not exported", not "unsigned": the export may simply have left them out.
-    async fn name_unexported(
-        &self,
-        kind: PackageErrorKind,
-        home_blobs: &std::path::Path,
-        resolved: &ocx_oci::PackageRef,
-    ) -> PackageErrorKind {
+    /// Under [`ReferrerSource::LookupOnly`], an empty verdict for a subject whose exported list is not complete reads
+    /// "referrers were not exported", not "unsigned": the export may simply have left them out.
+    async fn name_unexported(&self, kind: PackageErrorKind, resolved: &ocx_oci::PackageRef) -> PackageErrorKind {
         let ReferrerSource::LookupOnly(lookup) = &self.referrer_source else {
             return kind;
         };
@@ -268,15 +220,9 @@ impl AutoVerify {
         if !empty {
             return kind;
         }
-        // Without a pinned digest the subject cannot be matched to a listing, so the listing counts as incomplete.
-        let listing = ocx_oci::blob_lookup::transport::LookupTransport::lookup_only(
-            home_blobs.to_path_buf(),
-            Arc::clone(lookup),
-            resolved.registry(),
-            Vec::new(),
-        );
+        // Without a pinned digest the subject cannot be matched to a list, so the list counts as incomplete.
         let complete = match resolved.digest() {
-            Some(subject) => listing.listing_complete(&subject).await,
+            Some(subject) => lookup.referrers(resolved.registry(), &subject).await.complete,
             None => false,
         };
         if complete {
@@ -303,7 +249,7 @@ impl PackageManager {
     /// or re-installing it checks nothing.
     ///
     /// `resolved` must be the platform-selected leaf (`ResolvedChain.pinned`): verification does not narrow.
-    /// Returns the signatures the check accepted, for [`Self::keep_signatures`]; none while importing.
+    /// Returns the signatures the check accepted, for [`Self::keep_signatures`].
     ///
     /// # Errors
     /// Returns a [`PackageErrorKind`] (fail-closed) when a covered package fails either round, when the
@@ -356,106 +302,85 @@ impl PackageManager {
         ))
     }
 
-    /// The clients of the local rounds, in the order they are tried: the home, each blob directory, the cache, and
-    /// what an import kept in the home without checking it.
+    /// The clients of the local rounds and the store each one lists, in the order they are tried.
     fn local_signature_clients(
         &self,
         auto_verify: &AutoVerify,
         resolved: &ocx_oci::PackageRef,
     ) -> Vec<(PathBuf, ocx_oci::Client)> {
         let home = self.file_structure().blobs.root();
-        let lookup = Arc::new(self.blob_lookup().clone());
-        let cache = lookup.cache().map(|cache| {
-            (
-                cache.root().to_path_buf(),
-                ocx_oci::blob_lookup::MAX_REFERRERS_PER_SUBJECT,
-            )
-        });
-        let types = SIGNATURE_ARTIFACT_TYPES.map(str::to_owned).to_vec();
-        let carried = auto_verify.registry_client.clone().with_carried_listing(
-            home.to_path_buf(),
-            Arc::default(),
-            resolved.registry(),
-            types.clone(),
-        );
-        std::iter::once(home)
-            .chain(lookup.dirs().iter().map(PathBuf::as_path))
-            .map(|root| (root.to_path_buf(), ocx_oci::blob_lookup::MAX_MARKER_NAMES_PER_ROOT))
-            .chain(cache)
-            .map(|(root, names)| {
-                let client = auto_verify.registry_client.clone().with_signature_listing(
-                    root.clone(),
-                    names,
+        let lookup = match &auto_verify.referrer_source {
+            ReferrerSource::LookupOnly(lookup) => Arc::clone(lookup),
+            ReferrerSource::Registry if auto_verify.offline => Arc::new(self.blob_lookup().clone()),
+            ReferrerSource::Registry => return Vec::new(),
+        };
+        lookup
+            .signature_places(true)
+            .into_iter()
+            .map(|listing| {
+                let root = match &listing {
+                    Listing::Dir(dir) => dir.as_path(),
+                    Listing::Cache => lookup.cache().map_or(home, |cache| cache.root()),
+                    Listing::HomeAndDirs | Listing::HomeAccepted | Listing::HomeOthers => home,
+                }
+                .to_path_buf();
+                let client = auto_verify.registry_client.clone().with_local_listing(
+                    listing,
                     home.to_path_buf(),
                     Arc::clone(&lookup),
                     resolved.registry(),
-                    types.clone(),
+                    SIGNATURE_ARTIFACT_TYPES.map(str::to_owned).to_vec(),
                 );
                 (root, client)
             })
-            // Its own round, and last: an import never judged these, so they must not use up the examination limit
-            // of the signatures a check accepted.
-            .chain(std::iter::once((home.to_path_buf(), carried)))
             .collect()
     }
 
-    /// Keeps the signatures a check accepted, so a later `--offline` check can read them: blobs and marker in the
-    /// home, linked from the installed package at `content`, and a copy in the blob cache.
+    /// Keeps the signatures a check accepted, so a later `--offline` check can read them: in the home, and in the
+    /// blob cache when they came from a registry.
     ///
     /// # Errors
     /// The first signature that could not be kept, after every other one was tried. The check has passed by then,
     /// so no caller fails on it.
     pub(super) async fn keep_signatures(
         &self,
-        pinned: &ocx_oci::PinnedPackageRef,
-        content: &std::path::Path,
+        registry: &str,
         signatures: &[VerifyResult],
     ) -> Result<(), crate::Error> {
         let mut kept = Ok(());
         for signature in signatures {
-            kept = kept.and(self.keep_signature(pinned, content, signature).await);
+            kept = kept.and(self.keep_signature(registry, signature).await);
         }
         kept
     }
 
-    async fn keep_signature(
-        &self,
-        pinned: &ocx_oci::PinnedPackageRef,
-        content: &std::path::Path,
-        signature: &VerifyResult,
-    ) -> Result<(), crate::Error> {
-        let registry = pinned.registry();
+    async fn keep_signature(&self, registry: &str, signature: &VerifyResult) -> Result<(), crate::Error> {
         let Some((manifest_digest, manifest)) = &signature.source.manifest else {
             return Ok(());
         };
+        let subject = &signature.subject_digest;
+        let tag = (signature.discovery_method == DiscoveryMethod::SidecarTag)
+            .then(|| ocx_sign::verify::sidecar_tag(subject, SidecarKind::Signature));
+        let referrer = Referrer::of_manifest(manifest_digest, manifest).with_tags(tag);
         let mut blobs = self.signature_blobs(registry, manifest, &signature.source).await?;
-        // Last, so a marker never names a manifest whose blobs are missing.
+        // Last, so a stored manifest never names missing blobs, and the list is written after it.
         blobs.push((manifest_digest.clone(), manifest.clone()));
-        // Its own failure: a read-only home still fills a writable cache, and the reverse.
-        let cached = self
-            .cache_signature(registry, &signature.subject_digest, manifest_digest, &blobs)
-            .await;
+        // Its own failure: a read-only home still fills a writable cache, and the reverse. What a blob directory or
+        // the home holds stays out, because the cache keeps what came from a registry.
+        let cached = match &signature.source.image {
+            Some(_) => self.cache_signature(registry, subject, referrer.clone(), &blobs).await,
+            None => Ok(()),
+        };
 
         let store = &self.file_structure().blobs;
-        let mut links = Vec::with_capacity(blobs.len());
         for (digest, bytes) in &blobs {
             // Rewritten only when it differs, which also heals a corrupt copy.
             if store.read_blob(registry, digest).await?.as_ref() != Some(bytes) {
                 store.replace_blob(registry, digest, bytes).await?;
             }
-            let link = pinned.as_identifier().clone_with_digest(digest.clone());
-            links.push(ocx_oci::PinnedPackageRef::try_from(link)?);
         }
-        write_marker(
-            store.root().to_path_buf(),
-            registry,
-            &signature.subject_digest,
-            manifest_digest,
-        )
-        .await?;
-        super::common::reference_manager(self.file_structure())
-            .link_blobs(content, &links)
-            .await?;
+        let entry = vec![referrer.accepted(true)];
+        super::common::merge_home_referrers(self.file_structure(), registry, subject, entry, true).await?;
         cached
     }
 
@@ -499,8 +424,8 @@ impl PackageManager {
                     None => {
                         let fetched = match self.auto_verify() {
                             Some(auto_verify) => {
-                                let client = auto_verify.client_for(self.file_structure().blobs.root(), registry);
-                                let fetch = source.fetch_blob(&client, &digest, MAX_SIGNATURE_BLOB_BYTES);
+                                let client = &auto_verify.registry_client;
+                                let fetch = source.fetch_blob(client, &digest, MAX_SIGNATURE_BLOB_BYTES);
                                 let failed = |reason: String| {
                                     let reason = format!("its blob {digest} could not be fetched: {reason}");
                                     unkept(self.file_structure().blobs.root(), reason)
@@ -531,7 +456,7 @@ impl PackageManager {
         &self,
         registry: &str,
         subject: &ocx_oci::Digest,
-        manifest: &ocx_oci::Digest,
+        referrer: Referrer,
         blobs: &[(ocx_oci::Digest, Vec<u8>)],
     ) -> Result<(), crate::Error> {
         let Some(cache) = self.blob_lookup().cache() else {
@@ -541,7 +466,8 @@ impl PackageManager {
         for (digest, bytes) in blobs {
             cache.write_verified(registry, digest, bytes).await.map_err(failed)?;
         }
-        cache.write_marker(registry, subject, manifest).await.map_err(failed)
+        let entry = vec![referrer];
+        cache.merge_referrers(registry, subject, entry).await.map_err(failed)
     }
 
     async fn verify_signers(
@@ -669,10 +595,6 @@ impl PackageManager {
         }
 
         log::debug!("auto-verify passed for '{resolved}'");
-        // An import keeps the referrers itself, within its own limits.
-        if matches!(auto_verify.referrer_source, ReferrerSource::LookupOnly(_)) {
-            accepted.clear();
-        }
         Ok(accepted)
     }
 
@@ -866,19 +788,18 @@ impl PackageManager {
         trust_roots: &[TrustRoot],
         transparency: Transparency,
     ) -> Result<Vec<VerifyResult>, PackageErrorKind> {
-        let home_blobs = self.file_structure().blobs.root();
-        // Under `--offline` each local place is its own round first, so junk in one cannot use up another's
-        // examination limit; the registry read below stays last.
-        let (places, mut clients): (Vec<PathBuf>, Vec<_>) = match auto_verify.referrer_source {
-            ReferrerSource::Registry if auto_verify.offline => {
-                self.local_signature_clients(auto_verify, resolved).into_iter().unzip()
-            }
-            _ => Default::default(),
-        };
+        // Each local place is its own round, so junk in one cannot use up another's examination limit; the registry
+        // stays last, and an import has none.
+        let (places, mut clients): (Vec<PathBuf>, Vec<_>) =
+            self.local_signature_clients(auto_verify, resolved).into_iter().unzip();
         let local_rounds = clients.len();
-        clients.push(auto_verify.client_for(home_blobs, resolved.registry()));
+        if matches!(auto_verify.referrer_source, ReferrerSource::Registry) {
+            clients.push(auto_verify.registry_client.clone());
+        }
         let mut first_refusal = None;
         let mut local_refusal = None;
+        let mut unread = None;
+        let mut nothing_found = None;
         // One warning per path, however many rounds and trust roots read it.
         let mut unreadable = BTreeSet::new();
         // Collected first: a borrowing adapter chain held across `.await` costs the future its `Send`.
@@ -915,21 +836,6 @@ impl PackageManager {
                             signature.source.image = None;
                         }
                     }
-                    if matches!(auto_verify.referrer_source, ReferrerSource::LookupOnly(_)) {
-                        auto_verify
-                            .accepted
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .extend(report.signatures.iter().map(|signature| {
-                                // The manifest, which `referrer_digest` is not for a simplesigning signature.
-                                let referrer = signature.source.manifest.as_ref().map(|(digest, _)| digest);
-                                (
-                                    resolved.registry().to_owned(),
-                                    signature.subject_digest.clone(),
-                                    referrer.unwrap_or(&signature.referrer_digest).clone(),
-                                )
-                            }));
-                    }
                     return Ok(report.signatures);
                 }
                 Err(error) if place >= local_rounds => {
@@ -944,16 +850,20 @@ impl PackageManager {
                             ocx_util::error::render_chain(&error.kind)
                         );
                     }
+                    unread.get_or_insert(error);
                 }
                 Err(error) if !is_no_signature(&error.kind) => {
                     local_refusal.get_or_insert(error);
                 }
-                Err(_) => {}
+                Err(error) => {
+                    nothing_found.get_or_insert(error);
+                }
             }
         }
-        // An unreachable registry judged nothing, so what a local copy was refused for is the answer.
-        if first_refusal.as_ref().is_some_and(|error| is_outage(&error.kind)) {
-            first_refusal = local_refusal.or(first_refusal);
+        // A registry that is unreachable, or not asked, judged nothing, so what a local copy was refused for is the
+        // answer.
+        if first_refusal.as_ref().is_none_or(|error| is_outage(&error.kind)) {
+            first_refusal = local_refusal.or(first_refusal).or(unread).or(nothing_found);
         }
         match first_refusal {
             Some(error) => {
@@ -967,7 +877,7 @@ impl PackageManager {
                     }
                     other => other,
                 };
-                Err(auto_verify.name_unexported(kind, home_blobs, resolved).await)
+                Err(auto_verify.name_unexported(kind, resolved).await)
             }
             // No root at all: nothing was judged, and a pass that judged nothing must not count as one.
             None => Err(verify_kind(resolved, VerifyErrorKind::TrustRootUnavailable)),
@@ -1001,22 +911,6 @@ fn warn_unknown_list(auto_verify: &AutoVerify, package: &ocx_oci::PackageRef, un
 /// `path` is the blob root the signature was being kept under.
 fn unkept(path: &Path, reason: String) -> crate::Error {
     crate::Error::InternalFile(path.to_path_buf(), std::io::Error::other(reason))
-}
-
-async fn write_marker(
-    root: PathBuf,
-    registry: &str,
-    subject: &ocx_oci::Digest,
-    referrer: &ocx_oci::Digest,
-) -> Result<(), crate::Error> {
-    let (registry, subject, referrer) = (registry.to_owned(), subject.clone(), referrer.clone());
-    let at = root.clone();
-    tokio::task::spawn_blocking(move || {
-        ocx_oci::blob_lookup::markers::write_marker(&root, &registry, &subject, &referrer)
-    })
-    .await
-    .map_err(|join| crate::error::join_error(at.clone(), join))?
-    .map_err(|error| unkept(&at, error.to_string()))
 }
 
 fn is_no_signature(error: &PackageErrorKind) -> bool {
@@ -1068,6 +962,7 @@ mod tests {
 
     use super::*;
     use crate::tasks::signer_rounds::RoundsError;
+    use crate::test_support::export_fixture::{mark_complete, merge_list, read_list, referrer};
     use ocx_index::{ChainMode, Index, LocalConfig, LocalIndex};
     use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
     use ocx_sign::verify::trust_cache::TrustRootCache;
@@ -1610,7 +1505,7 @@ mod tests {
     }
 
     /// Copies what `data` serves into a blob directory the way an export lays it out: every manifest and blob, and
-    /// a marker per listed referrer of `subject` when `with_referrers`.
+    /// the list of `subject` when `with_referrers`.
     fn export_to(data: &StubTransportData, root: &std::path::Path, subject: &ocx_oci::Digest, with_referrers: bool) {
         let inner = data.read();
         let digest_of = |text: &str| ocx_oci::Digest::try_from(text).expect("a digest");
@@ -1621,10 +1516,13 @@ mod tests {
             put_blob(root, &digest_of(digest), bytes);
         }
         if with_referrers {
-            for listed in inner.referrers.values().flatten() {
-                ocx_oci::blob_lookup::markers::write_marker(root, REGISTRY, subject, &digest_of(&listed.digest))
-                    .unwrap();
-            }
+            let entries = inner
+                .referrers
+                .values()
+                .flatten()
+                .map(|listed| referrer(root, REGISTRY, &digest_of(&listed.digest)))
+                .collect::<Vec<_>>();
+            merge_list(root, REGISTRY, subject, &entries);
         }
     }
 
@@ -1695,7 +1593,7 @@ mod tests {
         );
     }
 
-    /// Without `.complete` an empty listing says the referrers were not exported; with it the subject is plainly
+    /// Without `complete` an empty listing says the referrers were not exported; with it the subject is plainly
     /// unsigned.
     #[tokio::test(flavor = "multi_thread")]
     async fn incomplete_listing_named() {
@@ -1706,7 +1604,7 @@ mod tests {
         export_to(&live, lookup.path(), &subject, false);
         let manager = golden_manager(
             root.path(),
-            live,
+            live.clone(),
             golden_scenario_over(trusted_root_in(root.path()), lookup.path(), true),
         );
 
@@ -1716,18 +1614,20 @@ mod tests {
             "an unmarked listing must name the export"
         );
 
-        ocx_oci::blob_lookup::markers::write_complete(lookup.path(), REGISTRY, &subject).unwrap();
+        mark_complete(lookup.path(), REGISTRY, &subject);
         let complete = manager.maybe_auto_verify(&target).await.expect_err("still unsigned");
         assert!(
             matches!(verify_kind_of(complete), VerifyErrorKind::NoSignaturesFound),
             "a complete listing that is empty is plainly unsigned"
         );
+        // The registry holds both signatures; an import asks it for neither, whatever the directory lacks.
+        assert!(live.read().calls.is_empty(), "{:?}", live.read().calls);
     }
 
-    /// Markers naming other artifact types are dropped before the per-root cap counts them, so a crowd of SBOM
-    /// markers cannot push the signatures out of the listing.
+    /// Entries of other artifact types are dropped before the per-round cap counts them, so a crowd of SBOMs
+    /// cannot push the signatures out of the listing.
     #[tokio::test(flavor = "multi_thread")]
-    async fn markers_filtered_before_cap() {
+    async fn other_types_are_filtered_before_the_cap() {
         let (subject, target) = golden_subject();
         let root = TempDir::new().unwrap();
         let lookup = TempDir::new().unwrap();
@@ -1746,7 +1646,12 @@ mod tests {
             .unwrap();
             let digest = ocx_oci::Algorithm::Sha256.hash(&sbom);
             put_blob(lookup.path(), &digest, &sbom);
-            ocx_oci::blob_lookup::markers::write_marker(lookup.path(), REGISTRY, &subject, &digest).unwrap();
+            merge_list(
+                lookup.path(),
+                REGISTRY,
+                &subject,
+                &[referrer(lookup.path(), REGISTRY, &digest)],
+            );
         }
 
         golden_manager(
@@ -1756,7 +1661,7 @@ mod tests {
         )
         .maybe_auto_verify(&target)
         .await
-        .expect("the signatures are listed behind the SBOM markers");
+        .expect("the signatures are listed behind the SBOMs");
     }
 
     /// The overlay covers every registry read of verify; the index reads are not its to cover. Over an offline index
@@ -2581,12 +2486,18 @@ mod tests {
         (digest, result)
     }
 
+    /// Puts the golden subject into the home at `root`, as the resolve step of an install does.
+    fn hold_subject(root: &std::path::Path) {
+        let blobs = FileStructure::with_root(root.to_path_buf()).blobs;
+        let dir = ocx_oci::blob_lookup::blob_dir_path(blobs.root(), REGISTRY, &golden_subject().0);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("data"), GOLDEN_SUBJECT_MANIFEST).unwrap();
+    }
+
     async fn keep(root: &std::path::Path, data: StubTransportData, signatures: &[VerifyResult]) -> bool {
+        hold_subject(root);
         let manager = golden_manager(root, data, GoldenScenario::new(None));
-        let pinned = ocx_oci::PinnedPackageRef::try_from(golden_subject().1).expect("pinned");
-        let content = root.join("package/content");
-        std::fs::create_dir_all(&content).expect("content dir");
-        manager.keep_signatures(&pinned, &content, signatures).await.is_ok()
+        manager.keep_signatures(REGISTRY, signatures).await.is_ok()
     }
 
     async fn is_kept(root: &std::path::Path, digest: &ocx_oci::Digest) -> bool {
@@ -2644,5 +2555,229 @@ mod tests {
         assert!(!data.read().calls.is_empty(), "the blob was fetched");
         assert!(!is_kept(root.path(), &config_digest).await);
         assert!(!is_kept(root.path(), &digest).await);
+    }
+
+    // ── what keeping writes ──────────────────────────────────────────────────
+
+    /// A home at `root` with a blob cache at `cache`.
+    fn cached_manager(root: &std::path::Path, cache: &std::path::Path) -> PackageManager {
+        hold_subject(root);
+        let cache = ocx_oci::blob_lookup::BlobCacheDir::at(cache.to_path_buf());
+        golden_manager(root, StubTransportData::new(), GoldenScenario::new(None))
+            .with_blob_lookup(Arc::new(ocx_oci::blob_lookup::BlobLookup::new(Vec::new(), Some(cache))))
+    }
+
+    fn home_list(root: &std::path::Path) -> Vec<Referrer> {
+        let blobs = FileStructure::with_root(root.to_path_buf()).blobs;
+        read_list(blobs.root(), REGISTRY, &golden_subject().0).entries
+    }
+
+    #[tokio::test]
+    async fn a_signature_from_a_registry_is_accepted_in_the_home_and_only_listed_in_the_cache() {
+        let (root, cache) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let (digest, signature) = kept_signature(b"{}", b"bundle");
+
+        cached_manager(root.path(), cache.path())
+            .keep_signatures(REGISTRY, &[signature])
+            .await
+            .unwrap();
+
+        let home = home_list(root.path());
+        assert_eq!(home.len(), 1);
+        assert_eq!((&home[0].digest, home[0].accepted), (&digest, true));
+        assert!(home[0].tags.is_empty(), "found through no tag: {:?}", home[0].tags);
+        let cached = read_list(cache.path(), REGISTRY, &golden_subject().0).entries;
+        assert_eq!(cached.len(), 1);
+        assert_eq!((&cached[0].digest, cached[0].accepted), (&digest, false));
+    }
+
+    #[tokio::test]
+    async fn a_signature_read_from_this_machine_leaves_the_cache_alone() {
+        let (root, cache) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let (digest, mut signature) = kept_signature(b"{}", b"bundle");
+        signature.source.image = None;
+
+        cached_manager(root.path(), cache.path())
+            .keep_signatures(REGISTRY, &[signature])
+            .await
+            .unwrap();
+
+        assert_eq!(home_list(root.path())[0].digest, digest);
+        assert_eq!(
+            std::fs::read_dir(cache.path()).unwrap().count(),
+            0,
+            "nothing in the cache"
+        );
+    }
+
+    /// `ocx clean` skips a directory without `data`, so a list there would name a signature that the next run deletes.
+    #[tokio::test]
+    async fn a_subject_the_home_does_not_hold_gets_no_list() {
+        let root = TempDir::new().unwrap();
+        let (_, signature) = kept_signature(b"{}", b"bundle");
+
+        golden_manager(root.path(), StubTransportData::new(), GoldenScenario::new(None))
+            .keep_signatures(REGISTRY, &[signature])
+            .await
+            .unwrap();
+
+        assert!(home_list(root.path()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_signature_found_behind_the_sig_tag_keeps_the_tag() {
+        let root = TempDir::new().unwrap();
+        let (_, mut signature) = kept_signature(b"{}", b"bundle");
+        signature.discovery_method = ocx_sign::verify::DiscoveryMethod::SidecarTag;
+
+        assert!(keep(root.path(), StubTransportData::new(), &[signature]).await);
+
+        let tag = format!("sha256-{}.sig", golden_subject().0.hex());
+        assert_eq!(home_list(root.path())[0].tags.iter().collect::<Vec<_>>(), [&tag]);
+    }
+
+    #[tokio::test]
+    async fn a_signature_with_more_than_sixteen_layers_is_not_kept() {
+        let layer = serde_json::json!({
+            "mediaType": "application/octet-stream",
+            "digest": ocx_oci::Algorithm::Sha256.hash(b"{}").to_string(),
+            "size": 2,
+        });
+        for (layers, kept) in [(16, true), (17, false)] {
+            let root = TempDir::new().unwrap();
+            let (_, mut signature) = kept_signature(b"{}", b"bundle");
+            let manifest = serde_json::to_vec(&serde_json::json!({
+                "schemaVersion": 2,
+                "config": layer,
+                "layers": vec![layer.clone(); layers],
+            }))
+            .unwrap();
+            let digest = ocx_oci::Algorithm::Sha256.hash(&manifest);
+            signature.source.manifest = Some((digest.clone(), manifest));
+
+            assert_eq!(
+                keep(root.path(), StubTransportData::new(), &[signature]).await,
+                kept,
+                "{layers} layers"
+            );
+            assert_eq!(!home_list(root.path()).is_empty(), kept, "{layers} layers");
+        }
+    }
+
+    #[tokio::test]
+    async fn accepting_a_signature_the_home_already_lists_marks_that_entry() {
+        let root = TempDir::new().unwrap();
+        let (digest, signature) = kept_signature(b"{}", b"bundle");
+        let (_, manifest) = signature.source.manifest.clone().unwrap();
+        let blobs = FileStructure::with_root(root.path().to_path_buf()).blobs;
+        let held = Referrer::of_manifest(&digest, &manifest);
+        merge_list(blobs.root(), REGISTRY, &golden_subject().0, &[held]);
+
+        assert!(keep(root.path(), StubTransportData::new(), &[signature]).await);
+
+        let home = home_list(root.path());
+        assert_eq!(home.len(), 1, "no second entry");
+        assert!(home[0].accepted);
+    }
+
+    // ── one round for each place ─────────────────────────────────────────────
+
+    /// `count` signatures of the golden subject that the key policy refuses, listed in `dir`.
+    fn refused_signatures_in(dir: &std::path::Path, count: usize) {
+        let (subject, _) = golden_subject();
+        let blob = GOLDEN_KEYLESS_BUNDLE.as_bytes();
+        let blob_digest = ocx_oci::Algorithm::Sha256.hash(blob);
+        put_blob(dir, &blob_digest, blob);
+        put_blob(dir, &ocx_oci::Algorithm::Sha256.hash(b"{}"), b"{}");
+        put_blob(dir, &subject, GOLDEN_SUBJECT_MANIFEST.as_bytes());
+        for nonce in 0..count {
+            let manifest = ocx_oci::referrer::ReferrerManifest::build(
+                ocx_oci::Descriptor {
+                    media_type: ocx_oci::OCI_IMAGE_MEDIA_TYPE.to_string(),
+                    digest: subject.to_string(),
+                    size: GOLDEN_SUBJECT_MANIFEST.len() as i64,
+                    ..ocx_oci::Descriptor::default()
+                },
+                ocx_oci::referrer::media_types::SIGSTORE_BUNDLE_V03,
+                ocx_oci::Descriptor {
+                    media_type: ocx_oci::referrer::media_types::SIGSTORE_BUNDLE_V03.to_string(),
+                    digest: blob_digest.to_string(),
+                    size: blob.len() as i64,
+                    ..ocx_oci::Descriptor::default()
+                },
+                Some(BTreeMap::from([
+                    (
+                        "dev.sigstore.bundle.predicateType".to_string(),
+                        referrer_annotation(GOLDEN_KEYLESS_REFERRER),
+                    ),
+                    ("nonce".to_string(), nonce.to_string()),
+                ])),
+            );
+            let bytes = manifest.to_canonical_json().expect("referrer manifest serializes");
+            let digest = ocx_oci::Algorithm::Sha256.hash(&bytes);
+            put_blob(dir, &digest, &bytes);
+            merge_list(dir, REGISTRY, &subject, &[referrer(dir, REGISTRY, &digest)]);
+        }
+    }
+
+    /// A lookup-only manager over `dirs` and `cache`, under the key policy.
+    fn places_manager(
+        root: &std::path::Path,
+        data: StubTransportData,
+        dirs: Vec<PathBuf>,
+        cache: Option<&std::path::Path>,
+    ) -> PackageManager {
+        let cache = cache.map(|dir| ocx_oci::blob_lookup::BlobCacheDir::at(dir.to_path_buf()));
+        let lookup = Arc::new(ocx_oci::blob_lookup::BlobLookup::new(dirs, cache));
+        let scenario = GoldenScenario {
+            referrer_source: ReferrerSource::LookupOnly(lookup),
+            ..golden_scenario_over(trusted_root_in(root), root, true)
+        };
+        golden_manager(root, data, scenario)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bad_signatures_of_one_place_do_not_hide_a_good_one_in_the_next_or_the_cache() {
+        let (subject, target) = golden_subject();
+        let live = golden_transport_data(&subject);
+        let bad = TempDir::new().unwrap();
+        refused_signatures_in(bad.path(), 20);
+        let good = TempDir::new().unwrap();
+        export_to(&live, good.path(), &subject, true);
+
+        for (dirs, cache) in [
+            (vec![bad.path().to_path_buf(), good.path().to_path_buf()], None),
+            (vec![bad.path().to_path_buf()], Some(good.path())),
+        ] {
+            let root = TempDir::new().unwrap();
+            places_manager(root.path(), live.clone(), dirs, cache)
+                .maybe_auto_verify(&target)
+                .await
+                .unwrap_or_else(|error| panic!("cache {}: {error:?}", cache.is_some()));
+        }
+        assert!(live.read().calls.is_empty(), "{:?}", live.read().calls);
+    }
+
+    /// The places after the refused one hold nothing, and "nothing found" must not replace the refusal.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refusal_in_one_place_is_the_answer_when_no_other_place_holds_a_signature() {
+        let (_, target) = golden_subject();
+        let root = TempDir::new().unwrap();
+        let bad = TempDir::new().unwrap();
+        refused_signatures_in(bad.path(), 1);
+        let empty = TempDir::new().unwrap();
+        let dirs = vec![bad.path().to_path_buf(), empty.path().to_path_buf()];
+
+        let error = places_manager(root.path(), StubTransportData::new(), dirs, None)
+            .maybe_auto_verify(&target)
+            .await
+            .expect_err("no listed signer signed");
+
+        let kind = verify_kind_of(error);
+        assert!(
+            !ocx_sign::verify::pipeline::found_nothing(&kind)
+                && !matches!(kind, VerifyErrorKind::NoSignaturesNotExported),
+            "the refusal is reported, got {kind:?}"
+        );
     }
 }

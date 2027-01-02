@@ -2385,6 +2385,18 @@
     ]
   },
   {
+    "id": "tag-based-discovery",
+    "term": "tag-based discovery",
+    "variants": [
+      "tag-based discovery",
+      "cosign tag",
+      "cosign tags"
+    ],
+    "definition": "Finding a package's signatures, SBOMs and attestations through cosign's tags, such as `sha256-<hex>.sig`, instead of the Referrers API.",
+    "learnMore": "explanation/signing/#tag-based-discovery",
+    "category": "signing"
+  },
+  {
     "id": "attestation",
     "term": "attestation",
     "variants": [

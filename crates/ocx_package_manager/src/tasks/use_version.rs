@@ -408,10 +408,10 @@ mod origin {
 
         /// The registry itself holds the digest in the repository the document names.
         ///
-        /// Never a mirror, and never a client whose overlay answers from files on this machine.
+        /// Never a mirror, and never a client that answers from files on this machine.
         pub(super) async fn by_registry(&self, named: &Named) -> Result<Option<ProvenOcx>, UseVersionError> {
             let client = self.source.client();
-            if client.blob_overlay_mode().is_some() {
+            if client.is_local() {
                 return Ok(None);
             }
             let repository = self.source.guard_repository_pointer(&self.root).await?;
@@ -1264,8 +1264,8 @@ mod tests {
         assert_eq!(proven.expect("held by the repository").digest(), &digest);
 
         // The same registry behind an overlay, which answers from directories on this machine.
-        let overlay = stub_client(&registry).with_blob_overlay(
-            ocx_oci::client::OverlayMode::Live,
+        let overlay = stub_client(&registry).with_local_listing(
+            ocx_oci::client::Listing::HomeAndDirs,
             home.path().join("blobs"),
             Arc::default(),
             "ocx.sh",

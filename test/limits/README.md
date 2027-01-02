@@ -11,8 +11,8 @@ ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
-| `macos` | 599 | 4 | `verify-deep.yml` run 53172088228, `Acceptance (macOS) / merged`: 597 skipped, plus 2 cases added since |
-| `windows` | 2410 | 2 | `verify-deep.yml` run 53172088228, `Acceptance (Windows) / merged`: 2399 skipped, plus 11 cases added since |
+| `macos` | 602 | 4 | `verify-deep.yml` run 53172088228, `Acceptance (macOS) / merged`: 597 skipped, plus 5 cases added since |
+| `windows` | 2415 | 2 | `verify-deep.yml` run 53172088228, `Acceptance (Windows) / merged`: 2399 skipped, plus 16 cases added since |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -128,3 +128,9 @@ ceilings by two, and the Linux and `linux-release` ceilings by four. The release
 `test_an_unreadable_local_place_is_not_the_reported_refusal` and
 `test_a_read_only_home_without_a_kept_signature_still_runs` in `test_publisher_trust_offline.py` need permission bits
 the host enforces, so they skip on `win32`. The `windows` and `windows-release` ceilings each rose by two.
+
+`test_clean_deletes_nothing_while_a_list_cannot_be_read` and
+`test_a_held_list_lock_warns_an_install_and_fails_an_import` in `test_referrer_storage.py` need permission bits or a
+POSIX lock, so they skip on `win32`. The `windows` and `windows-release` ceilings each rose by two. Three cases of
+`test_referrer_storage_mixed.py` run against a registry without the Referrers API, which needs Docker, so the same two
+ceilings and the `macos` and `macos-release` ceilings each rose by three.

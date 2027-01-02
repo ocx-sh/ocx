@@ -10,7 +10,6 @@ Key signers only, so no Sigstore stack is needed.
 from __future__ import annotations
 
 import base64
-import hashlib
 import itertools
 import json
 import os
@@ -23,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from src import referrer_storage as store
 from src import registry_guard as registry_guard_mod
 from src.helpers import make_package
 from src.registry import (
@@ -87,48 +87,47 @@ def _second_home(home: OcxRunner, tmp_path: Path, index_server, name: str) -> Oc
     return runner
 
 
-def _markers(root: Path) -> list[Path]:
-    """Every referrer marker under a blob root (`<home>/blobs`, a blob directory or a cache)."""
-    return sorted(p for p in root.rglob("referrers/*") if p.name != ".complete")
+def _kept(root: Path, d: Declared) -> list[str]:
+    """The referrers listed under a blob root (`<home>/blobs`, a blob directory or a cache).
+
+    Only `d`'s platform manifest may have a list there.
+    """
+    expected = [store.list_file(root, d.leaf_digest)] if store.listed(root, d.leaf_digest) else []
+    assert store.list_files(root) == expected, store.list_files(root)
+    return sorted(store.listed(root, d.leaf_digest))
 
 
-def _blob(root: Path, registry_dir: Path, digest: str) -> Path:
-    hex_digest = digest.split(":", 1)[1]
-    return registry_dir / "sha256" / hex_digest[:2] / hex_digest[2:32] / "data"
-
-
-def _registry_dir(marker: Path) -> Path:
-    # <root>/<slug>/sha256/<2>/<30>/referrers/<marker>
-    return marker.parents[4]
+def _registry_dir(root: Path, subject: str) -> Path:
+    # <root>/<slug>/<alg>/<2>/<30>/<list>
+    return store.list_file(root, subject).parents[3]
 
 
 def _put(registry_dir: Path, data: bytes) -> str:
-    digest = "sha256:" + hashlib.sha256(data).hexdigest()
-    path = _blob(registry_dir, registry_dir, digest)
+    digest = store.digest_of(data)
+    hex_digest = digest.split(":", 1)[1]
+    path = registry_dir / "sha256" / hex_digest[:2] / hex_digest[2:32] / "data"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     (path.parent / "digest").write_text(digest, encoding="utf-8")
     return digest
 
 
-def _manifest_of(marker: Path) -> dict:
-    registry_dir = _registry_dir(marker)
-    return json.loads(_blob(registry_dir, registry_dir, marker.name.replace("-", ":", 1)).read_bytes())
+def _manifest_of(root: Path, digest: str) -> dict:
+    return json.loads(store.data_file(root, digest).read_bytes())
 
 
-def _copy_signature(marker: Path, root: Path) -> Path:
-    """Copy one kept signature (manifest, config, layers, marker) into another blob root."""
-    source = _registry_dir(marker)
-    target = root / source.name
-    manifest = _manifest_of(marker)
-    for digest in [marker.name.replace("-", ":", 1), manifest["config"]["digest"], *(
-        layer["digest"] for layer in manifest["layers"]
-    )]:
-        _put(target, _blob(source, source, digest).read_bytes())
-    copied = target / marker.relative_to(source)
-    copied.parent.mkdir(parents=True, exist_ok=True)
-    copied.write_bytes(b"")
-    return copied
+def _descriptor_of(root: Path, subject: str, digest: str) -> dict:
+    (descriptor,) = [d for d in store.read_list(root, subject)["manifests"] if d["digest"] == digest]
+    return descriptor
+
+
+def _copy_signature(source: Path, subject: str, digest: str, root: Path) -> None:
+    """Copy one kept signature (manifest, config, layers, list entry) into another blob root."""
+    target = root / _registry_dir(source, subject).name
+    manifest = _manifest_of(source, digest)
+    for blob in [digest, manifest["config"]["digest"], *(layer["digest"] for layer in manifest["layers"])]:
+        _put(target, store.data_file(source, blob).read_bytes())
+    store.add_entry(target, subject, _descriptor_of(source, subject, digest))
 
 
 def _blob_root(tmp_path: Path, place: str) -> Path:
@@ -137,23 +136,31 @@ def _blob_root(tmp_path: Path, place: str) -> Path:
     return directory / "blobs" if place == "cache-dir" else directory
 
 
-def _junk(marker: Path, root: Path, before: Path, count: int = 8) -> None:
-    """List `count` distinct copies of one signature in `root`, all sorting before the marker `before`.
-
-    A round examines its first eight candidates by digest, so these leave `before` unexamined in a shared listing.
-    """
-    copied = _copy_signature(marker, root)
-    registry_dir = _registry_dir(copied)
-    manifest = _manifest_of(copied)
+def _copies(source: Path, subject: str, digest: str, root: Path, count: int, keep: Callable[[str], bool]) -> None:
+    """List `count` distinct copies of the signature `digest` of `source`, each passing `keep`, in `root`."""
+    registry_dir = root / _registry_dir(source, subject).name
+    manifest = _manifest_of(source, digest)
+    descriptor = _descriptor_of(source, subject, digest)
     written = 0
     for number in itertools.count():
         if written == count:
             return
         manifest["annotations"] = {**manifest.get("annotations", {}), "junk": str(number)}
         data = json.dumps(manifest).encode()
-        if "sha256-" + hashlib.sha256(data).hexdigest() < before.name:
-            (copied.parent / _put(registry_dir, data).replace(":", "-")).write_bytes(b"")
+        if keep(store.digest_of(data)):
+            store.add_entry(
+                registry_dir, subject, {**descriptor, "digest": _put(registry_dir, data), "size": len(data)},
+            )
             written += 1
+
+
+def _junk(source: Path, subject: str, digest: str, root: Path, before: str, count: int = 8) -> None:
+    """List `count` distinct copies of one signature in `root`, all sorting before the digest `before`.
+
+    A round examines its first eight candidates by digest, so these leave `before` unexamined in a shared listing.
+    """
+    _copy_signature(source, subject, digest, root)
+    _copies(source, subject, digest, root, count, lambda copy: copy < before)
 
 
 def _signature_referrers(ocx: OcxRunner, d: Declared) -> list[tuple[str, dict]]:
@@ -179,13 +186,13 @@ def _signed_twice(
 
 def _signature_of(
     home: OcxRunner, tmp_path: Path, index_server, d: Declared, signer: Key, name: str,
-) -> Path:
-    """The marker of `signer`'s signature, kept by a home whose index lists only that signer."""
+) -> tuple[Path, str]:
+    """`signer`'s signature, kept by a home whose index lists only that signer: that blob root and its digest."""
     write_root(index_server, d.repository, d.pkg, home, d.leaf_digest, [signer.entry])
     other = _second_home(home, tmp_path, index_server, name)
     _ok(_install(other, d))
-    (marker,) = _markers(other.ocx_home / "blobs")
-    return marker
+    (digest,) = _kept(other.ocx_home / "blobs", d)
+    return other.ocx_home / "blobs", digest
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -202,7 +209,7 @@ def test_an_offline_pull_checks_the_kept_signature(
     sign_key(ocx, key_a, d.pkg)
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d))
-    assert len(_markers(home.ocx_home / "blobs")) == 1
+    assert len(_kept(home.ocx_home / "blobs", d)) == 1
     _ok(_go(home, "clean"))
     registry_guard.deny(home)
 
@@ -238,7 +245,9 @@ def test_a_dependency_keeps_its_signature(
     sign_key(ocx, key_a, leaf)
     home = _home(ocx, tmp_path, index_server)
     _ok(_go(home, "package", "install", "-p", current_platform(), entry.logical_id))
-    assert len(_markers(home.ocx_home / "blobs")) == 2
+    blobs = home.ocx_home / "blobs"
+    assert len(store.list_files(blobs)) == 2
+    assert [len(store.accepted(blobs, digest)) for digest in (app_digest, leaf_digest)] == [1, 1]
     registry_guard.deny(home)
 
     _ok(_go(home, "--offline", "package", "pull", "-p", current_platform(), entry.logical_id))
@@ -247,27 +256,26 @@ def test_a_dependency_keeps_its_signature(
 def test_clean_keeps_the_signature_as_long_as_the_package(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
 ) -> None:
-    """Linked from the installed package, collected with it."""
+    """Listed beside the installed package's manifest, collected with it."""
     d = publish(ocx, unique_repo, tmp_path, index_server, [key_a.entry])
     sign_key(ocx, key_a, d.pkg)
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d))
-    (marker,) = _markers(home.ocx_home / "blobs")
-    registry_dir = _registry_dir(marker)
-    manifest = _manifest_of(marker)
+    root = home.ocx_home / "blobs"
+    (signature,) = _kept(root, d)
+    manifest = _manifest_of(root, signature)
+    listing = store.list_file(root, d.leaf_digest)
     blobs = [
-        _blob(registry_dir, registry_dir, digest)
-        for digest in [
-            marker.name.replace("-", ":", 1), manifest["config"]["digest"], manifest["layers"][0]["digest"],
-        ]
+        store.data_file(root, digest)
+        for digest in [signature, manifest["config"]["digest"], manifest["layers"][0]["digest"]]
     ]
 
     _ok(_go(home, "clean"))
-    assert marker.exists() and all(p.exists() for p in blobs)
+    assert _kept(root, d) == [signature] and all(p.exists() for p in blobs)
 
     _ok(_go(home, "package", "uninstall", d.logical))
     _ok(_go(home, "clean"))
-    assert not marker.exists() and not any(p.exists() for p in blobs)
+    assert not listing.exists() and not any(p.exists() for p in blobs)
 
 
 @pytest.mark.parametrize("source", ["home", "cache", "registry"])
@@ -284,7 +292,8 @@ def test_an_offline_install_keeps_the_signature_it_accepted(
     flags = ("--cache-dir", str(tmp_path / "cache")) if source == "cache" else ()
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d, *flags))
-    (marker,) = _markers(home.ocx_home / "blobs")
+    blobs = home.ocx_home / "blobs"
+    assert _kept(blobs, d) == [referrer]
     if source == "cache":
         first, home = home, _second_home(home, tmp_path, index_server, "second")
         shutil.copytree(first.ocx_home / "index", home.ocx_home / "index")
@@ -292,10 +301,10 @@ def test_an_offline_install_keeps_the_signature_it_accepted(
         _drop_packages(home)
         _remove(home.ocx_home / "symlinks")
     if source == "registry":
-        registry_dir = _registry_dir(marker)
-        for digest in (_manifest_of(marker)["config"]["digest"], referrer):
-            _remove(_blob(registry_dir, registry_dir, digest).parent)
-        _remove(marker.parent)
+        listing = store.list_file(blobs, d.leaf_digest)
+        for digest in (_manifest_of(blobs, referrer)["config"]["digest"], referrer):
+            _remove(store.data_file(blobs, digest).parent)
+        listing.unlink()
     else:
         registry_guard.deny(home)
 
@@ -305,6 +314,7 @@ def test_an_offline_install_keeps_the_signature_it_accepted(
     assert "could not keep the signature" not in result.stderr, result.stderr
     registry_guard.deny(home)
     _ok(_go(home, "clean"))
+    assert store.accepted(home.ocx_home / "blobs", d.leaf_digest) == {referrer}
     _drop_packages(home)
     _ok(_install(home, d, "--offline"))
     assert registry_guard.count == 0, registry_guard.requests
@@ -327,35 +337,40 @@ def test_a_bad_local_copy_is_refused_when_the_registry_is_unreachable(
     sign_key(ocx, signer, d.pkg)
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d))
-    (marker,) = _markers(home.ocx_home / "blobs")
+    root, subject = home.ocx_home / "blobs", d.leaf_digest
+    (signature,) = _kept(root, d)
     write_root(index_server, d.repository, d.pkg, ocx, d.leaf_digest, [key_a.entry])
     _ok(_go(home, "index", "update", f"ocx.sh/{d.repository}"))
 
     flags: list[str] = []
     if where != "home":
-        moved = _copy_signature(marker, _blob_root(tmp_path, where))
+        moved = _blob_root(tmp_path, where)
+        _copy_signature(root, subject, signature, moved)
         # The home's blobs go too, or a clean copy there serves the bytes the tampered one should.
-        kept = _registry_dir(marker)
-        for digest in [marker.name.replace("-", ":", 1), _manifest_of(marker)["layers"][0]["digest"]]:
-            _remove(_blob(kept, kept, digest).parent)
-        marker.unlink()
-        marker, flags = moved, [f"--{where}", str(tmp_path / where)]
+        for digest in [signature, _manifest_of(root, signature)["layers"][0]["digest"]]:
+            _remove(store.data_file(root, digest).parent)
+        store.drop_entry(root, subject, signature)
+        root, flags = moved, [f"--{where}", str(tmp_path / where)]
 
-    registry_dir = _registry_dir(marker)
-    manifest = _manifest_of(marker)
-    layer = _blob(registry_dir, registry_dir, manifest["layers"][0]["digest"])
+    manifest = _manifest_of(root, signature)
+    layer = store.data_file(root, manifest["layers"][0]["digest"])
     if tamper == "changed-bytes":
         layer.chmod(0o644)
         layer.write_bytes(layer.read_bytes() + b" ")
     elif tamper == "forged-signature":
         bundle = json.loads(layer.read_bytes())
-        signature = bytearray(base64.b64decode(bundle["dsseEnvelope"]["signatures"][0]["sig"]))
-        signature[-1] ^= 1
-        bundle["dsseEnvelope"]["signatures"][0]["sig"] = base64.b64encode(signature).decode()
+        forged = bytearray(base64.b64decode(bundle["dsseEnvelope"]["signatures"][0]["sig"]))
+        forged[-1] ^= 1
+        bundle["dsseEnvelope"]["signatures"][0]["sig"] = base64.b64encode(forged).decode()
         data = json.dumps(bundle).encode()
+        registry_dir = _registry_dir(root, subject)
         manifest["layers"][0] = {**manifest["layers"][0], "digest": _put(registry_dir, data), "size": len(data)}
-        (marker.parent / _put(registry_dir, json.dumps(manifest).encode()).replace(":", "-")).write_bytes(b"")
-        marker.unlink()
+        rewritten = json.dumps(manifest).encode()
+        descriptor = _descriptor_of(root, subject, signature)
+        store.add_entry(
+            registry_dir, subject, {**descriptor, "digest": _put(registry_dir, rewritten), "size": len(rewritten)},
+        )
+        store.drop_entry(root, subject, signature)
     registry_guard.deny(home)
 
     result = _offline_pull(home, d, *flags)
@@ -381,9 +396,11 @@ def test_a_registry_that_answers_decides_after_a_refused_local_copy(
     unlisted = _signature_of(home, tmp_path, index_server, d, key_b, "other")
     write_root(index_server, d.repository, d.pkg, ocx, d.leaf_digest, [key_a.entry])
     _ok(_install(home, d))
-    (listed,) = _markers(home.ocx_home / "blobs")
-    listed.unlink()
-    copied = _copy_signature(unlisted, home.ocx_home / "blobs")
+    root = home.ocx_home / "blobs"
+    (listed,) = _kept(root, d)
+    store.drop_entry(root, d.leaf_digest, listed)
+    other_root, copied = unlisted
+    _copy_signature(other_root, d.leaf_digest, copied, root)
     if registry_signature == "none":
         for digest, _ in _signature_referrers(ocx, d):
             delete_manifest(ocx.registry, d.pkg.repo, digest)
@@ -392,7 +409,7 @@ def test_a_registry_that_answers_decides_after_a_refused_local_copy(
 
     if registry_signature == "listed":
         _ok(result)
-        assert _markers(home.ocx_home / "blobs") == sorted([copied, listed])
+        assert _kept(root, d) == sorted([copied, listed])
     else:
         assert_refused(result, 79, "no_signatures_found")
 
@@ -402,21 +419,23 @@ def test_an_unreadable_local_place_is_not_the_reported_refusal(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
     registry_guard: registry_guard_mod.RegistryGuard,
 ) -> None:
-    """A blob directory that cannot be listed judged nothing, so the unreachable registry is the answer."""
+    """A blob directory whose list cannot be read judged nothing, so the unreachable registry is the answer."""
     d = publish(ocx, unique_repo, tmp_path, index_server, [key_a.entry])
     sign_key(ocx, key_a, d.pkg)
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d))
-    (marker,) = _markers(home.ocx_home / "blobs")
-    closed = _copy_signature(marker, tmp_path / "blob-dir").parent
-    marker.unlink()
+    root = home.ocx_home / "blobs"
+    (signature,) = _kept(root, d)
+    _copy_signature(root, d.leaf_digest, signature, tmp_path / "blob-dir")
+    closed = store.list_file(tmp_path / "blob-dir", d.leaf_digest)
+    store.drop_entry(root, d.leaf_digest, signature)
     registry_guard.deny(home)
 
     closed.chmod(0o000)
     try:
         result = _offline_pull(home, d, "--blob-dir", str(tmp_path / "blob-dir"))
     finally:
-        closed.chmod(0o755)
+        closed.chmod(0o644)
 
     assert_refused(result, 69, "registry_unavailable")
 
@@ -432,17 +451,19 @@ def test_junk_in_one_place_does_not_hide_a_signature_in_another(
     unlisted = _signature_of(home, tmp_path, index_server, d, key_b, "other")
     write_root(index_server, d.repository, d.pkg, ocx, d.leaf_digest, [key_a.entry])
     _ok(_install(home, d))
-    (listed,) = _markers(home.ocx_home / "blobs")
+    root = home.ocx_home / "blobs"
+    (listed,) = _kept(root, d)
+    other_root, other = unlisted
 
     flags: list[str] = []
     if junk == "home":
-        _junk(unlisted, home.ocx_home / "blobs", listed)
+        _junk(other_root, d.leaf_digest, other, root, listed)
     else:
-        _junk(unlisted, _blob_root(tmp_path, junk), listed)
+        _junk(other_root, d.leaf_digest, other, _blob_root(tmp_path, junk), listed)
         flags = [f"--{junk}", str(tmp_path / junk)]
     if good == "blob-dir":
-        _copy_signature(listed, tmp_path / good)
-        listed.unlink()
+        _copy_signature(root, d.leaf_digest, listed, tmp_path / good)
+        store.drop_entry(root, d.leaf_digest, listed)
         flags = [*flags, "--blob-dir", str(tmp_path / good)]
     registry_guard.deny(home)
 
@@ -461,7 +482,7 @@ def test_the_cache_carries_the_signature_to_a_second_home(
     cache = tmp_path / "cache"
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d, "--cache-dir", str(cache)))
-    assert len(_markers(cache)) == 1
+    assert len(_kept(cache / "blobs", d)) == 1
 
     second = _second_home(home, tmp_path, index_server, "second")
     shutil.copytree(home.ocx_home / "index", second.ocx_home / "index")
@@ -504,8 +525,8 @@ def test_an_online_install_keeps_the_cached_signature_from_a_prune_by_age(
     cache = tmp_path / "cache"
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d, "--cache-dir", str(cache)))
-    (marker,) = _markers(cache)
-    signature = _blob(_registry_dir(marker), _registry_dir(marker), marker.name.replace("-", ":", 1))
+    (digest,) = _kept(cache / "blobs", d)
+    signature = store.data_file(cache / "blobs", digest)
     second = _second_home(home, tmp_path, index_server, "second")
 
     _prune_old_signature(
@@ -519,15 +540,15 @@ def test_a_pruned_signature_refuses_offline_until_an_online_install_brings_it_ba
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
     registry_guard: registry_guard_mod.RegistryGuard,
 ) -> None:
-    """The prune leaves the marker, which then names nothing and passes nobody."""
+    """The prune leaves the list entry, which then names nothing and passes nobody."""
     d = publish(ocx, unique_repo, tmp_path, index_server, [key_a.entry])
     sign_key(ocx, key_a, d.pkg)
     cache = tmp_path / "cache"
     flags = ("--cache-dir", str(cache))
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d, *flags))
-    (marker,) = _markers(cache)
-    signature = _blob(_registry_dir(marker), _registry_dir(marker), marker.name.replace("-", ":", 1))
+    (digest,) = _kept(cache / "blobs", d)
+    signature = store.data_file(cache / "blobs", digest)
 
     def offline(name: str) -> tuple[OcxRunner, subprocess.CompletedProcess[str]]:
         fresh = _second_home(home, tmp_path, index_server, name)
@@ -536,7 +557,7 @@ def test_a_pruned_signature_refuses_offline_until_an_online_install_brings_it_ba
         return fresh, _install(fresh, d, "--offline", *flags)
 
     _prune_old_signature(home, cache, signature, lambda: None)
-    assert marker.exists() and not signature.exists()
+    assert _kept(cache / "blobs", d) == [digest] and not signature.exists()
     refused, result = offline("refused")
     assert result.returncode == 69, result.stderr
     assert not list((refused.ocx_home / "packages").rglob("content"))
@@ -556,15 +577,13 @@ def test_a_pruned_signature_refuses_offline_until_an_online_install_brings_it_ba
 def test_a_signature_that_cannot_be_kept_is_a_warning(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
 ) -> None:
-    """A file where the marker directory belongs makes the write fail."""
+    """A directory where the list belongs makes the write fail."""
     d = publish(ocx, unique_repo, tmp_path, index_server, [key_a.entry])
     sign_key(ocx, key_a, d.pkg)
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d))
-    (marker,) = _markers(home.ocx_home / "blobs")
-    directory = marker.parent
-    _remove(directory)
-    directory.write_bytes(b"")
+    assert len(_kept(home.ocx_home / "blobs", d)) == 1
+    store.block_list(home.ocx_home / "blobs", d.leaf_digest)
     _drop_packages(home)
 
     result = _install(home, d)
@@ -583,9 +602,9 @@ def test_a_read_only_home_without_a_kept_signature_still_runs(
     project = pinned._locked_project(ocx, tmp_path, d)
     home = _home(ocx, tmp_path, index_server)
     _ok(_go(home, "pull", cwd=project))
-    (marker,) = _markers(home.ocx_home / "blobs")
+    assert len(_kept(home.ocx_home / "blobs", d)) == 1
     _writable(home.ocx_home)
-    _remove(marker.parent)
+    store.list_file(home.ocx_home / "blobs", d.leaf_digest).unlink()
     _remove(home.ocx_home / "index")
 
     subprocess.run(["chmod", "-R", "a-w", str(home.ocx_home)], check=True)
@@ -619,10 +638,8 @@ def test_a_signature_with_a_config_of_its_own_is_kept(
 
     _ok(result)
     assert "could not keep the signature" not in result.stderr, result.stderr
-    (marker,) = _markers(home.ocx_home / "blobs")
-    assert marker.name == rewritten.replace(":", "-")
-    registry_dir = _registry_dir(marker)
-    assert _blob(registry_dir, registry_dir, manifest["config"]["digest"]).read_bytes() == config
+    assert _kept(home.ocx_home / "blobs", d) == [rewritten]
+    assert store.data_file(home.ocx_home / "blobs", manifest["config"]["digest"]).read_bytes() == config
     registry_guard.deny(home)
     _ok(_offline_pull(home, d))
     assert registry_guard.count == 0, registry_guard.requests
@@ -835,7 +852,10 @@ def test_a_signature_carried_for_unpacked_content_is_checked_when_it_is_unpacked
     consumer = _home(ocx, tmp_path, index_server)
     _ok(_go(consumer, "package", "install", "--no-verify", "-p", current_platform(), d.logical))
     _ok(_import(consumer, export))
-    assert not _markers(consumer.ocx_home / "blobs"), "positive control: no check accepted the signature"
+    blobs = consumer.ocx_home / "blobs"
+    assert bool(_kept(blobs, d)) == (case != "unsigned")
+    if case != "unsigned":
+        assert not store.accepted(blobs, d.leaf_digest), "positive control: no check accepted the signature"
     registry_guard.deny(consumer)
 
     result = _offline_pull(consumer, d)
@@ -954,11 +974,6 @@ def _attested(
     return d, nested_digest
 
 
-def _blob_files(runner: OcxRunner, digest: str) -> list[Path]:
-    hex_digest = digest.split(":", 1)[1]
-    return list((runner.ocx_home / "blobs").rglob(f"{hex_digest[2:32]}/data"))
-
-
 @pytest.mark.parametrize("policy", [True, False], ids=["policy", "no-policy"])
 def test_an_imported_sbom_is_printed_offline(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
@@ -980,7 +995,7 @@ def test_an_imported_sbom_is_printed_offline(
     report = json.loads(result.stdout)
     assert report["verification"] == ("verified" if policy else "unverified"), report
     assert registry_guard.count == 0, registry_guard.requests
-    assert _blob_files(consumer, nested), "a referrer of a referrer is kept"
+    assert store.has_data(consumer.ocx_home / "blobs", nested), "a referrer of a referrer is kept"
 
 
 def test_clean_keeps_carried_referrers_as_long_as_the_package(
@@ -993,15 +1008,24 @@ def test_clean_keeps_carried_referrers_as_long_as_the_package(
     consumer = _home(ocx, tmp_path, index_server)
     _ok(_install(consumer, d))
     _ok(_import(consumer, export))
-    carried = list((consumer.ocx_home / "blobs").rglob("carried/*"))
-    assert carried and _blob_files(consumer, nested), carried
+    blobs = consumer.ocx_home / "blobs"
+    lists = store.list_files(blobs)
+    carried = store.listed(blobs, d.leaf_digest)
+    (attestation,) = [digest for digest in carried if nested in store.listed(blobs, digest)]
+
+    def held() -> bool:
+        return all(store.has_data(blobs, digest) for digest in [*carried, nested])
+
+    assert len(carried) > 1 and held(), carried
 
     _ok(_go(consumer, "clean"))
-    assert all(p.exists() for p in carried) and _blob_files(consumer, nested)
+    assert store.list_files(blobs) == lists and held()
+    assert store.listed(blobs, d.leaf_digest) == carried and store.listed(blobs, attestation) == {nested}
 
     _ok(_go(consumer, "package", "uninstall", d.logical))
     _ok(_go(consumer, "clean"))
-    assert not any(p.exists() for p in carried) and not _blob_files(consumer, nested)
+    assert not any(p.exists() for p in lists)
+    assert not any(store.has_data(blobs, digest) for digest in [*carried, nested])
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1038,8 +1062,8 @@ def test_a_simplesigning_referrer_kept_by_an_install_passes_offline(
     referrer = _simplesigned(ocx, d, key_a)
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d))
-    (marker,) = _markers(home.ocx_home / "blobs")
-    assert marker.name == referrer.replace(":", "-") and marker.parent.name == "referrers"
+    blobs = home.ocx_home / "blobs"
+    assert _kept(blobs, d) == [referrer] and store.accepted(blobs, d.leaf_digest) == {referrer}
     if dropped == "uninstall":
         _ok(_go(home, "package", "uninstall", d.logical))
     else:
@@ -1063,8 +1087,8 @@ def test_an_imported_simplesigning_referrer_passes_offline(
     consumer = _home(ocx, tmp_path, index_server)
     _ok(_import(consumer, export))
     shutil.rmtree(export)
-    (marker,) = _markers(consumer.ocx_home / "blobs")
-    assert marker.name == referrer.replace(":", "-") and marker.parent.name == "referrers", marker
+    blobs = consumer.ocx_home / "blobs"
+    assert _kept(blobs, d) == [referrer] and store.accepted(blobs, d.leaf_digest) == {referrer}
     _ok(_go(consumer, "index", "update", f"ocx.sh/{d.repository}"))
     registry_guard.deny(consumer)
 
@@ -1133,14 +1157,11 @@ def test_an_unknown_list_is_said_although_a_policy_covers_the_package(
 def test_a_local_place_that_cannot_be_read_is_named(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key, command: str,
 ) -> None:
-    """A file where the marker directory belongs; the registry then answers."""
+    """A directory where the list belongs; the registry then answers."""
     d, export, _, _ = _exported_case("good", ocx, unique_repo, tmp_path, index_server, key_a, key_a)
     blobs = tmp_path / "unreadable"
     shutil.copytree(export / "blobs", blobs)
-    hex_digest = d.leaf_digest.split(":", 1)[1]
-    (subject,) = blobs.rglob(f"sha256/{hex_digest[:2]}/{hex_digest[2:32]}")
-    shutil.rmtree(subject / "referrers")
-    (subject / "referrers").write_bytes(b"")
+    listing = store.block_list(blobs, d.leaf_digest)
     consumer = _home(ocx, tmp_path, index_server)
     _ok(_go(consumer, "index", "update", f"ocx.sh/{d.repository}"))
 
@@ -1156,7 +1177,7 @@ def test_a_local_place_that_cannot_be_read_is_named(
         )
 
     _ok(result)
-    assert str(blobs) in result.stderr and "could not read" in result.stderr, result.stderr
+    assert f"referrer list '{listing}' ignored" in result.stderr, result.stderr
 
 
 def test_an_unreadable_home_is_warned_about_once(
@@ -1165,12 +1186,11 @@ def test_an_unreadable_home_is_warned_about_once(
     """The home is read for accepted and for carried signatures; the registry then answers."""
     d, export, _, _ = _exported_case("good", ocx, unique_repo, tmp_path, index_server, key_a, key_a)
     consumer = _home(ocx, tmp_path, index_server)
-    hex_digest = d.leaf_digest.split(":", 1)[1]
-    (subject,) = (export / "blobs").rglob(f"sha256/{hex_digest[:2]}/{hex_digest[2:32]}")
-    shutil.rmtree(subject / "referrers")
-    kept = Path(consumer.env["OCX_HOME"]) / "blobs" / subject.relative_to(export / "blobs")
+    listing = store.list_file(export / "blobs", d.leaf_digest)
+    kept = Path(consumer.env["OCX_HOME"]) / "blobs" / listing.relative_to(export / "blobs")
+    listing.parent.chmod(0o755)
+    listing.unlink()
     kept.mkdir(parents=True)
-    (kept / "referrers").write_bytes(b"")
     _ok(_go(consumer, "index", "update", d.logical))
 
     result = _go(
@@ -1179,7 +1199,7 @@ def test_an_unreadable_home_is_warned_about_once(
     )
 
     _ok(result)
-    assert result.stderr.count("could not read the signatures under") == 1, result.stderr
+    assert result.stderr.count(f"referrer list '{kept}' ignored") == 1, result.stderr
 
 
 def test_required_in_an_export_in_place_says_to_import(
@@ -1199,15 +1219,13 @@ def test_required_in_an_export_in_place_says_to_import(
 def test_a_signature_a_deferred_run_cannot_keep_is_a_warning(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
 ) -> None:
-    """The first run unpacks; a file where the marker directory belongs makes the write fail."""
+    """The first run unpacks; a directory where the list belongs makes the write fail."""
     d = publish(ocx, unique_repo, tmp_path, index_server, [key_a.entry])
     sign_key(ocx, key_a, d.pkg)
     project = pinned._locked_project(ocx, tmp_path, d)
     home = _home(ocx, tmp_path, index_server)
     _ok(_go(home, "env", "--lazy-mode", "always", cwd=project))
-    hex_digest = d.leaf_digest.split(":", 1)[1]
-    (subject,) = (home.ocx_home / "blobs").rglob(f"sha256/{hex_digest[:2]}/{hex_digest[2:32]}")
-    (subject / "referrers").write_bytes(b"")
+    store.block_list(home.ocx_home / "blobs", d.leaf_digest)
 
     result = _go(home, "launcher", "shim", pinned._pin(d), "--", "hello")
 
@@ -1229,7 +1247,7 @@ def test_a_cache_that_cannot_be_written_still_leaves_the_signature_in_the_home(
     result = _install(home, d, "--cache-dir", str(cache))
 
     _ok(result)
-    assert len(_markers(home.ocx_home / "blobs")) == 1
+    assert len(_kept(home.ocx_home / "blobs", d)) == 1
     assert "could not keep the signature" in result.stderr, result.stderr
 
 
@@ -1248,7 +1266,7 @@ def test_a_read_only_cache_gets_no_signature(
     result = _install(home, d, "--cache-dir", str(cache))
 
     _ok(result)
-    assert len(_markers(home.ocx_home / "blobs")) == 1
+    assert len(_kept(home.ocx_home / "blobs", d)) == 1
     assert [p.name for p in cache.rglob("*")] == ["blobs"]
     assert "could not keep the signature" not in result.stderr, result.stderr
 
@@ -1267,14 +1285,15 @@ def test_a_signature_with_too_many_layers_is_not_kept(
             "mediaType": "application/octet-stream",
             "digest": push_blob(ocx.registry, d.pkg.repo, data), "size": len(data),
         })
-    push_manifest(ocx.registry, d.pkg.repo, manifest)
-    delete_manifest(ocx.registry, d.pkg.repo, referrer)
+    rewritten, _ = push_manifest(ocx.registry, d.pkg.repo, manifest)
+    if rewritten != referrer:
+        delete_manifest(ocx.registry, d.pkg.repo, referrer)
     home = _home(ocx, tmp_path, index_server)
 
     result = _install(home, d)
 
     _ok(result)
-    assert len(_markers(home.ocx_home / "blobs")) == (1 if layers == 16 else 0), result.stderr
+    assert len(_kept(home.ocx_home / "blobs", d)) == (1 if layers == 16 else 0), result.stderr
 
 
 @pytest.mark.parametrize("junk", [255, 256])
@@ -1282,15 +1301,17 @@ def test_the_cache_listing_stops_at_256_names(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
     registry_guard: registry_guard_mod.RegistryGuard, junk: int,
 ) -> None:
-    """With the real one, 256 names are read in full and a 257th is reported."""
+    """With the real one, 256 entries are read in full and a 257th is reported."""
     d = publish(ocx, unique_repo, tmp_path, index_server, [key_a.entry])
     sign_key(ocx, key_a, d.pkg)
     cache = tmp_path / "cache"
     home = _home(ocx, tmp_path, index_server)
     _ok(_install(home, d, "--cache-dir", str(cache)))
-    (marker,) = _markers(cache)
-    for number in range(junk):
-        (marker.parent / f"sha256-{number:064x}").write_bytes(b"")
+    blobs = cache / "blobs"
+    (real,) = _kept(blobs, d)
+    # Only an entry whose manifest and data are there counts, so the junk is copies of the real signature.
+    _copies(blobs, d.leaf_digest, real, blobs, junk, lambda copy: copy != real)
+    assert len(_kept(blobs, d)) == junk + 1
     second = _second_home(home, tmp_path, index_server, "second")
     shutil.copytree(home.ocx_home / "index", second.ocx_home / "index")
     registry_guard.deny(second)
@@ -1300,7 +1321,6 @@ def test_the_cache_listing_stops_at_256_names(
         "package", "install", "-p", current_platform(), d.logical,
     )
 
-    if junk == 255:
-        _ok(result)
-    # With 256, which name is left out is the file system's choice, so only the warning is asserted.
-    assert ("more than 256 referrer markers" in result.stderr) == (junk == 256), result.stderr
+    _ok(result)
+    warned = "more than 256 accepted referrers" in result.stderr
+    assert warned == (junk == 256), result.stderr

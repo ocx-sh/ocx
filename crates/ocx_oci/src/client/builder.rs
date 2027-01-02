@@ -155,7 +155,7 @@ impl ClientBuilder {
             transport_cell: std::sync::Arc::new(std::sync::OnceLock::new()),
             blob_cache: None,
             blob_lookup: None,
-            overlay_mode: None,
+            local: false,
             recipe: self.recipe,
             lock_timeout: self.lock_timeout.unwrap_or(std::time::Duration::from_secs(30)),
             tag_chunk_size: 100,

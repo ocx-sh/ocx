@@ -302,8 +302,8 @@ impl PackageSbom {
         let (verification, rounds) = self.mode(context, identifier, key, &rekor_url, requested).await?;
 
         let selected_override = package_sign_common::selected_trust_root_override(self.trusted_root.as_deref());
-        let local = context.local_verify_client(identifier.registry());
-        let (report, is_local) = local_first(local.as_ref(), context.verify_client(), async |client| {
+        let local = context.local_sbom_clients(identifier.registry());
+        let (report, is_local) = local_first(&local, context.verify_client(), async |client| {
             let report = match verification {
                 VerificationMode::Permissive => {
                     // `TrustRoot::default()` has no anchors, so leaked into a signed pass it fails closed (`NoCtLogKey`).
@@ -363,7 +363,7 @@ impl PackageSbom {
                 }
             };
             // A local signature is an attestation too, and must not end the search for the SBOM.
-            if client.blob_overlay_mode().is_some() {
+            if client.is_local() {
                 return require_sbom(identifier, self.predicate_type.as_ref(), report);
             }
             Ok(report)
