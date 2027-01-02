@@ -123,7 +123,6 @@ tasks:
             --page /explanation/toolchain-activation/
             --page /explanation/toolchain-render/
             --page /explanation/toolchain-tree/
-            --page /explanation/version-order/
             --page /explanation/versioning/
             --page /getting-started/first-package/
             --page /getting-started/first-project/
