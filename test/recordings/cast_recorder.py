@@ -56,6 +56,9 @@ _RESET = "\x1b[0m"
 
 _PAD_BEFORE_CR_RE = re.compile(r" +(?=\r)")
 
+# A spinner frame on the last line with no erase after it.
+_OPEN_SPINNER_RE = re.compile(r"[\u2800-\u28FF][^\n\x1b]*\Z")
+
 # From the start of the first line holding a braille spinner glyph up to the final
 # erase-line before real output. Lines before it are kept: a spinner shares a PTY
 # chunk with the text that precedes it.
@@ -224,6 +227,14 @@ class CastRecording:
         the clean output remains.
         """
         self._merge_close_events()
+        # An event that ends inside a spinner frame is erased by the next one: clean the two as one.
+        joined: list[CastEvent] = []
+        for event in self.events:
+            if joined and _OPEN_SPINNER_RE.search(joined[-1].data):
+                joined[-1].data += event.data
+            else:
+                joined.append(event)
+        self.events = joined
         for event in self.events:
             event.data = _PROGRESS_PREFIX_RE.sub("", event.data)
         # A bar pads itself to the PTY width; those blanks would wrap in any narrower frame.
