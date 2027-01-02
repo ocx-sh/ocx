@@ -13,10 +13,10 @@ Read the numbers off the `accept floor:` line of the merged acceptance job: of a
 |---|---|---|---|
 | `macos` | 602 | 4 | `verify-deep.yml` run 53172088228, `Acceptance (macOS) / merged`: 597 skipped, plus 5 cases added since |
 | `windows` | 2415 | 2 | `verify-deep.yml` run 53172088228, `Acceptance (Windows) / merged`: 2399 skipped, plus 16 cases added since |
-| `linux-release` | 1313 | 5 | `release-readiness.yml` run 53226155078: 1310 skipped on x64, 1311 on arm64, plus 2 cases added since |
-| `macos-release` | 1611 | 4 | the same run: 1606 skipped on arm64, 1605 on x64, plus 5 cases added since |
-| `windows-release` | 3350 | 2 | the same run, x64: 3341 skipped, plus 9 cases added since |
-| `windows-arm64-release` | 3701 | 2 | the same run, arm64: 3474 skipped, plus 227 cases added since |
+| `linux-release` | 1313 | 5 | `release-readiness.yml` run 53295455252: 1312 skipped on x64, 1313 on arm64 |
+| `macos-release` | 1611 | 4 | the same run: 1611 skipped on arm64, 1610 on x64 |
+| `windows-release` | 3350 | 2 | the same run, x64 |
+| `windows-arm64-release` | 3702 | 2 | the same run, arm64 |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -149,5 +149,9 @@ above, except for the cases of `test_publisher_trust_offline.py`, `test_referrer
 plus 1007 and 933 that drive a testing seam, which release bytes lack. No case skips for another reason.
 
 Two newer cases of `test_use_version.py` drive a testing seam, so the four release ceilings each rose by two. On Windows
-arm64, 225 newer cases of the publisher trust, referrer storage and offline verify modules sign with a `cosign` key pair, so
+arm64, 226 newer cases of the publisher trust, referrer storage and offline verify modules sign with a `cosign` key pair, so
 they skip there. Seven of them are the cases that skip on every Windows host.
+
+`release-readiness.yml` run 53295455252 then measured all four with those cases in. Its head is `880b908b`, the same tree as
+`04047b20` on `main`. The counted numbers were right except for Windows arm64, which skipped one case more than counted. No
+case that ran before skips there now.
