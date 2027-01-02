@@ -3,7 +3,7 @@ lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2027-01-01T23:22:04Z"
+generated_at = "2027-01-02T11:50:29Z"
 
 [[skill]]
 name = "assess"
@@ -459,7 +459,7 @@ id = "./ux-quality-reference:0"
 [[rule]]
 name = "arch-principles"
 path = "./agentic/rules/arch-principles.md"
-hash = "sha256:a4eda559d372a1ef690c5bb31b70d95c04ef392ae11cee71c922adfae41ccb04"
+hash = "sha256:4517de7114544ca2c01ef7a44f5bebccce418c9d04e7bb4bbcbcd3575a43f0d2"
 
 [[rule]]
 name = "bazel-quality"
@@ -712,7 +712,7 @@ hash = "sha256:c09d61a90f57cbbed2055e8693cf39fbb9764dea39780ddd908282a86a81c29f"
 [[rule]]
 name = "subsystem-package-manager"
 path = "./agentic/rules/subsystem-package-manager.md"
-hash = "sha256:37006e8330b3a6583ed35ab91a17f03d9386287f4aa28f6876f56a9286704bea"
+hash = "sha256:65383f3f3b88f2a55522d1005194d71d0682c3d53b57be28db276886a90f2c80"
 
 [[rule]]
 name = "subsystem-script"
