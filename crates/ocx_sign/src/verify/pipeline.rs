@@ -186,7 +186,7 @@ pub enum Transparency {
 /// The bytes a verified signature was read from, so a caller can keep it without fetching it again.
 #[derive(Debug, Default)]
 pub struct SignatureSource {
-    /// The referrer manifest and its digest; `None` for a signature no referrer manifest lists (a `.sig` tag).
+    /// The manifest and its digest: a referrer, or what the `.sig` tag names.
     pub manifest: Option<(Digest, Vec<u8>)>,
     /// The signed blob: the Sigstore bundle, or the simplesigning payload.
     pub blob: Vec<u8>,
@@ -527,64 +527,71 @@ impl VerifyPipeline {
         // The `.sbom` sidecar tag, which no listing reaches: read even when the listing found SBOMs,
         // but never once a bound stopped the pass.
         if budget.stop.is_none() {
-            budget.examined();
-            match Self::read_sbom_sidecar_tag(transport, ctx, budget, target).await {
-                Ok(sboms) => found.extend(sboms),
-                Err((referrer_digest, reason)) => refused.push(RefusedCandidate {
-                    referrer_digest: referrer_digest.map(|d| d.to_string()).unwrap_or_default(),
-                    reason,
-                }),
+            let tag = ocx_oci::tag::sbom_sidecar_tag(&target.subject_digest);
+            let limit = budget.remaining().max(1);
+            // One more than may be read, so that one left over is seen and reported as a truncation.
+            let asked = limit.saturating_add(1);
+            match fetch_sidecar_manifests(transport, &target.image, &target.subject_digest, tag, asked).await {
+                Ok(mut manifests) => {
+                    if let Some((digest, _)) = manifests.get(limit) {
+                        refused.push(RefusedCandidate {
+                            referrer_digest: digest.to_string(),
+                            reason: truncation_failure(budget.caps, ScanStop::CandidateCap, 1),
+                        });
+                    }
+                    manifests.truncate(limit);
+                    if manifests.is_empty() {
+                        budget.examined();
+                    }
+                    for (digest, bytes) in manifests {
+                        budget.examined();
+                        match Self::read_sbom_sidecar(transport, ctx, budget, target, &digest, &bytes).await {
+                            Ok(sboms) => found.extend(sboms),
+                            Err(reason) => refused.push(RefusedCandidate {
+                                referrer_digest: digest.to_string(),
+                                reason,
+                            }),
+                        }
+                    }
+                }
+                Err(reason) => {
+                    budget.examined();
+                    refused.push(RefusedCandidate {
+                        referrer_digest: String::new(),
+                        reason,
+                    });
+                }
             }
         }
         Ok((found, refused))
     }
 
-    /// Read **every** layer behind cosign's `sha256-<hex>.sbom` sidecar tag; empty for no tag or a `--type` miss.
-    ///
-    /// The error carries the manifest digest once learned, since a tag-addressed door has no descriptor to name.
-    async fn read_sbom_sidecar_tag(
+    /// Read **every** layer of a manifest behind cosign's `sha256-<hex>.sbom` sidecar tag; empty for a `--type` miss.
+    async fn read_sbom_sidecar(
         transport: &dyn OciTransport,
         ctx: &VerifyContext<'_>,
         budget: &mut ScanBudget,
         target: &ScanTarget,
-    ) -> Result<Vec<UnverifiedSbom>, (Option<Digest>, VerifyErrorKind)> {
-        let ScanTarget {
-            image, subject_digest, ..
-        } = target;
-        let Some((manifest_bytes, referrer_digest)) = pull_sbom_sidecar_manifest(transport, image, subject_digest)
-            .await
-            .map_err(|kind| (None, kind))?
-        else {
-            return Ok(Vec::new());
-        };
+        digest: &Digest,
+        manifest_bytes: &[u8],
+    ) -> Result<Vec<UnverifiedSbom>, VerifyErrorKind> {
         budget.charge(manifest_bytes.len() as u64);
-
-        let read = async {
-            // Not a `ReferrerManifest`: its required `artifactType`/`subject` would reject cosign's own bytes.
-            let manifest: ImageManifest =
-                serde_json::from_slice(&manifest_bytes).map_err(|_| VerifyErrorKind::BundleParseFailed)?;
-            // A present tag holding nothing is a refusal, not "no tag".
-            if manifest.layers.is_empty() {
-                return Err(VerifyErrorKind::NoUsableBundle);
-            }
-            // `Raw`: a `.sbom` tag never carries a bundle, so `Bundle` would have `parse_bundle` read an SBOM.
-            let mut documents = Self::read_every_layer(
-                transport,
-                ctx,
-                budget,
-                target,
-                &referrer_digest,
-                &manifest.layers,
-                UnverifiedPayload::Raw,
-            )
-            .await?;
-            let created = referrer_created_at(&manifest_bytes);
-            for document in &mut documents {
-                document.referrer_created_at = created;
-            }
-            Ok(documents)
-        };
-        read.await.map_err(|kind| (Some(referrer_digest), kind))
+        // Not a `ReferrerManifest`: its required `artifactType`/`subject` would reject cosign's own bytes.
+        let manifest: ImageManifest =
+            serde_json::from_slice(manifest_bytes).map_err(|_| VerifyErrorKind::BundleParseFailed)?;
+        // A present tag holding nothing is a refusal, not "no tag".
+        if manifest.layers.is_empty() {
+            return Err(VerifyErrorKind::NoUsableBundle);
+        }
+        // `Raw`: a `.sbom` tag never carries a bundle, so `Bundle` would have `parse_bundle` read an SBOM.
+        let raw = UnverifiedPayload::Raw;
+        let mut documents =
+            Self::read_every_layer(transport, ctx, budget, target, digest, &manifest.layers, raw).await?;
+        let created = referrer_created_at(manifest_bytes);
+        for document in &mut documents {
+            document.referrer_created_at = created;
+        }
+        Ok(documents)
     }
 
     /// Fetch one referrer and read **every** layer into an unverified document; empty is a `--type` miss.
@@ -797,9 +804,10 @@ impl VerifyPipeline {
         // The `.sbom` tag is fetched on every `Demand` run: no listing reports it, so skipping hides an unsigned
         // sidecar.
         let mut sidecar_fault = None;
-        match pull_sbom_sidecar_manifest(transport, image, subject_digest).await {
-            Ok(Some((_, referrer_digest))) => digests.push(referrer_digest.to_string()),
-            Ok(None) => {}
+        let tag = ocx_oci::tag::sbom_sidecar_tag(subject_digest);
+        let limit = ctx.content.caps().candidates;
+        match fetch_sidecar_manifests(transport, image, subject_digest, tag, limit).await {
+            Ok(manifests) => digests.extend(manifests.iter().map(|(digest, _)| digest.to_string())),
             // Deferred: a transient fault here must not fail a run the signed pass would pass.
             Err(kind) => sidecar_fault = Some(kind),
         }
@@ -899,8 +907,8 @@ impl VerifyPipeline {
         // Transport calls target `physical`; trust policy scope stays on the logical identifier.
         let resolved = ctx.identifier.clone_with_digest(subject_digest.clone());
         // Fail-closed dial-site re-check: the resolve-time guard tolerates DNS failure and the client has no resolver.
-        // A lookup-only client never dials, and the guard's own DNS lookup would be the one network call left.
-        if client.blob_overlay_mode() != Some(ocx_oci::client::OverlayMode::LookupOnly) {
+        // A local client never dials, and the guard's own DNS lookup would be the one network call left.
+        if !client.is_local() {
             ocx_oci::ssrf::guard_physical_dial(&ctx.dial, &resolved, &physical)
                 .await
                 .map_err(dial_refusal)?;
@@ -1145,10 +1153,16 @@ impl VerifyPipeline {
                 &verify,
                 predicate_type,
                 remaining,
+                // The first one has its slot already.
+                budget.remaining().saturating_add(1),
             )
             .await?
             {
                 examined_anything = true;
+                for _ in 1..sidecar.manifests {
+                    total_candidates = total_candidates.saturating_add(1);
+                    budget.examined();
+                }
                 budget.charge(sidecar.bytes_read);
                 if !sidecar.matches.is_empty() {
                     cache_sidecar_trust_material(ctx, &rekor_keys).await;
@@ -1268,20 +1282,39 @@ impl VerifyPipeline {
         // Door 2: the `sha256-<hex>.sig` tag. Only an absent tag is `Ok(None)`; any other transport
         // fault must propagate, or "could not finish looking" reads as "not signed".
         if budget.may_examine() {
-            examined = examined.saturating_add(1);
-            budget.examined();
-            if let Some(found) = simplesigning_read::read_sidecar_tag(
-                transport,
-                image,
-                subject_digest,
-                SidecarKind::Signature,
-                &verify,
-                DiscoveryMethod::SidecarTag,
-            )
-            .await?
-            {
-                scan.verified.extend(found.verified);
-                scan.refused.extend(found.refused);
+            let tag = simplesigning_read::sidecar_tag(subject_digest, SidecarKind::Signature);
+            // One more than may be examined, so that one left over is seen and reported as a truncation.
+            let limit = budget.remaining().saturating_add(1);
+            let manifests = fetch_sidecar_manifests(transport, image, subject_digest, tag, limit).await?;
+            if manifests.is_empty() {
+                examined = examined.saturating_add(1);
+                budget.examined();
+            }
+            let only = manifests.len() == 1;
+            for (digest, bytes) in manifests {
+                if !budget.may_examine() {
+                    break;
+                }
+                examined = examined.saturating_add(1);
+                budget.examined();
+                let via = DiscoveryMethod::SidecarTag;
+                match simplesigning_read::read_sidecar_manifest(transport, image, &bytes, subject_digest, &verify, via)
+                    .await
+                {
+                    Ok(found) => {
+                        scan.verified.extend(found.verified.into_iter().map(|mut signature| {
+                            signature.result.source.manifest = Some((digest.clone(), bytes.clone()));
+                            signature.result.source.image = Some(image.clone());
+                            signature
+                        }));
+                        scan.refused.extend(found.refused);
+                    }
+                    Err(reason) if only => return Err(reason),
+                    Err(reason) => scan.refused.push(RefusedCandidate {
+                        referrer_digest: digest.to_string(),
+                        reason,
+                    }),
+                }
             }
         }
 
@@ -2171,36 +2204,52 @@ fn is_unsigned_sbom_artifact_type(artifact_type: &str) -> bool {
     sbom_predicate_type_uri(artifact_type).is_some() || artifact_type == COSIGN_SBOM_ARTIFACT_TYPE
 }
 
-/// Fetch the manifest behind a sidecar `tag` beside `image`, with its digest string, or `None` on a 404.
+/// Fetch what the sidecar `tag` of `subject` beside `image` names: at most one manifest from a registry, up to
+/// `limit` from a store that kept what several places answered. Empty for an absent tag.
 ///
-/// A body over [`MAX_REFERRER_MANIFEST_BYTES`] is refused before it is parsed.
-pub(super) async fn fetch_sidecar_manifest(
+/// # Errors
+///
+/// A body over [`MAX_REFERRER_MANIFEST_BYTES`], refused before it is parsed, and a transport failure. Beside a
+/// manifest that could be read, neither is an error: it must not hide the good one.
+pub(super) async fn fetch_sidecar_manifests(
     transport: &dyn OciTransport,
     image: &native::Reference,
+    subject: &Digest,
     tag: String,
-) -> Result<Option<(Vec<u8>, String)>, VerifyErrorKind> {
-    let target = sibling_tag_reference(image, tag);
-    match pull_referrer_manifest_raw(transport, &target).await {
-        Ok(ocx_oci::client::CappedManifest::Body(bytes, digest)) => Ok(Some((bytes, digest))),
-        Ok(ocx_oci::client::CappedManifest::OverCap { .. }) => Err(VerifyErrorKind::BundleParseFailed),
-        Err(ClientError::ManifestNotFound(_)) => Ok(None),
-        Err(other) => Err(map_client_error(other)),
-    }
-}
-
-/// Fetch the manifest and digest behind the `sha256-<hex>.sbom` sidecar tag, or `None` on a 404.
-async fn pull_sbom_sidecar_manifest(
-    transport: &dyn OciTransport,
-    image: &native::Reference,
-    subject_digest: &Digest,
-) -> Result<Option<(Vec<u8>, Digest)>, VerifyErrorKind> {
-    let Some((bytes, digest)) =
-        fetch_sidecar_manifest(transport, image, ocx_oci::tag::sbom_sidecar_tag(subject_digest)).await?
-    else {
-        return Ok(None);
+    limit: usize,
+) -> Result<Vec<(Digest, Vec<u8>)>, VerifyErrorKind> {
+    let stored = transport
+        .stored_tag(subject, &tag, limit)
+        .await
+        .map_err(map_client_error)?;
+    let targets = match stored {
+        Some(digests) => digests
+            .iter()
+            .map(|digest| image.clone_with_digest(digest.to_string()))
+            .collect(),
+        None => vec![sibling_tag_reference(image, tag)],
     };
-    let digest = Digest::try_from(digest.as_str()).map_err(|e| VerifyErrorKind::Internal(Box::new(e)))?;
-    Ok(Some((bytes, digest)))
+    let mut found = Vec::with_capacity(targets.len());
+    let mut failed = None;
+    for target in targets {
+        match pull_referrer_manifest_raw(transport, &target).await {
+            Ok(ocx_oci::client::CappedManifest::Body(bytes, digest)) => {
+                let digest = Digest::try_from(digest.as_str()).map_err(|e| VerifyErrorKind::Internal(Box::new(e)))?;
+                found.push((digest, bytes));
+            }
+            Ok(ocx_oci::client::CappedManifest::OverCap { .. }) => {
+                failed.get_or_insert(VerifyErrorKind::BundleParseFailed);
+            }
+            Err(ClientError::ManifestNotFound(_)) => {}
+            Err(other) => {
+                failed.get_or_insert(map_client_error(other));
+            }
+        }
+    }
+    match failed {
+        Some(kind) if found.is_empty() => Err(kind),
+        _ => Ok(found),
+    }
 }
 
 /// What one candidate turned out to be, once fetched and parsed.
@@ -2369,6 +2418,11 @@ impl ScanBudget {
         } else {
             None
         }
+    }
+
+    /// Candidate slots left.
+    fn remaining(&self) -> usize {
+        self.caps.candidates.saturating_sub(self.examined)
     }
 
     /// Record a bound that stopped a *nested* scan, first one wins.
@@ -3806,10 +3860,10 @@ mod tests {
         );
     }
 
-    /// A lookup-only client never dials, so the dial-site guard's own DNS lookup is skipped for it: the
-    /// link-local target the registry client is refused at, a lookup-only client reads past.
+    /// A local client never dials, so the dial-site guard's own DNS lookup is skipped for it: the link-local
+    /// target the registry client is refused at, a local client reads past.
     #[tokio::test]
-    async fn lookup_only_skips_dial_guard_dns() {
+    async fn a_local_client_skips_the_dial_guard_dns() {
         let (_key, cert) = self_signed_cert();
         let trust_root = trust_root_of(&[&cert]);
         let target = "169.254.169.254/acme/tool:1.0";
@@ -3821,8 +3875,8 @@ mod tests {
         );
 
         let home = tempfile::TempDir::new().expect("home blobs");
-        let overlay = Client::with_transport(Box::new(recording_transport())).with_blob_overlay(
-            ocx_oci::client::OverlayMode::LookupOnly,
+        let overlay = Client::with_transport(Box::new(recording_transport())).with_local_listing(
+            ocx_oci::blob_lookup::transport::Listing::HomeAndDirs,
             home.path().to_path_buf(),
             std::sync::Arc::new(ocx_oci::blob_lookup::BlobLookup::default()),
             "ocx.sh",
@@ -3834,7 +3888,7 @@ mod tests {
         };
         assert!(
             matches!(error.kind, VerifyErrorKind::NoSignaturesFound),
-            "a lookup-only client reaches the scan and finds nothing, got: {error}",
+            "a local client reaches the scan and finds nothing, got: {error}",
         );
     }
 
@@ -6685,6 +6739,34 @@ mod tests {
         use ocx_oci::client::test_transport::StubTransport;
 
         let client = Client::with_transport(Box::new(StubTransport::new(data)));
+        drive_scan_over(
+            &client,
+            subject_digest,
+            policies,
+            trust_root,
+            signature_format,
+            arity,
+            content,
+            budget,
+        )
+        .await
+    }
+
+    /// [`drive_scan_with_budget`] over a client the caller built.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the client, the subject, the trust material, and the run knobs a scan test varies"
+    )]
+    async fn drive_scan_over(
+        client: &Client,
+        subject_digest: &Digest,
+        policies: &[ocx_trust::CompiledPolicy],
+        trust_root: &TrustRoot,
+        signature_format: Option<SignatureFormat>,
+        arity: ScanArity,
+        content: VerifyContentMode,
+        budget: &mut ScanBudget,
+    ) -> Result<ScanOutcome, VerifyErrorKind> {
         let image: native::Reference = SCAN_IMAGE.parse().expect("stub reference");
         let identifier = verify_id();
         let dial = TestDial::new();
@@ -6717,7 +6799,7 @@ mod tests {
             enclosing_index: None,
             index_members: Vec::new(),
         };
-        VerifyPipeline::scan(&client, &ctx, &target, arity, budget).await
+        VerifyPipeline::scan(client, &ctx, &target, arity, budget).await
     }
 
     /// Seed one subject with the cosign sidecar reachable through **both**
@@ -6764,6 +6846,217 @@ mod tests {
             }
         }
         data
+    }
+
+    // ── a round over what one directory stores ──
+
+    /// Writes `bytes` as a blob of `verify_id`'s registry under `root`.
+    fn store(root: &std::path::Path, bytes: &[u8]) -> Digest {
+        let digest = ocx_oci::Algorithm::Sha256.hash(bytes);
+        let blob = ocx_oci::blob_lookup::blob_data_path(root, verify_id().registry(), &digest);
+        std::fs::create_dir_all(blob.parent().expect("a blob has a directory")).expect("mkdir");
+        std::fs::write(blob, bytes).expect("write");
+        digest
+    }
+
+    /// Stores `manifest` under `root` and lists it for `subject`, behind the cosign tag of `tagged` if any.
+    fn store_listed(root: &std::path::Path, subject: &Digest, manifest: &[u8], tagged: Option<SidecarKind>) -> Digest {
+        let tag = tagged.map(|kind| super::simplesigning_read::sidecar_tag(subject, kind));
+        store_behind(root, subject, manifest, tag)
+    }
+
+    /// As [`store_listed`], behind any cosign tag.
+    fn store_behind(root: &std::path::Path, subject: &Digest, manifest: &[u8], tag: Option<String>) -> Digest {
+        use ocx_oci::blob_lookup::referrers::{MergeRules, Referrer, ReferrerList};
+
+        let digest = store(root, manifest);
+        let entry = Referrer::of_manifest(&digest, manifest).with_tags(tag);
+        let rules = MergeRules {
+            locks: None,
+            keep_accepted: false,
+            replace_when_full: false,
+        };
+        ReferrerList::merge(root, verify_id().registry(), subject, &[entry], rules).expect("list");
+        digest
+    }
+
+    /// A manifest the store reads, but no image manifest: a refused candidate.
+    fn unusable_manifest(nonce: usize) -> Vec<u8> {
+        format!(r#"{{"layers":[],"annotations":{{"nonce":"{nonce}"}}}}"#).into_bytes()
+    }
+
+    /// A client that answers with what the directory `dir` stores.
+    fn local_client(dir: &std::path::Path) -> Client {
+        let lookup = ocx_oci::blob_lookup::BlobLookup::new(vec![dir.to_path_buf()], None);
+        Client::with_transport(Box::new(recording_transport())).with_local_listing(
+            ocx_oci::blob_lookup::transport::Listing::Dir(dir.to_path_buf()),
+            dir.join("no-home"),
+            std::sync::Arc::new(lookup),
+            verify_id().registry(),
+            vec![SIGSTORE_BUNDLE_V03.to_string(), COSIGN_SIG_ARTIFACT_TYPE.to_string()],
+        )
+    }
+
+    async fn drive_local_scan(
+        dir: &std::path::Path,
+        subject: &Digest,
+        trust_root: &TrustRoot,
+        content: VerifyContentMode,
+        budget: &mut ScanBudget,
+    ) -> Result<ScanOutcome, VerifyErrorKind> {
+        drive_scan_over(
+            &local_client(dir),
+            subject,
+            &[key_policy(GOLDEN_PUBLIC_KEY_PEM)],
+            trust_root,
+            None,
+            ScanArity::All,
+            content,
+            budget,
+        )
+        .await
+    }
+
+    async fn drive_local_signature_scan(
+        dir: &std::path::Path,
+        budget: &mut ScanBudget,
+    ) -> Result<ScanOutcome, VerifyErrorKind> {
+        let (_key, cert) = self_signed_cert();
+        let root = trust_root_of(&[&cert]);
+        drive_local_scan(dir, &sidecar_subject(), &root, VerifyContentMode::Signature, budget).await
+    }
+
+    #[tokio::test]
+    async fn a_bad_manifest_behind_a_stored_tag_does_not_hide_the_good_one() {
+        let dir = tempfile::TempDir::new().expect("blob dir");
+        let subject = sidecar_subject();
+        let good = SIDECAR_MANIFEST.as_bytes();
+        let good_digest = ocx_oci::Algorithm::Sha256.hash(good);
+        // The bad one sorts first, so it is the one tried first.
+        let bad = (0..)
+            .map(unusable_manifest)
+            .find(|bytes| ocx_oci::Algorithm::Sha256.hash(bytes) < good_digest)
+            .expect("some digest sorts first");
+        store(dir.path(), SIDECAR_PAYLOAD);
+        store_listed(dir.path(), &subject, &bad, Some(SidecarKind::Signature));
+        store_listed(dir.path(), &subject, good, Some(SidecarKind::Signature));
+        let mut budget = ScanBudget::new(VerifyContentMode::Signature.caps());
+
+        let outcome = drive_local_signature_scan(dir.path(), &mut budget)
+            .await
+            .expect("the good one verifies");
+
+        assert_eq!(outcome.matches.len(), 1);
+        let found = &outcome.matches[0].0;
+        assert_eq!(found.discovery_method, DiscoveryMethod::SidecarTag);
+        let (digest, bytes) = found.source.manifest.as_ref().expect("the manifest it was read from");
+        assert_eq!((digest, bytes.as_slice()), (&good_digest, good));
+        assert_eq!(outcome.refused.len(), 1, "{:?}", outcome.refused);
+    }
+
+    #[tokio::test]
+    async fn a_refused_stored_bundle_ends_the_check_before_the_tag() {
+        let dir = tempfile::TempDir::new().expect("blob dir");
+        let subject = store(dir.path(), GOLDEN_SUBJECT_MANIFEST.as_bytes());
+        store(dir.path(), ATT_ENVELOPE);
+        store_listed(
+            dir.path(),
+            &subject,
+            ATT_MANIFEST.as_bytes(),
+            Some(SidecarKind::Attestation),
+        );
+        let root =
+            TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
+        let run = async || {
+            let content = VerifyContentMode::Attestation { predicate_type: None };
+            let mut budget = ScanBudget::new(content.caps());
+            drive_local_scan(dir.path(), &subject, &root, content, &mut budget).await
+        };
+        let control = run().await;
+        assert!(
+            control.as_ref().is_ok_and(|found| found.matches.len() == 1),
+            "{control:?}"
+        );
+
+        let blob = b"no bundle";
+        let blob_digest = store(dir.path(), blob);
+        let (_, bundle) = referrer_with(&subject, &blob_digest, blob.len() as i64, None);
+        store_listed(dir.path(), &subject, &bundle, None);
+
+        let outcome = run().await;
+
+        assert!(
+            matches!(outcome, Err(VerifyErrorKind::BundleParseFailed)),
+            "the bundle's own verdict, not the attestation behind the tag: {outcome:?}",
+        );
+    }
+
+    #[tokio::test]
+    async fn manifests_behind_a_stored_tag_count_against_the_candidate_limit() {
+        let dir = tempfile::TempDir::new().expect("blob dir");
+        let subject = sidecar_subject();
+        let caps = VerifyContentMode::Signature.caps();
+        for nonce in 0..=caps.candidates {
+            store_listed(
+                dir.path(),
+                &subject,
+                &unusable_manifest(nonce),
+                Some(SidecarKind::Signature),
+            );
+        }
+        let mut budget = ScanBudget::new(caps);
+
+        let outcome = drive_local_signature_scan(dir.path(), &mut budget).await;
+
+        assert!(outcome.is_err(), "{outcome:?}");
+        assert_eq!(budget.examined, caps.candidates);
+        assert_eq!(budget.stop, Some(ScanStop::CandidateCap));
+    }
+
+    #[tokio::test]
+    async fn attestations_behind_a_stored_tag_past_the_limit_are_a_truncation() {
+        let dir = tempfile::TempDir::new().expect("blob dir");
+        let subject = store(dir.path(), GOLDEN_SUBJECT_MANIFEST.as_bytes());
+        let content = VerifyContentMode::Attestation { predicate_type: None };
+        let caps = content.caps();
+        for nonce in 0..=caps.candidates {
+            store_listed(
+                dir.path(),
+                &subject,
+                &unusable_manifest(nonce),
+                Some(SidecarKind::Attestation),
+            );
+        }
+        let root =
+            TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
+        let mut budget = ScanBudget::new(caps);
+
+        let outcome = drive_local_scan(dir.path(), &subject, &root, content, &mut budget).await;
+
+        assert!(outcome.is_err(), "{outcome:?}");
+        assert_eq!(budget.examined, caps.candidates);
+        assert_eq!(budget.stop, Some(ScanStop::CandidateCap));
+    }
+
+    /// The listing of a directory that holds more manifests behind `.sbom` than are read says so, or a planted one
+    /// could push the real document out without a trace.
+    #[tokio::test]
+    async fn sboms_behind_a_stored_tag_past_the_limit_are_a_truncation() {
+        let caps = VerifyContentMode::Attestation { predicate_type: None }.caps();
+        for (stored, truncated) in [(caps.candidates, 0), (caps.candidates + 1, 1)] {
+            let dir = tempfile::TempDir::new().expect("blob dir");
+            let subject = indirection_subject_digest();
+            for nonce in 0..stored {
+                let tag = ocx_oci::tag::sbom_sidecar_tag(&subject);
+                store_behind(dir.path(), &subject, &unusable_manifest(nonce), Some(tag));
+            }
+
+            let (_, refused) = scan_unverified_over(&local_client(dir.path()), &mut ScanBudget::new(caps)).await;
+
+            let cut = |row: &&RefusedCandidate| matches!(row.reason, VerifyErrorKind::TooManyAttestations { .. });
+            assert_eq!(refused.iter().filter(cut).count(), truncated, "{stored} stored");
+            assert_eq!(refused.len(), caps.candidates + truncated, "{stored} stored");
+        }
     }
 
     // ── §WP5: the `.sbom` sidecar tag, and the cosign OCI 1.1 SBOM referrer ──
@@ -6838,6 +7131,47 @@ mod tests {
         );
     }
 
+    /// The permissive pass alone, over `client` and the subject of [`indirection_subject_digest`].
+    async fn scan_unverified_over(
+        client: &Client,
+        budget: &mut ScanBudget,
+    ) -> (Vec<UnverifiedSbom>, Vec<RefusedCandidate>) {
+        let target = ScanTarget {
+            image: "registry.example/repo:latest".parse().expect("stub reference"),
+            subject_digest: indirection_subject_digest(),
+            enclosing_index: None,
+            index_members: Vec::new(),
+        };
+        let identifier = verify_id();
+        let dial = TestDial::new();
+        let (_key, cert) = self_signed_cert();
+        let trust_root = trust_root_of(&[&cert]);
+        let rekor_url = Url::parse("http://127.0.0.1:3000").expect("rekor url");
+        let temp = tempfile::TempDir::new().expect("state dir");
+        let state = SigningStatePaths::new(temp.path());
+        let ctx = VerifyContext {
+            identifier: &identifier,
+            platform: None,
+            policies: &[],
+            no_cache: true,
+            dial: dial.policy(),
+            resolve: indirecting_resolver(identifier.clone()),
+            trust_root: &trust_root,
+            rekor_url: &rekor_url,
+            state: state.clone(),
+            offline: true,
+            content: VerifyContentMode::Attestation { predicate_type: None },
+            verification: VerificationMode::Permissive,
+            signature_format: None,
+            allow_unlogged_signature: false,
+            report_all: true,
+            transparency: crate::verify::Transparency::Verify,
+        };
+        VerifyPipeline::scan_unverified(client, &ctx, &target, budget)
+            .await
+            .expect("the permissive pass reads the referrer")
+    }
+
     /// One candidate slot, however many layers the referrer holds — the slot cap
     /// bounds discovery breadth, and this is still one manifest fetch.
     ///
@@ -6853,42 +7187,8 @@ mod tests {
     async fn a_multi_layer_referrer_still_costs_one_candidate_slot() {
         async fn slots_spent(referrer: StubReferrer) -> usize {
             let mut budget = ScanBudget::new(VerifyContentMode::Attestation { predicate_type: None }.caps());
-            let transport = sbom_transport(vec![referrer]);
-            let client = Client::with_transport(Box::new(transport));
-            let target = ScanTarget {
-                image: "registry.example/repo:latest".parse().expect("stub reference"),
-                subject_digest: indirection_subject_digest(),
-                enclosing_index: None,
-                index_members: Vec::new(),
-            };
-            let identifier = verify_id();
-            let dial = TestDial::new();
-            let (_key, cert) = self_signed_cert();
-            let trust_root = trust_root_of(&[&cert]);
-            let rekor_url = Url::parse("http://127.0.0.1:3000").expect("rekor url");
-            let temp = tempfile::TempDir::new().expect("state dir");
-            let state = SigningStatePaths::new(temp.path());
-            let ctx = VerifyContext {
-                identifier: &identifier,
-                platform: None,
-                policies: &[],
-                no_cache: true,
-                dial: dial.policy(),
-                resolve: indirecting_resolver(identifier.clone()),
-                trust_root: &trust_root,
-                rekor_url: &rekor_url,
-                state: state.clone(),
-                offline: true,
-                content: VerifyContentMode::Attestation { predicate_type: None },
-                verification: VerificationMode::Permissive,
-                signature_format: None,
-                allow_unlogged_signature: false,
-                report_all: true,
-                transparency: crate::verify::Transparency::Verify,
-            };
-            let (found, refused) = VerifyPipeline::scan_unverified(&client, &ctx, &target, &mut budget)
-                .await
-                .expect("the permissive pass reads the referrer");
+            let client = Client::with_transport(Box::new(sbom_transport(vec![referrer])));
+            let (found, refused) = scan_unverified_over(&client, &mut budget).await;
             assert!(refused.is_empty(), "nothing was refused: {refused:?}");
             assert!(!found.is_empty(), "the referrer yields at least one document");
             budget.considered

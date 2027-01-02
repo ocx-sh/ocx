@@ -33,7 +33,7 @@ Content-addressed storage, a local index, persistent state, stable symlinks, and
       <Description slot="description">extracted OCI layers, shared across packages that reference the same layer</Description>
     </Node>
     <Node name="blobs/" icon="📋">
-      <Description slot="description">raw OCI blobs: manifests, image indexes, referrers, and the manifests and documents of patch rule sets</Description>
+      <Description slot="description">raw OCI blobs: manifests, image indexes, referrers and their lists, and the manifests and documents of patch rule sets</Description>
     </Node>
     <Node name="index/" icon="🏷️">
       <Description slot="description">local index collection, one subtree per source (see Index below)</Description>
@@ -180,7 +180,7 @@ The `refs/symlinks/` subdirectory inside each package tracks every install symli
 
 When `ocx package install nodejs/node:24` creates the symlink `symlinks/…/nodejs/node/candidates/24 → packages/…/sha256/ab/c123…/`, it simultaneously writes a back-reference entry inside the package's `refs/symlinks/` directory. The link targets the package root, not `content/`, because consumers traverse `<symlink>/content` themselves. Removing the symlink via [`ocx package uninstall`][cmd-uninstall] removes that back-reference entry.
 
-[`ocx clean`][cmd-clean] then builds a reachability graph across blobs, layers and packages. Packages with live `refs/symlinks/` entries (and any profile content-mode references) are roots. A single BFS pass follows each package's forward-refs in `refs/deps/`, `refs/layers/`, and `refs/blobs/`. Packages, layers, and blobs that remain unreachable are deleted in one sweep.
+[`ocx clean`][cmd-clean] then builds a reachability graph across blobs, layers and packages. Packages with live `refs/symlinks/` entries (and any profile content-mode references) are roots. A single BFS pass follows each package's forward-refs in `refs/deps/`, `refs/layers/`, and `refs/blobs/`. From a kept blob it also follows [lists and manifests](#blobs) under `blobs/`. Packages, layers, and blobs that remain unreachable are deleted in one sweep.
 
 </details>
 
@@ -253,6 +253,60 @@ Layer reuse is most valuable when many packages share a large common base, such 
 :::caution[Layer reuse is per-repository]
 Reusing a layer by digest works only when that blob already lives in the **target repository**. OCX does not mount blobs across repositories, and an OCI registry does not share them implicitly. The same layer used by two repositories, say `ocx/cli` and `ocx/mirror`, is two separate uploads unless you push it to each or [cross-mount it][oci-blob-mount] explicitly. Dedup is automatic *within* a repository and in the local [object store][fs-packages], never *across* registry repositories.
 :::
+
+## Blobs and referrers \{#blobs\}
+
+A signature, SBOM or attestation is a referrer: a small manifest that belongs to another manifest, its subject. OCX stores it like any other blob.
+
+A blob is found by its digest, so nothing on disk says which signatures belong to a package. Offline, there is no registry to ask. OCX writes that answer beside the subject, in `referrers.json`.
+
+<Tree>
+  <Node name="~/.ocx/blobs/{registry}/sha256/" icon="📋" open>
+    <Node name="ab/cd…/" icon="📁" open-icon="📂" open>
+      <Description slot="description">the package manifest</Description>
+      <Node name="data" icon="📄" />
+      <Node name="referrers.json" icon="🔗">
+        <Description slot="description">lists the signature manifest</Description>
+      </Node>
+    </Node>
+    <Node name="11/…/" icon="📁" open-icon="📂" open>
+      <Description slot="description">the signature manifest</Description>
+      <Node name="data" icon="📄" />
+    </Node>
+    <Node name="77/…/" icon="📁" open-icon="📂" open>
+      <Description slot="description">the signature bundle</Description>
+      <Node name="data" icon="📄" />
+    </Node>
+  </Node>
+</Tree>
+
+The file is an [OCI image index][oci-image-index], the document a registry returns for the same question. The home, an [export][guide-export] and the [blob cache][guide-cache] use the same form. A signature on an SBOM is listed beside the SBOM's manifest, in the same way.
+
+```json title="referrers.json (shortened)"
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.index.v1+json",
+  "manifests": [
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:11…",
+      "size": 812,
+      "artifactType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+      "annotations": { "sh.ocx.referrers.accepted": "true" }
+    }
+  ]
+}
+```
+
+Three annotations record what a descriptor has no field for. None of them decides whether a signature is good.
+
+| Annotation | Meaning |
+|---|---|
+| `org.opencontainers.image.ref.name` | The cosign tag the manifest was found behind |
+| `sh.ocx.referrers.accepted` | In the home only: a check accepted this signature, so OCX tries it first |
+| `sh.ocx.referrers.complete` | In an export only: nothing was left out |
+
+[`ocx clean`][cmd-clean] keeps what a kept list names, and what a kept manifest names: its config and its layers. So a package's signatures live as long as the package.
 
 ## Config chain and rule-set pins \{#config-state\}
 
@@ -432,6 +486,8 @@ When the selected package declares [`entrypoints`][metadata-entry-points], the c
 [cmd-export]: ../reference/command-line/commands.md#export
 [cmd-import]: ../reference/command-line/commands.md#import
 [user-storage]: ../guides/stable-paths.mdx#stable-paths
+[guide-export]: ../guides/export-and-import.mdx
+[guide-cache]: ../guides/cache-on-ci-runners.mdx
 [in-depth-indices]: ./indices.md
 [signing-index]: ./signing.mdx#index-signatures
 [public-index]: ./public-index.mdx

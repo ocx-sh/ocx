@@ -889,11 +889,9 @@ async fn setup_owned_impl(
     )
     .await?;
 
-    // After the package is published, which the links need. Never fails the install: the check passed.
+    // After the package is published, which keeps them from `ocx clean`. Never fails the install: the check passed.
     if dest_override.is_none()
-        && let Err(error) = mgr
-            .keep_signatures(pinned, &install_info.dir().content(), &signatures)
-            .await
+        && let Err(error) = mgr.keep_signatures(pinned.registry(), &signatures).await
     {
         log::warn!("could not keep the signature of '{pinned}' for offline checks: {error}");
     }
@@ -1312,10 +1310,7 @@ async fn extract_layer_atomic(
         }
     }
 
-    if mgr
-        .client()
-        .is_some_and(|c| c.blob_overlay_mode() == Some(ocx_oci::client::OverlayMode::LookupOnly))
-    {
+    if mgr.client().is_some_and(ocx_oci::Client::is_local) {
         let kind = end_of_sources(miss, |_| export_lacks_layer(mgr, pinned, layer_digest));
         let shared = handle.fail(kind);
         return Err(map_singleflight_error(singleflight::Error::Failed(shared)));
@@ -3688,8 +3683,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let lookup = Arc::new(lookup_of(&[&blobs], None));
         let client = ocx_oci::Client::with_transport(Box::new(StubTransport::new(StubTransportData::new())))
-            .with_blob_overlay(
-                ocx_oci::client::OverlayMode::LookupOnly,
+            .with_local_listing(
+                ocx_oci::client::Listing::HomeAndDirs,
                 home.path().join("blobs"),
                 lookup.clone(),
                 LOGICAL,
@@ -3713,8 +3708,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let lookup = Arc::new(lookup_of(&[&blobs], None));
         let client = ocx_oci::Client::with_transport(Box::new(StubTransport::new(StubTransportData::new())))
-            .with_blob_overlay(
-                ocx_oci::client::OverlayMode::LookupOnly,
+            .with_local_listing(
+                ocx_oci::client::Listing::HomeAndDirs,
                 home.path().join("blobs"),
                 lookup.clone(),
                 LOGICAL,

@@ -331,6 +331,7 @@ impl PackageManager {
                     into_error(resolved, kind)
                 })?;
 
+        let importing = matches!(auto_verify.referrer_source, ReferrerSource::LookupOnly(_));
         let mut identities = Vec::new();
         let mut failure = None;
         for (policy, hints) in rounds.operator.iter().zip(key_hints.iter()) {
@@ -346,6 +347,10 @@ impl PackageManager {
             {
                 // A key signature names the signer's key, never the signature artifact that carries it.
                 Ok(signatures) => {
+                    // An import leaves the home with what it was given, this signature first. The check has passed.
+                    if importing && let Err(error) = self.keep_signatures(resolved.registry(), &signatures).await {
+                        log::warn!("could not keep the signature of '{target}' for offline checks: {error}");
+                    }
                     identities.extend(signatures.into_iter().flat_map(
                         |signature| match signature.certificate_identity {
                             Some(identity) => vec![identity],

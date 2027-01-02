@@ -35,7 +35,7 @@ pub use pipeline::{
     AttestationMatch, AttestationScan, RefusedCandidate, Transparency, UnverifiedSbom, VerificationMode,
     VerifyContentMode, VerifyContext, VerifyPipeline, VerifyResult,
 };
-pub use simplesigning_read::{SidecarKind, SidecarScan, read_sidecar_manifest, read_sidecar_tag, sidecar_tag};
+pub use simplesigning_read::{SidecarKind, SidecarScan, read_sidecar_manifest, sidecar_tag};
 pub use trust_cache::TrustRootCache;
 pub use trust_resolve::{
     MAX_TRUSTED_ROOT_BYTES, ResolvedRoot, resolve_instance_trust_root, resolve_local_instance_trust_root,

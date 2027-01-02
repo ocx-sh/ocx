@@ -1523,35 +1523,52 @@ impl Context {
     /// even under `--offline`.
     ///
     /// Offline blocks only the Sigstore trust services (check [`Self::is_offline`]); what
-    /// [`Self::local_verify_client`] cannot satisfy still comes from the registry.
+    /// [`Self::local_signature_clients`] cannot satisfy still comes from the registry.
     pub fn verify_client(&self) -> &ocx_oci::Client {
         self.registry_client_cell.get_or_init(|| self.client_builder().build())
     }
 
-    /// Under `--offline`, [`Self::verify_client`] answering for `registry` from the home and the blob
-    /// directories alone, never a network; `None` online.
-    pub fn local_verify_client(&self, registry: &str) -> Option<ocx_oci::Client> {
+    /// What `ocx --offline package verify` asks before the registry, one place after the other, never a network; empty
+    /// online. Not the cache: only an install may use what a cache lists.
+    pub fn local_signature_clients(&self, registry: &str) -> Vec<ocx_oci::Client> {
+        self.local_clients(registry, self.blob_lookup.signature_places(false))
+    }
+
+    /// What `ocx --offline package sbom` asks before the registry: every SBOM of the home and the blob directories at
+    /// once; empty online.
+    pub fn local_sbom_clients(&self, registry: &str) -> Vec<ocx_oci::Client> {
+        self.local_clients(registry, vec![ocx_oci::client::Listing::HomeAndDirs])
+    }
+
+    fn local_clients(&self, registry: &str, listings: Vec<ocx_oci::client::Listing>) -> Vec<ocx_oci::Client> {
         use ocx_oci::referrer::media_types as types;
 
-        let accepted = [
+        if !self.offline {
+            return Vec::new();
+        }
+        let accepted: Vec<String> = [
             types::SIGSTORE_BUNDLE_V03,
             types::COSIGN_SIG_ARTIFACT_TYPE,
             types::COSIGN_SBOM_ARTIFACT_TYPE,
             types::COSIGN_SBOM_SPDX_JSON,
             types::COSIGN_SBOM_CYCLONEDX_XML,
-        ];
-        self.offline.then(|| {
-            self.verify_client().clone().with_carried_listing(
-                self.file_structure.blobs.root().to_path_buf(),
-                self.blob_lookup.clone(),
-                registry,
-                accepted
-                    .iter()
-                    .chain(types::SBOM_ARTIFACT_TYPES)
-                    .map(|&declared| declared.to_owned())
-                    .collect(),
-            )
-        })
+        ]
+        .iter()
+        .chain(types::SBOM_ARTIFACT_TYPES)
+        .map(|&declared| declared.to_owned())
+        .collect();
+        listings
+            .into_iter()
+            .map(|listing| {
+                self.verify_client().clone().with_local_listing(
+                    listing,
+                    self.file_structure.blobs.root().to_path_buf(),
+                    self.blob_lookup.clone(),
+                    registry,
+                    accepted.clone(),
+                )
+            })
+            .collect()
     }
 }
 

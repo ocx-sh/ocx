@@ -219,7 +219,21 @@ The list decides how a signature is discovered, not whether it can be published.
 Prefer the first list where you can. Treat it as a threat-model difference rather than a compatibility one. The fallback tag is an ordinary mutable tag. Anyone with push access to the repository can rewrite it, which a registry-maintained Referrers response does not allow.
 :::
 
-The `sha256-<digest>.sig` sidecar that [cosign][cosign] writes is a third shape, and a separate choice from either of the above. `--signature-format simplesigning` (or `both`) publishes it explicitly, on any registry. See [cosign parity][in-depth-cosign-parity].
+## Tag-based discovery \{#tag-based-discovery\}
+
+A registry query is not the only way to find a signature. [cosign][cosign] can also store one under a tag named after the signed digest. OCX finds both.
+
+A reader that asks only for referrers misses a package signed that way. Three names are easy to confuse:
+
+| Name | What it is | Who maintains it |
+|---|---|---|
+| [Referrers API][oci-referrers-spec] | The registry endpoint that lists the referrers of a digest | The registry |
+| Fallback tag `sha256-<hex>` | The same list as a tag, for a registry without the API | The client that publishes |
+| Cosign tags `sha256-<hex>.sig`, `.att`, `.sbom` | One tag each for signatures, attestations and an SBOM; none is a referrer list | [cosign][cosign] or another publisher |
+
+OCX joins what the first two name and what the cosign tags name in one list, by digest. It keeps both kinds for offline use. An [export][guide-export] carries all of them. An install keeps only the signature it accepted, whichever way it was found.
+
+Without `--offline`, a local copy never replaces the question to the registry. `--signature-format simplesigning` (or `both`) publishes the `.sig` tag, on any registry. See [cosign parity][in-depth-cosign-parity].
 
 ## Sigstore Bundle Format and Storage \{#bundle-storage\}
 
@@ -233,9 +247,9 @@ Both parts of the log entry are mandatory in either direction. `ocx package sign
 
 The promise is only a signed statement that the entry *will* be included. The proof is the evidence that it is, in a tree whose root the log signed. Bundle profiles v0.1 and v0.2 leave the proof optional at the schema level. Accepting a promise-only bundle would verify on weaker evidence than the format allows for.
 
-OCX pushes the bundle as an OCI referrer of the subject manifest. The referrer artifact's media type is `application/vnd.dev.sigstore.bundle.v0.3+json`. The raw blob lands in `$OCX_HOME/blobs/` alongside other OCI blobs. It is identified by its own SHA-256 digest and referenced in the subject manifest's referrers index.
+OCX pushes the bundle as an OCI referrer of the subject manifest. The referrer artifact's media type is `application/vnd.dev.sigstore.bundle.v0.3+json`. The raw blob lands in `$OCX_HOME/blobs/` alongside other OCI blobs. It is identified by its own SHA-256 digest, and a [`referrers.json`][storage-blobs] beside the subject manifest lists its referrer manifest.
 
-No candidate or current symlink references the blob. OCX finds it through the [OCI Referrers API][oci-referrers-spec] at verify time, not through the install symlink tree.
+No candidate or current symlink references the blob. Online, OCX asks the registry for it at verify time, not the install symlink tree.
 
 ## Keyless or a Key \{#key-mode\}
 
@@ -525,6 +539,8 @@ That gate has its own scope limitations, distinct from the cryptographic ones ab
 [env-identity-token]: ../reference/environment.md#ocx-identity-token
 [env-sigstore-trusted-root]: ../reference/environment.md#ocx-sigstore-trusted-root
 [storage-state]: ./storage.mdx#index-catalog-record
+[storage-blobs]: ./storage.mdx#blobs
+[guide-export]: ../guides/export-and-import.mdx#export-package
 [config-sigstore]: ../reference/configuration.md#keys-sigstore
 [cmd-index-sign]: ../reference/command-line/index-commands.md#index-sign
 [cmd-index-update]: ../reference/command-line/index-commands.md#index-update

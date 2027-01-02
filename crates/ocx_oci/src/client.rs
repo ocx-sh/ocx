@@ -150,7 +150,7 @@ pub fn network_refused() -> bool {
     refused
 }
 
-pub use crate::blob_lookup::transport::OverlayMode;
+pub use crate::blob_lookup::transport::Listing;
 pub use builder::ClientBuilder;
 /// Shared so every hand-built client (the login ping, the index singleflight,
 /// `ocx-mirror`'s own `ClientConfig`, which defaults every timeout to `None`)
@@ -166,6 +166,8 @@ pub use transport::{
     CappedManifest, DeleteOutcome, ManifestPresence, MountOutcome, NotFoundCode, OciTransport, ProgressFn,
     ReferrersListing, no_progress,
 };
+
+pub(crate) use transport::decode_fallback_index;
 
 use error::{CappedBlobError, ClientError, client_error_from_lookup};
 
@@ -259,8 +261,8 @@ pub struct Client {
     blob_cache: Option<crate::blob_lookup::BlobCacheDir>,
     /// Directories and cache copy reads consult before this client's network; `None` behaves as none configured.
     blob_lookup: Option<std::sync::Arc<crate::blob_lookup::BlobLookup>>,
-    /// Set by [`Self::with_blob_overlay`]; `None` for every other client.
-    overlay_mode: Option<OverlayMode>,
+    /// Set by [`Self::with_local_listing`].
+    local: bool,
 }
 
 impl Clone for Client {
@@ -275,7 +277,7 @@ impl Clone for Client {
             mirrors: self.mirrors.clone(),
             blob_cache: self.blob_cache.clone(),
             blob_lookup: self.blob_lookup.clone(),
-            overlay_mode: self.overlay_mode,
+            local: self.local,
         }
     }
 }
@@ -326,7 +328,7 @@ impl Client {
             mirrors: MirrorMap::default(),
             blob_cache: None,
             blob_lookup: None,
-            overlay_mode: None,
+            local: false,
         }
     }
 
@@ -352,90 +354,38 @@ impl Client {
         self.blob_cache.as_ref()
     }
 
-    /// A client whose transport answers digest reads from `home_blobs` and `lookup` for `registry`.
+    /// A client that answers reads for `registry` from `home_blobs` and `lookup` alone, and never reaches a network;
+    /// `listing` says whose referrers and cosign tags it lists.
     ///
-    /// `LookupOnly` replaces the transport this client's recipe would build, so no connection, resolver or
-    /// credential is ever made. `Live` keeps it and asks it first for listings. Mirrors, transport config, lock
-    /// timeout, chunk sizes and progress are kept; the transport cell is fresh, never shared with `self`, or the
-    /// overlay would swap the transport of every clone of the original.
+    /// It replaces the transport this client's recipe would build, so no connection, resolver or credential is ever
+    /// made. Everything else is kept; the transport cell is fresh, never shared with `self`, or this would swap the
+    /// transport of every clone of the original.
     #[must_use]
-    pub fn with_blob_overlay(
+    pub fn with_local_listing(
         self,
-        mode: OverlayMode,
+        listing: crate::blob_lookup::transport::Listing,
         home_blobs: std::path::PathBuf,
         lookup: std::sync::Arc<crate::blob_lookup::BlobLookup>,
         registry: &str,
         accept_artifact_types: Vec<String>,
     ) -> Self {
-        use crate::blob_lookup::transport::LookupTransport;
-
-        let transport: Box<dyn OciTransport> = match mode {
-            OverlayMode::LookupOnly => Box::new(LookupTransport::lookup_only(
-                home_blobs,
-                lookup,
-                registry,
-                accept_artifact_types,
-            )),
-            OverlayMode::Live => Box::new(LookupTransport::live_over_client(
-                self.clone(),
-                home_blobs,
-                lookup,
-                registry,
-                accept_artifact_types,
-            )),
-        };
-        self.with_overlay_transport(mode, transport)
-    }
-
-    /// This client's settings over `transport`, in a fresh cell that no clone of `self` shares.
-    fn with_overlay_transport(self, mode: OverlayMode, transport: Box<dyn OciTransport>) -> Self {
+        let transport: Box<dyn OciTransport> = Box::new(crate::blob_lookup::transport::LookupTransport::new(
+            home_blobs,
+            lookup,
+            registry,
+            accept_artifact_types,
+            listing,
+        ));
         Self {
             transport_cell: std::sync::Arc::new(std::sync::OnceLock::from(transport)),
-            overlay_mode: Some(mode),
+            local: true,
             ..self
         }
     }
 
-    /// A `LookupOnly` client that lists the signatures marked under `root` alone, for one signature check.
-    ///
-    /// `root` may be the blob cache, which no other listing reads: a signature proves itself, a listing does not.
-    #[must_use]
-    pub fn with_signature_listing(
-        self,
-        root: std::path::PathBuf,
-        names: usize,
-        home_blobs: std::path::PathBuf,
-        lookup: std::sync::Arc<crate::blob_lookup::BlobLookup>,
-        registry: &str,
-        accept_artifact_types: Vec<String>,
-    ) -> Self {
-        use crate::blob_lookup::transport::LookupTransport;
-
-        let transport =
-            LookupTransport::lookup_only(home_blobs, lookup, registry, accept_artifact_types).listing_only(root, names);
-        self.with_overlay_transport(OverlayMode::LookupOnly, Box::new(transport))
-    }
-
-    /// A `LookupOnly` client over `home_blobs` and `lookup` that also lists what an import carried: for `sbom`,
-    /// `verify`, and the last local round of an offline signer check.
-    #[must_use]
-    pub fn with_carried_listing(
-        self,
-        home_blobs: std::path::PathBuf,
-        lookup: std::sync::Arc<crate::blob_lookup::BlobLookup>,
-        registry: &str,
-        accept_artifact_types: Vec<String>,
-    ) -> Self {
-        use crate::blob_lookup::transport::LookupTransport;
-
-        let transport =
-            LookupTransport::lookup_only(home_blobs, lookup, registry, accept_artifact_types).with_carried();
-        self.with_overlay_transport(OverlayMode::LookupOnly, Box::new(transport))
-    }
-
-    /// The mode of the overlay this client was built with, `None` for a client without one.
-    pub fn blob_overlay_mode(&self) -> Option<OverlayMode> {
-        self.overlay_mode
+    /// True for a client of [`Self::with_local_listing`], which never reaches a network.
+    pub fn is_local(&self) -> bool {
+        self.local
     }
 
     /// Runs one layer through the pull pipeline from a lookup hit instead of the network.
@@ -8369,10 +8319,11 @@ mod tests {
     mod blob_overlay {
         use super::*;
         use crate::blob_lookup::BlobLookup;
+        use crate::blob_lookup::transport::Listing;
 
-        fn overlaid(client: Client, mode: OverlayMode) -> Client {
-            client.with_blob_overlay(
-                mode,
+        fn local(client: Client) -> Client {
+            client.with_local_listing(
+                Listing::HomeAndDirs,
                 std::path::PathBuf::from("home-blobs"),
                 std::sync::Arc::new(BlobLookup::default()),
                 "example.com",
@@ -8389,33 +8340,31 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn blob_overlay_keeps_mirrors() {
+        async fn a_local_listing_keeps_mirrors() {
             let data = StubTransportData::new();
-            for mode in [OverlayMode::Live, OverlayMode::LookupOnly] {
-                let original = configured(&data);
-                let before = original.transport_reference(&test_identifier("1.0"));
+            let original = configured(&data);
+            let before = original.transport_reference(&test_identifier("1.0"));
 
-                let overlay = overlaid(original.clone(), mode);
+            let overlay = local(original.clone());
 
-                assert_eq!(overlay.blob_overlay_mode(), Some(mode));
-                assert_eq!(
-                    overlay.transport_reference(&test_identifier("1.0")).to_string(),
-                    before.to_string()
-                );
-                assert_eq!(overlay.lock_timeout(), std::time::Duration::from_secs(17));
-                assert_eq!((overlay.tag_chunk_size, overlay.repository_chunk_size), (7, 9));
-                assert!(
-                    !std::sync::Arc::ptr_eq(&overlay.transport_cell, &original.transport_cell),
-                    "the overlay never shares the original's transport cell"
-                );
-                assert_eq!(original.blob_overlay_mode(), None, "the original is untouched");
-            }
+            assert!(overlay.is_local());
+            assert_eq!(
+                overlay.transport_reference(&test_identifier("1.0")).to_string(),
+                before.to_string()
+            );
+            assert_eq!(overlay.lock_timeout(), std::time::Duration::from_secs(17));
+            assert_eq!((overlay.tag_chunk_size, overlay.repository_chunk_size), (7, 9));
+            assert!(
+                !std::sync::Arc::ptr_eq(&overlay.transport_cell, &original.transport_cell),
+                "the local client never shares the original's transport cell"
+            );
+            assert!(!original.is_local(), "the original is untouched");
         }
 
         #[tokio::test]
-        async fn lookup_only_overlay_leaves_the_original_transport_unused() {
+        async fn a_local_client_leaves_the_original_transport_unused() {
             let data = StubTransportData::new();
-            let overlay = overlaid(configured(&data), OverlayMode::LookupOnly);
+            let overlay = local(configured(&data));
 
             overlay
                 .transport()

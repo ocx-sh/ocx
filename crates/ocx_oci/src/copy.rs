@@ -12,6 +12,7 @@ use std::path::Path;
 use futures::StreamExt as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
+use super::blob_lookup::referrers::ReferrerList;
 use super::blob_lookup::{BlobLookup, LookupOrigin, MAX_REFERRERS_PER_SUBJECT};
 use super::client::error::{ClientError, TraversalLimit, client_error_from_lookup, descriptor_size};
 use super::client::hashing_reader::HashingAsyncReader;
@@ -102,9 +103,9 @@ pub struct SidecarCopy {
 /// Copies one leaf platform manifest, its blobs and its referrers, addressed by digest on both ends.
 ///
 /// Every source read is [`ReadAddressing::Canonical`]: the read becomes the bytes written, so a poisoned
-/// mirror would choose what lands under a promoted tag (CWE-345/367). The leaf manifest, its blobs and the referrer
-/// listing are read from the client's blob lookup first, keyed by the source's registry as written, so a copy from
-/// an export needs no source registry. `scratch_root` is required because
+/// mirror would choose what lands under a promoted tag (CWE-345/367). The leaf manifest and its blobs are read from
+/// the client's blob lookup first, keyed by the source's registry as written. The source is always asked for
+/// referrers and cosign tags, because a stored list may be old; a copy from an export needs no answer. `scratch_root` is required because
 /// `$TMPDIR` is often memory-backed, which defeats the spool's bound.
 ///
 /// # Errors
@@ -125,18 +126,17 @@ pub async fn copy_leaf(
         path: scratch_root.to_path_buf(),
         source: e,
     })?;
-    let mut transfer = Transfer {
+    let transfer = Transfer {
         client,
         source,
         target,
         scratch: scratch.path(),
         lookup: client.blob_lookup().filter(|lookup| !lookup.is_empty()),
-        leaf_from_lookup: false,
+        source_gone: std::sync::Once::new(),
     };
 
     let source_leaf = source.without_tag().clone_with_digest(leaf_digest.clone());
     let from_lookup = transfer.manifest_from_lookup(&source_leaf).await?;
-    transfer.leaf_from_lookup = from_lookup.is_some();
     let (leaf_bytes, digest, manifest) = match from_lookup {
         Some(found) => found,
         None => client
@@ -216,8 +216,8 @@ struct Transfer<'a> {
     scratch: &'a Path,
     /// Non-empty blob lookup, read before the source registry.
     lookup: Option<&'a BlobLookup>,
-    /// The leaf manifest came from the lookup, so the source registry may be unreachable.
-    leaf_from_lookup: bool,
+    /// One warning per leaf that the source did not answer.
+    source_gone: std::sync::Once,
 }
 
 impl Transfer<'_> {
@@ -253,6 +253,46 @@ impl Transfer<'_> {
             .await
     }
 
+    /// The manifest of an entry only a blob directory lists, with everything it names on this machine; `None`, with a
+    /// warning, for any other. A list proves nothing, so a bad entry neither ends the copy nor asks the source.
+    async fn stored_manifest(&self, listed: &Digest) -> Option<(Vec<u8>, Digest, super::Manifest)> {
+        let id = self.source.without_tag().clone_with_digest(listed.clone());
+        match self.whole_manifest_from_lookup(&id).await {
+            Ok(Some(found)) => Some(found),
+            Ok(None) => {
+                log::warn!("ignoring the stored referrer {listed}: its manifest or its data is not stored");
+                None
+            }
+            Err(error) => {
+                log::warn!("ignoring the stored referrer {listed}: {error}");
+                None
+            }
+        }
+    }
+
+    /// [`Self::manifest_from_lookup`], and `None` too when a blob the manifest names is not there at its size.
+    async fn whole_manifest_from_lookup(
+        &self,
+        id: &OciIdentifier,
+    ) -> Result<Option<(Vec<u8>, Digest, super::Manifest)>, ClientError> {
+        let (Some(lookup), Some(found)) = (self.lookup, self.manifest_from_lookup(id).await?) else {
+            return Ok(None);
+        };
+        let super::Manifest::Image(image) = &found.2 else {
+            return Err(ClientError::InvalidManifest(
+                "it is an image index; its children are not copied".to_owned(),
+            ));
+        };
+        for blob in blob_set(image, id)? {
+            let stored = lookup.open_stream(self.source.registry(), &blob.digest).await;
+            let stored = stored.map_err(client_error_from_lookup)?;
+            if stored.is_none_or(|stream| stream.size != blob.size) {
+                return Ok(None);
+            }
+        }
+        Ok(Some(found))
+    }
+
     /// Refuses a target that cannot serve the OCI 1.1 Referrers API.
     async fn ensure_target_serves_referrers(&self, subject: &Digest) -> Result<(), ClientError> {
         use super::referrer::{ReferrersApiCapability, ReferrersSupport};
@@ -274,26 +314,36 @@ impl Transfer<'_> {
     /// ([cosign#4207](https://github.com/sigstore/cosign/issues/4207)).
     ///
     /// HEADed unconditionally, not only when Referrers came back empty, or a mid-migration `.sig` is dropped.
+    /// A manifest stored behind the tag in a blob directory is sent when the source names none.
     /// A different manifest at the destination is data ([`SidecarCopy`]), not an error.
     async fn copy_sidecar_tags(&self, subject: &Digest) -> Result<SidecarCopy, ClientError> {
         let transport = self.client.transport();
         let source_image = self.client.read_reference(self.source, ReadAddressing::Canonical);
         let target_image = self.client.transport_write_reference(self.target);
+        let stored = self.stored_referrers(subject).await;
+        let mut source_answers = true;
         let mut outcome = SidecarCopy::default();
 
-        for suffix in crate::tag::SIDECAR_SUFFIXES {
-            let tag = crate::tag::sidecar_tag(subject, suffix);
+        for tag in crate::tag::cosign_tags(subject) {
             let source_tag = super::client::sibling_tag_reference(&source_image, tag.clone());
-            let served = match transport.fetch_manifest_digest(&source_tag).await {
-                Ok(digest) => digest,
-                Err(ClientError::ManifestNotFound(_)) => continue,
-                Err(error) if self.leaf_from_lookup => {
-                    log::warn!("source registry unreachable ({error}); skipping the cosign sidecar tags of {subject}");
-                    break;
+            let mut named = None;
+            if source_answers {
+                match transport.fetch_manifest_digest(&source_tag).await {
+                    Ok(digest) => named = Some(parse_descriptor_digest(&digest)?),
+                    Err(ClientError::ManifestNotFound(_)) => {}
+                    Err(error) => {
+                        self.go_on_without_source(&stored, error)?;
+                        source_answers = false;
+                    }
                 }
-                Err(other) => return Err(other),
+            }
+            let from_store = named.is_none();
+            let Some(served) = (match named {
+                Some(served) => Some(served),
+                None => self.stored_behind(&stored, &tag).await,
+            }) else {
+                continue;
             };
-            let served = parse_descriptor_digest(&served)?;
 
             let target_tag = super::client::sibling_tag_reference(&target_image, tag.clone());
             match transport.fetch_manifest_digest(&target_tag).await {
@@ -326,7 +376,13 @@ impl Transfer<'_> {
                 )));
             };
             // The signed payload is a layer blob; pushing the manifest alone names a blob nobody transferred.
-            self.copy_blobs(&blob_set(image, &sidecar_id)?).await?;
+            match self.copy_blobs(&blob_set(image, &sidecar_id)?).await {
+                Err(error) if from_store && is_bad_copy(&error) => {
+                    log::warn!("ignoring the stored manifest {served} behind {tag}: {error}");
+                    continue;
+                }
+                copied => copied?,
+            };
 
             transport
                 .ensure_auth(&target_tag, super::RegistryOperation::Push)
@@ -497,47 +553,80 @@ impl Transfer<'_> {
         Ok(false)
     }
 
-    /// The digests of `subject`'s referrers: a complete lookup listing alone, else the lookup's markers joined with
-    /// the source's listing. An unreachable source falls back to the markers when there are any.
+    /// What the blob directories list for `subject`.
+    async fn stored_referrers(&self, subject: &Digest) -> ReferrerList {
+        match self.lookup {
+            Some(lookup) => lookup.referrers(self.source.registry(), subject).await,
+            None => ReferrerList::default(),
+        }
+    }
+
+    /// Decides what an unanswered request for referrers or tags means: the stored ones are sent alone, with a warning
+    /// unless an export calls them complete.
     ///
-    /// The second value is the digests only a marker named: no registry listing vouched for them.
-    async fn list_referrer_digests(&self, subject: &Digest) -> Result<(Vec<String>, BTreeSet<String>), ClientError> {
-        let mut digests = Vec::new();
-        if let Some(lookup) = self.lookup {
-            let found = lookup
-                .referrers(self.source.registry(), subject)
-                .await
-                .map_err(client_error_from_lookup)?;
-            digests.extend(found.digests.iter().map(ToString::to_string));
-            if found.complete {
-                let marker_only = digests.iter().cloned().collect();
-                return Ok((digests, marker_only));
+    /// # Errors
+    ///
+    /// `error` itself when nothing is stored either.
+    fn go_on_without_source(&self, stored: &ReferrerList, error: ClientError) -> Result<(), ClientError> {
+        if stored.complete {
+            log::debug!("source registry unreachable ({error}); the stored referrers are complete");
+            return Ok(());
+        }
+        if stored.entries.is_empty() {
+            return Err(error);
+        }
+        self.source_gone.call_once(|| {
+            log::warn!("source registry unreachable ({error}); using the referrers found in blob directories");
+        });
+        Ok(())
+    }
+
+    /// The one manifest stored behind `tag`; `None` when there is none, or several and nobody to say which is meant.
+    async fn stored_behind(&self, stored: &ReferrerList, tag: &str) -> Option<Digest> {
+        let mut found = None;
+        for entry in stored.entries.iter().filter(|entry| entry.tags.contains(tag)) {
+            if self.stored_manifest(&entry.digest).await.is_none() {
+                continue;
+            }
+            if found.replace(entry.digest.clone()).is_some() {
+                log::warn!("the tag {tag} is not copied: blob directories hold several manifests for it");
+                return None;
             }
         }
+        found
+    }
+
+    /// The digests of `subject`'s referrers: what the source lists, then what only blob directories list.
+    ///
+    /// The second value is the ones only a blob directory named: no registry listing vouched for them.
+    async fn list_referrer_digests(&self, subject: &Digest) -> Result<(Vec<String>, ReferrerList), ClientError> {
+        let mut stored = self.stored_referrers(subject).await;
         let source_image = self.client.read_reference(self.source, ReadAddressing::Canonical);
         // `_with_fallback`: the source's referrers may live on the fallback tag, and a verdict here would
         // misattribute exit 82 to the source.
-        let mut marker_only: BTreeSet<String> = digests.iter().cloned().collect();
-        match self
+        let listed = match self
             .client
             .transport()
             .list_referrers_with_fallback(&source_image, subject, None)
             .await
         {
-            Ok(listing) => {
-                for descriptor in listing.descriptors {
-                    marker_only.remove(&descriptor.digest);
-                    if !digests.contains(&descriptor.digest) {
-                        digests.push(descriptor.digest);
-                    }
-                }
+            Ok(listing) => listing.descriptors,
+            Err(error) => {
+                self.go_on_without_source(&stored, error)?;
+                Vec::new()
             }
-            Err(error) if !digests.is_empty() => {
-                log::warn!("source registry unreachable ({error}); using the referrers found in blob directories");
+        };
+        let mut digests: Vec<String> = Vec::new();
+        for descriptor in listed {
+            if !digests.contains(&descriptor.digest) {
+                digests.push(descriptor.digest);
             }
-            Err(error) => return Err(error),
         }
-        Ok((digests, marker_only))
+        stored
+            .entries
+            .retain(|entry| !digests.contains(&entry.digest.to_string()));
+        digests.extend(stored.entries.iter().map(|entry| entry.digest.to_string()));
+        Ok((digests, stored))
     }
 
     /// Copies every referrer anchored to `subject`, then recurses into each one; `seen` stops cycles.
@@ -561,7 +650,7 @@ impl Transfer<'_> {
         let transport = self.client.transport();
         let target_image = self.client.transport_write_reference(self.target);
 
-        let (descriptors, marker_only) = self.list_referrer_digests(subject).await?;
+        let (descriptors, stored_only) = self.list_referrer_digests(subject).await?;
         let mut copied = 0usize;
         for referrer in descriptors {
             if seen.contains(&referrer) {
@@ -569,7 +658,15 @@ impl Transfer<'_> {
             }
             let referrer_digest = parse_descriptor_digest(&referrer)?;
             let referrer_id = self.source.without_tag().clone_with_digest(referrer_digest.clone());
-            let Some((bytes, digest, manifest)) = self.fetch_manifest(&referrer_id).await? else {
+            let stored = stored_only.entries.iter().find(|entry| entry.digest == referrer_digest);
+            let found = match stored {
+                Some(_) => match self.stored_manifest(&referrer_digest).await {
+                    Some(found) => Some(found),
+                    None => continue,
+                },
+                None => self.fetch_manifest(&referrer_id).await?,
+            };
+            let Some((bytes, digest, manifest)) = found else {
                 return Err(ClientError::InvalidManifest(format!(
                     "referrer {} is listed for {subject} but the source cannot serve it; \
                      re-run the copy, and if it persists the source registry's referrers \
@@ -577,9 +674,9 @@ impl Transfer<'_> {
                     referrer
                 )));
             };
-            // A marker lists names, not proof: a planted or stale one must not republish a manifest that is not
+            // A stored list is a claim, not proof: a planted or stale entry must not republish a manifest that is not
             // anchored to `subject`. Dropped before the cap, so noise cannot exhaust it.
-            let anchored = !marker_only.contains(&referrer)
+            let anchored = stored.is_none()
                 || match &manifest {
                     super::Manifest::Image(image) => {
                         // The OCI rule: an absent `artifactType` is the config media type.
@@ -596,7 +693,17 @@ impl Transfer<'_> {
                     super::Manifest::ImageIndex(_) => false,
                 };
             if !anchored {
+                // A cosign tag's manifest need not name its subject; it travels under its tag.
+                if stored.is_some_and(|entry| !entry.tags.is_empty()) {
+                    continue;
+                }
                 log::warn!("ignoring listed referrer {referrer}: it names no subject {subject} or no artifact type");
+                continue;
+            }
+            // The stored ones come last, so they use up no limit of the ones the source lists for this subject.
+            let too_deep = depth.saturating_add(1) >= MAX_REFERRER_DEPTH;
+            if stored.is_some() && (too_deep || seen.len() >= MAX_REFERRERS_PER_SUBJECT) {
+                log::warn!("ignoring the stored referrer {referrer} of {subject}: too many, or nested too deep");
                 continue;
             }
             if seen.len() >= MAX_REFERRERS_PER_SUBJECT {
@@ -617,9 +724,15 @@ impl Transfer<'_> {
             }
 
             match &manifest {
-                super::Manifest::Image(image) => {
-                    self.copy_blobs(&blob_set(image, &referrer_id)?).await?;
-                }
+                super::Manifest::Image(image) => match self.copy_blobs(&blob_set(image, &referrer_id)?).await {
+                    Err(error) if stored.is_some() && is_bad_copy(&error) => {
+                        log::warn!("ignoring the stored referrer {referrer} of {subject}: {error}");
+                        continue;
+                    }
+                    copied => {
+                        copied?;
+                    }
+                },
                 // Refused: this copy never walks an index's children, so the target would list an unfetchable referrer.
                 super::Manifest::ImageIndex(_) => {
                     return Err(ClientError::InvalidManifest(format!(
@@ -639,6 +752,12 @@ impl Transfer<'_> {
         }
         Ok(copied)
     }
+}
+
+/// True for a blob that is absent, or whose stored copy is damaged: no reason to end a copy when only a list on this
+/// machine asked for it.
+fn is_bad_copy(error: &ClientError) -> bool {
+    matches!(error, ClientError::BlobNotFound(_) | ClientError::DigestMismatch { .. })
 }
 
 fn parse_descriptor_digest(digest: &str) -> Result<Digest, ClientError> {
@@ -684,6 +803,7 @@ mod tests {
 
     use super::*;
     use crate::Algorithm;
+    use crate::blob_lookup::referrers::Referrer;
     use crate::client::test_transport::{StubTransport, StubTransportData};
     use crate::media_type::MEDIA_TYPE_OCI_IMAGE_MANIFEST;
 
@@ -1876,7 +1996,7 @@ mod tests {
             target: &target,
             scratch: control_scratch.path(),
             lookup: None,
-            leaf_from_lookup: false,
+            source_gone: std::sync::Once::new(),
         };
         assert_eq!(
             control_transfer
@@ -1927,7 +2047,7 @@ mod tests {
             target: &target,
             scratch: scratch.path(),
             lookup: None,
-            leaf_from_lookup: false,
+            source_gone: std::sync::Once::new(),
         };
         let error = transfer
             .copy_referrers(&leaf, 0, &mut BTreeSet::new())
@@ -1959,7 +2079,7 @@ mod tests {
         export_dir_with(complete_referrers, true)
     }
 
-    /// As [`export_dir`]; `anchored` false leaves the referrer manifest without a `subject`, as a planted marker would.
+    /// As [`export_dir`]; `anchored` false leaves the referrer manifest without a `subject`, as a planted entry would.
     fn export_dir_with(complete_referrers: bool, anchored: bool) -> (tempfile::TempDir, Digest, Digest) {
         export_dir_referrer(complete_referrers, |leaf_bytes| {
             let mut manifest = referrer_manifest("application/spdx+json", SBOM_PAYLOAD);
@@ -1970,12 +2090,11 @@ mod tests {
         })
     }
 
-    /// As [`export_dir`], with the one marker-listed referrer built by `build` from the leaf's bytes.
+    /// As [`export_dir`], with the one listed referrer built by `build` from the leaf's bytes.
     fn export_dir_referrer(
         complete_referrers: bool,
         build: impl FnOnce(&[u8]) -> super::super::Manifest,
     ) -> (tempfile::TempDir, Digest, Digest) {
-        use crate::blob_lookup::markers::{write_complete, write_marker};
         use crate::blob_lookup::test_support::put_blob;
 
         let dir = tempfile::tempdir().expect("blob dir");
@@ -1988,11 +2107,19 @@ mod tests {
         let referrer = put_blob(dir.path(), LOOKUP_REGISTRY, &referrer_bytes);
         put_blob(dir.path(), LOOKUP_REGISTRY, EMPTY_CONFIG);
         put_blob(dir.path(), LOOKUP_REGISTRY, SBOM_PAYLOAD);
-        write_marker(dir.path(), LOOKUP_REGISTRY, &leaf, &referrer).expect("marker");
-        if complete_referrers {
-            write_complete(dir.path(), LOOKUP_REGISTRY, &leaf).expect("complete");
-        }
+        let listed = Referrer::of_manifest(&referrer, &referrer_bytes);
+        list_in(dir.path(), &leaf, vec![listed], complete_referrers);
+        // An export writes a list for every manifest whose referrers it asked for.
+        list_in(dir.path(), &referrer, Vec::new(), complete_referrers);
         (dir, leaf, referrer)
+    }
+
+    /// Writes the whole list of `subject`, keeping what it already names.
+    fn list_in(root: &Path, subject: &Digest, entries: Vec<Referrer>, complete: bool) {
+        let mut list = ReferrerList::read(root, LOOKUP_REGISTRY, subject).expect("list");
+        list.join(entries);
+        list.complete = complete;
+        list.write(root, LOOKUP_REGISTRY, subject).expect("list");
     }
 
     fn lookup_client(data: &StubTransportData, dir: &Path) -> Client {
@@ -2040,9 +2167,9 @@ mod tests {
         );
     }
 
-    /// A marker names a manifest that does not anchor to the leaf: it is not republished.
+    /// A list names a manifest that does not anchor to the leaf: it is not republished.
     #[tokio::test]
-    async fn marker_listed_unanchored_referrer_is_skipped() {
+    async fn listed_unanchored_referrer_is_skipped() {
         let scratch = scratch_dir();
         let (dir, leaf, _) = export_dir_with(true, false);
         let data = StubTransportData::new();
@@ -2072,7 +2199,7 @@ mod tests {
 
     /// An anchored referrer without `artifactType` is typed by its config media type, as the import side reads it.
     #[tokio::test]
-    async fn marker_listed_referrer_typed_by_config_media_type_is_copied() {
+    async fn listed_referrer_typed_by_config_media_type_is_copied() {
         let (dir, leaf, _) = export_dir_referrer(true, |leaf_bytes| {
             let mut manifest = referrer_manifest("application/spdx+json", SBOM_PAYLOAD);
             if let super::super::Manifest::Image(image) = &mut manifest {
@@ -2090,7 +2217,7 @@ mod tests {
 
     /// With neither `artifactType` nor a config media type there is no type at all: dropped.
     #[tokio::test]
-    async fn marker_listed_referrer_without_any_type_is_skipped() {
+    async fn listed_referrer_without_any_type_is_skipped() {
         let (dir, leaf, _) = export_dir_referrer(true, |leaf_bytes| {
             let mut manifest = referrer_manifest("application/spdx+json", SBOM_PAYLOAD);
             if let super::super::Manifest::Image(image) = &mut manifest {
@@ -2104,9 +2231,9 @@ mod tests {
         assert_eq!(copied.referrers, 0);
     }
 
-    /// A marker may name an image index; it is dropped, never republished.
+    /// A list may name an image index; it is dropped, never republished.
     #[tokio::test]
-    async fn marker_listed_image_index_referrer_is_skipped() {
+    async fn listed_image_index_referrer_is_skipped() {
         let (dir, leaf, _) = export_dir_referrer(true, |_| {
             super::super::Manifest::ImageIndex(super::super::ImageIndex {
                 schema_version: super::super::INDEX_SCHEMA_VERSION,
@@ -2120,13 +2247,13 @@ mod tests {
         assert_eq!(copied.referrers, 0);
     }
 
-    /// Unanchored marker names are dropped before the cap, so enough of them cannot crowd out a real referrer.
+    /// Unanchored entries are dropped before the cap, so enough of them cannot crowd out a real referrer.
     #[tokio::test]
     async fn referrer_cap_counts_only_what_survives_the_filter() {
-        use crate::blob_lookup::markers::write_marker;
         use crate::blob_lookup::test_support::put_blob;
 
         let (dir, leaf, _) = export_dir(true);
+        let mut noisy = Vec::new();
         for noise in 0..=crate::blob_lookup::MAX_REFERRERS_PER_SUBJECT {
             let mut manifest = referrer_manifest("application/spdx+json", SBOM_PAYLOAD);
             if let super::super::Manifest::Image(image) = &mut manifest {
@@ -2134,17 +2261,64 @@ mod tests {
             }
             let bytes = serde_json::to_vec_pretty(&manifest).expect("serialize");
             let digest = put_blob(dir.path(), LOOKUP_REGISTRY, &bytes);
-            write_marker(dir.path(), LOOKUP_REGISTRY, &leaf, &digest).expect("marker");
+            noisy.push(Referrer::of_manifest(&digest, &bytes));
         }
+        list_in(dir.path(), &leaf, noisy, true);
         let copied = copy_from_export(dir.path(), &leaf).await.expect("copy");
         assert_eq!(copied.referrers, 1, "only the anchored referrer counts against the cap");
+    }
+
+    /// A bad entry of an attached directory costs itself: the good one beside it is copied, the copy succeeds, and the
+    /// source is not asked for a manifest only that directory names.
+    #[tokio::test]
+    async fn a_bad_stored_entry_does_not_end_the_copy() {
+        use crate::blob_lookup::test_support::{put_blob, put_blob_as};
+
+        let (dir, leaf, good) = export_dir(true);
+        let named = |manifest: &str| Referrer::of_manifest(&crate::Algorithm::Sha256.hash(manifest.as_bytes()), b"{}");
+        let subject =
+            format!(r#""subject":{{"mediaType":"{MEDIA_TYPE_OCI_IMAGE_MANIFEST}","digest":"{leaf}","size":1}}"#);
+        let config = |digest: &str| {
+            format!(
+                r#"{{"schemaVersion":2,"artifactType":"application/x","config":{{"mediaType":"application/x","digest":"{digest}","size":2}},"layers":[],{subject}}}"#
+            )
+        };
+        let stored = [
+            format!("{{{subject}}}"),
+            config("no digest"),
+            config(&crate::Algorithm::Sha256.hash(b"absent").to_string()),
+            r#"{"schemaVersion":2,"manifests":[]}"#.to_owned(),
+        ];
+        let damaged_blob = crate::Algorithm::Sha256.hash(b"ok");
+        put_blob_as(dir.path(), LOOKUP_REGISTRY, &damaged_blob, b"no");
+        let names_damaged = config(&damaged_blob.to_string());
+        for manifest in stored.iter().chain([&names_damaged]) {
+            put_blob(dir.path(), LOOKUP_REGISTRY, manifest.as_bytes());
+        }
+        let damaged = crate::Algorithm::Sha256.hash(b"a referrer");
+        put_blob_as(dir.path(), LOOKUP_REGISTRY, &damaged, b"other bytes");
+        let mut entries: Vec<Referrer> = stored.iter().map(|manifest| named(manifest)).collect();
+        entries.extend([named(&names_damaged), Referrer::of_manifest(&damaged, b"{}")]);
+        // The last one of `stored` is an image index, which a cosign tag can name too.
+        let index = entries[3].clone().with_tags([crate::tag::sidecar_tag(&leaf, ".sig")]);
+        entries[3] = index;
+        list_in(dir.path(), &leaf, entries, true);
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+
+        let copied = copy_over(&data, dir.path(), &leaf).await.expect("copy");
+
+        assert_eq!(copied.referrers, 1);
+        assert_eq!(copied.sidecars, SidecarCopy::default());
+        assert!(pushed_manifest(&data, &release(), &good).is_some());
+        let calls = data.read().calls.clone();
+        assert!(!calls.iter().any(|call| call == "pull_manifest_raw"), "{calls:?}");
     }
 
     /// Junk a cache writer can plant under a true subject digest: a servable self-anchored referrer, a name nothing
     /// serves and a name of a cached blob that is no manifest. None is read.
     #[tokio::test]
     async fn referrers_planted_in_the_cache_are_never_copied() {
-        use crate::blob_lookup::markers::{write_complete, write_marker};
         use crate::blob_lookup::test_support::put_blob;
 
         let cache = tempfile::tempdir().expect("cache dir");
@@ -2165,10 +2339,8 @@ mod tests {
         put_blob(cache.path(), LOOKUP_REGISTRY, SBOM_PAYLOAD);
         let missing = crate::Algorithm::Sha256.hash(b"nothing serves this");
         let not_a_manifest = put_blob(cache.path(), LOOKUP_REGISTRY, b"not a manifest");
-        for name in [&anchored, &missing, &not_a_manifest] {
-            write_marker(cache.path(), LOOKUP_REGISTRY, &leaf, name).expect("marker");
-        }
-        write_complete(cache.path(), LOOKUP_REGISTRY, &leaf).expect("complete");
+        let planted = [&anchored, &missing, &not_a_manifest].map(|name| Referrer::of_manifest(name, &referrer_bytes));
+        list_in(cache.path(), &leaf, planted.to_vec(), true);
         let lookup = crate::blob_lookup::BlobLookup::new(
             Vec::new(),
             Some(crate::blob_lookup::BlobCacheDir::at(cache.path().to_path_buf())),
@@ -2232,7 +2404,7 @@ mod tests {
             target: &target,
             scratch: scratch.path(),
             lookup: Some(&lookup),
-            leaf_from_lookup: false,
+            source_gone: std::sync::Once::new(),
         };
 
         for (size, served) in [(6, false), (8, false), (7, true)] {
@@ -2246,50 +2418,168 @@ mod tests {
         }
     }
 
-    /// With the source unreachable and the leaf read from the lookup, the sidecar HEAD failing is a warning, not a
-    /// failure. Without a lookup the same error fails the copy, so the skip is the lookup's doing.
-    #[tokio::test]
-    async fn sidecar_skipped_with_warning() {
-        let scratch = scratch_dir();
-        let (dir, leaf, _) = export_dir(true);
-        let data = StubTransportData::new();
-        let source = identifier(LOOKUP_REGISTRY, "team/demo");
-        let target = identifier("prod.example.com", "team/demo");
-        let down = sidecar_reference(&source, &leaf, ".sig").to_string();
-        data.write()
-            .manifest_errors
-            .insert(down, "connection refused".to_string());
-
-        let copied = copy_leaf(
-            &lookup_client(&data, dir.path()),
-            &source,
-            &target,
-            &leaf,
-            true,
-            scratch.path(),
-        )
-        .await
-        .expect("an unreachable source skips the sidecars");
-        assert_eq!(copied.sidecars, SidecarCopy::default());
-        assert_eq!(copied.referrers, 1);
-
-        // Control: the leaf served by the registry itself keeps the hard failure.
-        let registry_data = StubTransportData::new();
-        let leaf = seed_source(&registry_data, &source, &leaf_manifest());
-        registry_data.write().manifest_errors.insert(
-            sidecar_reference(&source, &leaf, ".sig").to_string(),
+    /// Every request for a referrer list or a cosign tag of `subject` at the source fails.
+    fn source_down(data: &StubTransportData, source: &OciIdentifier, subject: &Digest) {
+        let mut inner = data.write();
+        for suffix in crate::tag::SIDECAR_SUFFIXES {
+            let tag = sidecar_reference(source, subject, suffix).to_string();
+            inner.manifest_errors.insert(tag, "connection refused".to_string());
+        }
+        inner.referrers_errors.insert(
+            crate::client::test_transport::referrers_key(&canonical(source), subject),
             "connection refused".to_string(),
         );
-        copy_leaf(
-            &client_for(&registry_data),
-            &source,
-            &target,
-            &leaf,
-            true,
-            scratch.path(),
-        )
-        .await
-        .expect_err("no lookup, no skip");
+    }
+
+    /// A repository of its own: the stub keys referrer lists by repository, so the source's faults would also hit the
+    /// target's referrers probe.
+    fn release() -> OciIdentifier {
+        identifier("prod.example.com", "team/release")
+    }
+
+    /// Stores a signature manifest in `dir` and lists it behind the leaf's `.sig` tag.
+    fn store_tagged(dir: &Path, leaf: &Digest, payload: &'static [u8]) -> Digest {
+        use crate::blob_lookup::test_support::put_blob;
+
+        let bytes = serde_json::to_vec(&sidecar_manifest(payload)).expect("serialize");
+        let digest = put_blob(dir, LOOKUP_REGISTRY, &bytes);
+        put_blob(dir, LOOKUP_REGISTRY, EMPTY_CONFIG);
+        put_blob(dir, LOOKUP_REGISTRY, payload);
+        let tag = crate::tag::sidecar_tag(leaf, ".sig");
+        let entry = Referrer::of_manifest(&digest, &bytes).with_tags([tag]);
+        let complete = ReferrerList::read(dir, LOOKUP_REGISTRY, leaf).expect("list").complete;
+        list_in(dir, leaf, vec![entry], complete);
+        digest
+    }
+
+    async fn copy_over(data: &StubTransportData, dir: &Path, leaf: &Digest) -> Result<LeafCopy, ClientError> {
+        let scratch = scratch_dir();
+        let source = identifier(LOOKUP_REGISTRY, "team/demo");
+        let target = release();
+        copy_leaf(&lookup_client(data, dir), &source, &target, leaf, true, scratch.path()).await
+    }
+
+    /// A complete list never skips the question to the source; both answers are joined.
+    #[tokio::test]
+    async fn a_complete_list_still_asks_the_source_and_joins_the_answers() {
+        let (dir, leaf, stored) = export_dir(true);
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let source = identifier(LOOKUP_REGISTRY, "team/demo");
+        let leaf_bytes = serde_json::to_vec_pretty(&leaf_manifest()).expect("serialize");
+        let mut newer = referrer_manifest("application/vnd.dev.sigstore.bundle.v0.3+json", SIGNATURE_PAYLOAD);
+        if let super::super::Manifest::Image(image) = &mut newer {
+            image.subject = Some(descriptor(MEDIA_TYPE_OCI_IMAGE_MANIFEST, &leaf_bytes));
+        }
+        let newer_digest = seed(&data, &source, &newer, &[EMPTY_CONFIG, SIGNATURE_PAYLOAD]);
+        data.write().referrers.insert(
+            crate::client::test_transport::referrers_key(&canonical(&source), &leaf),
+            vec![descriptor(
+                MEDIA_TYPE_OCI_IMAGE_MANIFEST,
+                &serde_json::to_vec(&newer).expect("serialize"),
+            )],
+        );
+
+        let copied = copy_over(&data, dir.path(), &leaf).await.expect("copy");
+
+        assert_eq!(copied.referrers, 2);
+        let target = release();
+        assert!(pushed_manifest(&data, &target, &stored).is_some());
+        assert!(pushed_manifest(&data, &target, &newer_digest).is_some());
+    }
+
+    /// With the source gone, what a directory holds is sent, whether or not it calls itself complete.
+    #[tokio::test]
+    async fn a_source_that_is_gone_sends_the_stored_referrers_and_tags() {
+        for complete in [true, false] {
+            let (dir, leaf, referrer) = export_dir(complete);
+            store_tagged(dir.path(), &leaf, SIDECAR_PAYLOAD);
+            let data = StubTransportData::new();
+            data.write().capture_pushes = true;
+            let source = identifier(LOOKUP_REGISTRY, "team/demo");
+            let target = release();
+            source_down(&data, &source, &leaf);
+            // The referrer's own empty list is complete here, or the unanswered question about it fails the copy.
+            list_in(dir.path(), &referrer, Vec::new(), true);
+            source_down(&data, &source, &referrer);
+
+            let copied = copy_over(&data, dir.path(), &leaf).await.expect("copy");
+
+            assert_eq!(copied.referrers, 1, "complete = {complete}");
+            assert!(pushed_manifest(&data, &target, &referrer).is_some());
+            assert_eq!(copied.sidecars.copied, 1, "complete = {complete}");
+            assert!(pushed_manifest_at(&data, &sidecar_reference(&target, &leaf, ".sig")).is_some());
+        }
+    }
+
+    /// Nothing stored and no answer: the source's own error, not an empty copy.
+    #[tokio::test]
+    async fn a_source_that_is_gone_with_nothing_stored_is_the_sources_error() {
+        use crate::blob_lookup::test_support::put_blob;
+
+        let dir = tempfile::tempdir().expect("blob dir");
+        let leaf_bytes = serde_json::to_vec_pretty(&leaf_manifest()).expect("serialize");
+        let leaf = put_blob(dir.path(), LOOKUP_REGISTRY, &leaf_bytes);
+        put_blob(dir.path(), LOOKUP_REGISTRY, CONFIG_BLOB);
+        put_blob(dir.path(), LOOKUP_REGISTRY, LAYER_BLOB);
+        let source = identifier(LOOKUP_REGISTRY, "team/demo");
+
+        // The tags are asked first, the referrer list after: each alone has to fail the copy.
+        for tags in [true, false] {
+            let data = StubTransportData::new();
+            source_down(&data, &source, &leaf);
+            if !tags {
+                data.write().manifest_errors.clear();
+            }
+            let error = copy_over(&data, dir.path(), &leaf).await.expect_err("nothing to send");
+            assert!(
+                error.to_string().contains("connection refused"),
+                "tags = {tags}: {error}"
+            );
+        }
+    }
+
+    /// Two stored manifests claim one tag and the source names none: neither is picked.
+    #[tokio::test]
+    async fn two_stored_manifests_for_one_tag_are_not_pushed() {
+        let (dir, leaf, _) = export_dir(true);
+        let first = store_tagged(dir.path(), &leaf, SIDECAR_PAYLOAD);
+        let second = store_tagged(dir.path(), &leaf, OTHER_SIDECAR_PAYLOAD);
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let target = release();
+
+        let copied = copy_over(&data, dir.path(), &leaf).await.expect("copy");
+
+        assert_eq!(copied.sidecars, SidecarCopy::default());
+        assert!(pushed_manifest(&data, &target, &first).is_none());
+        assert!(pushed_manifest(&data, &target, &second).is_none());
+        assert!(pushed_manifest_at(&data, &sidecar_reference(&target, &leaf, ".sig")).is_none());
+    }
+
+    #[tokio::test]
+    async fn the_manifest_the_source_names_for_a_tag_wins_over_the_stored_one() {
+        let (dir, leaf, _) = export_dir(true);
+        let stored = store_tagged(dir.path(), &leaf, SIDECAR_PAYLOAD);
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let source = identifier(LOOKUP_REGISTRY, "team/demo");
+        let target = release();
+        let (_, named) = seed_sidecar(&data, &source, &leaf, ".sig", OTHER_SIDECAR_PAYLOAD);
+
+        let copied = copy_over(&data, dir.path(), &leaf).await.expect("copy");
+
+        assert_eq!(copied.sidecars.copied, 1);
+        let pushed = pushed_manifest_at(&data, &sidecar_reference(&target, &leaf, ".sig")).expect("pushed");
+        assert_eq!(pushed, named);
+        assert!(pushed_manifest(&data, &target, &stored).is_none());
+    }
+
+    fn pushed_manifest_at(data: &StubTransportData, reference: &crate::native::Reference) -> Option<Vec<u8>> {
+        data.read()
+            .manifests
+            .get(&reference.to_string())
+            .map(|(bytes, _)| bytes.clone())
     }
 }
 

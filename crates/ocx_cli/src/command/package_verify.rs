@@ -21,43 +21,44 @@ use crate::api::data::verification::{SignatureEntry, VerificationReport};
 use crate::command::package_sign_common;
 use crate::options;
 
-/// Runs `read` against the `local` copies first, then against the registry; true beside a local answer.
+/// Runs `read` against each of the `local` places first, then against the registry; true beside a local answer.
 ///
-/// A local copy that was refused is the error reported when the registry cannot be read either.
+/// The first local copy that was refused is the error reported when the registry gives no answer.
 pub(super) async fn local_first<T>(
-    local: Option<&ocx_oci::Client>,
+    local: &[ocx_oci::Client],
     registry: &ocx_oci::Client,
     mut read: impl AsyncFnMut(&ocx_oci::Client) -> anyhow::Result<T>,
 ) -> anyhow::Result<(T, bool)> {
-    let Some(local) = local else {
-        return Ok((read(registry).await?, false));
-    };
-    let refused = match read(local).await {
-        Ok(found) => return Ok((found, true)),
-        Err(error) => error,
-    };
-    if verify_kind(&refused).is_some_and(ocx_sign::verify::pipeline::is_read_failure) {
-        // The cause names the file that could not be read.
-        log::warn!("could not read a local signature copy, asking the registry: {refused:#}");
+    use ocx_sign::verify::pipeline::{found_nothing, is_read_failure, is_unanswered};
+
+    let mut refused = None;
+    for place in local {
+        let error = match read(place).await {
+            Ok(found) => return Ok((found, true)),
+            Err(error) => error,
+        };
+        match verify_kind(&error) {
+            Some(kind) if is_read_failure(kind) => {
+                // The cause names the file that could not be read.
+                log::warn!("could not read a local signature copy, trying elsewhere: {error:#}");
+            }
+            Some(kind) if found_nothing(kind) => {}
+            // No verify kind: the refusal of the listed publishers has a type of its own.
+            _ => {
+                refused.get_or_insert(error);
+            }
+        }
     }
     match read(registry).await {
         Ok(found) => Ok((found, false)),
-        Err(error) if local_refusal_stands(&refused, &error) => Err(refused),
-        Err(error) => Err(error),
+        Err(error) => Err(refused
+            .filter(|_| verify_kind(&error).is_some_and(is_unanswered))
+            .unwrap_or(error)),
     }
 }
 
 fn verify_kind(error: &anyhow::Error) -> Option<&VerifyErrorKind> {
     error.downcast_ref::<VerifyError>().map(|error| &error.kind)
-}
-
-/// Whether `local` judged a copy it held and `registry` failed without judging one.
-///
-/// A local copy that could not be read was not judged.
-fn local_refusal_stands(local: &anyhow::Error, registry: &anyhow::Error) -> bool {
-    use ocx_sign::verify::pipeline::{found_nothing, is_read_failure, is_unanswered};
-    let held_a_copy = verify_kind(local).is_some_and(|kind| !is_read_failure(kind) && !found_nothing(kind));
-    held_a_copy && verify_kind(registry).is_some_and(is_unanswered)
 }
 
 #[derive(Parser, Clone)]
@@ -202,7 +203,7 @@ impl PackageVerify {
 
         // `verify_client`, not the offline-gated client: under `--offline` the registry is still the fallback.
         let client = context.verify_client();
-        let local = context.local_verify_client(identifier.registry());
+        let local = context.local_signature_clients(identifier.registry());
         let offline = context.is_offline();
 
         let rekor_cache_key = ocx_sign::verify::trust_cache::cache_key_for_rekor(&rekor_url);
@@ -242,7 +243,7 @@ impl PackageVerify {
             offline,
             warned: &warned,
         };
-        let (verified, _) = local_first(local.as_ref(), client, async |client| {
+        let (verified, _) = local_first(&local, client, async |client| {
             Box::pin(passes.run(async |pass_rounds, trust, pass_rekor| {
                 let options = VerifyOptions {
                     policies: &[],
@@ -459,8 +460,22 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_local_refusal_stands_only_over_an_unreadable_registry() {
+    /// What `ocx --offline package verify` reports for one local answer per place, then the registry's.
+    async fn reported(mut local: Vec<anyhow::Error>, registry: anyhow::Error) -> String {
+        let client = ocx_oci::client::ClientBuilder::new().build();
+        let places = vec![client.clone(); local.len()];
+        local.push(registry);
+        let mut answers = local.into_iter();
+        let outcome = local_first(&places, &client, async |_| {
+            Err::<(), _>(answers.next().expect("one read per place"))
+        })
+        .await;
+        assert!(answers.next().is_none(), "every place was read");
+        format!("{:#}", outcome.expect_err("nothing passed"))
+    }
+
+    #[tokio::test]
+    async fn a_local_refusal_stands_only_over_a_registry_without_an_answer() {
         let error = |kind| {
             anyhow::Error::new(VerifyError::new(
                 ocx_oci::PackageRef::new_registry("pkg", "registry.example"),
@@ -468,36 +483,43 @@ mod tests {
             ))
         };
         let down = || error(VerifyErrorKind::Internal(Box::new(std::io::Error::other("503"))));
-
-        assert!(local_refusal_stands(&error(VerifyErrorKind::SignatureInvalid), &down()));
-        assert!(!local_refusal_stands(
-            &error(VerifyErrorKind::AttestationNotFound),
-            &down()
-        ));
-        assert!(!local_refusal_stands(
-            &error(VerifyErrorKind::SignatureInvalid),
-            &error(VerifyErrorKind::IdentityMismatch),
-        ));
-        assert!(!local_refusal_stands(&down(), &down()), "an unread copy was not judged");
-        let corrupt = ocx_oci::client::error::ClientError::DigestMismatch {
-            expected: "a".into(),
-            actual: "b".into(),
+        let refused = || error(VerifyErrorKind::SignatureInvalid);
+        let nothing = || error(VerifyErrorKind::NoSignaturesFound);
+        let mismatch = || error(VerifyErrorKind::IdentityMismatch);
+        let changed = || {
+            error(VerifyErrorKind::Internal(Box::new(
+                ocx_oci::client::error::ClientError::DigestMismatch {
+                    expected: "a".into(),
+                    actual: "b".into(),
+                },
+            )))
         };
-        assert!(
-            !local_refusal_stands(
-                &error(VerifyErrorKind::SignatureInvalid),
-                &error(VerifyErrorKind::Internal(Box::new(corrupt)))
-            ),
+        let shown = |error: anyhow::Error| format!("{error:#}");
+
+        assert_eq!(reported(vec![nothing(), refused()], down()).await, shown(refused()));
+        assert_eq!(
+            reported(vec![refused(), mismatch()], down()).await,
+            shown(refused()),
+            "the first refusal"
+        );
+        assert_eq!(
+            reported(vec![anyhow::anyhow!("no listed publisher"), nothing()], down()).await,
+            "no listed publisher",
+            "a refusal that is no `VerifyError`"
+        );
+        assert_eq!(reported(vec![nothing()], down()).await, shown(down()));
+        assert_eq!(reported(vec![refused()], mismatch()).await, shown(mismatch()));
+        assert_eq!(
+            reported(vec![down()], down()).await,
+            shown(down()),
+            "an unread copy was not judged"
+        );
+        assert_eq!(
+            reported(vec![refused()], changed()).await,
+            shown(changed()),
             "a registry that served corrupt data answered"
         );
-        let changed = ocx_oci::client::error::ClientError::DigestMismatch {
-            expected: "a".into(),
-            actual: "b".into(),
-        };
-        assert!(local_refusal_stands(
-            &error(VerifyErrorKind::Internal(Box::new(changed))),
-            &down()
-        ));
+        assert_eq!(reported(vec![changed()], down()).await, shown(changed()));
     }
 
     #[test]

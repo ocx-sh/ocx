@@ -10,6 +10,7 @@
 use std::path::Path;
 
 use ocx_index::{ChainMode, Index, IndexStore, LocalConfig, LocalIndex};
+use ocx_oci::blob_lookup::referrers::{MergeRules, Referrer, ReferrerList};
 use ocx_oci::media_type::{MEDIA_TYPE_PACKAGE_METADATA_V1, MEDIA_TYPE_PACKAGE_V1};
 use ocx_oci::{Algorithm, Digest, PackageRef};
 use ocx_store::file_structure::{BlobStore, FileStructure};
@@ -193,4 +194,41 @@ pub fn offline_manager(dir: &Path) -> PackageManager {
         fs.blobs.clone(),
     );
     PackageManager::new(fs, index, None, REGISTRY)
+}
+
+/// The list entry for the manifest `digest` under `root`; one that is not stored is listed all the same.
+pub fn referrer(root: &Path, registry: &str, digest: &Digest) -> Referrer {
+    let data = ocx_oci::blob_lookup::blob_data_path(root, registry, digest);
+    Referrer::of_manifest(digest, &std::fs::read(data).unwrap_or_else(|_| b"{}".to_vec()))
+}
+
+/// Merges `entries` into the list of `subject` under `root`, keeping their `accepted`.
+pub fn merge_list(root: &Path, registry: &str, subject: &Digest, entries: &[Referrer]) {
+    let rules = MergeRules {
+        locks: None,
+        keep_accepted: true,
+        replace_when_full: false,
+    };
+    ReferrerList::merge(root, registry, subject, entries, rules).expect("the list is written");
+}
+
+/// Marks the list of `subject` complete, as an export that left nothing out does.
+pub fn mark_complete(root: &Path, registry: &str, subject: &Digest) {
+    let mut list = read_list(root, registry, subject);
+    list.complete = true;
+    // `write` publishes into the subject's directory, which need not exist yet.
+    list.write(root, registry, subject).expect("the list is written");
+}
+
+pub fn read_list(root: &Path, registry: &str, subject: &Digest) -> ReferrerList {
+    ReferrerList::read(root, registry, subject).expect("the list is readable")
+}
+
+/// The digests the list of `subject` names, in digest order.
+pub fn listed(root: &Path, registry: &str, subject: &Digest) -> Vec<Digest> {
+    read_list(root, registry, subject)
+        .entries
+        .into_iter()
+        .map(|entry| entry.digest)
+        .collect()
 }

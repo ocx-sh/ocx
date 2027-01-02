@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from src import referrer_storage
 from src import registry_guard as registry_guard_mod
 from src.export_dir import blob_data_files, flip_byte, run_together
 from src.helpers import make_package
@@ -876,8 +877,7 @@ def test_a_job_that_damaged_the_cache_does_not_fail_the_next(
     flip_byte(layer)
     others[0].chmod(0)
     for data in others:
-        (data.parent / "referrers").mkdir()
-        (data.parent / "referrers" / ".complete").touch()
+        referrer_storage.plant_list(data.parent, [])
     (third_home,) = _homes(ocx_binary, ocx.registry, tmp_path, 1)
 
     pulled = _pull(third_home, "--cache-dir", str(cache), "package", "pull", ref)
@@ -930,11 +930,7 @@ def _plant_listing(root: Path, leaf: str, *names: str) -> None:
         for p in blob_data_files(root)
         if "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest() == leaf
     ]
-    listing = entry / "referrers"
-    listing.mkdir(exist_ok=True)
-    for name in names:
-        (listing / name.replace(":", "-")).touch()
-    (listing / ".complete").touch()
+    referrer_storage.plant_list(entry, list(names))
 
 
 def _copy(
@@ -952,7 +948,7 @@ def _copy(
 
 
 @pytest.mark.parametrize("flag", ["--cache-dir", "--blob-dir"])
-def test_only_a_blob_directory_can_say_a_listing_is_complete_to_copy(
+def test_a_complete_mark_never_stops_copy_asking_the_registry(
     flag: str,
     ocx: OcxRunner,
     second_home: OcxRunner,
@@ -960,7 +956,7 @@ def test_only_a_blob_directory_can_say_a_listing_is_complete_to_copy(
     unique_repo: str,
     tmp_path: Path,
 ) -> None:
-    """A mark with one signature missing: from the cache both are copied, from a blob directory only the listed."""
+    """A mark with one signature missing: from the cache or a blob directory, both are copied."""
     leaf, signatures = _sign_twice(ocx.registry, published_package)
     listed = min(signatures)
     store = tmp_path / "store"
@@ -974,11 +970,10 @@ def test_only_a_blob_directory_can_say_a_listing_is_complete_to_copy(
     copied = _copy(second_home, published_package, target, flag, str(root))
 
     assert copied.returncode == 0, copied.stderr
-    expected = signatures if flag == "--cache-dir" else {listed}
-    assert _referrers(ocx.registry, target, leaf) == expected
+    assert _referrers(ocx.registry, target, leaf) == signatures
 
 
-@pytest.mark.parametrize("marked", ["cache", "home"])
+@pytest.mark.parametrize("marked", ["cache", "home", "blob-dir"])
 def test_offline_export_needs_a_complete_listing_outside_the_cache(
     marked: str,
     ocx: OcxRunner,
@@ -986,11 +981,17 @@ def test_offline_export_needs_a_complete_listing_outside_the_cache(
     published_package: PackageInfo,
     tmp_path: Path,
 ) -> None:
-    """The list only in the cache fails and names `--no-referrers`; the same mark in the home counts."""
+    """A mark in the cache or the home fails and names `--no-referrers`; in a blob directory it counts."""
     cache = tmp_path / "cache"
     ref, _ = _warm(ocx, second_home, published_package, cache)
     leaf = ref.partition("@")[2]
-    root = cache if marked == "cache" else Path(second_home.env["OCX_HOME"]) / "blobs"
+    flags: list[str] = []
+    if marked == "blob-dir":
+        root = tmp_path / "attached"
+        shutil.copytree(cache / "blobs", root)
+        flags = ["--blob-dir", str(root)]
+    else:
+        root = cache if marked == "cache" else Path(second_home.env["OCX_HOME"]) / "blobs"
     _plant_listing(root, leaf)
 
     result = _pull(
@@ -998,6 +999,7 @@ def test_offline_export_needs_a_complete_listing_outside_the_cache(
         "--offline",
         "--cache-dir",
         str(cache),
+        *flags,
         "package",
         "export",
         "-p",
@@ -1007,7 +1009,7 @@ def test_offline_export_needs_a_complete_listing_outside_the_cache(
         f"{ocx.registry}/{ref}",
     )
 
-    if marked == "home":
+    if marked == "blob-dir":
         assert result.returncode == 0, result.stderr
     else:
         assert result.returncode == 81, result.stderr
@@ -1043,8 +1045,8 @@ def test_a_cache_list_alone_never_stands_in_for_an_unreachable_registry(
     assert fetched.returncode == 0, fetched.stderr
     shutil.copytree(tmp_path / "online" / "blobs", cache / "blobs", dirs_exist_ok=True)
     # The export wrote its own, full listings; only the planted ones may be left.
-    for listing in list((cache / "blobs").rglob("referrers")):
-        shutil.rmtree(listing)
+    for listing in referrer_storage.list_files(cache / "blobs"):
+        listing.unlink()
     _plant_listing(cache, leaf, listed)
     # A list that names itself ends the walk without another question to the registry.
     _plant_listing(cache, listed, listed)
@@ -1100,7 +1102,8 @@ def test_export_ignores_a_planted_name_in_the_cache(
     )
 
     assert result.returncode == 0, result.stderr
-    assert not list(out.rglob(name.replace(":", "-")))
+    assert referrer_storage.list_files(out / "blobs"), "control: the export wrote its lists"
+    assert name not in referrer_storage.named(out / "blobs")
 
 
 def test_referrers_planted_in_the_cache_are_neither_copied_nor_exported(
@@ -1170,8 +1173,8 @@ def test_referrers_planted_in_the_cache_are_neither_copied_nor_exported(
     )
     assert exported.returncode == 0, exported.stderr
     held = {_recorded_digest(data) for data in blob_data_files(out)}
-    marked = {p.name.replace("-", ":", 1) for p in out.rglob("referrers/sha256-*")}
+    marked = referrer_storage.named(out / "blobs")
     assert signatures <= marked, "control: the real referrers were not exported"
-    # The layer is real content of the package; only its marker would be planted.
+    # The layer is real content of the package; only its list entry would be planted.
     assert not marked & set(names), marked
     assert forged_digest not in held

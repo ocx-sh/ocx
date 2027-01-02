@@ -19,7 +19,7 @@ use super::error::VerifyErrorKind;
 use super::identity::{self, matching_policies, oidc_issuer, parse_certificate, subject_identity};
 use super::pipeline::{
     PolicyDeferredToOcx, RefusedCandidate, ScanStop, VerifiedSignature, VerifyResult, check_layer,
-    fetch_sidecar_manifest, map_verification_error, pull_blob_capped,
+    fetch_sidecar_manifests, map_verification_error, pull_blob_capped,
 };
 use super::signing_instant::SigningInstant;
 use super::simplesigning_read::{
@@ -41,6 +41,8 @@ use ocx_trust::key_ref::KeyBackendKind;
 /// Matches and refusals travel together so one malformed layer cannot hide every valid attestation beside it.
 #[derive(Debug, Default)]
 pub(super) struct AttestationSidecarScan {
+    /// How many manifests the tag named: one at a registry, any number in a store.
+    pub manifests: usize,
     /// Every DSSE layer that verified, in manifest order.
     pub matches: Vec<SidecarAttestation>,
     /// Every refused DSSE layer; `referrer_digest` is the **layer** digest, since one layer is one attestation.
@@ -65,7 +67,7 @@ pub(super) struct SidecarAttestation {
     pub attestation: VerifiedAttestation,
 }
 
-/// Fetch the `sha256-<hex>.att` tag and verify every DSSE layer it carries.
+/// Fetch the `sha256-<hex>.att` tag and verify every DSSE layer it carries, of at most `limit` manifests.
 ///
 /// `Ok(None)` means the tag does not exist. `predicate_type` narrows as on the bundle path: a layer of another type is
 /// skipped without a refusal. The scan stops once `byte_budget` is spent, or the envelope reads behind one candidate
@@ -73,8 +75,12 @@ pub(super) struct SidecarAttestation {
 ///
 /// # Errors
 ///
-/// [`VerifyErrorKind`] when the registry fails other than on a missing manifest, or the manifest is over-cap or does
-/// not parse; a layer failure lands in [`AttestationSidecarScan::refused`].
+/// [`VerifyErrorKind`] when the registry fails other than on a missing manifest, or the only manifest is over-cap or
+/// does not parse; a layer failure lands in [`AttestationSidecarScan::refused`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the two subjects, the bounds, and the run-scoped material"
+)]
 pub(super) async fn read_attestation_sidecar_tag(
     transport: &dyn OciTransport,
     image: &native::Reference,
@@ -83,31 +89,50 @@ pub(super) async fn read_attestation_sidecar_tag(
     verify: &SidecarVerification<'_>,
     predicate_type: Option<&PredicateType>,
     byte_budget: u64,
+    limit: usize,
 ) -> Result<Option<AttestationSidecarScan>, VerifyErrorKind> {
-    let Some((bytes, _digest)) = fetch_sidecar_manifest(
-        transport,
-        image,
-        super::simplesigning_read::sidecar_tag(subject_digest, SidecarKind::Attestation),
-    )
-    .await?
-    else {
+    let tag = super::simplesigning_read::sidecar_tag(subject_digest, SidecarKind::Attestation);
+    // One more than may be read, so that one left over is seen and reported as a truncation.
+    let asked = limit.saturating_add(1);
+    let mut manifests = fetch_sidecar_manifests(transport, image, subject_digest, tag, asked).await?;
+    if manifests.is_empty() {
         return Ok(None);
+    }
+    let stop = (manifests.len() > limit).then_some(ScanStop::CandidateCap);
+    manifests.truncate(limit);
+    let mut scan = AttestationSidecarScan {
+        manifests: manifests.len(),
+        stop,
+        ..AttestationSidecarScan::default()
     };
-    read_attestation_sidecar_manifest(
-        transport,
-        image,
-        &bytes,
-        subject_digest,
-        subject_bytes,
-        verify,
-        predicate_type,
-        byte_budget.saturating_sub(bytes.len() as u64),
-    )
-    .await
-    .map(|mut scan| {
+    for (digest, bytes) in &manifests {
         scan.bytes_read = scan.bytes_read.saturating_add(bytes.len() as u64);
-        Some(scan)
-    })
+        let read = read_attestation_sidecar_manifest(
+            transport,
+            image,
+            bytes,
+            subject_digest,
+            subject_bytes,
+            verify,
+            predicate_type,
+            byte_budget.saturating_sub(scan.bytes_read),
+        )
+        .await;
+        match read {
+            Ok(found) => {
+                scan.matches.extend(found.matches);
+                scan.refused.extend(found.refused);
+                scan.bytes_read = scan.bytes_read.saturating_add(found.bytes_read);
+                scan.stop = scan.stop.or(found.stop);
+            }
+            Err(reason) if manifests.len() == 1 => return Err(reason),
+            Err(reason) => scan.refused.push(RefusedCandidate {
+                referrer_digest: digest.to_string(),
+                reason,
+            }),
+        }
+    }
+    Ok(Some(scan))
 }
 
 /// Verify every DSSE layer of an already-fetched `.att` manifest; other layers are skipped, not refused.
@@ -855,6 +880,7 @@ mod tests {
             verify,
             predicate_type,
             u64::MAX,
+            usize::MAX,
         )
         .await
         .expect("the sidecar read does not fault")
@@ -1590,9 +1616,13 @@ mod tests {
                 &image,
                 super::super::simplesigning_read::sidecar_tag(&subject, SidecarKind::Attestation),
             );
-            inner
-                .manifests
-                .insert(tag_ref.to_string(), (manifest.as_bytes().to_vec(), String::new()));
+            inner.manifests.insert(
+                tag_ref.to_string(),
+                (
+                    manifest.as_bytes().to_vec(),
+                    Algorithm::Sha256.hash(manifest.as_bytes()).to_string(),
+                ),
+            );
         }
         let calls = data.clone();
         let scan = read_tag(data, &image, &subject, &[key_policy(COSIGN_PUBLIC_KEY_PEM)], None)
@@ -1842,6 +1872,7 @@ mod tests {
                 &gate(&verifier, &policies, &root, &url),
                 None,
                 budget,
+                usize::MAX,
             )
             .await
             .expect("the sidecar read does not fault")

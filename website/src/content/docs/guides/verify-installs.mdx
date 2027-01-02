@@ -144,13 +144,15 @@ Under [`--offline`][arg-offline], a policy-covered install needs its trust mater
 
 Publishers saved in the local index apply offline too, so a declared package is checked with no index request.
 
-An install keeps the signature it accepted, in `$OCX_HOME` and in the [`--cache-dir`][arg-cache-dir]. Under `--offline`, an install check reads signatures from the home, then each [`--blob-dir`][arg-blob-dir], then the cache, then signatures an import kept, then the registry. A listed signer found locally passes with no request. When nothing local passes and the registry cannot be read, OCX reports why it refused a local signature.
+An install keeps the signature it accepted in `$OCX_HOME`. When it read that signature from a registry, the [`--cache-dir`][arg-cache-dir] gets it too. Under `--offline`, an install check reads signatures from the home, then each [`--blob-dir`][arg-blob-dir], then the cache, then signatures an import kept, then the registry. A listed signer found locally passes with no request. When nothing local passes and the registry cannot be read, OCX reports why it refused a local signature.
 
 - A kept signature counts for the same bytes in any repository of that registry whose list names the signer.
 - To revoke a signer, remove it from the list. A home that saved the list applies the removal after `ocx index update <package>`, given without a tag. A home that never saw the package reads the current list.
 - A removed signer does not stop a package that is already unpacked. To find one, run `ocx index update <package>` and then `ocx package verify <package>@<digest>` with the installed digest.
 - Deleting the signature at the registry does not revoke a kept copy.
-- Signatures that exist only as a cosign `.sig` tag are not kept.
+- A signature found through a cosign tag is kept too. A package signed only with a `.sig` tag verifies offline after one online install.
+- A signature manifest with more than 16 layers is verified online but not kept, with a warning. An offline install of that package then refuses.
+- A stored signature with a missing or damaged piece counts as absent, and OCX asks the next place. When no place has it and the registry cannot be read, the install exits `69`.
 
 ### Key publishers without a trust root \{#supply-chain-key-fallback\}
 

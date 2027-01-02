@@ -15,9 +15,11 @@ use futures::StreamExt as _;
 use ocx_index::export::TagRow;
 use ocx_index::{DeclaredPublishers, PublishersAdoption};
 use ocx_oci::blob_lookup::export_marker::{self, ExportMarker, ExportMarkerError};
+use ocx_oci::blob_lookup::referrers::{ManifestFacts, Referrer, ReferrerList};
 use ocx_oci::blob_lookup::{
-    BlobLookup, BlobWriter, LookupError, LookupOrigin, MAX_REFERRERS_PER_SUBJECT, WriteOutcome, markers,
+    BlobLookup, BlobWriter, LookupError, LookupOrigin, MAX_REFERRERS_PER_SUBJECT, WriteOutcome,
 };
+use ocx_oci::client::ReadAddressing;
 use ocx_oci::client::error::{ClientError, TraversalLimit};
 use ocx_oci::copy::MAX_CONCURRENT_BLOB_TRANSFERS;
 use ocx_oci::{Digest, OciIdentifier, PackageRef, PinnedOciIdentifier, PinnedPackageRef, Platform};
@@ -229,16 +231,103 @@ enum Fetch {
     Manifest { identifier: OciIdentifier },
 }
 
+/// What the registry names for one subject.
+#[derive(Default)]
+struct Answer {
+    referrers: Vec<Digest>,
+    tags: BTreeMap<String, Digest>,
+}
+
+/// One manifest to export as a referrer, and the cosign tags it was found behind.
+struct Named {
+    digest: Digest,
+    tags: BTreeSet<String>,
+    /// The registry names it; else only a list on this machine does.
+    answered: bool,
+}
+
+impl Answer {
+    /// Asks for the referrers of `subject` and, with `tags`, for what is behind each of its cosign tags.
+    ///
+    /// # Errors
+    ///
+    /// The first request that got no answer; what was answered before it is kept. An absent tag is an answer.
+    async fn ask(
+        &mut self,
+        client: &ocx_oci::Client,
+        transport: &OciIdentifier,
+        subject: &Digest,
+        tags: bool,
+    ) -> std::result::Result<(), ClientError> {
+        let repository = transport.without_specifiers();
+        let image = client.read_reference(&repository, ReadAddressing::Canonical);
+        let listing = client
+            .transport()
+            .list_referrers_with_fallback(&image, subject, None)
+            .await?;
+        for descriptor in listing.descriptors {
+            let digest = Digest::try_from(descriptor.digest.as_str())
+                .map_err(|error| ClientError::InvalidManifest(error.to_string()))?;
+            self.referrers.push(digest);
+        }
+        for tag in ocx_oci::tag::cosign_tags(subject).into_iter().filter(|_| tags) {
+            let at = repository.clone_with_tag(&tag);
+            if let Some(digest) = client
+                .probe_manifest_digest_addressed(&at, ReadAddressing::Canonical)
+                .await?
+            {
+                self.tags.insert(tag, digest);
+            }
+        }
+        Ok(())
+    }
+
+    /// Everything to export: what the registry named first, then the rest of `stored`. A tag the registry answered
+    /// stays with the manifest it named, because a registry has one manifest per tag.
+    fn join(self, stored: ReferrerList) -> Vec<Named> {
+        let mut named: BTreeMap<Digest, Named> = BTreeMap::new();
+        let mut add = |digest: Digest, tags: BTreeSet<String>, answered| {
+            named
+                .entry(digest.clone())
+                .or_insert_with(|| Named {
+                    digest,
+                    tags: BTreeSet::new(),
+                    answered,
+                })
+                .tags
+                .extend(tags);
+        };
+        for digest in self.referrers {
+            add(digest, BTreeSet::new(), true);
+        }
+        for (tag, digest) in &self.tags {
+            add(digest.clone(), BTreeSet::from([tag.clone()]), true);
+        }
+        for entry in stored.entries {
+            let mut tags = entry.tags;
+            tags.retain(|tag| !self.tags.contains_key(tag));
+            add(entry.digest, tags, false);
+        }
+        let mut named: Vec<Named> = named.into_values().collect();
+        named.sort_by_key(|named| !named.answered);
+        named
+    }
+}
+
 /// One export run's shared state.
 struct Run {
     out_blobs: PathBuf,
     /// The export's own blobs first, then the home, then the configured directories and cache.
     lookup: BlobLookup,
+    /// [`Self::lookup`] without the home: whose lists of referrers are taken over whole.
+    attached: BlobLookup,
     marker: Mutex<ExportMarker>,
     visited: Mutex<HashSet<PinnedPackageRef>>,
     /// Every visited repository, as `(registry, repository)`, with the signer list its export root carries.
     signer_lists: Mutex<BTreeMap<(String, String), Option<serde_json::Value>>>,
     referrers: bool,
+    /// The subjects whose referrers this run exported, each with the repository it asked.
+    listed: Mutex<HashSet<(String, Digest)>>,
     blob_count: AtomicUsize,
     written_size: AtomicU64,
     referrer_count: AtomicUsize,
@@ -256,12 +345,14 @@ impl Run {
             .with_leading_dir(manager.file_structure().blobs.root().to_path_buf())
             .with_leading_dir(out_blobs.clone());
         Ok(Self {
+            attached: manager.blob_lookup().with_leading_dir(out_blobs.clone()),
             out_blobs,
             lookup,
             marker: Mutex::new(marker),
             visited: Mutex::default(),
             signer_lists: Mutex::default(),
             referrers: request.referrers,
+            listed: Mutex::default(),
             blob_count: AtomicUsize::new(0),
             written_size: AtomicU64::new(0),
             referrer_count: AtomicUsize::new(0),
@@ -634,8 +725,8 @@ impl Run {
         Ok(())
     }
 
-    /// Lists `subject`'s referrers (live, plus any markers the local sources carry), copies each manifest and its
-    /// blobs, records a marker per referrer and `.complete` once the listing was read in full.
+    /// Exports the referrers of `subject`, theirs in turn, and the list that names them: what the registry answers,
+    /// joined with what a check of this home accepted and with what the attached directories and the export hold.
     async fn export_referrers(
         &self,
         manager: &PackageManager,
@@ -654,33 +745,24 @@ impl Run {
             }
             .into());
         }
-        let local = self
-            .lookup
-            .referrers(registry, subject)
-            .await
-            .map_err(|error| self.lookup_error(error))?;
-        let mut digests: Vec<Digest> = local.digests.clone();
-        let mut complete = local.complete;
+        let asked = transport.map_or_else(|| registry.to_owned(), |at| at.without_specifiers().to_string());
+        // Also what ends a cycle.
+        if !self
+            .listed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert((asked, subject.clone()))
+        {
+            return Ok(());
+        }
+
+        let stored = self.stored_referrers(manager, registry, subject).await?;
+        let mut answer = Answer::default();
+        let mut complete = stored.complete;
         if let (Some(client), Some(transport)) = (manager.client(), transport) {
-            let image = client.read_reference(
-                &transport.without_specifiers(),
-                ocx_oci::client::ReadAddressing::Canonical,
-            );
-            match client
-                .transport()
-                .list_referrers_with_fallback(&image, subject, None)
-                .await
-            {
-                Ok(listing) => {
-                    complete = true;
-                    for descriptor in listing.descriptors {
-                        let digest = Digest::try_from(descriptor.digest.as_str())?;
-                        if !digests.contains(&digest) {
-                            digests.push(digest);
-                        }
-                    }
-                }
-                Err(error) if complete || !digests.is_empty() => {
+            match answer.ask(client, transport, subject, depth == 0).await {
+                Ok(()) => complete = true,
+                Err(error) if complete || !stored.entries.is_empty() => {
                     log::warn!("referrers of {subject} not listed ({error}); using the ones found locally");
                     complete = false;
                 }
@@ -692,8 +774,17 @@ impl Run {
             return Err(Error::OfflineMode);
         }
 
-        for referrer in digests {
-            if seen.len() >= MAX_REFERRERS_PER_SUBJECT {
+        let mut entries = Vec::new();
+        for named in answer.join(stored) {
+            let referrer = &named.digest;
+            if !seen.contains(referrer) && seen.len() >= MAX_REFERRERS_PER_SUBJECT {
+                if !named.answered {
+                    log::warn!(
+                        "{subject} has more than {MAX_REFERRERS_PER_SUBJECT} referrers; stored ones are left out"
+                    );
+                    complete = false;
+                    break;
+                }
                 return Err(ClientError::TraversalLimitExceeded {
                     limit_kind: TraversalLimit::ReferrersPerLeaf,
                     limit: MAX_REFERRERS_PER_SUBJECT,
@@ -702,69 +793,147 @@ impl Run {
                 }
                 .into());
             }
-            if !seen.insert(referrer.clone()) {
-                continue;
-            }
-            let named = PackageRef::new_registry("", registry).clone_with_digest(referrer.clone());
-            let fetch = match transport {
-                Some(location) => Ok(Fetch::Manifest {
-                    identifier: location.clone_with_digest(referrer.clone()),
-                }),
-                None => Err(missing_blob(manager, &named)),
-            };
-            self.copy_blob(manager, registry, &referrer, None, fetch, missing_blob(manager, &named))
-                .await?;
-            let bytes = self
-                .read_local(registry, &referrer)
-                .await?
-                .ok_or_else(|| missing_blob(manager, &named))?;
-            let manifest = serde_json::from_slice::<ocx_oci::Manifest>(&bytes).map_err(Error::SerializationFailure)?;
-            match manifest {
-                ocx_oci::Manifest::Image(image) => {
-                    for descriptor in std::iter::once(&image.config).chain(image.layers.iter()) {
-                        let digest = Digest::try_from(descriptor.digest.as_str())?;
-                        let fetch = match transport {
-                            Some(location) => Ok(Fetch::Blob {
-                                identifier: location.pinned_at(digest.clone()),
-                                descriptor: descriptor.clone(),
-                            }),
-                            None => Err(missing_blob(manager, &named)),
-                        };
-                        let size = u64::try_from(descriptor.size).ok();
-                        self.copy_blob(manager, registry, &digest, size, fetch, missing_blob(manager, &named))
-                            .await?;
+            let (bytes, is_index) = if named.answered {
+                self.copy_referrer(manager, registry, referrer, transport).await?
+            } else {
+                match self
+                    .copy_stored_referrer(manager, registry, subject, &named, depth)
+                    .await
+                {
+                    Ok(Some(copied)) => copied,
+                    Ok(None) => continue,
+                    // Only a list on this machine names it, and a list proves nothing: it never ends the export.
+                    Err(error) => {
+                        let reason = ocx_util::error::render_chain(&error);
+                        log::warn!("the stored referrer {referrer} of {subject} is left out: {reason}");
+                        complete = false;
+                        continue;
                     }
                 }
-                ocx_oci::Manifest::ImageIndex(_) => {
-                    log::warn!("referrer {referrer} of {subject} is an image index; its children are not exported");
-                    continue;
-                }
+            };
+            entries.push(Referrer::of_manifest(referrer, &bytes).with_tags(named.tags));
+            if is_index {
+                log::warn!("referrer {referrer} of {subject} is an image index; its children are not exported");
+                complete = false;
+                continue;
             }
-            self.write_referrer_marker(registry, subject, Some(&referrer)).await?;
-            self.referrer_count.fetch_add(1, Ordering::Relaxed);
-            Box::pin(self.export_referrers(manager, registry, &referrer, transport, depth + 1, seen)).await?;
+            if seen.insert(referrer.clone()) {
+                self.referrer_count.fetch_add(1, Ordering::Relaxed);
+            }
+            Box::pin(self.export_referrers(manager, registry, referrer, transport, depth + 1, seen)).await?;
         }
-        if complete {
-            self.write_referrer_marker(registry, subject, None).await?;
-        }
-        Ok(())
+        // After everything it names, and also when it names nothing: then it says so.
+        let (root, registry, subject) = (self.out_blobs.clone(), registry.to_owned(), subject.clone());
+        tokio::task::spawn_blocking(move || ReferrerList { entries, complete }.write(&root, &registry, &subject))
+            .await
+            .map_err(|join| crate::error::join_error(&self.out_blobs, join))?
+            .map_err(|error| self.lookup_error(error))
     }
 
-    async fn write_referrer_marker(&self, registry: &str, subject: &Digest, referrer: Option<&Digest>) -> Result<()> {
-        let (root, registry, subject, referrer) = (
-            self.out_blobs.clone(),
-            registry.to_string(),
-            subject.clone(),
-            referrer.cloned(),
-        );
-        let path = root.clone();
-        tokio::task::spawn_blocking(move || match referrer {
-            Some(referrer) => markers::write_marker(&root, &registry, &subject, &referrer),
-            None => markers::write_complete(&root, &registry, &subject),
-        })
-        .await
-        .map_err(|join| crate::error::join_error(&path, join))?
-        .map_err(|error| self.lookup_error(error))
+    /// The accepted entries of the home, and every entry of the attached directories and of the export itself.
+    async fn stored_referrers(
+        &self,
+        manager: &PackageManager,
+        registry: &str,
+        subject: &Digest,
+    ) -> Result<ReferrerList> {
+        let mut stored = self.attached.referrers(registry, subject).await;
+        let home = manager.file_structure().blobs.root().to_path_buf();
+        let (at, registry, subject) = (home.clone(), registry.to_owned(), subject.clone());
+        let held = tokio::task::spawn_blocking(move || ReferrerList::read_or_warn(&at, &registry, &subject, false))
+            .await
+            .map_err(|join| crate::error::join_error(&home, join))?;
+        stored.join(held.entries.into_iter().filter(|entry| entry.accepted));
+        Ok(stored)
+    }
+
+    /// Copies the manifest of one referrer and, unless it is an image index, what it names into the export. Returns
+    /// the manifest and whether it is an index.
+    async fn copy_referrer(
+        &self,
+        manager: &PackageManager,
+        registry: &str,
+        referrer: &Digest,
+        transport: Option<&OciIdentifier>,
+    ) -> Result<(Vec<u8>, bool)> {
+        let missing = || {
+            let named = PackageRef::new_registry("", registry).clone_with_digest(referrer.clone());
+            missing_blob(manager, &named)
+        };
+        let fetch = match transport {
+            Some(location) => Ok(Fetch::Manifest {
+                identifier: location.clone_with_digest(referrer.clone()),
+            }),
+            None => Err(missing()),
+        };
+        self.copy_blob(manager, registry, referrer, None, fetch, missing())
+            .await?;
+        let bytes = self.read_local(registry, referrer).await?.ok_or_else(missing)?;
+        let image = match serde_json::from_slice(&bytes).map_err(Error::SerializationFailure)? {
+            ocx_oci::Manifest::Image(image) => image,
+            ocx_oci::Manifest::ImageIndex(_) => return Ok((bytes, true)),
+        };
+        for descriptor in std::iter::once(&image.config).chain(image.layers.iter()) {
+            let digest = Digest::try_from(descriptor.digest.as_str())?;
+            let fetch = match transport {
+                Some(location) => Ok(Fetch::Blob {
+                    identifier: location.pinned_at(digest.clone()),
+                    descriptor: descriptor.clone(),
+                }),
+                None => Err(missing()),
+            };
+            let size = u64::try_from(descriptor.size).ok();
+            self.copy_blob(manager, registry, &digest, size, fetch, missing())
+                .await?;
+        }
+        Ok((bytes, false))
+    }
+
+    /// [`Self::copy_referrer`] for an entry only a list on this machine names, from this machine alone; `None` unless
+    /// its manifest names `subject` or was found behind a cosign tag the registry does not answer.
+    ///
+    /// # Errors
+    ///
+    /// The manifest or a part of it is not stored, is damaged, or sits deeper than an export goes.
+    async fn copy_stored_referrer(
+        &self,
+        manager: &PackageManager,
+        registry: &str,
+        subject: &Digest,
+        named: &Named,
+        depth: usize,
+    ) -> Result<Option<(Vec<u8>, bool)>> {
+        let missing = |digest: &Digest| {
+            let named = PackageRef::new_registry("", registry).clone_with_digest(digest.clone());
+            Error::package(named, PackageErrorKind::NotFound)
+        };
+        let bytes = self.read_local(registry, &named.digest).await?;
+        let bytes = bytes.ok_or_else(|| missing(&named.digest))?;
+        let Some(facts) = ManifestFacts::parse(&bytes) else {
+            return Ok(None);
+        };
+        if named.tags.is_empty() && !facts.names_subject(subject) {
+            return Ok(None);
+        }
+        if depth.saturating_add(1) >= MAX_REFERRER_DEPTH {
+            return Err(ClientError::TraversalLimitExceeded {
+                limit_kind: TraversalLimit::ReferrerDepth,
+                limit: MAX_REFERRER_DEPTH,
+                actual: depth.saturating_add(2),
+                subject: subject.to_string(),
+            }
+            .into());
+        }
+        // Before the first copy, so that an entry left out leaves nothing behind.
+        for digest in facts.content() {
+            let stored = self.lookup.open_stream(registry, &digest).await;
+            stored
+                .map_err(|error| self.lookup_error(error))?
+                .ok_or_else(|| missing(&digest))?;
+        }
+        self.copy_referrer(manager, registry, &named.digest, None)
+            .await
+            .map(Some)
     }
 
     /// A verified metadata blob from the export, the home or a configured directory.
@@ -1096,12 +1265,14 @@ async fn stage_index_by_tag(manager: &PackageManager, by_tag: &PackageRef, expec
 mod tests {
     use ocx_exit::{ClassifyExitCode, ExitCode};
     use ocx_oci::PackageRef;
+    use ocx_oci::client::test_transport::{StubTransportData, stub_client};
     use tempfile::TempDir;
 
     use super::*;
     use crate::Error;
     use crate::test_support::export_fixture::{
-        Package, REGISTRY, REPO, linux_amd64, offline_manager, online_manager, tagged,
+        Package, REGISTRY, REPO, linux_amd64, listed, mark_complete, merge_list, offline_manager, online_manager,
+        read_list, referrer, tagged,
     };
 
     fn request(output: &std::path::Path, packages: Vec<PackageRef>) -> ExportRequest {
@@ -1665,6 +1836,10 @@ mod tests {
         let home_blobs = &manager.file_structure().blobs;
         let (manifest, _) = rule_set_in(home_blobs, "example.com").await;
         let (real, _) = signature_referrer_in(home_blobs, "example.com", &manifest).await;
+        // Offline, so only an attached directory's `complete` answers for the subject and its referrer.
+        let attached = TempDir::new().unwrap();
+        mark_complete(attached.path(), "example.com", &manifest);
+        mark_complete(attached.path(), "example.com", &real);
 
         let planted_store = ocx_store::file_structure::BlobStore::new(cache.path());
         // Same shape as the real one, one byte longer, so its digest differs.
@@ -1690,10 +1865,12 @@ mod tests {
             .await
             .unwrap();
         for name in [&anchored, &missing, &junk] {
-            ocx_oci::blob_lookup::markers::write_marker(cache.path(), "example.com", &manifest, name).unwrap();
+            let entry = referrer(cache.path(), "example.com", name);
+            merge_list(cache.path(), "example.com", &manifest, &[entry]);
         }
 
-        let lookup = BlobLookup::new(Vec::new(), Some(BlobCacheDir::at(cache.path().to_path_buf())));
+        let cache_dir = BlobCacheDir::at(cache.path().to_path_buf());
+        let lookup = BlobLookup::new(vec![attached.path().to_path_buf()], Some(cache_dir));
         let manager = manager.with_blob_lookup(std::sync::Arc::new(lookup));
         let mut export = request(out.path(), Vec::new());
         export.referrers = true;
@@ -1713,8 +1890,7 @@ mod tests {
             blob_dir_path(&blobs, "example.com", &real).exists(),
             "the real one travels"
         );
-        let listed = ocx_oci::blob_lookup::markers::read_markers(&blobs, "example.com", &manifest, 4096).unwrap();
-        assert_eq!(listed.digests, vec![real], "no planted marker");
+        assert_eq!(listed(&blobs, "example.com", &manifest), vec![real], "no planted entry");
         for planted in [&anchored, &missing, &junk] {
             assert!(
                 !blob_dir_path(&blobs, "example.com", planted).exists(),
@@ -1753,7 +1929,7 @@ mod tests {
         (digest, config)
     }
 
-    /// A cosign-typed signature referrer of `subject` in `blobs`, with the listing markers; returns its digests.
+    /// A cosign-typed signature referrer of `subject` in `blobs`, listed as accepted; returns its digests.
     async fn signature_referrer_in(
         blobs: &ocx_store::file_structure::BlobStore,
         registry: &str,
@@ -1769,23 +1945,26 @@ mod tests {
         let referrer = ocx_oci::Algorithm::Sha256.hash(&manifest);
         blobs.write_blob(registry, &config, &config_bytes).await.unwrap();
         blobs.write_blob(registry, &referrer, &manifest).await.unwrap();
-        ocx_oci::blob_lookup::markers::write_marker(blobs.root(), registry, subject, &referrer).unwrap();
-        ocx_oci::blob_lookup::markers::write_complete(blobs.root(), registry, subject).unwrap();
-        // The export walks a referrer's own referrers; an empty complete listing ends it offline.
-        ocx_oci::blob_lookup::markers::write_complete(blobs.root(), registry, &referrer).unwrap();
+        let entry = crate::test_support::export_fixture::referrer(blobs.root(), registry, &referrer);
+        merge_list(blobs.root(), registry, subject, &[entry.accepted(true)]);
         (referrer, config)
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn export_carries_pinned_rule_sets_and_referrers() {
-        use ocx_oci::blob_lookup::{blob_dir_path, markers};
+        use ocx_oci::blob_lookup::blob_dir_path;
 
         let home = TempDir::new().unwrap();
         let out = TempDir::new().unwrap();
         let manager = offline_manager(home.path());
         let home_blobs = &manager.file_structure().blobs;
         let (manifest, config) = rule_set_in(home_blobs, "example.com").await;
-        let (referrer, referrer_config) = signature_referrer_in(home_blobs, "example.com", &manifest).await;
+        let (signature, signature_config) = signature_referrer_in(home_blobs, "example.com", &manifest).await;
+        let attached = TempDir::new().unwrap();
+        mark_complete(attached.path(), "example.com", &manifest);
+        mark_complete(attached.path(), "example.com", &signature);
+        let lookup = BlobLookup::new(vec![attached.path().to_path_buf()], None);
+        let manager = manager.clone().with_blob_lookup(std::sync::Arc::new(lookup));
         let mut export = request(out.path(), Vec::new());
         export.referrers = true;
         let run = Run::new(&manager, &export, ExportMarker::default()).unwrap();
@@ -1801,18 +1980,17 @@ mod tests {
         .expect("a rule set held locally exports");
 
         let blobs = out.path().join("blobs");
-        for digest in [&manifest, &config, &referrer, &referrer_config] {
+        for digest in [&manifest, &config, &signature, &signature_config] {
             assert!(
                 blob_dir_path(&blobs, "example.com", digest).exists(),
                 "{digest} must travel with the rule set"
             );
         }
-        let listed = markers::read_markers(&blobs, "example.com", &manifest, 4096).unwrap();
-        assert_eq!(
-            listed.digests,
-            vec![referrer],
-            "the signature referrer is listed for the subject"
-        );
+        let list = read_list(&blobs, "example.com", &manifest);
+        assert!(list.complete, "the attached directory answered");
+        assert_eq!(list.entries.len(), 1);
+        assert_eq!(list.entries[0].digest, signature);
+        assert!(!list.entries[0].accepted, "an export never says accepted");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1832,5 +2010,325 @@ mod tests {
             .await
             .expect_err("nothing local holds the manifest");
         assert!(exit_of(&error).is_some(), "{error}");
+    }
+
+    // ── the list an export writes ───────────────────────────────────────────
+
+    /// A referrer of `subject` in `blobs`; `nonce` varies the digest. A `.sig`-shaped one names no subject.
+    async fn manifest_in(blobs: &Path, subject: Option<&Digest>, nonce: u32) -> Digest {
+        let store = ocx_store::file_structure::BlobStore::new(blobs.to_path_buf());
+        let bytes = manifest_bytes(blobs, subject, nonce).await;
+        let digest = ocx_oci::Algorithm::Sha256.hash(&bytes);
+        store.write_blob("example.com", &digest, &bytes).await.unwrap();
+        digest
+    }
+
+    async fn manifest_bytes(blobs: &Path, subject: Option<&Digest>, nonce: u32) -> Vec<u8> {
+        let store = ocx_store::file_structure::BlobStore::new(blobs.to_path_buf());
+        let config = ocx_oci::Algorithm::Sha256.hash(b"{}");
+        store.write_blob("example.com", &config, b"{}").await.unwrap();
+        let mut manifest = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "artifactType": "application/x-nested",
+            "config": {"mediaType": "application/vnd.oci.empty.v1+json", "digest": config.to_string(), "size": 2},
+            "layers": [],
+            "annotations": {"nonce": nonce.to_string()},
+        });
+        if let Some(subject) = subject {
+            manifest["subject"] = serde_json::json!({
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "digest": subject.to_string(),
+                "size": 1,
+            });
+        }
+        serde_json::to_vec(&manifest).unwrap()
+    }
+
+    /// Exports the referrers of `subject` from `manager`, asking the repository the stub serves when `online`.
+    async fn export_list(
+        manager: &PackageManager,
+        out: &Path,
+        subject: &Digest,
+        online: bool,
+    ) -> Result<ocx_oci::blob_lookup::referrers::ReferrerList> {
+        let mut export = request(out, Vec::new());
+        export.referrers = true;
+        let run = Run::new(manager, &export, ExportMarker::default()).unwrap();
+        let transport = OciIdentifier::parse_repository_pointer("oci://example.com/cmake").unwrap();
+        run.export_referrers(
+            manager,
+            "example.com",
+            subject,
+            online.then_some(&transport),
+            0,
+            &mut BTreeSet::new(),
+        )
+        .await?;
+        Ok(read_list(&out.join("blobs"), "example.com", subject))
+    }
+
+    /// A manager whose client is the stub over `data`.
+    fn stub_manager(home: &Path, data: &StubTransportData) -> PackageManager {
+        let base = offline_manager(home);
+        PackageManager::new(
+            base.file_structure().clone(),
+            base.index().clone(),
+            Some(stub_client(data)),
+            "example.com",
+        )
+    }
+
+    fn digests(list: &ocx_oci::blob_lookup::referrers::ReferrerList) -> BTreeSet<Digest> {
+        list.entries.iter().map(|entry| entry.digest.clone()).collect()
+    }
+
+    /// Serves `bytes` as the manifest at `reference` of the stub repository.
+    fn serve(data: &StubTransportData, reference: &str, bytes: &[u8]) {
+        let digest = ocx_oci::Algorithm::Sha256.hash(bytes).to_string();
+        data.write()
+            .manifests
+            .insert(format!("example.com/cmake{reference}"), (bytes.to_vec(), digest));
+    }
+
+    /// Lists `bytes` as a referrer of `subject` on the stub registry.
+    fn serve_referrer(data: &StubTransportData, subject: &Digest, bytes: &[u8]) -> Digest {
+        let digest = ocx_oci::Algorithm::Sha256.hash(bytes);
+        serve(data, &format!("@{digest}"), bytes);
+        data.write()
+            .referrers
+            .entry(format!("cmake@{subject}"))
+            .or_default()
+            .push(ocx_oci::Descriptor {
+                media_type: ocx_oci::OCI_IMAGE_MEDIA_TYPE.to_string(),
+                digest: digest.to_string(),
+                size: bytes.len() as i64,
+                ..ocx_oci::Descriptor::default()
+            });
+        data.write()
+            .blobs
+            .insert(ocx_oci::Algorithm::Sha256.hash(b"{}").to_string(), b"{}".to_vec());
+        digest
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_subject_without_referrers_gets_an_empty_complete_list() {
+        let (home, out) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let data = StubTransportData::new();
+        let subject = Digest::Sha256("b".repeat(64));
+
+        let list = export_list(&stub_manager(home.path(), &data), out.path(), &subject, true)
+            .await
+            .unwrap();
+
+        assert!(list.complete && list.entries.is_empty(), "{list:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_export_joins_the_registry_the_accepted_home_entries_and_the_attached_directories() {
+        let (home, out, attached) = (
+            TempDir::new().unwrap(),
+            TempDir::new().unwrap(),
+            TempDir::new().unwrap(),
+        );
+        let data = StubTransportData::new();
+        let subject = Digest::Sha256("b".repeat(64));
+        let scratch = TempDir::new().unwrap();
+        let remote = serve_referrer(
+            &data,
+            &subject,
+            &manifest_bytes(scratch.path(), Some(&subject), 0).await,
+        );
+        let manager = stub_manager(home.path(), &data);
+        let home_blobs = manager.file_structure().blobs.root().to_path_buf();
+        let accepted = manifest_in(&home_blobs, Some(&subject), 1).await;
+        let unaccepted = manifest_in(&home_blobs, Some(&subject), 2).await;
+        merge_list(
+            &home_blobs,
+            "example.com",
+            &subject,
+            &[
+                referrer(&home_blobs, "example.com", &accepted).accepted(true),
+                referrer(&home_blobs, "example.com", &unaccepted),
+            ],
+        );
+        let mounted = manifest_in(attached.path(), Some(&subject), 3).await;
+        merge_list(
+            attached.path(),
+            "example.com",
+            &subject,
+            &[referrer(attached.path(), "example.com", &mounted).accepted(true)],
+        );
+        let lookup = BlobLookup::new(vec![attached.path().to_path_buf()], None);
+        let manager = manager.with_blob_lookup(std::sync::Arc::new(lookup));
+
+        let list = export_list(&manager, out.path(), &subject, true).await.unwrap();
+
+        assert_eq!(digests(&list), BTreeSet::from([remote, accepted, mounted]));
+        assert!(list.complete);
+        assert!(list.entries.iter().all(|entry| !entry.accepted), "{list:?}");
+    }
+
+    /// A registry has one manifest per tag; a tag it does not have (404) is an answer, and the stored one stays.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tag_the_registry_answers_moves_to_the_manifest_it_names() {
+        let (home, out) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let data = StubTransportData::new();
+        let subject = Digest::Sha256("b".repeat(64));
+        let [signature, attestation] = ["sig", "att"].map(|kind| format!("sha256-{}.{kind}", subject.hex()));
+        let scratch = TempDir::new().unwrap();
+        let current = manifest_bytes(scratch.path(), None, 0).await;
+        serve(&data, &format!(":{signature}"), &current);
+        serve_referrer(&data, &Digest::Sha256("c".repeat(64)), &current);
+        let manager = stub_manager(home.path(), &data);
+        let blobs = manager.file_structure().blobs.root().to_path_buf();
+        let stale = manifest_in(&blobs, None, 1).await;
+        let unanswered = manifest_in(&blobs, None, 2).await;
+        merge_list(
+            &blobs,
+            "example.com",
+            &subject,
+            &[
+                referrer(&blobs, "example.com", &stale)
+                    .with_tags([signature.clone()])
+                    .accepted(true),
+                referrer(&blobs, "example.com", &unanswered)
+                    .with_tags([attestation.clone()])
+                    .accepted(true),
+            ],
+        );
+
+        let list = export_list(&manager, out.path(), &subject, true).await.unwrap();
+
+        let current = ocx_oci::Algorithm::Sha256.hash(&current);
+        assert_eq!(digests(&list), BTreeSet::from([current.clone(), unanswered.clone()]));
+        for entry in &list.entries {
+            let tag = if entry.digest == current {
+                &signature
+            } else {
+                &attestation
+            };
+            assert_eq!(entry.tags.iter().collect::<Vec<_>>(), [tag]);
+        }
+        assert!(list.complete, "a 404 counts as answered");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unanswered_registry_writes_what_is_stored_without_complete() {
+        let (home, out) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let data = StubTransportData::new();
+        let subject = Digest::Sha256("b".repeat(64));
+        data.write().referrers_unsupported = true;
+        data.write().pull_manifest_error_override = Some("unreachable".to_string());
+        let manager = stub_manager(home.path(), &data);
+        let blobs = manager.file_structure().blobs.root().to_path_buf();
+        let stored = manifest_in(&blobs, Some(&subject), 0).await;
+        merge_list(
+            &blobs,
+            "example.com",
+            &subject,
+            &[referrer(&blobs, "example.com", &stored).accepted(true)],
+        );
+        // Nothing is stored about the referrer's own referrers, so only this answers for them.
+        let attached = TempDir::new().unwrap();
+        mark_complete(attached.path(), "example.com", &stored);
+        let lookup = BlobLookup::new(vec![attached.path().to_path_buf()], None);
+        let manager = manager.with_blob_lookup(std::sync::Arc::new(lookup));
+
+        let list = export_list(&manager, out.path(), &subject, true).await.unwrap();
+
+        assert_eq!(digests(&list), BTreeSet::from([stored]));
+        assert!(!list.complete);
+    }
+
+    /// Only a list names these, so each costs itself: the good one beside them is exported, and the list does not
+    /// claim to be complete.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_bad_stored_entry_does_not_end_the_export() {
+        let subject = Digest::Sha256("b".repeat(64));
+        let named = format!(r#""subject":{{"mediaType":"application/x","digest":"{subject}","size":1}}"#);
+        let config = |digest: &str| {
+            format!(
+                r#"{{"schemaVersion":2,"config":{{"mediaType":"application/x","digest":"{digest}","size":2}},"layers":[],{named}}}"#
+            )
+        };
+        let hash = |bytes: &[u8]| ocx_oci::Algorithm::Sha256.hash(bytes);
+        let absent = hash(b"absent");
+        let damaged_blob = hash(b"ok");
+        for (bad, bytes) in [
+            ("only a subject", format!("{{{named}}}")),
+            ("a config that is no digest", config("no digest")),
+            ("an absent config", config(&absent.to_string())),
+            ("a damaged config", config(&damaged_blob.to_string())),
+            ("a damaged manifest", String::new()),
+        ] {
+            let (home, out, attached) = (
+                TempDir::new().unwrap(),
+                TempDir::new().unwrap(),
+                TempDir::new().unwrap(),
+            );
+            let plant = |digest: &Digest, bytes: &[u8]| {
+                let dir = ocx_oci::blob_lookup::blob_dir_path(attached.path(), "example.com", digest);
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("data"), bytes).unwrap();
+            };
+            plant(&damaged_blob, b"no");
+            let digest = if bytes.is_empty() {
+                hash(b"a referrer")
+            } else {
+                hash(bytes.as_bytes())
+            };
+            plant(
+                &digest,
+                if bytes.is_empty() {
+                    b"other bytes"
+                } else {
+                    bytes.as_bytes()
+                },
+            );
+            let good = manifest_in(attached.path(), Some(&subject), 0).await;
+            merge_list(
+                attached.path(),
+                "example.com",
+                &subject,
+                &[
+                    referrer(attached.path(), "example.com", &good),
+                    Referrer::of_manifest(&digest, b"{}"),
+                ],
+            );
+            let lookup = BlobLookup::new(vec![attached.path().to_path_buf()], None);
+            let manager =
+                stub_manager(home.path(), &StubTransportData::new()).with_blob_lookup(std::sync::Arc::new(lookup));
+
+            let list = export_list(&manager, out.path(), &subject, true)
+                .await
+                .unwrap_or_else(|error| panic!("{bad}: {error}"));
+
+            assert_eq!(digests(&list), BTreeSet::from([good]), "{bad}");
+            assert!(!list.complete, "{bad}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn offline_the_home_alone_is_no_answer() {
+        let (home, out) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let subject = Digest::Sha256("b".repeat(64));
+        let manager = offline_manager(home.path());
+        let blobs = manager.file_structure().blobs.root().to_path_buf();
+        let stored = manifest_in(&blobs, Some(&subject), 0).await;
+        merge_list(
+            &blobs,
+            "example.com",
+            &subject,
+            &[referrer(&blobs, "example.com", &stored).accepted(true)],
+        );
+        // `complete` in a home is a claim nobody reads.
+        mark_complete(&blobs, "example.com", &subject);
+
+        let error = export_list(&manager, out.path(), &subject, false)
+            .await
+            .expect_err("no attached directory lists the subject as complete");
+
+        assert!(matches!(error, Error::OfflineMode), "{error}");
     }
 }

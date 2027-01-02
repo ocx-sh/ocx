@@ -25,7 +25,7 @@ ocx package export -o ./export registry.example.com/team/tool:1.2 registry.examp
 
 </ShellSession>
 
-Export resolves each tag the way a pull does, so you need no `ocx index update` first. Under [`--offline`][arg-offline] a tag the home does not pin fails with exit code 81. Signature referrers travel with their packages; under `--offline`, an export that cannot list a package's referrers completely also fails with exit code 81 and names `--no-referrers`, which skips them. A home filled by an import is such a case.
+Export resolves each tag the way a pull does, so you need no `ocx index update` first. Under [`--offline`][arg-offline] a tag the home does not pin fails with exit code 81. Signatures, SBOMs and attestations travel with their packages, as [Signatures in an export](#export-referrers) describes.
 
 An export also carries the [signer list][guide-signers] of every package it visits. That covers tags, digests, lock pins, dependencies and patch companions. When OCX cannot learn a list, it warns and names the package. Run [`ocx index update`][cmd-index-update] while online, then export again. When the saved list and the current list share no signer, the export fails with exit code 77.
 
@@ -41,7 +41,17 @@ ocx package export -o ./export -p linux/amd64 -p linux/arm64 registry.example.co
 
 Exporting again into the same directory adds to it. A platform you leave out the first time arrives with the second run. A run that learns no signer list for a package keeps the one an earlier run wrote. A digest identifier needs exactly one `--platform`.
 
-Signatures, SBOMs and attestations travel by default, so a signer list or a [trust policy](#export-trust) can verify the import offline. Pass `--no-referrers` to leave them out.
+### Signatures in an export \{#export-referrers\}
+
+Signatures, SBOMs and attestations travel by default, so a signer list or a [trust policy](#export-trust) can verify the import offline. Export collects them from the registry's referrers and from the cosign tags. A package signed only with a `.sig` tag therefore installs offline.
+
+The export also takes what an attached blob directory or the export directory already holds. From the home it takes only signatures that a check accepted, plus whatever the registry lists.
+
+An export is complete when every question about signatures was answered and nothing was skipped or cut. OCX records that in the export. It tells "this package is not signed" apart from "its signatures were left out". A failed request, a size limit or a damaged file in an attached blob directory leaves the mark out.
+
+Under `--offline`, an export needs two things that a home does not keep. The layer archives come from an attached export or the cache directory, that mark only from an attached export. When one is missing, the command fails with exit code 81. For a missing mark it names `--no-referrers`.
+
+Pass `--no-referrers` to leave signatures, SBOMs and attestations out.
 
 An export reveals more than the package contents. Read [Trust an export](#export-trust) before you hand one to someone else.
 
@@ -73,7 +83,7 @@ Import selects the host platform unless you pass `--platform`. A platform the ex
 
 Content lands first and pins land last. A package whose content or signature check failed gets no pin, and every other package still commits. A changed byte in the export fails with exit code 65, even with the network blocked.
 
-Import keeps every signature, SBOM and attestation the export carries, including the signatures on SBOMs. Past its size and count limits, it skips the rest with a warning. [`ocx --offline package sbom`][cmd-package-sbom] then prints the SBOM. When a trust policy or a saved signer list covers the package, the SBOM must verify against it, or the command fails. With neither, it is printed as unverified.
+Import keeps every signature, SBOM and attestation the export carries, including cosign tags and the signatures on SBOMs. Past its size and count limits, it skips the rest with a warning. [`ocx --offline package sbom`][cmd-package-sbom] then prints the SBOM. When a trust policy or a saved signer list covers the package, the SBOM must verify against it, or the command fails. With neither, it is printed as unverified.
 
 Package import installs nothing. It creates no candidate symlink and no garbage-collection root, so a later [`ocx clean`][cmd-clean] collects the imported packages. Delete the export afterwards and the tools still run offline, until a clean removes them.
 

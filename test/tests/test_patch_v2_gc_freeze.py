@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from src import chains, documents
+from src import chains, documents, referrer_storage
 from src.documents import condition, rule, rule_set
 from src.export_dir import MARKER, blob_data_files, read_marker
 from src.helpers import make_package
@@ -1097,15 +1097,9 @@ def test_export_import_carries_rule_sets_and_referrers(
         assert digest.split(":", 1)[1][2:32] in carried_blobs, (
             f"{digest} is a blob of the export"
         )
-    (entry,) = [
-        p
-        for p in (c.export_dir / "blobs").glob(
-            f"*/sha256/{manifest.split(':', 1)[1][:2]}/{manifest.split(':', 1)[1][2:32]}"
-        )
-    ]
-    markers = [m for m in (entry / "referrers").glob("*") if not m.name.startswith(".")]
-    assert markers, "the signature referrer travels with the rule set"
-    assert (entry / "referrers" / ".complete").is_file()
+    blobs = c.export_dir / "blobs"
+    assert referrer_storage.listed(blobs, manifest), "the signature referrer travels with the rule set"
+    assert referrer_storage.is_complete(blobs, manifest)
 
     home = receiving_home(rig.ocx, tmp_path, "air-gapped", c.rules_repo, key_a, c.clone)
     registry_guard.deny(home)

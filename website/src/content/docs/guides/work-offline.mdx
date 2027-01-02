@@ -62,7 +62,7 @@ Either way, a git-committed `.ocx/index/` resolves the tag's version choice on a
 
 A CI cache restore, a container image layer or a devcontainer feature's shipped cache copies `$OCX_HOME` between machines. That copy has to carry the stores that `ocx package install`, `ocx package exec` and a project's `ocx exec` need to work with zero egress on the target machine. Copy the wrong subset and a command either silently reaches back out to the network or fails outright.
 
-Three stores make a copy fully offline-capable: `blobs/` (manifests), `layers/` (extracted archives) and the local index (tag to digest resolution). `packages/` does not need to be part of the copy, because it holds hardlink assemblies of `layers/` content built locally at install time.
+Three stores make a copy fully offline-capable: `blobs/` (manifests and stored signatures), `layers/` (extracted archives) and the local index (tag to digest resolution). `packages/` does not need to be part of the copy, because it holds hardlink assemblies of `layers/` content built locally at install time.
 
 A fresh `$OCX_HOME` seeded with only `blobs/`, `layers/` and `index/` still installs, runs and toolchain-runs every package those three stores cover. OCX reconstructs `packages/` on demand from the local object store, with no egress required.
 

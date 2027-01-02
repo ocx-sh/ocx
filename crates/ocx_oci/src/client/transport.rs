@@ -65,7 +65,7 @@ fn empty_fallback_index() -> crate::ImageIndex {
 }
 
 /// Parses and validates fallback-index bytes read from `tag`.
-fn decode_fallback_index(bytes: &[u8], tag: &str) -> Result<crate::ImageIndex> {
+pub(crate) fn decode_fallback_index(bytes: &[u8], tag: &str) -> Result<crate::ImageIndex> {
     if bytes.len() > MAX_FALLBACK_INDEX_BYTES {
         return Err(ClientError::InvalidManifest(format!(
             "referrers fallback index {tag} is {} bytes, above the {MAX_FALLBACK_INDEX_BYTES} limit",
@@ -318,6 +318,20 @@ pub trait OciTransport: crate::sealed::Sealed + Send + Sync {
         accepted_media_types: &[&str],
         max_bytes: usize,
     ) -> Result<CappedManifest>;
+
+    /// The stored manifests behind the cosign tag `tag` of `subject`, at most `limit`, in digest order; `None` from a
+    /// transport that is a registry, which answers a tag itself.
+    ///
+    /// A registry has one manifest behind a tag. A store that kept what several registries or dates answered has any
+    /// number, and only the caller can tell which one is good.
+    async fn stored_tag(
+        &self,
+        _subject: &crate::Digest,
+        _tag: &str,
+        _limit: usize,
+    ) -> Result<Option<Vec<crate::Digest>>> {
+        Ok(None)
+    }
 
     /// Pulls a small blob (config, metadata) into memory.
     async fn pull_blob(&self, image: &crate::native::Reference, digest: &crate::Digest) -> Result<Vec<u8>>;

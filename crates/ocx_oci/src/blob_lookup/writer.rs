@@ -778,23 +778,39 @@ impl BlobCacheDir {
         })?
     }
 
-    /// Writes the marker for `referrer` under `subject`; a read-only cache takes none.
+    /// Adds `entries` to the list of `subject`; a read-only cache takes none.
     ///
     /// # Errors
     ///
-    /// As [`markers::write_marker`](super::markers::write_marker).
-    pub async fn write_marker(&self, registry: &str, subject: &Digest, referrer: &Digest) -> Result<(), LookupError> {
-        if self.read_only {
+    /// As [`ReferrerList::merge`](super::referrers::ReferrerList::merge).
+    pub async fn merge_referrers(
+        &self,
+        registry: &str,
+        subject: &Digest,
+        entries: Vec<super::referrers::Referrer>,
+    ) -> Result<(), LookupError> {
+        if self.read_only || !Self::holds_registry(registry) {
             return Ok(());
         }
-        let root = self.root.clone();
-        let (registry, subject, referrer) = (registry.to_owned(), subject.clone(), referrer.clone());
-        tokio::task::spawn_blocking(move || super::markers::write_marker(&root, &registry, &subject, &referrer))
-            .await
-            .map_err(|join| LookupError::Io {
-                path: self.root.clone(),
-                source: std::io::Error::other(join),
-            })?
+        let cache = self.clone();
+        let (registry, subject) = (registry.to_owned(), subject.clone());
+        tokio::task::spawn_blocking(move || {
+            let rules = super::referrers::MergeRules {
+                locks: cache.locks.as_deref(),
+                keep_accepted: false,
+                replace_when_full: true,
+            };
+            super::referrers::ReferrerList::merge(&cache.root, &registry, &subject, &entries, rules)
+        })
+        .await
+        .map_err(|join| LookupError::Io {
+            path: self.root.clone(),
+            source: std::io::Error::other(join),
+        })?
+    }
+
+    pub(super) fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     /// Removes the `data` file of one entry, after an ancestor check; never follows a link.
@@ -846,6 +862,7 @@ impl BlobCacheDir {
 mod tests {
     use super::*;
     use crate::blob_lookup::test_support::{put_blob_as, sha256};
+
     use crate::blob_lookup::{BlobLookup, blob_data_path, blob_dir_path};
 
     const REG: &str = "registry.test";
@@ -861,6 +878,24 @@ mod tests {
 
     fn tmp_is_empty(root: &Path) -> bool {
         std::fs::read_dir(root.join(".tmp")).map_or(true, |mut entries| entries.next().is_none())
+    }
+
+    #[tokio::test]
+    async fn merge_referrers_drops_accepted_and_a_read_only_cache_takes_none() {
+        use crate::blob_lookup::referrers::{Referrer, ReferrerList};
+
+        let (root, subject) = (tempfile::tempdir().unwrap(), sha256(b"subject"));
+        let entry = || vec![Referrer::of_manifest(&sha256(b"{}"), b"{}").accepted(true)];
+        let listed = || ReferrerList::read(root.path(), REG, &subject).unwrap().entries;
+
+        let read_only = open_at(root.path(), true).await;
+        read_only.merge_referrers(REG, &subject, entry()).await.unwrap();
+        assert!(listed().is_empty());
+
+        let cache = BlobCacheDir::at(root.path().to_path_buf());
+        cache.merge_referrers(REG, &subject, entry()).await.unwrap();
+        assert_eq!(listed().len(), 1);
+        assert!(!listed()[0].accepted, "only the home keeps a claim of acceptance");
     }
 
     #[test]

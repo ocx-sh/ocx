@@ -31,6 +31,44 @@ pub(super) fn lookup_error(dir: &Path, error: LookupError) -> error::Error {
     }
 }
 
+/// Adds `entries` to the home's list of the referrers of `subject`; `replace_when_full` as in
+/// [`MergeRules`](ocx_oci::blob_lookup::referrers::MergeRules).
+///
+/// A subject the home does not hold gets none: `ocx clean` walks only directories with `data`, so a list elsewhere
+/// would keep nothing it names.
+pub(super) async fn merge_home_referrers(
+    fs: &file_structure::FileStructure,
+    registry: &str,
+    subject: &ocx_oci::Digest,
+    entries: Vec<ocx_oci::blob_lookup::referrers::Referrer>,
+    replace_when_full: bool,
+) -> Result<(), crate::Error> {
+    use ocx_oci::blob_lookup::referrers::{MergeRules, ReferrerList};
+
+    let root = fs.blobs.root().to_path_buf();
+    let (home, locks) = (root.clone(), fs.locks.clone());
+    let (registry, subject) = (registry.to_owned(), subject.clone());
+    tokio::task::spawn_blocking(move || {
+        let data = ocx_oci::blob_lookup::blob_dir_path(&home, &registry, &subject).join("data");
+        if !data.exists() {
+            log::warn!("the referrers of {subject} are not kept: its manifest is not in the home");
+            return Ok(());
+        }
+        let rules = MergeRules {
+            locks: Some(&locks),
+            keep_accepted: true,
+            replace_when_full,
+        };
+        ReferrerList::merge(&home, &registry, &subject, &entries, rules)
+    })
+    .await
+    .map_err(|join| error::join_error(root.clone(), join))?
+    .map_err(|error| match error {
+        LookupError::Io { path, source } => error::file_error(path, source),
+        other => lookup_error(&root, other),
+    })
+}
+
 /// Finds a package in the object store without index resolution; `None` if absent.
 ///
 /// On-disk metadata is re-validated through [`metadata::ValidMetadata`], as it may be stale or tampered.
@@ -1030,7 +1068,7 @@ mod tests {
     }
 
     /// The staged dispatch object must be readable by GC's index-retention
-    /// scan on its own terms: `add_index_retention_edges`
+    /// scan on its own terms: `add_blob_edges`
     /// (`tasks/garbage_collection/reachability_graph.rs`) enumerates the blob
     /// store, parses each candidate as an `ocx_oci::Manifest`, and resolves every
     /// advertised child under the registry root **three levels above the
@@ -1053,13 +1091,13 @@ mod tests {
             .find(|blob| blob.dir == dispatch_dir)
             .expect("the staged dispatch object must be enumerated by the blob-store walk");
 
-        // Same two reads `index_retention_pairs` performs.
+        // Same two reads `blob_edges` performs.
         let bytes = tokio::fs::read(entry.data()).await.unwrap();
         let ocx_oci::Manifest::ImageIndex(index) = serde_json::from_slice::<ocx_oci::Manifest>(&bytes).unwrap() else {
             panic!("the staged dispatch object must parse as an OCI image index");
         };
 
-        // Same registry-root arithmetic `add_index_retention_edges` performs:
+        // Same registry-root arithmetic `add_blob_edges` performs:
         // {blobs_root}/{registry_slug} is three levels above the shard dir.
         let registry_root = entry
             .dir
@@ -1083,7 +1121,7 @@ mod tests {
     /// digest when they disagree. Trusting the descriptor instead would let a
     /// compromised or buggy source poison the content-addressed store at the
     /// requested digest's path — and every later content-addressed read of it
-    /// (`blob_needs_fetch`'s heal check, `add_index_retention_edges`' parse)
+    /// (`blob_needs_fetch`'s heal check, `add_blob_edges`' parse)
     /// trusts whatever is found there.
     #[tokio::test(flavor = "multi_thread")]
     async fn stage_chain_blobs_rejects_index_bytes_that_do_not_hash_to_the_requested_digest() {

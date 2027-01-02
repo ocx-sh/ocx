@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from src import export_dir
+from src import export_dir, referrer_storage
 from src import registry_guard as registry_guard_mod
 from src.runner import OcxRunner, PackageInfo
 from tests.conftest import RegistryPair
@@ -125,8 +125,7 @@ def _fake_export(root: Path) -> Path:
     entry.mkdir(parents=True)
     (entry / "data").write_bytes(b"0123456789")
     (entry / "digest").write_text(_DIGEST)
-    (entry / "referrers").mkdir()
-    (entry / "referrers" / ".complete").write_text("")
+    referrer_storage.plant_list(entry, [])
     pkg = root / "index" / "localhost_5000" / "p" / "ns"
     (pkg / "tool" / "o" / "sha256").mkdir(parents=True)
     (pkg / "tool.json").write_text("{}")

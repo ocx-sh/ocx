@@ -111,6 +111,11 @@ pub fn sbom_sidecar_tag(subject: &Digest) -> String {
     sidecar_tag(subject, SBOM_SIDECAR_SUFFIX)
 }
 
+/// The three cosign tags of `subject`.
+pub fn cosign_tags(subject: &Digest) -> [String; 3] {
+    SIDECAR_SUFFIXES.map(|suffix| sidecar_tag(subject, suffix))
+}
+
 /// Matches the OCI Referrers fallback tag `<algorithm>-<hex>` and its cosign suffixes.
 ///
 /// The set only grows: narrowing it accepts as a version a tag once refused as one.

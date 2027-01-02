@@ -31,6 +31,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from src import referrer_storage
 from src import registry_guard as registry_guard_mod
 from src.helpers import make_package
 from src.index_signing import assert_retired_table_refused
@@ -593,13 +594,14 @@ def test_offline_an_unlistable_referrer_directory_does_not_end_the_search(
     unlistable = tmp_path / "unlistable"
     shutil.copytree(export / "blobs", unlistable)
     registry_guard.deny(consumer)
-    markers = list(unlistable.rglob("referrers"))
-    assert markers, "setup: the export carries no referrer markers"
+    lists = referrer_storage.list_files(unlistable)
+    assert lists, "setup: the export carries no referrer lists"
 
-    # A file where the directory belongs cannot be listed on any platform, for root too.
-    for directory in markers:
-        shutil.rmtree(directory)
-        directory.write_bytes(b"")
+    # A directory where the list belongs cannot be read on any platform, for root too.
+    for path in lists:
+        path.parent.chmod(0o755)
+        path.unlink()
+        path.mkdir()
     result = _read(consumer, export, verb, logical, *signer, blob_dirs=(unlistable, export / "blobs"))
     assert result.returncode == 0, result.stdout + result.stderr
     assert str(unlistable) in result.stderr

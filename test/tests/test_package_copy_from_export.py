@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from src import referrer_storage
 from src import registry_guard as registry_guard_mod
 from src.helpers import make_package
 from src.registry import fetch_platform_manifest_digest
@@ -30,6 +31,8 @@ def test_copy_from_export_by_tag_with_source_down(
     export = tmp_path / "export"
     exported = ocx.run("package", "export", pkg.short, "-o", str(export), check=False)
     assert exported.returncode == 0, exported.stderr
+
+    leaf = fetch_platform_manifest_digest(registry, pkg.repo, pkg.tag)
 
     # The target is reached as 127.0.0.1 so it can bypass the refusing proxy that
     # `localhost` (the source) goes through.
@@ -54,6 +57,7 @@ def test_copy_from_export_by_tag_with_source_down(
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stderr.lower().count("sidecar") == 1, result.stderr
+    assert referrer_storage.is_complete(export / "blobs", leaf), "setup: the export says nothing was left out"
+    assert "warning" not in result.stderr.lower(), result.stderr
     copied = fetch_platform_manifest_digest(target_registry, pkg.repo, pkg.tag)
-    assert copied == fetch_platform_manifest_digest(registry, pkg.repo, pkg.tag)
+    assert copied == leaf

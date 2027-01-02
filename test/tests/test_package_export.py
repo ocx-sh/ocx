@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from src import referrer_storage
 from src.export_dir import MARKER, blob_data_files, blob_path, read_marker
 from src.helpers import make_package
 from src.registry import (
@@ -131,10 +132,8 @@ def test_export_tagged_package_layout(
         assert _blob(out, ocx.registry, digest).is_file(), (
             f"{digest} missing from export blobs"
         )
-    leaf_entry = _blob(out, ocx.registry, leaf_digest).parent
-    algorithm, hex_digest = referrer.split(":", 1)
-    assert (leaf_entry / "referrers" / f"{algorithm}-{hex_digest}").is_file()
-    assert (leaf_entry / "referrers" / ".complete").is_file()
+    assert referrer in referrer_storage.listed(out / "blobs", leaf_digest)
+    assert referrer_storage.is_complete(out / "blobs", leaf_digest)
 
     home_blobs = ocx.ocx_home / "blobs"
     for digest in layer_digests:

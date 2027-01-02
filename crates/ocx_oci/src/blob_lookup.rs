@@ -7,8 +7,8 @@
 //! itself a valid blob directory. Every read is verified; a bad copy never ends a walk early.
 
 pub mod export_marker;
-pub mod markers;
 pub mod prune;
+pub mod referrers;
 pub mod stream;
 pub mod transport;
 pub mod writer;
@@ -27,9 +27,6 @@ pub use writer::{BlobCacheDir, BlobWriter, CacheLocation, WriteOutcome};
 
 /// Ceiling on referrer manifests followed per subject, across the whole chain.
 pub const MAX_REFERRERS_PER_SUBJECT: usize = 256;
-
-/// Ceiling on marker names read per root; a larger listing is truncated with one warning.
-pub const MAX_MARKER_NAMES_PER_ROOT: usize = 4096;
 
 /// The clock of this machine as the cache reads it.
 pub(crate) fn local_now() -> std::time::SystemTime {
@@ -91,7 +88,7 @@ pub enum LookupError {
     Io { path: PathBuf, source: std::io::Error },
 }
 
-/// `<root>/<registry slug>/<alg>/<2hex>/<30hex>`: the directory that holds one blob's `data`, `digest` and `referrers/`.
+/// `<root>/<registry slug>/<alg>/<2hex>/<30hex>`: the directory that holds one blob's `data`, `digest` and `referrers.json`.
 ///
 /// `registry` is the logical registry as written; every blob path in this crate and in the home store comes from here.
 pub fn blob_dir_path(root: &Path, registry: &str, digest: &Digest) -> PathBuf {
@@ -259,35 +256,40 @@ impl BlobLookup {
         over_cap.map_or(Ok(None), Err)
     }
 
-    /// The referrer markers of `subject`: sorted within each directory, directories in lookup order, a digest kept
-    /// at its first one. Reads at most [`MAX_MARKER_NAMES_PER_ROOT`] names per directory.
+    /// The places a signature check reads one after another: what a check accepted into the home, each blob directory,
+    /// the cache if `with_cache`, and the rest of the home.
     ///
-    /// Never the cache: nothing covers its listing, so whoever writes it could name any manifest a referrer.
+    /// Each is a round of its own, so the bad signatures of one never use up the limit of another.
+    pub fn signature_places(&self, with_cache: bool) -> Vec<transport::Listing> {
+        use transport::Listing;
+
+        std::iter::once(Listing::HomeAccepted)
+            .chain(self.dirs.iter().cloned().map(Listing::Dir))
+            .chain(self.cache.as_ref().filter(|_| with_cache).map(|_| Listing::Cache))
+            .chain(std::iter::once(Listing::HomeOthers))
+            .collect()
+    }
+
+    /// What the blob directories list for `subject`, joined; `complete` when one of them says so.
     ///
-    /// # Errors
-    ///
-    /// I/O failure reading a marker directory.
-    pub async fn referrers(&self, registry: &str, subject: &Digest) -> Result<markers::ReferrerMarkers, LookupError> {
-        let mut found = markers::ReferrerMarkers::default();
-        let mut seen = HashSet::new();
-        for root in &self.dirs {
-            let (root, registry, subject) = (root.clone(), registry.to_string(), subject.clone());
-            let read = tokio::task::spawn_blocking(move || {
-                markers::read_markers(&root, &registry, &subject, MAX_MARKER_NAMES_PER_ROOT)
-            })
-            .await
-            .map_err(|join| LookupError::Io {
-                path: PathBuf::new(),
-                source: std::io::Error::other(join),
-            })??;
-            found.complete |= read.complete;
-            for digest in read.digests {
-                if seen.insert(digest.clone()) {
-                    found.digests.push(digest);
-                }
+    /// Never the cache: nothing covers its lists, so whoever writes it could name any manifest a referrer. A list that
+    /// cannot be read is a warning.
+    pub async fn referrers(&self, registry: &str, subject: &Digest) -> referrers::ReferrerList {
+        let (dirs, registry, subject) = (self.dirs.clone(), registry.to_string(), subject.clone());
+        tokio::task::spawn_blocking(move || {
+            let mut found = referrers::ReferrerList::default();
+            for root in &dirs {
+                let read = referrers::ReferrerList::read_or_warn(root, &registry, &subject, false);
+                found.complete |= read.complete;
+                found.join(read.entries);
             }
-        }
-        Ok(found)
+            found
+        })
+        .await
+        .unwrap_or_else(|join| {
+            log::warn!("the stored referrers could not be read: {join}");
+            referrers::ReferrerList::default()
+        })
     }
 }
 
@@ -485,17 +487,39 @@ mod tests {
     async fn referrers_never_come_from_the_cache() {
         let dir = tempfile::tempdir().unwrap();
         let cache = tempfile::tempdir().unwrap();
-        let (subject, planted) = (sha256(b"subject"), sha256(b"planted"));
-        markers::write_marker(cache.path(), REG, &subject, &planted).unwrap();
-        markers::write_complete(cache.path(), REG, &subject).unwrap();
+        let subject = sha256(b"subject");
+        let planted = referrers::ReferrerList {
+            entries: vec![referrers::Referrer::of_manifest(&sha256(b"planted"), b"{}")],
+            complete: true,
+        };
+        planted.write(cache.path(), REG, &subject).unwrap();
         let lookup = lookup(&[dir.path()], Some(cache.path()));
 
-        let found = lookup.referrers(REG, &subject).await.unwrap();
+        let found = lookup.referrers(REG, &subject).await;
         assert!(!found.complete, "a mark in the cache is ignored");
-        assert!(found.digests.is_empty(), "a name in the cache is ignored");
+        assert!(found.entries.is_empty(), "a name in the cache is ignored");
 
-        markers::write_complete(dir.path(), REG, &subject).unwrap();
-        assert!(lookup.referrers(REG, &subject).await.unwrap().complete);
+        planted.write(dir.path(), REG, &subject).unwrap();
+        let found = lookup.referrers(REG, &subject).await;
+        assert!(found.complete && found.entries.len() == 1);
+    }
+
+    #[test]
+    fn signature_places_are_accepted_then_directories_then_cache_then_the_rest() {
+        use transport::Listing;
+
+        let (dir, cache) = (Path::new("/dir"), Path::new("/cache"));
+        let lookup = lookup(&[dir], Some(cache));
+        let dir = Listing::Dir(dir.to_path_buf());
+
+        assert_eq!(
+            lookup.signature_places(true),
+            [Listing::HomeAccepted, dir.clone(), Listing::Cache, Listing::HomeOthers]
+        );
+        assert_eq!(
+            lookup.signature_places(false),
+            [Listing::HomeAccepted, dir, Listing::HomeOthers]
+        );
     }
 
     #[tokio::test]
