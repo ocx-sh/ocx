@@ -3,7 +3,7 @@
 
 //! The one order of pre-release and build identifiers. Rolling tags, prune and version ranges all use it.
 //!
-//! Reader-facing rule, reasons and examples: `explanation/versioning.mdx`, "How versions are ordered".
+//! Reader-facing rule, reasons and examples: `explanation/versioning.mdx`, "Version order".
 
 use std::cmp::Ordering;
 

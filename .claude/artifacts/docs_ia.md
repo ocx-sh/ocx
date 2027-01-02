@@ -933,7 +933,6 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | in-depth/storage.mdx | explanation/storage.mdx | explanation | — | explanation | concepts |
 | in-depth/storage.mdx | explanation/toolchain-tree.md | explanation | — | explanation | concepts |
 | in-depth/versioning.mdx | explanation/versioning.mdx | explanation | — | explanation | concepts |
-| — | explanation/version-order.mdx | explanation | — | explanation | concepts |
 | in-depth/dependencies.mdx | explanation/dependencies.mdx | explanation | — | explanation | concepts |
 | in-depth/indices.md | explanation/indices.md | explanation | — | explanation | concepts |
 | in-depth/indices.md | explanation/local-index.md | explanation | — | explanation | concepts |

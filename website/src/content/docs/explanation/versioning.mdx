@@ -49,13 +49,13 @@ For absolute reproducibility without any index, reference the digest directly: `
 
 This is a known ecosystem-wide issue ([distribution-spec#154][oci-dist-issue], open since 2020 and unresolved). The `+` also encodes as a space in URL query strings, which makes it unsafe even if registries accepted it.
 
-OCX uses `_` as the build separator, so every version string is a valid OCI tag by construction. The grammar above is fully unambiguous: `-` introduces a pre-release id and `_` introduces a build id. Each id holds letters and digits, and may have several parts separated by dots, such as `rc.1` or `9.1`. [How versions are ordered][version-order] explains which of two versions is newer.
+OCX uses `_` as the build separator, so every version string is a valid OCI tag by construction. The grammar above is fully unambiguous: `-` introduces a pre-release id and `_` introduces a build id. Each id holds letters and digits, and may have several parts separated by dots. [Version order](#version-order) explains which of two versions is newer.
 
 :::note[Same convention as Helm]
 [Helm][helm-oci] adopted the same `+` → `_` normalization when it moved chart distribution to OCI registries. See [helm/helm#10250][helm-issue] for the original discussion.
 :::
 
-Input is tolerant. If you type `+` out of habit, OCX accepts it and normalizes it to `_`. For example, `ocx package install astral-sh/python-build-standalone:3.14.7+20260814` installs the tag `3.14.7_20260814`. The normalization happens at the earliest boundary, the identifier parser, so all downstream code sees `_` only.
+Input is tolerant. If you type `+` out of habit, OCX accepts it and normalizes it to `_`. For example, `ocx package install astral-sh/python-build-standalone:3.14.7+20260814` installs the tag `3.14.7_20260814`.
 
 ## Variants \{#variants\}
 
@@ -90,6 +90,20 @@ Aliasing onto the bare track is opt-in, not automatic. [`ocx package push --defa
 [OCI `platform.variant`][oci-image-index] is a CPU sub-architecture field (ARM `v6`, `v7`, `v8`). It determines *where* a binary can run and is selected automatically. OCX software variants determine *how* a binary was built and are selected by the user. The two concepts are orthogonal.
 :::
 
+## Version order \{#version-order\}
+
+OCX has to know which of two versions is newer when it moves a rolling tag, prunes old builds or checks a [patch rule][patches-versions]. A release is newer than its pre-releases. Pre-release and build ids are compared part by part, split at the dots:
+
+- Numbers compare as numbers, also inside text: `rc10` is newer than `rc9`.
+- Text is newer than a number: `_1a` is newer than `_10001`.
+- When one id ends and the other goes on, the longer one is newer: `_9.1` is newer than `_9`.
+
+Semantic Versioning gives builds no order. OCX does, because many teams rebuild the same version and change only the build timestamp, for example to pick up a security fix. They cannot raise the patch number for that, since it belongs to the upstream project.
+
+Dots only affect the order and never create a rolling tag. A push of `3.14.7_9.1` moves `3.14.7`, but not `3.14.7_9`.
+
+Keep one style of id per version, because mixed styles can surprise you. `rc.10` is older than `rc9`, and the date `_20270101` is older than the longer timestamp `_20261231120000`.
+
 ## Cascades \{#cascades\}
 
 Publishers are expected to maintain the full tag hierarchy. When a build such as `astral-sh/python-build-standalone:3.14.10_<build>` is released, all rolling ancestors are re-pointed. This happens only if the release is genuinely the highest version at each specificity level:
@@ -110,7 +124,7 @@ Publishing a new 3.13 patch build updates `astral-sh/python-build-standalone:3.1
 
 This is a publishing convention, not a guarantee enforced by the registry. Publishers must maintain the cascade manually, or have OCX do it for them.
 
-Cascades operate within a single variant track. Publishing `slim-3.14.7` updates `slim-3.14`, `slim-3`, and `slim`. It never touches the default variant's tags (`3.14`, `3`, `latest`) or any other variant's tags. The `--default` flag opts a variant-prefixed push into also aliasing the bare track, mirroring the variant-prefixed chain under `--cascade`. See [Variants](#variants) for details.
+Cascades stay within a single variant track. See [Variants](#variants) for the exact tags and for the opt-in that also moves the default track.
 
 :::tip[Cascading a new release]
 [`ocx package push --cascade`][cmd-package-push] handles the full cascade automatically. Publish one build and let OCX re-point all rolling ancestors in a single command.
@@ -127,7 +141,7 @@ Diffing the registry's actual tags against that fold finds exactly the rolling t
 :::note[Cascade the mechanism vs. `cascade` the command]
 "Cascade" names two related but distinct things. `ocx package push --cascade` is the *push-time* mechanism above. It re-points rolling ancestors as part of publishing one build.
 
-`ocx package cascade check` and `repair` form a separate, *after-the-fact* command group. They read the tag graph a series of pushes left behind and repair whatever an interrupted push failed to keep consistent. Neither needs the other. `check` and `repair` work just as well on a package that was never pushed with `--cascade` at all.
+`ocx package cascade check` and `repair` form a separate, *after-the-fact* command group. They read the tag graph a series of pushes left behind and repair whatever an interrupted push failed to keep consistent. Neither needs the other. The commands work just as well on a package that was never pushed with a cascade.
 :::
 
 ## Platforms \{#platforms\}
@@ -155,10 +169,6 @@ The OCI platform model supports finer-grained descriptors for precise compatibil
 - **`features`**: Reserved for future platform extensions in the OCI spec.
 
 OCX matches all declared fields when selecting among manifest entries. The directed compatibility relation and scoring are documented in [Platforms][reference-platforms]. See the [OCI image index specification][oci-image-index] for the complete field reference.
-
-:::caution[OCI platform.variant ≠ OCX variants]
-[`platform.variant`][oci-image-index] is the CPU variant field. It is distinct from [OCX software variants](#variants), which describe build-time characteristics like optimization profiles or feature sets.
-:::
 
 ## Locking \{#locking\}
 
@@ -209,7 +219,7 @@ The full pattern lives in [Indices][in-depth-indices]. It covers shipped copies,
 
 
 [user-versioning]: ../guides/choose-versions.mdx#versions
-[version-order]: ./version-order.mdx
+[patches-versions]: ./patches.mdx#patches-versions
 [in-depth-storage]: ./storage.mdx
 [in-depth-storage-packages]: ./storage.mdx#packages
 [in-depth-indices]: ./indices.md
