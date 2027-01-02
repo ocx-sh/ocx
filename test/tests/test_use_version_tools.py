@@ -290,6 +290,11 @@ def _environment(**extra: str) -> dict[str, str]:
     return {**base, "ODD_VALUE": 'quote " and\nline', "EMPTY_VALUE": "", **extra}
 
 
+def _passed_on(env: dict[str, str]) -> dict[str, str]:
+    """Without the variable that Windows sets per process: an emulated x64 Python has `AMD64`, its arm64 child `ARM64`."""
+    return {key: value for key, value in env.items() if key != "PROCESSOR_ARCHITECTURE"}
+
+
 def test_a_stand_in_records_what_arrives_byte_for_byte(tmp_path: Path) -> None:
     exe, log = write_stand_in(tmp_path / "stand in", version="9.9.9", exit_code=7)
     cwd = tmp_path / "from here"
@@ -305,7 +310,7 @@ def test_a_stand_in_records_what_arrives_byte_for_byte(tmp_path: Path) -> None:
     assert (result.returncode, result.stdout, result.stderr) == (7, "", "")
     (call,) = recorded(log)
     assert call["argv"] == args
-    assert call["env"] == env
+    assert _passed_on(call["env"]) == _passed_on(env)
     assert Path(call["cwd"]) == cwd.resolve()
     assert call["stdin"].encode("utf-8", "surrogateescape") == stdin
     if raw:
@@ -351,11 +356,11 @@ def test_the_marker_remover_calls_the_installed_ocx(tmp_path: Path) -> None:
     assert (query.returncode, json.loads(query.stdout)["version"]) == (0, "9.9.9")
     assert result.returncode == 5, result.stderr
     (own,) = recorded(log)
-    assert (own["argv"], own["env"]) == (_ODD, env)
+    assert (own["argv"], _passed_on(own["env"])) == (_ODD, _passed_on(env))
     (call,) = recorded(installed_log, queries=True)
     assert call["argv"] == _ODD
-    assert call["env"] == {
-        key: value for key, value in env.items() if key != "__OCX_HANDOVER"
+    assert _passed_on(call["env"]) == {
+        key: value for key, value in _passed_on(env).items() if key != "__OCX_HANDOVER"
     }
     assert call["stdin"] == "for the installed one"
 
