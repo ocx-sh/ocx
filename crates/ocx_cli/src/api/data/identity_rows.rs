@@ -92,7 +92,7 @@ fn rows() -> Vec<(&'static str, Pin, Value)> {
         subject_digest: digest('a'),
         predicate_type: "https://cyclonedx.org/bom".into(),
         referrer: None,
-        sidecar: None,
+        cosign_tag: None,
         signed: false,
         certificate_identity: None,
         certificate_oidc_issuer: None,

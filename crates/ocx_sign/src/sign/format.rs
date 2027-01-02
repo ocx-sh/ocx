@@ -20,7 +20,7 @@ pub enum SignatureFormat {
     /// implements the Referrers API.
     #[default]
     Bundle,
-    /// The cosign `sha256-<hex>.sig` sidecar tag, whose layers carry
+    /// The `sha256-<hex>.sig` cosign tag, whose layers carry
     /// simplesigning payloads.
     Simplesigning,
     /// Write both shapes.
@@ -38,7 +38,7 @@ impl SignatureFormat {
         matches!(self, Self::Bundle | Self::Both)
     }
 
-    /// Whether this selection writes the cosign `sha256-<hex>.sig` sidecar.
+    /// Whether this selection writes the `sha256-<hex>.sig` cosign tag.
     #[must_use]
     pub const fn writes_simplesigning(self) -> bool {
         matches!(self, Self::Simplesigning | Self::Both)

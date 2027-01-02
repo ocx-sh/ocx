@@ -19,7 +19,7 @@ use crate::attest::dsse::{DsseEnvelope, DsseSignature, pae};
 use crate::attest::{DSSE_PAYLOAD_TYPE, MAX_STATEMENT_PAYLOAD_BYTES};
 
 /// A signature over opaque bytes, plus the verification material a cosign simplesigning
-/// sidecar puts in layer annotations; every optional field may legally be absent.
+/// cosign tag puts in layer annotations; every optional field may legally be absent.
 #[derive(Debug, Clone)]
 pub struct SignedBlob {
     /// DER-encoded ECDSA signature over `sha256(payload)`.
@@ -89,7 +89,7 @@ pub trait Signer: Send + Sync {
         rekor_url: &Url,
     ) -> Result<SignedBundle, SignErrorKind>;
 
-    /// Sign `sha256(payload)` verbatim, not the PAE, returning the material a simplesigning sidecar carries.
+    /// Sign `sha256(payload)` verbatim, not the PAE, returning the material a simplesigning cosign tag carries.
     ///
     /// Matches cosign's `hashedrekord` rule, so a signature from one rule never verifies under the other.
     async fn sign_blob(

@@ -3,7 +3,7 @@
 """Group A of the cosign interop matrix: ocx signs, cosign verifies (M-01..M-08).
 
 Eight cells, the full cross-product of the three axes that vary once the
-direction is fixed: wire format (Sigstore bundle · simplesigning sidecar), key
+direction is fixed: wire format (Sigstore bundle · simplesigning cosign tag), key
 model (keyless Fulcio+Rekor · committed key pair) and registry (zot, which
 serves the OCI 1.1 Referrers API · registry:2, which does not).
 
@@ -51,7 +51,7 @@ def _refusal_exit(cell: Cell) -> int:
     signature" from "cosign rejected the flags". Measured on all three shapes
     `_refuse` reaches, against the image `cosign_matrix` pins (C-004).
 
-    The split follows the door, not the key model: a sidecar refusal is a "no
+    The split follows the door, not the key model: a cosign tag refusal is a "no
     matching **signatures**" failure and exits 12 on both key models, while a
     DSSE bundle is a "no matching **attestations**" failure and exits 1. The
     driver's own measurements agree — :data:`COSIGN_NO_TLOG_EXIT` is 12 beside a
@@ -225,7 +225,7 @@ def _assert_the_tlog_flag_is_load_bearing(
 
     It is also the only consumer of the driver's measured *bundle* half of that
     pair — `COSIGN_NO_TLOG_ENTRY_BUNDLE` / `_EXIT_BUNDLE`, where
-    `COSIGN_NO_TLOG_ENTRY` / `_EXIT` cover the sidecar half.
+    `COSIGN_NO_TLOG_ENTRY` / `_EXIT` cover the cosign tag half.
     """
     no_tlog = matrix.cosign_verify(tmp_path, cell, ref, stack=stack, ignore_tlog=False)
     assert no_tlog.returncode == matrix.COSIGN_NO_TLOG_EXIT_BUNDLE, (
@@ -307,23 +307,23 @@ def test_cosign_verifies_an_ocx_bundle_key_through_the_fallback_tag(
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Simplesigning × keyless — the sidecar ocx writes is stronger than cosign's own
+# Simplesigning × keyless — the cosign tag ocx writes is stronger than cosign's own
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_cosign_verifies_an_ocx_sidecar_keyless_on_a_referrers_registry(
+def test_cosign_verifies_an_ocx_cosign_tag_keyless_on_a_referrers_registry(
     ocx: OcxRunner,
     unique_repo: str,
     sigstore_stack: SigstoreStack,
     identity_token: Path,
     tmp_path: Path,
 ) -> None:
-    """M-05: cosign verifies an ocx keyless `sha256-<hex>.sig` sidecar, tlog and all.
+    """M-05: cosign verifies an ocx keyless `sha256-<hex>.sig` cosign tag, tlog and all.
 
     `ignore_tlog=False` is the whole point of this cell. ocx writes
-    `dev.sigstore.cosign/bundle` onto the sidecar's layer, which cosign's own
+    `dev.sigstore.cosign/bundle` onto the cosign tag's layer, which cosign's own
     `attach signature` cannot (its `--rekor-response` is inert on v3.1.1), so
-    cosign clears the transparency-log check offline against an ocx sidecar and
+    cosign clears the transparency-log check offline against an ocx cosign tag and
     needs `--insecure-ignore-tlog` against its own. Passing the flag here would
     erase exactly that difference.
 
@@ -342,7 +342,7 @@ def test_cosign_verifies_an_ocx_sidecar_keyless_on_a_referrers_registry(
     _refuse(cell, pkg, digest, ref, tmp_path=tmp_path, stack=sigstore_stack, ignore_tlog=False)
 
 
-def test_cosign_verifies_an_ocx_sidecar_keyless_on_a_legacy_registry(
+def test_cosign_verifies_an_ocx_cosign_tag_keyless_on_a_legacy_registry(
     ocx: OcxRunner,
     legacy_registry: str,
     unique_repo: str,
@@ -350,9 +350,9 @@ def test_cosign_verifies_an_ocx_sidecar_keyless_on_a_legacy_registry(
     identity_token: Path,
     tmp_path: Path,
 ) -> None:
-    """M-06: the same sidecar on a registry with no Referrers API at all.
+    """M-06: the same cosign tag on a registry with no Referrers API at all.
 
-    The sidecar is a plain tag, so nothing about writing or reading it should
+    The cosign tag is a plain tag, so nothing about writing or reading it should
     depend on OCI 1.1 — this cell is what turns "should" into a measurement.
     The premise is asserted (registry:2 404s `/v2/<repo>/referrers/<digest>`)
     rather than assumed, so a cell that silently ran against zot cannot pass
@@ -374,18 +374,18 @@ def test_cosign_verifies_an_ocx_sidecar_keyless_on_a_legacy_registry(
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_cosign_verifies_an_ocx_sidecar_key_on_a_referrers_registry(
+def test_cosign_verifies_an_ocx_cosign_tag_key_on_a_referrers_registry(
     ocx: OcxRunner,
     unique_repo: str,
     sigstore_stack: SigstoreStack,
     identity_token: Path,
     tmp_path: Path,
 ) -> None:
-    """M-07: cosign verifies an ocx key-mode sidecar against the committed public key.
+    """M-07: cosign verifies an ocx key-mode cosign tag against the committed public key.
 
     `ignore_tlog=True` here is measured and load-bearing in the opposite
     direction from M-05: a key-mode signature defaults to no Rekor upload, so
-    the sidecar carries no `dev.sigstore.cosign/bundle` and `cosign verify`
+    the cosign tag carries no `dev.sigstore.cosign/bundle` and `cosign verify`
     without the flag stops at `COSIGN_NO_TLOG_ENTRY` — rc=12, "no matching
     signatures: signature not found in transparency log". That sentence reads
     like a discovery failure for a cause that is not discovery, which is exactly
@@ -405,7 +405,7 @@ def test_cosign_verifies_an_ocx_sidecar_key_on_a_referrers_registry(
     _refuse(cell, pkg, digest, ref, tmp_path=tmp_path, stack=sigstore_stack, ignore_tlog=True)
 
 
-def test_cosign_verifies_an_ocx_sidecar_key_on_a_legacy_registry(
+def test_cosign_verifies_an_ocx_cosign_tag_key_on_a_legacy_registry(
     ocx: OcxRunner,
     legacy_registry: str,
     unique_repo: str,
@@ -413,11 +413,11 @@ def test_cosign_verifies_an_ocx_sidecar_key_on_a_legacy_registry(
     identity_token: Path,
     tmp_path: Path,
 ) -> None:
-    """M-08: the key-mode sidecar on the registry with no Referrers API.
+    """M-08: the key-mode cosign tag on the registry with no Referrers API.
 
     The last cell of Group A, and the one that closes the axis: with the
     Referrers API 404ing (asserted, not assumed), a green here means the
-    sidecar-tag door carries a key-mode signature end to end on a plain OCI
+    cosign tag door carries a key-mode signature end to end on a plain OCI
     Distribution v2 registry — no OCI 1.1, no Fulcio, no Rekor.
 
     `ignore_tlog=True` for M-07's reason; the ASN.1 refusal is pinned for

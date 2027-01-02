@@ -18,7 +18,7 @@ public final class AttestationReport extends Model {
     private final String predicateType;
     private final @Nullable String payloadDigest;
     private final @Nullable String referrerDigest;
-    private final @Nullable String sidecarDigest;
+    private final @Nullable String cosignTagDigest;
     private final Boolean signed;
     private final @Nullable String certificateIdentity;
     private final @Nullable String certificateOidcIssuer;
@@ -34,7 +34,7 @@ public final class AttestationReport extends Model {
             String predicateType,
             @Nullable String payloadDigest,
             @Nullable String referrerDigest,
-            @Nullable String sidecarDigest,
+            @Nullable String cosignTagDigest,
             Boolean signed,
             @Nullable String certificateIdentity,
             @Nullable String certificateOidcIssuer,
@@ -48,7 +48,7 @@ public final class AttestationReport extends Model {
         this.predicateType = predicateType;
         this.payloadDigest = payloadDigest;
         this.referrerDigest = referrerDigest;
-        this.sidecarDigest = sidecarDigest;
+        this.cosignTagDigest = cosignTagDigest;
         this.signed = signed;
         this.certificateIdentity = certificateIdentity;
         this.certificateOidcIssuer = certificateOidcIssuer;
@@ -109,11 +109,11 @@ public final class AttestationReport extends Model {
     }
 
     /**
-     * Digest of the <code>sha256-&lt;hex&gt;.att</code> sidecar manifest, when
+     * Digest of the <code>sha256-&lt;hex&gt;.att</code> cosign tag manifest, when
      * <code>--signature-format</code> asked for one. A <code>Digest</code>.
      */
-    public @Nullable String getSidecarDigest() {
-        return sidecarDigest;
+    public @Nullable String getCosignTagDigest() {
+        return cosignTagDigest;
     }
 
     /**
@@ -176,7 +176,7 @@ public final class AttestationReport extends Model {
                 Wire.required(o, "predicate_type", Wire::string),
                 Wire.optional(o, "payload_digest", Wire::string),
                 Wire.optional(o, "referrer_digest", Wire::string),
-                Wire.optional(o, "sidecar_digest", Wire::string),
+                Wire.optional(o, "cosign_tag_digest", Wire::string),
                 Wire.required(o, "signed", Wire::bool),
                 Wire.optional(o, "certificate_identity", Wire::string),
                 Wire.optional(o, "certificate_oidc_issuer", Wire::string),
@@ -195,7 +195,7 @@ public final class AttestationReport extends Model {
                 .put("predicate_type", predicateType)
                 .putOptional("payload_digest", payloadDigest)
                 .putOptional("referrer_digest", referrerDigest)
-                .putOptional("sidecar_digest", sidecarDigest)
+                .putOptional("cosign_tag_digest", cosignTagDigest)
                 .put("signed", signed)
                 .putOptional("certificate_identity", certificateIdentity)
                 .putOptional("certificate_oidc_issuer", certificateOidcIssuer)

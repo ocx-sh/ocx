@@ -252,14 +252,14 @@ pub struct AttestationOutcome {
     /// Whether the attestation was published.
     pub status: AttestationStatus,
     /// Digest of the published OCI referrer manifest. Absent under `--signature-format simplesigning`, which publishes the
-    /// `sha256-<hex>.att` sidecar alone and no referrer.
+    /// `sha256-<hex>.att` cosign tag alone and no referrer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub referrer_digest: Option<ocx_oci::Digest>,
-    /// Digest of the `sha256-<hex>.att` sidecar manifest, when
+    /// Digest of the `sha256-<hex>.att` cosign tag manifest, when
     /// `--signature-format` asked for one. Spelled as in the
     /// `ocx package attest` report, so one vocabulary names both addresses.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sidecar_digest: Option<ocx_oci::Digest>,
+    pub cosign_tag_digest: Option<ocx_oci::Digest>,
     /// The resolved `predicateType` URI written into the Statement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub predicate_type: Option<String>,
@@ -270,17 +270,17 @@ pub struct AttestationOutcome {
 }
 
 impl AttestationOutcome {
-    /// A published attestation; `simplesigning` writes only the `.att` sidecar, so neither digest is required.
+    /// A published attestation; `simplesigning` writes only the `.att` cosign tag, so neither digest is required.
     pub fn succeeded(
         referrer_digest: Option<ocx_oci::Digest>,
-        sidecar_digest: Option<ocx_oci::Digest>,
+        cosign_tag_digest: Option<ocx_oci::Digest>,
         predicate_type: String,
         signed: bool,
     ) -> Self {
         Self {
             status: AttestationStatus::Succeeded,
             referrer_digest,
-            sidecar_digest,
+            cosign_tag_digest,
             predicate_type: Some(predicate_type),
             signed,
         }
@@ -774,13 +774,13 @@ mod attestation_tests {
         assert_eq!(json["attestation"]["predicate_type"], "https://cyclonedx.org/bom");
         assert_eq!(json["attestation"]["signed"], true);
         assert!(
-            json["attestation"].get("sidecar_digest").is_none(),
-            "a bundle-only attach must omit the sidecar key, not emit it null: {json}"
+            json["attestation"].get("cosign_tag_digest").is_none(),
+            "a bundle-only attach must omit the cosign tag key, not emit it null: {json}"
         );
     }
 
     /// `--signature-format simplesigning` writes the `sha256-<hex>.att`
-    /// sidecar and no referrer. That is a published attestation, so the row
+    /// cosign tag and no referrer. That is a published attestation, so the row
     /// says `succeeded` and names the address that was actually written —
     /// before this pair, `push` reported the same run as `failed` and folded a
     /// non-zero code into its exit status.
@@ -788,7 +788,7 @@ mod attestation_tests {
     /// Asserted together with its bundle twin above so neither shape can pass
     /// by the other key having been dropped for everyone.
     #[test]
-    fn a_sidecar_only_attestation_reports_the_sidecar_and_omits_the_referrer() {
+    fn a_cosign_tag_only_attestation_reports_the_cosign_tag_and_omits_the_referrer() {
         let json = serde_json::to_value(report().with_attestation(AttestationOutcome::succeeded(
             None,
             Some(ocx_oci::Digest::Sha256("d".repeat(64))),
@@ -799,12 +799,12 @@ mod attestation_tests {
 
         assert_eq!(json["attestation"]["status"], "succeeded");
         assert_eq!(
-            json["attestation"]["sidecar_digest"],
+            json["attestation"]["cosign_tag_digest"],
             format!("sha256:{}", "d".repeat(64))
         );
         assert!(
             json["attestation"].get("referrer_digest").is_none(),
-            "a sidecar-only attach must omit the referrer key: {json}"
+            "a cosign-tag-only attach must omit the referrer key: {json}"
         );
     }
 
@@ -985,7 +985,7 @@ mod signature_row_tests {
             Some(signature(digest("1"))),
             "internal".into(),
             None,
-            "the simplesigning sidecar was refused".into(),
+            "the simplesigning cosign tag was refused".into(),
         )]);
         let json = serde_json::to_value(push).expect("serialize");
 

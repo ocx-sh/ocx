@@ -18,8 +18,8 @@ public final class CopyReport extends Model {
     private final java.util.List<String> rollingTagsWritten;
     private final java.util.List<String> keepTagsWritten;
     private final Long copiedReferrerCount;
-    private final Long copiedSidecarCount;
-    private final java.util.List<String> sidecarConflicts;
+    private final Long copiedCosignTagCount;
+    private final java.util.List<String> cosignTagConflicts;
     private final BlobCounts blobCounts;
     private final @Nullable DescriptionOutcome descriptionStatus;
 
@@ -31,8 +31,8 @@ public final class CopyReport extends Model {
             java.util.List<String> rollingTagsWritten,
             java.util.List<String> keepTagsWritten,
             Long copiedReferrerCount,
-            Long copiedSidecarCount,
-            java.util.List<String> sidecarConflicts,
+            Long copiedCosignTagCount,
+            java.util.List<String> cosignTagConflicts,
             BlobCounts blobCounts,
             @Nullable DescriptionOutcome descriptionStatus) {
         this.source = source;
@@ -42,8 +42,8 @@ public final class CopyReport extends Model {
         this.rollingTagsWritten = rollingTagsWritten;
         this.keepTagsWritten = keepTagsWritten;
         this.copiedReferrerCount = copiedReferrerCount;
-        this.copiedSidecarCount = copiedSidecarCount;
-        this.sidecarConflicts = sidecarConflicts;
+        this.copiedCosignTagCount = copiedCosignTagCount;
+        this.cosignTagConflicts = cosignTagConflicts;
         this.blobCounts = blobCounts;
         this.descriptionStatus = descriptionStatus;
     }
@@ -100,18 +100,18 @@ public final class CopyReport extends Model {
     }
 
     /**
-     * cosign <code>&lt;algorithm&gt;-&lt;hex&gt;.{sig,att,sbom}</code> sidecar tags carried over.
+     * <code>&lt;algorithm&gt;-&lt;hex&gt;.{sig,att,sbom}</code> cosign tags carried over.
      */
-    public Long getCopiedSidecarCount() {
-        return copiedSidecarCount;
+    public Long getCopiedCosignTagCount() {
+        return copiedCosignTagCount;
     }
 
     /**
-     * Sidecar tags the target already held under a different manifest, and this copy therefore
+     * Cosign tags the target already held under a different manifest, and this copy therefore
      * refused to overwrite. Non-empty means exit 65.
      */
-    public java.util.List<String> getSidecarConflicts() {
-        return sidecarConflicts;
+    public java.util.List<String> getCosignTagConflicts() {
+        return cosignTagConflicts;
     }
 
     /**
@@ -142,8 +142,8 @@ public final class CopyReport extends Model {
                 Wire.required(o, "rolling_tags_written", Wire.list(Wire::string)),
                 Wire.required(o, "keep_tags_written", Wire.list(Wire::string)),
                 Wire.required(o, "copied_referrer_count", Wire::integer),
-                Wire.required(o, "copied_sidecar_count", Wire::integer),
-                Wire.required(o, "sidecar_conflicts", Wire.list(Wire::string)),
+                Wire.required(o, "copied_cosign_tag_count", Wire::integer),
+                Wire.required(o, "cosign_tag_conflicts", Wire.list(Wire::string)),
                 Wire.required(o, "blob_counts", BlobCounts::fromJson),
                 Wire.optional(o, "description_status", DescriptionOutcome::fromJson));
     }
@@ -158,8 +158,8 @@ public final class CopyReport extends Model {
                 .put("rolling_tags_written", rollingTagsWritten)
                 .put("keep_tags_written", keepTagsWritten)
                 .put("copied_referrer_count", copiedReferrerCount)
-                .put("copied_sidecar_count", copiedSidecarCount)
-                .put("sidecar_conflicts", sidecarConflicts)
+                .put("copied_cosign_tag_count", copiedCosignTagCount)
+                .put("cosign_tag_conflicts", cosignTagConflicts)
                 .put("blob_counts", blobCounts)
                 .putOptional("description_status", descriptionStatus)
                 .done();

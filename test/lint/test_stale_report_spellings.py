@@ -85,6 +85,12 @@ ROWS: tuple[tuple[str, str, str, str], ...] = (
     ),
     (
         WIDE,
+        r"\bsidecar_(tag|digest|conflicts|requires_signature)\b|\bcopied_sidecar_count\b",
+        'reports name the tag `cosign_tag`, `cosign_tag_digest`, `cosign_tag_conflicts`, `copied_cosign_tag_count`',
+        'Accepts with `--key`, `discovery_method` `sidecar_tag`',
+    ),
+    (
+        WIDE,
         r"summary\.verification",
         'the listing root carries `verification`',
         "The listing's own `summary.verification` field",

@@ -407,8 +407,8 @@ mod tests {
                 },
             ),
             (
-                "sidecar_requires_signature",
-                SidecarRequiresSignature {
+                "cosign_tag_requires_signature",
+                CosignTagRequiresSignature {
                     format: ocx_sign::sign::SignatureFormat::Simplesigning,
                 },
             ),

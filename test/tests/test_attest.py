@@ -1165,7 +1165,7 @@ def test_attest_with_platform_against_a_bare_manifest_is_refused(
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# WP4 — `--signature-format` and the `sha256-<hex>.att` cosign sidecar
+# WP4 — `--signature-format` and the `sha256-<hex>.att` cosign tag
 # ──────────────────────────────────────────────────────────────────────────────
 
 #: Mirrors `oci::referrer::media_types::DSSE_ENVELOPE_MEDIA_TYPE`. A cosign
@@ -1173,10 +1173,10 @@ def test_attest_with_platform_against_a_bare_manifest_is_refused(
 DSSE_ENVELOPE_MEDIA_TYPE = "application/vnd.dsse.envelope.v1+json"
 
 
-def sidecar_manifest(ocx: OcxRunner, repo: str, tag: str) -> dict | None:
-    """The cosign sidecar manifest at ``tag``, or ``None`` when it is absent.
+def cosign_tag_manifest(ocx: OcxRunner, repo: str, tag: str) -> dict | None:
+    """The cosign tag manifest at ``tag``, or ``None`` when it is absent.
 
-    ``None`` rather than an exception so the "no sidecar was written" half can
+    ``None`` rather than an exception so the "no cosign tag was written" half can
     be a plain assertion beside the "it was" half, in one test, against one
     subject.
     """
@@ -1186,7 +1186,7 @@ def sidecar_manifest(ocx: OcxRunner, repo: str, tag: str) -> dict | None:
         return None
 
 
-def test_attest_signature_format_decides_whether_the_att_sidecar_is_written(
+def test_attest_signature_format_decides_whether_the_att_cosign_tag_is_written(
     ocx: OcxRunner,
     published_package: PackageInfo,
     sigstore_stack: SigstoreStack,
@@ -1195,7 +1195,7 @@ def test_attest_signature_format_decides_whether_the_att_sidecar_is_written(
 ) -> None:
     """Both halves of the spec's "written only under ``simplesigning|both``".
 
-    Driven against **one** subject in one test on purpose: the sidecar tag has
+    Driven against **one** subject in one test on purpose: the cosign tag has
     to be absent after the default run and present after the flagged one, and
     two separate tests would let a permanently-absent tag pass the first half
     and a permanently-present one pass the second.
@@ -1207,20 +1207,20 @@ def test_attest_signature_format_decides_whether_the_att_sidecar_is_written(
     )
     att_tag = f"{platform_digest.replace(':', '-')}.att"
 
-    # Half 1 — the default. A referrer, and no sidecar tag at all.
+    # Half 1 — the default. A referrer, and no cosign tag at all.
     default = attest(ocx, sigstore_stack, identity_token, pkg, predicate)
     assert default.returncode == 0, f"attest failed\n{default.stderr}"
     data = json.loads(default.stdout)
     assert FULL_SHA256_DIGEST_RE.match(data["referrer_digest"])
-    assert "sidecar_digest" not in data, (
-        f"the default wrote a sidecar: {data}"
+    assert "cosign_tag_digest" not in data, (
+        f"the default wrote a cosign tag: {data}"
     )
-    assert sidecar_manifest(ocx, pkg.repo, att_tag) is None, (
+    assert cosign_tag_manifest(ocx, pkg.repo, att_tag) is None, (
         f"the default wrote {att_tag}"
     )
 
     # Half 2 — the same subject under `--signature-format simplesigning`.
-    sidecar = ocx.run(
+    cosign_tag = ocx.run(
         "package", "attest",
         *sigstore_stack.sign_args(identity_token),
         "--signature-format", "simplesigning",
@@ -1229,14 +1229,14 @@ def test_attest_signature_format_decides_whether_the_att_sidecar_is_written(
         pkg.short,
         check=False,
     )
-    assert sidecar.returncode == 0, f"attest failed\n{sidecar.stderr}"
-    data = json.loads(sidecar.stdout)
-    assert FULL_SHA256_DIGEST_RE.match(data["sidecar_digest"])
+    assert cosign_tag.returncode == 0, f"attest failed\n{cosign_tag.stderr}"
+    data = json.loads(cosign_tag.stdout)
+    assert FULL_SHA256_DIGEST_RE.match(data["cosign_tag_digest"])
     assert "referrer_digest" not in data, (
         f"--signature-format simplesigning must publish no referrer bundle: {data}"
     )
 
-    manifest = sidecar_manifest(ocx, pkg.repo, att_tag)
+    manifest = cosign_tag_manifest(ocx, pkg.repo, att_tag)
     assert manifest is not None, f"--signature-format simplesigning wrote no {att_tag}"
     layers = manifest["layers"]
     assert len(layers) == 1, f"expected one attestation layer, got {layers!r}"
@@ -1249,7 +1249,7 @@ def test_attest_signature_format_decides_whether_the_att_sidecar_is_written(
     assert json.loads(annotations["dev.sigstore.cosign/bundle"])["Payload"]["logIndex"] > 0
     # Present and empty, which is cosign's own shape: `attach attestation`
     # writes the key with an empty value (pinned by
-    # fixtures/golden/attestation_sidecar_key_manifest.json) and
+    # fixtures/golden/attestation_cosign_tag_key_manifest.json) and
     # `cosign verify-attestation` refuses a layer that lacks the key entirely.
     # The value stays empty because a DSSE envelope carries its signature
     # inside, in signatures[].sig -- so the key is a presence marker, not
@@ -1268,21 +1268,21 @@ def test_attest_signature_format_decides_whether_the_att_sidecar_is_written(
     assert statement["subject"][0]["digest"]["sha256"] == platform_digest.removeprefix("sha256:")
 
 
-def test_verify_reads_back_the_att_sidecar_attest_wrote(
+def test_verify_reads_back_the_att_cosign_tag_attest_wrote(
     ocx: OcxRunner,
     published_package: PackageInfo,
     sigstore_stack: SigstoreStack,
     identity_token: Path,
     tmp_path: Path,
 ) -> None:
-    """The round trip: OCX reads the ``.att`` sidecar its own ``attest`` wrote.
+    """The round trip: OCX reads the ``.att`` cosign tag its own ``attest`` wrote.
 
     ``--signature-format simplesigning`` published ``sha256-<hex>.att`` and the
     verifier reported the subject unattested — OCX wrote an artifact it could
     not read. Exit 79 / ``no_signatures_found`` is the shape of that hole; exit
-    0 with ``discovery_method: sidecar_tag`` is the shape of it closed.
+    0 with ``discovery_method: cosign_tag`` is the shape of it closed.
 
-    Three things make the pass attributable to the sidecar door and nothing
+    Three things make the pass attributable to the cosign tag door and nothing
     else. The write publishes **no referrer**, asserted rather than assumed, so
     the bundle door has nothing to find. ``verify`` is run with no
     ``--signature-format`` pin at all, so what answers is the default search a
@@ -1308,11 +1308,11 @@ def test_verify_reads_back_the_att_sidecar_attest_wrote(
     )
     assert written.returncode == 0, f"attest failed\n{written.stderr}"
     assert "referrer_digest" not in json.loads(written.stdout), (
-        "the read-back below is only about the sidecar door if this run left no "
+        "the read-back below is only about the cosign tag door if this run left no "
         "referrer for the bundle door to find"
     )
 
-    manifest = sidecar_manifest(ocx, pkg.repo, att_tag)
+    manifest = cosign_tag_manifest(ocx, pkg.repo, att_tag)
     assert manifest is not None, f"attest wrote no {att_tag}"
     layer_digest = manifest["layers"][0]["digest"]
 
@@ -1324,14 +1324,14 @@ def test_verify_reads_back_the_att_sidecar_attest_wrote(
         check=False,
     )
     assert verify.returncode == 0, (
-        f"verify --attestation must accept the .att sidecar `attest` just "
+        f"verify --attestation must accept the .att cosign tag `attest` just "
         f"published, got {verify.returncode}\n"
         f"stdout: {verify.stdout.strip()}\nstderr: {verify.stderr.strip()}"
     )
     data = json.loads(verify.stdout)
     [entry] = data["signatures"]
-    assert entry["discovery_method"] == "sidecar_tag", (
-        f"the sidecar tag is the only door open on this subject: {entry}"
+    assert entry["discovery_method"] == "cosign_tag", (
+        f"the cosign tag is the only door open on this subject: {entry}"
     )
     assert entry["signature_format"] == "simplesigning", entry
     assert entry["referrer_digest"] == layer_digest, (

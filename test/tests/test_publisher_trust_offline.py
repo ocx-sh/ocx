@@ -1034,7 +1034,7 @@ def test_clean_keeps_carried_referrers_as_long_as_the_package(
 
 
 def _simplesigned(ocx: OcxRunner, d: Declared, key: Key) -> str:
-    """Sign as a `.sig` sidecar, then hang it on a referrer manifest as `cosign --registry-referrers-mode=oci-1-1` does."""
+    """Sign as a `.sig` cosign tag, then hang it on a referrer manifest as `cosign --registry-referrers-mode=oci-1-1` does."""
     signed = ocx.run(
         "package", "sign", "--platform", current_platform(), "--signature-format", "simplesigning",
         "--key", str(key.private), d.pkg.short, check=False, env_overlay={"OCX_KEY_PASSWORD": trust.KEY_PASSWORD},

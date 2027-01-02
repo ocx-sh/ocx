@@ -854,8 +854,8 @@
           "description": "Digest of the published OCI referrer manifest wrapping the payload.",
           "$ref": "#/$defs/Digest"
         },
-        "sidecar_digest": {
-          "description": "Digest of the `sha256-<hex>.att` sidecar manifest, when\n`--signature-format` asked for one.",
+        "cosign_tag_digest": {
+          "description": "Digest of the `sha256-<hex>.att` cosign tag manifest, when\n`--signature-format` asked for one.",
           "$ref": "#/$defs/Digest"
         },
         "signed": {
@@ -892,7 +892,7 @@
         "predicate_type",
         "signed"
       ],
-      "description": "Summary of a successful keyless attestation.\n\nDigests are always full in JSON. `payload_digest` and `referrer_digest`\ndescribe the OCI 1.1 referrer and are absent under `--signature-format\nsimplesigning`, which publishes only the `sha256-<hex>.att` sidecar that\n`sidecar_digest` names. `predicate_type` is the **resolved** URI, not the\n`--type` spelling passed: alias resolution decides what is published,\nannotated and hashed, and echoing it keeps that resolution visible."
+      "description": "Summary of a successful keyless attestation.\n\nDigests are always full in JSON. `payload_digest` and `referrer_digest`\ndescribe the OCI 1.1 referrer and are absent under `--signature-format\nsimplesigning`, which publishes only the `sha256-<hex>.att` cosign tag that\n`cosign_tag_digest` names. `predicate_type` is the **resolved** URI, not the\n`--type` spelling passed: alias resolution decides what is published,\nannotated and hashed, and echoing it keeps that resolution visible."
     },
     "PinnedPackageRef": {
       "type": "string",
@@ -4223,18 +4223,18 @@
           "minimum": 0,
           "maximum": 9007199254740991
         },
-        "copied_sidecar_count": {
+        "copied_cosign_tag_count": {
           "type": "integer",
-          "description": "cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.",
+          "description": "`<algorithm>-<hex>.{sig,att,sbom}` cosign tags carried over.",
           "minimum": 0,
           "maximum": 9007199254740991
         },
-        "sidecar_conflicts": {
+        "cosign_tag_conflicts": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Sidecar tags the target already held under a different manifest, and\nthis copy therefore refused to overwrite. Non-empty means exit 65."
+          "description": "Cosign tags the target already held under a different manifest, and\nthis copy therefore refused to overwrite. Non-empty means exit 65."
         },
         "blob_counts": {
           "$ref": "#/$defs/BlobCounts",
@@ -4253,8 +4253,8 @@
         "rolling_tags_written",
         "keep_tags_written",
         "copied_referrer_count",
-        "copied_sidecar_count",
-        "sidecar_conflicts",
+        "copied_cosign_tag_count",
+        "cosign_tag_conflicts",
         "blob_counts"
       ],
       "description": "Result of `ocx package copy`.\n\n`status` distinguishes a plan (`would_copy`, under `--dry-run`) from a\npromotion; each row's `status` keeps its stable slug either way."
@@ -5993,7 +5993,7 @@
           "$ref": "#/$defs/Digest"
         },
         "manifest_digest": {
-          "description": "Digest of the manifest the payload hangs from — the OCI referrer under\n`bundle`, the `sha256-<hex>.sig` sidecar under `simplesigning`.",
+          "description": "Digest of the manifest the payload hangs from — the OCI referrer under\n`bundle`, the `sha256-<hex>.sig` cosign tag under `simplesigning`.",
           "$ref": "#/$defs/Digest"
         },
         "message": {
@@ -6016,7 +6016,7 @@
         },
         {
           "value": "simplesigning",
-          "description": "The cosign `sha256-<hex>.sig` sidecar tag, whose layers carry\nsimplesigning payloads."
+          "description": "The `sha256-<hex>.sig` cosign tag, whose layers carry\nsimplesigning payloads."
         },
         {
           "value": "both",
@@ -6033,11 +6033,11 @@
           "description": "Whether the attestation was published."
         },
         "referrer_digest": {
-          "description": "Digest of the published OCI referrer manifest. Absent under `--signature-format simplesigning`, which publishes the\n`sha256-<hex>.att` sidecar alone and no referrer.",
+          "description": "Digest of the published OCI referrer manifest. Absent under `--signature-format simplesigning`, which publishes the\n`sha256-<hex>.att` cosign tag alone and no referrer.",
           "$ref": "#/$defs/Digest"
         },
-        "sidecar_digest": {
-          "description": "Digest of the `sha256-<hex>.att` sidecar manifest, when\n`--signature-format` asked for one. Spelled as in the\n`ocx package attest` report, so one vocabulary names both addresses.",
+        "cosign_tag_digest": {
+          "description": "Digest of the `sha256-<hex>.att` cosign tag manifest, when\n`--signature-format` asked for one. Spelled as in the\n`ocx package attest` report, so one vocabulary names both addresses.",
           "$ref": "#/$defs/Digest"
         },
         "predicate_type": {
@@ -6338,7 +6338,7 @@
         },
         "referrer_digest": {
           "$ref": "#/$defs/Digest",
-          "description": "What carried the document — **not always a manifest**.\n\nAlmost always the OCI referrer manifest's digest; the **layer** blob's\ndigest in exactly one case, a verified attestation read off a cosign\n`sha256-<hex>.att` sidecar tag (one layer is one document), where\n`GET /v2/<name>/manifests/<digest>` 404s. This row carries no\ndiscriminator: to address the digest, read the same subject through\n`ocx --format json package verify --attestation`, whose `signatures[]`\nrows carry `signature_format`."
+          "description": "What carried the document — **not always a manifest**.\n\nAlmost always the OCI referrer manifest's digest; the **layer** blob's\ndigest in exactly one case, a verified attestation read off a cosign\n`sha256-<hex>.att` cosign tag (one layer is one document), where\n`GET /v2/<name>/manifests/<digest>` 404s. This row carries no\ndiscriminator: to address the digest, read the same subject through\n`ocx --format json package verify --attestation`, whose `signatures[]`\nrows carry `signature_format`."
         },
         "certificate_identity": {
           "type": "string",
@@ -9411,7 +9411,7 @@
         },
         "referrer_digest": {
           "$ref": "#/$defs/Digest",
-          "description": "What carried the verified signature — **not always a manifest**.\n\nThe OCI referrer manifest's digest for a Sigstore bundle; the **layer**\nblob's digest for a cosign simplesigning signature, however it was\nfound (one layer is one signature). Discriminate on\n`signatures[].signature_format`, never `discovery_method`: a\nsimplesigning sidecar found via the Referrers API still reports a layer\ndigest. Addressable as `GET /v2/<name>/manifests/<digest>` only under\n`signature_format == \"bundle\"`."
+          "description": "What carried the verified signature — **not always a manifest**.\n\nThe OCI referrer manifest's digest for a Sigstore bundle; the **layer**\nblob's digest for a cosign simplesigning signature, however it was\nfound (one layer is one signature). Discriminate on\n`signatures[].signature_format`, never `discovery_method`: a\nsimplesigning cosign tag found via the Referrers API still reports a layer\ndigest. Addressable as `GET /v2/<name>/manifests/<digest>` only under\n`signature_format == \"bundle\"`."
         },
         "certificate_identity": {
           "type": "string",
@@ -9459,7 +9459,7 @@
         },
         "referrer_digest": {
           "$ref": "#/$defs/Digest",
-          "description": "Digest of the referrer manifest or sidecar layer carrying it."
+          "description": "Digest of the referrer manifest or cosign tag layer carrying it."
         },
         "certificate_identity": {
           "type": "string",
@@ -9501,8 +9501,8 @@
           "description": "The `sha256-<hex>` fallback referrers index a registry without the\nReferrers API gets instead."
         },
         {
-          "value": "sidecar_tag",
-          "description": "The cosign `sha256-<hex>.sig` / `.att` / `.sbom` sidecar tag."
+          "value": "cosign_tag",
+          "description": "The `sha256-<hex>.sig` / `.att` / `.sbom` cosign tag."
         }
       ],
       "x-extensible-enum": true
@@ -9948,8 +9948,8 @@
           "description": "Digest of the published OCI referrer manifest wrapping the payload.",
           "$ref": "#/$defs/Digest"
         },
-        "sidecar_digest": {
-          "description": "Digest of the `sha256-<hex>.att` sidecar manifest, when\n`--signature-format` asked for one.",
+        "cosign_tag_digest": {
+          "description": "Digest of the `sha256-<hex>.att` cosign tag manifest, when\n`--signature-format` asked for one.",
           "$ref": "#/$defs/Digest"
         },
         "signed": {
@@ -9987,7 +9987,7 @@
         "predicate_type",
         "signed"
       ],
-      "description": "Summary of a successful keyless attestation.\n\nDigests are always full in JSON. `payload_digest` and `referrer_digest`\ndescribe the OCI 1.1 referrer and are absent under `--signature-format\nsimplesigning`, which publishes only the `sha256-<hex>.att` sidecar that\n`sidecar_digest` names. `predicate_type` is the **resolved** URI, not the\n`--type` spelling passed: alias resolution decides what is published,\nannotated and hashed, and echoing it keeps that resolution visible."
+      "description": "Summary of a successful keyless attestation.\n\nDigests are always full in JSON. `payload_digest` and `referrer_digest`\ndescribe the OCI 1.1 referrer and are absent under `--signature-format\nsimplesigning`, which publishes only the `sha256-<hex>.att` cosign tag that\n`cosign_tag_digest` names. `predicate_type` is the **resolved** URI, not the\n`--type` spelling passed: alias resolution decides what is published,\nannotated and hashed, and echoing it keeps that resolution visible."
     },
     "CatalogRoot": {
       "type": "object",
@@ -10942,18 +10942,18 @@
           "minimum": 0,
           "maximum": 9007199254740991
         },
-        "copied_sidecar_count": {
+        "copied_cosign_tag_count": {
           "type": "integer",
-          "description": "cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.",
+          "description": "`<algorithm>-<hex>.{sig,att,sbom}` cosign tags carried over.",
           "minimum": 0,
           "maximum": 9007199254740991
         },
-        "sidecar_conflicts": {
+        "cosign_tag_conflicts": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Sidecar tags the target already held under a different manifest, and\nthis copy therefore refused to overwrite. Non-empty means exit 65."
+          "description": "Cosign tags the target already held under a different manifest, and\nthis copy therefore refused to overwrite. Non-empty means exit 65."
         },
         "blob_counts": {
           "$ref": "#/$defs/BlobCounts",
@@ -10973,8 +10973,8 @@
         "rolling_tags_written",
         "keep_tags_written",
         "copied_referrer_count",
-        "copied_sidecar_count",
-        "sidecar_conflicts",
+        "copied_cosign_tag_count",
+        "cosign_tag_conflicts",
         "blob_counts"
       ],
       "description": "Result of `ocx package copy`.\n\n`status` distinguishes a plan (`would_copy`, under `--dry-run`) from a\npromotion; each row's `status` keeps its stable slug either way."
@@ -12412,7 +12412,7 @@
         },
         "referrer_digest": {
           "$ref": "#/$defs/Digest",
-          "description": "What carried the verified signature — **not always a manifest**.\n\nThe OCI referrer manifest's digest for a Sigstore bundle; the **layer**\nblob's digest for a cosign simplesigning signature, however it was\nfound (one layer is one signature). Discriminate on\n`signatures[].signature_format`, never `discovery_method`: a\nsimplesigning sidecar found via the Referrers API still reports a layer\ndigest. Addressable as `GET /v2/<name>/manifests/<digest>` only under\n`signature_format == \"bundle\"`."
+          "description": "What carried the verified signature — **not always a manifest**.\n\nThe OCI referrer manifest's digest for a Sigstore bundle; the **layer**\nblob's digest for a cosign simplesigning signature, however it was\nfound (one layer is one signature). Discriminate on\n`signatures[].signature_format`, never `discovery_method`: a\nsimplesigning cosign tag found via the Referrers API still reports a layer\ndigest. Addressable as `GET /v2/<name>/manifests/<digest>` only under\n`signature_format == \"bundle\"`."
         },
         "certificate_identity": {
           "type": "string",

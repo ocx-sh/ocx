@@ -53,7 +53,7 @@ pub const ANNOTATION_BUNDLE_PREDICATE_TYPE: &str = "dev.sigstore.bundle.predicat
 /// [`ANNOTATION_BUNDLE_CONTENT`] value for a DSSE-enveloped attestation.
 pub const BUNDLE_CONTENT_DSSE: &str = "dsse-envelope";
 
-// ── cosign sidecar wire types (measured against cosign v3.1.1) ──────────
+// ── cosign tag wire types (measured against cosign v3.1.1) ──────────
 
 pub const SIMPLESIGNING_MEDIA_TYPE: &str = "application/vnd.dev.cosign.simplesigning.v1+json";
 
@@ -65,7 +65,7 @@ pub const COSIGN_SIG_ARTIFACT_TYPE: &str = "application/vnd.dev.cosign.artifact.
 /// keeps the SBOM's own type.
 pub const COSIGN_SBOM_ARTIFACT_TYPE: &str = "application/vnd.dev.cosign.artifact.sbom.v1+json";
 
-/// Layer media type of a DSSE envelope carried by a `.att` sidecar, which
+/// Layer media type of a DSSE envelope carried by a `.att` cosign tag, which
 /// declares no `artifactType` or `subject` — so there is no attestation artifact type to match.
 pub const DSSE_ENVELOPE_MEDIA_TYPE: &str = "application/vnd.dsse.envelope.v1+json";
 

@@ -144,14 +144,14 @@ def test_ocx_refuses_a_cosign_blob_signature_bundle(
     evidence for it: the criterion's premise was that registry-level discovery
     was impossible, so handing a bundle over as a file was the only testable
     contract — probe P3 falsified that premise (`cosign verify <ref>` reads the
-    Referrers API, the OCI fallback tag, and the `.sig` sidecar), and a
+    Referrers API, the OCI fallback tag, and the `.sig` cosign tag), and a
     criterion satisfied by a test that asserts the opposite of what it meant is
     not a criterion. `test_cosign_matrix_*.py` carries the replacement: 14 of
     the 16 image-level cells and all 4 attest cells assert parity, and each
     demonstrated its own refusal on a corrupted signature it proved landed.
 
     The other two are the reason the replacement is a criterion and not a
-    slogan. M-13 and M-14 — a keyless ocx sidecar that ocx accepts and cosign
+    slogan. M-13 and M-14 — a keyless ocx cosign tag that ocx accepts and cosign
     refuses — are **inverted**, named for what they measure rather than for
     what was wanted. They pass by asserting the break, and they red on the day
     it is fixed, at which point they become the parity cells they were meant to
@@ -163,7 +163,7 @@ def test_ocx_refuses_a_cosign_blob_signature_bundle(
     are parity cells again.
 
     M-13/M-14 carried the `divergence` marker, with the two downgrade cells,
-    while ocx accepted a keyless sidecar cosign refuses for want of a
+    while ocx accepted a keyless cosign tag cosign refuses for want of a
     transparency-log entry. All four are parity cells now and no test in the
     matrix carries the marker; it stays registered because the honest way to
     cite this matrix as compatibility evidence is a recipe that can still

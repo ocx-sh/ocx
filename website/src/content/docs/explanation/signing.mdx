@@ -474,7 +474,7 @@ The cryptography is [sigstore-rs][sigstore-rs]'s, not OCX's. Chain building, SCT
   This is a dated dependency, not a static gap. It holds only while the log you sign against speaks v1. The moment an instance serves v2, every **new** signature or attestation it issues verifies as exit 65 here. That applies to the public-good deployment and to your own.
 
   Entries already in a v1 log keep verifying. Treat a planned Rekor upgrade as a blocking prerequisite on [#107][gh-107]. Pin the Rekor URL you verify against rather than following an instance through a migration.
-- **An attached `.sbom` sidecar can be listed but never verified.** OCX reads all three cosign sidecar tags: `sha256-<digest>.sig`, `.att` and `.sbom`. The third is unsigned by construction. `cosign attach sbom` writes the document and signs nothing, and no cosign command signs that tag afterwards.
+- **An attached `.sbom` cosign tag can be listed but never verified.** OCX reads all three cosign tags: `sha256-<digest>.sig`, `.att` and `.sbom`. The third is unsigned by construction. `cosign attach sbom` writes the document and signs nothing, and no cosign command signs that tag afterwards.
 
   So [`ocx package sbom --no-verify`][cmd-package-sbom] lists it `verified: false`, and `--verify` refuses it (`unsigned_rejected_by_policy`, exit 77). This is a property of the shape, not of the reader, because a signed SBOM is an attestation. See [Attached SBOMs][in-depth-cosign-parity-sbom].
 

@@ -584,7 +584,7 @@ def test_sign_lands_in_the_fallback_index_on_a_registry_without_the_referrers_ap
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_signature_format_both_writes_a_bundle_referrer_and_a_cosign_sidecar(
+def test_signature_format_both_writes_a_bundle_referrer_and_a_cosign_tag(
     ocx: OcxRunner,
     published_package: PackageInfo,
     sigstore_stack: SigstoreStack,
@@ -624,21 +624,21 @@ def test_signature_format_both_writes_a_bundle_referrer_and_a_cosign_sidecar(
 
     algorithm, encoded = data["digest"].split(":", 1)
     served, _ = fetch_manifest_raw(ocx.registry, pkg.repo, f"{algorithm}-{encoded}.sig")
-    sidecar = json.loads(served)
+    cosign_tag = json.loads(served)
     claim_digest = leg(data, "simplesigning")["payload_digest"]
     layer = next(
-        (item for item in sidecar["layers"] if item["digest"] == claim_digest), None
+        (item for item in cosign_tag["layers"] if item["digest"] == claim_digest), None
     )
     assert layer is not None, (
         f"the claim sign reported ({claim_digest}) is not a layer of the "
-        f"sidecar: {sidecar['layers']!r}"
+        f"cosign tag: {cosign_tag['layers']!r}"
     )
     assert layer["mediaType"] == SIMPLESIGNING_MEDIA_TYPE
 
     annotations = layer["annotations"]
     assert annotations["dev.cosignproject.cosign/signature"], "signature annotation must carry the signature"
     assert "BEGIN CERTIFICATE" in annotations["dev.sigstore.cosign/certificate"], (
-        "a keyless sidecar carries the Fulcio certificate in PEM"
+        "a keyless cosign tag carries the Fulcio certificate in PEM"
     )
     offline = json.loads(annotations["dev.sigstore.cosign/bundle"])
     assert offline["SignedEntryTimestamp"], "the offline bundle must carry the SET"

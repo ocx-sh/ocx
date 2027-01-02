@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ocx_oci::{Algorithm, Digest, tag::is_reserved_tag, tag::referrer_fallback_tag, tag::sbom_sidecar_tag};
+use ocx_oci::{Algorithm, Digest, tag::is_reserved_tag, tag::referrer_fallback_tag, tag::sbom_cosign_tag};
 use ocx_package::{tag::Tag, version::Version};
 
 /// Rows in the vendored fixture. Asserted exactly: a fixture that silently
@@ -168,7 +168,7 @@ fn every_tag_the_oci_writers_emit_is_reserved_on_both_sides() {
     for algorithm in Algorithm::ALL {
         let digest = Digest::try_from(format!("{}:{}", algorithm.prefix(), "a".repeat(algorithm.hex_len())))
             .expect("a full-length hex body is a valid digest");
-        for tag in [referrer_fallback_tag(&digest), sbom_sidecar_tag(&digest)] {
+        for tag in [referrer_fallback_tag(&digest), sbom_cosign_tag(&digest)] {
             assert!(is_reserved_tag(&tag), "is_reserved_tag({tag:?})");
             assert!(Tag::from(tag.clone()).is_reserved(), "Tag::from({tag:?}).is_reserved()");
         }

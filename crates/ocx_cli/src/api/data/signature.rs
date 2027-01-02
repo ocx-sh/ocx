@@ -68,7 +68,7 @@ pub struct SignatureLegReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payload_digest: Option<ocx_oci::Digest>,
     /// Digest of the manifest the payload hangs from — the OCI referrer under
-    /// `bundle`, the `sha256-<hex>.sig` sidecar under `simplesigning`.
+    /// `bundle`, the `sha256-<hex>.sig` cosign tag under `simplesigning`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest_digest: Option<ocx_oci::Digest>,
     /// Why the leg failed, when it did. `None` means it was written.

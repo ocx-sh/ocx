@@ -607,7 +607,7 @@ impl PackagePush {
             .result;
         Ok(crate::api::data::push::AttestationOutcome::succeeded(
             result.referrer.map(|leg| leg.manifest_digest),
-            result.sidecar.map(|leg| leg.manifest_digest),
+            result.cosign_tag.map(|leg| leg.manifest_digest),
             result.predicate_type,
             result.signed,
         ))

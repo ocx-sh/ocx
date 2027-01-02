@@ -209,7 +209,7 @@ pub enum VerifyErrorKind {
 
     /// A valid SET spliced onto another subject (GHSA-whqx-f9j3-ch6m). Exit 65 (`DataError`).
     ///
-    /// Produced by the sidecar path's `bind_logged_body`; on the bundle path `sigstore` reports the splice as
+    /// Produced by the cosign tag path's `bind_logged_body`; on the bundle path `sigstore` reports the splice as
     /// [`Self::SignatureInvalid`].
     #[error("Rekor transparency-log body does not bind to the bundle")]
     #[exit(

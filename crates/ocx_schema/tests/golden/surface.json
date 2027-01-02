@@ -1614,7 +1614,7 @@
                 "conflicts": [
                   "legacy"
                 ],
-                "help": "Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64)",
+                "help": "Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit 64)",
                 "provenance": {
                   "long": "native",
                   "value_name": "native",
@@ -4411,7 +4411,7 @@
                   "simplesigning",
                   "both"
                 ],
-                "help": "Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64)",
+                "help": "Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit 64)",
                 "provenance": {
                   "long": "native",
                   "value_name": "native",
@@ -7172,7 +7172,7 @@
                 "requirements": [
                   "signing_target"
                 ],
-                "help": "Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64)",
+                "help": "Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit 64)",
                 "provenance": {
                   "long": "native",
                   "value_name": "native",
@@ -8055,7 +8055,7 @@
                   "simplesigning",
                   "both"
                 ],
-                "help": "Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64)",
+                "help": "Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit 64)",
                 "provenance": {
                   "long": "native",
                   "value_name": "native",
@@ -8936,7 +8936,7 @@
                   "min": 0,
                   "max": 0
                 },
-                "help": "Accept a keyless cosign sidecar that carries no transparency-log entry",
+                "help": "Accept a keyless cosign tag that carries no transparency-log entry",
                 "provenance": {
                   "long": "native",
                   "value_type": "native",
@@ -9866,7 +9866,7 @@
                 "conflicts": [
                   "legacy"
                 ],
-                "help": "Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64)",
+                "help": "Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit 64)",
                 "provenance": {
                   "long": "native",
                   "value_name": "native",

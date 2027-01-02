@@ -99,7 +99,7 @@ If an identity is detected but acquiring a usable token then fails (Fulcio unrea
 
 The `--tags` sweep behaves exactly as for `sign`, with one attestation per distinct index, and the token sources are identical to `sign`.
 
-`--format json` reports `identifier`, `digest`, `predicate_type` and `signed`, plus the `referrer_digest`, `payload_digest` or `sidecar_digest` that was written.
+`--format json` reports `identifier`, `digest`, `predicate_type` and `signed`, plus the `referrer_digest`, `payload_digest` or `cosign_tag_digest` that was written.
 
 ```text
 ocx package attest [OPTIONS] --predicate <PATH> --type <TYPE> <PACKAGE>
@@ -118,7 +118,7 @@ ocx package attest [OPTIONS] --predicate <PATH> --type <TYPE> <PACKAGE>
 | `--predicate` | `PATH` | Predicate document to attach (JSON), no larger than 15 MiB; on Unix a symlink at PATH is refused |
 | `--rekor-upload` |  | Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload] |
 | `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
-| `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64) |
+| `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit 64) |
 | `--tags` | `TAG` | Tags to sweep. Repeatable, and accepts a comma-separated list |
 | `--tags-file` | `PATH` | Read tags from a file, one per line or comma-separated |
 | `--type` | `TYPE` | Predicate type: an alias (cyclonedx, spdx, spdxjson, slsaprovenance1, link, vuln, openvex, custom) or a full URI. `custom` wraps the predicate in cosign's Data/Timestamp envelope; `slsaprovenance` and `slsaprovenance02` exit 64, so pass `slsaprovenance1` |
@@ -531,7 +531,7 @@ ocx package push [OPTIONS] [LAYERS]...
 | `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
 | `--sbom` | `PATH` | Attest this CycloneDX SBOM against the pushed manifest |
 | `--sign` |  | Sign each platform manifest this push writes, inline |
-| `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64) |
+| `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit 64) |
 | `--tags-file` | `PATH` | After a successful push, append the pushed tag and any cascade tags to this file, one per line (creating it if absent), so `ocx package announce --tags-file` can pick them up |
 
 ## `ocx package sign` {#package-sign}
@@ -544,7 +544,7 @@ It then signs the manifest digest and logs a Rekor v1 `hashedrekord` entry (Reko
 
 The resulting Sigstore bundle v0.3 is pushed as a referrer of the target manifest, where `ocx package verify` and `cosign verify` find it. The push uses the Referrers API where the registry has one and the fallback tag where it does not.
 
-`--signature-format simplesigning` (or `both`) also writes the cosign `sha256-<hex>.sig` sidecar tag for consumers that read only that shape.
+`--signature-format simplesigning` (or `both`) also writes the `sha256-<hex>.sig` cosign tag for consumers that read only that shape.
 
 Signing needs network access: `--offline` exits 81.
 
@@ -580,7 +580,7 @@ ocx package sign [OPTIONS] <PACKAGE>
 | `--platform`, `-p` | `PLATFORM` | Narrow into one platform of an image index |
 | `--rekor-upload` |  | Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload] |
 | `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
-| `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64) |
+| `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit 64) |
 | `--tags` | `TAG` | Tags to sweep. Repeatable, and accepts a comma-separated list |
 | `--tags-file` | `PATH` | Read tags from a file, one per line or comma-separated |
 

@@ -66,13 +66,13 @@ See [Rule document](./rule-document.md).
 
 ## Signatures and attestations {#media-types-signatures}
 
-A signature or a signed attestation is a referrer that carries a Sigstore bundle. The sidecar types are written only with `--signature-format simplesigning` or `both`.
+A signature or a signed attestation is a referrer that carries a Sigstore bundle. The cosign tag types are written only with `--signature-format simplesigning` or `both`.
 
 | Media type | Field |
 |---|---|
 | `application/vnd.dev.sigstore.bundle.v0.3+json` | `artifactType` and layer of the referrer |
-| `application/vnd.dev.cosign.simplesigning.v1+json` | Layer of a `.sig` sidecar |
-| `application/vnd.dsse.envelope.v1+json` | Layer of an `.att` sidecar |
+| `application/vnd.dev.cosign.simplesigning.v1+json` | Layer of a `.sig` cosign tag |
+| `application/vnd.dsse.envelope.v1+json` | Layer of an `.att` cosign tag |
 
 See [What interoperates](../explanation/cosign-parity.mdx#interop-matrix).
 

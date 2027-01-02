@@ -48,19 +48,19 @@ and by descending to the deprecated `generate` / `attach` pair:
                              for cosign#4641 — see `provenance.json`.
 `simplesigning_*_manifest`   The legacy `sha256-<hex>.sig` shape, unreachable
    + `simplesigning_*_payload`  from `cosign sign` in 3.x at all.
-`attestation_sidecar_key_*`  The legacy `sha256-<hex>.att` shape, likewise
+`attestation_cosign_tag_key_*`  The legacy `sha256-<hex>.att` shape, likewise
                              unreachable from `cosign attest` in 3.x. Its
                              layer is a DSSE envelope, its manifest carries
                              neither `artifactType` nor `subject` -- which is
                              the measured evidence that cosign has **no**
                              attestation artifact type and `.att` is a
                              tag-only shape (see `ATT_CERTIFICATE_GAP`).
-`sbom_sidecar_*`             The legacy `sha256-<hex>.sbom` shape. Same two
+`sbom_cosign_tag_*`             The legacy `sha256-<hex>.sbom` shape. Same two
                              absences as `.att` — no `artifactType`, no
                              `subject` — but its layer is the SBOM DOCUMENT
                              rather than anything signed, which is why its
                              reader is a document reader on the permissive
-                             listing path and not a fourth `SidecarKind`
+                             listing path and not a fourth `CosignTagKind`
                              (see `SBOM_SIGNATURE_GAP`). No keyless/key
                              variant: `attach sbom` signs nothing at all.
 ===========================  ================================================
@@ -171,8 +171,8 @@ REPOS = {
     "fallback": "golden/fallback",
     "simplesigning_keyless": "golden/simplesigning-keyless",
     "simplesigning_key": "golden/simplesigning-key",
-    "attestation_sidecar_key": "golden/attestation-sidecar-key",
-    "sbom_sidecar": "golden/sbom-sidecar",
+    "attestation_cosign_tag_key": "golden/attestation-sidecar-key",
+    "sbom_cosign_tag": "golden/sbom-sidecar",
 }
 
 #: Documented dead end, recorded so nobody re-derives it. `cosign attach
@@ -200,7 +200,7 @@ REKOR_RESPONSE_GAP = (
 #: `dev.sigstore.cosign/certificate` annotation) cannot be produced by this
 #: binary at all.
 ATT_CERTIFICATE_GAP = (
-    "cosign v3.1.1 cannot write a KEYLESS `sha256-<hex>.att` sidecar: `attach "
+    "cosign v3.1.1 cannot write a KEYLESS `sha256-<hex>.att` cosign tag: `attach "
     "attestation` accepts only --attestation (no --certificate/--chain), and "
     "`attest` no longer writes the tag at all -- it writes an OCI 1.1 referrer "
     "typed application/vnd.dev.sigstore.bundle.v0.3+json. The committed `.att` "
@@ -219,7 +219,7 @@ ATT_CERTIFICATE_GAP = (
 #: and is refused as `unsigned_rejected_by_policy` under `--verify`, exactly as a
 #: raw unsigned referrer is -- never a third mode.
 SBOM_SIGNATURE_GAP = (
-    "a `sha256-<hex>.sbom` sidecar is unsigned BY CONSTRUCTION: `cosign attach "
+    "a `sha256-<hex>.sbom` cosign tag is unsigned BY CONSTRUCTION: `cosign attach "
     "sbom` writes the document as the layer and signs nothing (it prints "
     "\"Attaching SBOMs this way does not sign them\"), and no cosign command "
     "signs that tag afterwards. The fixture therefore carries no signature, no "
@@ -473,7 +473,7 @@ def _capture_simplesigning(
     }
 
 
-def _capture_attestation_sidecar(work: Path, out: Path, *, config: str, key: str) -> dict[str, Any]:
+def _capture_attestation_cosign_tag(work: Path, out: Path, *, config: str, key: str) -> dict[str, Any]:
     """`attest-blob` -> `attach attestation`: the legacy `sha256-<hex>.att` shape.
 
     Unreachable from `cosign attest` in 3.x, exactly as the simplesigning shape
@@ -491,7 +491,7 @@ def _capture_attestation_sidecar(work: Path, out: Path, *, config: str, key: str
 
     Key mode only -- see `ATT_CERTIFICATE_GAP`.
     """
-    repo = REPOS["attestation_sidecar_key"]
+    repo = REPOS["attestation_cosign_tag_key"]
     subject, _ = reg.push_minimal_image(REFERRERS_REGISTRY, repo, payload=SUBJECT_PAYLOAD)
     att_tag = "sha256-" + subject.removeprefix("sha256:") + ".att"
     _delete_if_present(REFERRERS_REGISTRY, repo, att_tag)
@@ -526,13 +526,13 @@ def _capture_attestation_sidecar(work: Path, out: Path, *, config: str, key: str
     manifest = json.loads(raw)
     payload = reg.get_blob(REFERRERS_REGISTRY, repo, manifest["layers"][0]["digest"])
 
-    (out / "attestation_sidecar_key_manifest.json").write_bytes(_pretty(raw))
+    (out / "attestation_cosign_tag_key_manifest.json").write_bytes(_pretty(raw))
     # VERBATIM, for the same reason the simplesigning payload is: the layer
     # digest is over these bytes, and the DSSE signature is over a PAE derived
     # from the `payload` field inside them.
-    (out / "attestation_sidecar_key_envelope.json").write_bytes(payload)
+    (out / "attestation_cosign_tag_key_envelope.json").write_bytes(payload)
     return {
-        "attestation_sidecar_key_manifest.json": {
+        "attestation_cosign_tag_key_manifest.json": {
             "what": "the legacy `sha256-<hex>.att` manifest, key mode",
             "source": f"{REFERRERS_REGISTRY}/{repo}:{att_tag}",
             "served_digest": served,
@@ -544,7 +544,7 @@ def _capture_attestation_sidecar(work: Path, out: Path, *, config: str, key: str
             "form": "pretty-printed (2-space); registry served compact bytes",
             "gap": ATT_CERTIFICATE_GAP,
         },
-        "attestation_sidecar_key_envelope.json": {
+        "attestation_cosign_tag_key_envelope.json": {
             "what": "the DSSE envelope the manifest's single layer holds",
             "source": f"{REFERRERS_REGISTRY}/{repo} blob {manifest['layers'][0]['digest']}",
             "served_digest": manifest["layers"][0]["digest"],
@@ -555,7 +555,7 @@ def _capture_attestation_sidecar(work: Path, out: Path, *, config: str, key: str
     }
 
 
-def _capture_sbom_sidecar(work: Path, out: Path) -> dict[str, Any]:
+def _capture_sbom_cosign_tag(work: Path, out: Path) -> dict[str, Any]:
     """`attach sbom`: the legacy `sha256-<hex>.sbom` shape.
 
     The third tag-only cosign shape, and the one that is *not* a signature. No
@@ -563,13 +563,13 @@ def _capture_sbom_sidecar(work: Path, out: Path) -> dict[str, Any]:
     so on stderr ("Attaching SBOMs this way does not sign them"). The document is
     the layer, typed by what it is -- which is why aiming a simplesigning or DSSE
     reader at this tag returns an empty scan, and why its reader is
-    `pipeline::read_sbom_sidecar_tag` on the permissive listing path rather than
-    a fourth `SidecarKind`.
+    `pipeline::read_sbom_cosign_tag` on the permissive listing path rather than
+    a fourth `CosignTagKind`.
 
     Deprecated in v3.1.1 and still functional: `cosign attach` prints "attach
     will be removed in v4.0.0" and `attach sbom` adds its own 2024 deprecation
     notice. Both warnings are the reason to capture it now -- the `.sbom`
-    sidecars already in registries outlive the command that wrote them, and
+    cosign tags already in registries outlive the command that wrote them, and
     reading what is out there is the parity requirement.
 
     Captured in the DEFAULT (legacy) referrers mode, because that is the one that
@@ -579,7 +579,7 @@ def _capture_sbom_sidecar(work: Path, out: Path) -> dict[str, Any]:
     document's own type on the layer; that shape needs no fixture here because a
     referrers listing reaches it and `pipeline`'s own stubs cover it.
     """
-    repo = REPOS["sbom_sidecar"]
+    repo = REPOS["sbom_cosign_tag"]
     subject, _ = reg.push_minimal_image(REFERRERS_REGISTRY, repo, payload=SUBJECT_PAYLOAD)
     sbom_tag = "sha256-" + subject.removeprefix("sha256:") + ".sbom"
     _delete_if_present(REFERRERS_REGISTRY, repo, sbom_tag)
@@ -597,13 +597,13 @@ def _capture_sbom_sidecar(work: Path, out: Path) -> dict[str, Any]:
     manifest = json.loads(raw)
     payload = reg.get_blob(REFERRERS_REGISTRY, repo, manifest["layers"][0]["digest"])
 
-    (out / "sbom_sidecar_manifest.json").write_bytes(_pretty(raw))
+    (out / "sbom_cosign_tag_manifest.json").write_bytes(_pretty(raw))
     # VERBATIM, for the same reason the other two payloads are: the layer digest
     # is over these bytes, and a reader that re-indented them would report a
     # document the registry never served.
-    (out / "sbom_sidecar_document.json").write_bytes(payload)
+    (out / "sbom_cosign_tag_document.json").write_bytes(payload)
     return {
-        "sbom_sidecar_manifest.json": {
+        "sbom_cosign_tag_manifest.json": {
             "what": "the legacy `sha256-<hex>.sbom` manifest",
             "source": f"{REFERRERS_REGISTRY}/{repo}:{sbom_tag}",
             "served_digest": served,
@@ -612,7 +612,7 @@ def _capture_sbom_sidecar(work: Path, out: Path) -> dict[str, Any]:
             "form": "pretty-printed (2-space); registry served compact bytes",
             "gap": SBOM_SIGNATURE_GAP,
         },
-        "sbom_sidecar_document.json": {
+        "sbom_cosign_tag_document.json": {
             "what": "the CycloneDX document the manifest's single layer holds",
             "source": f"{REFERRERS_REGISTRY}/{repo} blob {manifest['layers'][0]['digest']}",
             "served_digest": manifest["layers"][0]["digest"],
@@ -690,8 +690,8 @@ def _capture_all(out: Path) -> None:
         fixtures |= _capture_simplesigning(
             work, out, "key", config=key_config, key=key, token=None
         )
-        fixtures |= _capture_attestation_sidecar(work, out, config=key_config, key=key)
-        fixtures |= _capture_sbom_sidecar(work, out)
+        fixtures |= _capture_attestation_cosign_tag(work, out, config=key_config, key=key)
+        fixtures |= _capture_sbom_cosign_tag(work, out)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -889,8 +889,8 @@ def _check_simplesigning(root: Path, label: str, *, expect_certificate: bool) ->
     print(f"[OK] simplesigning_{label}: 1 layer, payload byte-exact, signature verifies over it")
 
 
-def _check_attestation_sidecar(root: Path) -> None:
-    """The `.att` sidecar: a DSSE envelope layer, and no referrer anywhere in it.
+def _check_attestation_cosign_tag(root: Path) -> None:
+    """The `.att` cosign tag: a DSSE envelope layer, and no referrer anywhere in it.
 
     The two negative assertions are the fixture's whole point. A `.att` manifest
     carries **no** `artifactType` and **no** `subject`, so it is invisible to the
@@ -901,15 +901,15 @@ def _check_attestation_sidecar(root: Path) -> None:
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    manifest = json.loads((root / "attestation_sidecar_key_manifest.json").read_text())
-    envelope_bytes = (root / "attestation_sidecar_key_envelope.json").read_bytes()
+    manifest = json.loads((root / "attestation_cosign_tag_key_manifest.json").read_text())
+    envelope_bytes = (root / "attestation_cosign_tag_key_envelope.json").read_bytes()
 
     assert "artifactType" not in manifest, (
-        "an `.att` sidecar declares no artifactType -- if this one does, cosign grew "
+        "an `.att` cosign tag declares no artifactType -- if this one does, cosign grew "
         f"an attestation artifact type and the read path must be revisited: {manifest.get('artifactType')!r}"
     )
     assert "subject" not in manifest, (
-        "an `.att` sidecar is not a referrer -- a subject here means cosign started "
+        "an `.att` cosign tag is not a referrer -- a subject here means cosign started "
         "writing one, and referrer discovery would then reach it"
     )
     assert len(manifest["layers"]) == 1, (
@@ -919,7 +919,7 @@ def _check_attestation_sidecar(root: Path) -> None:
     layer = manifest["layers"][0]
     assert layer["mediaType"] == DSSE_ENVELOPE_MEDIA_TYPE, layer["mediaType"]
     assert layer["digest"] == "sha256:" + hashlib.sha256(envelope_bytes).hexdigest(), (
-        "attestation_sidecar_key_envelope.json does not hash to the digest its manifest names"
+        "attestation_cosign_tag_key_envelope.json does not hash to the digest its manifest names"
     )
     assert layer["size"] == len(envelope_bytes), (
         f"envelope is {len(envelope_bytes)} bytes, manifest says {layer['size']}"
@@ -937,7 +937,7 @@ def _check_attestation_sidecar(root: Path) -> None:
         "discriminator this fixture exists on the far side of"
     )
     provenance = json.loads((root / "provenance.json").read_text())
-    subject = provenance["fixtures"]["attestation_sidecar_key_manifest.json"]["subject_digest"]
+    subject = provenance["fixtures"]["attestation_cosign_tag_key_manifest.json"]["subject_digest"]
     assert len(statement["subject"]) == 1
     assert "sha256:" + statement["subject"][0]["digest"]["sha256"] == subject, (
         "the Statement binds a different manifest than the tag is attached to"
@@ -965,7 +965,7 @@ def _check_attestation_sidecar(root: Path) -> None:
         raise AssertionError("corrupted signature verified -- the positive check proves nothing")
     except Exception as error:  # noqa: BLE001 -- generic: cryptography's own InvalidSignature
         assert "the positive check proves nothing" not in str(error)
-    print("[OK] attestation_sidecar_key: tag-only (no artifactType, no subject), DSSE envelope verifies over its PAE")
+    print("[OK] attestation_cosign_tag_key: tag-only (no artifactType, no subject), DSSE envelope verifies over its PAE")
 
 
 #: The public-good Rekor hostname, assembled rather than written.
@@ -976,8 +976,8 @@ def _check_attestation_sidecar(root: Path) -> None:
 _PUBLIC_REKOR_HOST = b"rekor." + b"sigstore" + b".dev"
 
 
-def _check_sbom_sidecar(root: Path) -> None:
-    """The `.sbom` sidecar: a document layer, no referrer fields, no signature.
+def _check_sbom_cosign_tag(root: Path) -> None:
+    """The `.sbom` cosign tag: a document layer, no referrer fields, no signature.
 
     Three negative assertions carry this fixture. The first two are the `.att`
     check's, for the same reason -- no `artifactType`, no `subject`, so no
@@ -991,29 +991,29 @@ def _check_sbom_sidecar(root: Path) -> None:
     returns an empty scan, and why the reader lives on the permissive listing
     path instead.
     """
-    manifest = json.loads((root / "sbom_sidecar_manifest.json").read_text())
-    document = (root / "sbom_sidecar_document.json").read_bytes()
+    manifest = json.loads((root / "sbom_cosign_tag_manifest.json").read_text())
+    document = (root / "sbom_cosign_tag_document.json").read_bytes()
 
     assert "artifactType" not in manifest, (
-        "a `.sbom` sidecar declares no artifactType -- if this one does, cosign started "
+        "a `.sbom` cosign tag declares no artifactType -- if this one does, cosign started "
         "typing the legacy tag and referrer discovery would reach it: "
         f"{manifest.get('artifactType')!r}"
     )
     assert "subject" not in manifest, (
-        "a `.sbom` sidecar is not a referrer -- a subject here means cosign started "
+        "a `.sbom` cosign tag is not a referrer -- a subject here means cosign started "
         "writing one, and the tag would no longer be the only door"
     )
     assert len(manifest["layers"]) == 1, (
         f"{len(manifest['layers'])} layers -- a second `cosign attach sbom` REPLACES the "
         "manifest rather than appending, so more than one layer means this fixture was "
-        "not written by `attach sbom`, and `read_sbom_sidecar_tag` reads only the first"
+        "not written by `attach sbom`, and `read_sbom_cosign_tag` reads only the first"
     )
     layer = manifest["layers"][0]
     assert layer["mediaType"] == SBOM_CYCLONEDX_MEDIA_TYPE, (
         f"the layer must be typed by the document, not by cosign: {layer['mediaType']!r}"
     )
     assert layer["digest"] == "sha256:" + hashlib.sha256(document).hexdigest(), (
-        "sbom_sidecar_document.json does not hash to the digest its manifest names"
+        "sbom_cosign_tag_document.json does not hash to the digest its manifest names"
     )
     assert layer["size"] == len(document), (
         f"document is {len(document)} bytes, manifest says {layer['size']}"
@@ -1026,15 +1026,15 @@ def _check_sbom_sidecar(root: Path) -> None:
     serialized = json.dumps(manifest)
     for marker in (SIGNATURE_ANNOTATION, CERTIFICATE_ANNOTATION, "dev.sigstore.cosign/bundle"):
         assert marker not in serialized, (
-            f"{marker} appears in a `.sbom` sidecar -- `attach sbom` signs nothing, so "
-            "either the capture is wrong or cosign grew a signed SBOM sidecar and the "
+            f"{marker} appears in a `.sbom` cosign tag -- `attach sbom` signs nothing, so "
+            "either the capture is wrong or cosign grew a signed SBOM cosign tag and the "
             "demand-mode refusal must be revisited"
         )
 
     assert json.loads(document)["bomFormat"] == "CycloneDX", (
         "the layer bytes must be the CycloneDX document the manifest types them as"
     )
-    print("[OK] sbom_sidecar: tag-only (no artifactType, no subject), layer typed by the document, nothing signed")
+    print("[OK] sbom_cosign_tag: tag-only (no artifactType, no subject), layer typed by the document, nothing signed")
 
 
 def _check_no_public_good_rekor(root: Path) -> None:
@@ -1064,10 +1064,10 @@ def self_check(root: Path = _HERE) -> None:
         "fallback_index.json",
         *(f"simplesigning_{label}_{part}.json" for label in ("keyless", "key")
           for part in ("manifest", "payload")),
-        "attestation_sidecar_key_manifest.json",
-        "attestation_sidecar_key_envelope.json",
-        "sbom_sidecar_manifest.json",
-        "sbom_sidecar_document.json",
+        "attestation_cosign_tag_key_manifest.json",
+        "attestation_cosign_tag_key_envelope.json",
+        "sbom_cosign_tag_manifest.json",
+        "sbom_cosign_tag_document.json",
     ]
     missing = [name for name in expected if not (root / name).exists()]
     assert not missing, f"missing fixtures: {missing}"
@@ -1077,8 +1077,8 @@ def self_check(root: Path = _HERE) -> None:
     _check_fallback_index(root)
     _check_simplesigning(root, "keyless", expect_certificate=True)
     _check_simplesigning(root, "key", expect_certificate=False)
-    _check_attestation_sidecar(root)
-    _check_sbom_sidecar(root)
+    _check_attestation_cosign_tag(root)
+    _check_sbom_cosign_tag(root)
     _check_no_public_good_rekor(root)
     print("\nAll golden cosign fixtures self-check clean.")
 

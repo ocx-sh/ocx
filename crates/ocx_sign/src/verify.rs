@@ -12,10 +12,10 @@ pub mod error;
 pub(crate) mod identity;
 pub mod pipeline;
 
-// `SidecarKind`/`sidecar_tag` are the one spelling of the `.sig`/`.att` suffixes outside `package::tag`'s classifier.
+// `CosignTagKind`/`cosign_tag` are the one spelling of the `.sig`/`.att` suffixes outside `package::tag`'s classifier.
 pub mod simplesigning_read;
 
-mod attestation_sidecar;
+mod attestation_cosign_tag;
 pub mod trust_cache;
 pub mod trust_resolve;
 pub mod trust_root;
@@ -35,7 +35,7 @@ pub use pipeline::{
     AttestationMatch, AttestationScan, RefusedCandidate, Transparency, UnverifiedSbom, VerificationMode,
     VerifyContentMode, VerifyContext, VerifyPipeline, VerifyResult,
 };
-pub use simplesigning_read::{SidecarKind, SidecarScan, read_sidecar_manifest, sidecar_tag};
+pub use simplesigning_read::{CosignTagKind, CosignTagScan, cosign_tag, read_cosign_tag_manifest};
 pub use trust_cache::TrustRootCache;
 pub use trust_resolve::{
     MAX_TRUSTED_ROOT_BYTES, ResolvedRoot, resolve_instance_trust_root, resolve_local_instance_trust_root,

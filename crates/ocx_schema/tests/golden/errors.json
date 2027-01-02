@@ -696,6 +696,11 @@
           "exit_code": 82
         },
         {
+          "value": "cosign_tag_requires_signature",
+          "description": "A cosign tag signature format was requested without a signing identity",
+          "exit_code": 64
+        },
+        {
           "value": "credential_helper_failed",
           "description": "The credential helper failed to supply credentials",
           "exit_code": 80
@@ -2699,11 +2704,6 @@
           "value": "short_blob_read",
           "description": "The registry ended a blob download early",
           "exit_code": 75
-        },
-        {
-          "value": "sidecar_requires_signature",
-          "description": "A sidecar signature format was requested without a signing identity",
-          "exit_code": 64
         },
         {
           "value": "signature_invalid",

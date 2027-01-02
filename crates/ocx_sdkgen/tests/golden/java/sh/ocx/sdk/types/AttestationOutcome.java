@@ -14,19 +14,19 @@ import org.jspecify.annotations.Nullable;
 public final class AttestationOutcome extends Model {
     private final AttestationStatus status;
     private final @Nullable String referrerDigest;
-    private final @Nullable String sidecarDigest;
+    private final @Nullable String cosignTagDigest;
     private final @Nullable String predicateType;
     private final Boolean signed;
 
     private AttestationOutcome(
             AttestationStatus status,
             @Nullable String referrerDigest,
-            @Nullable String sidecarDigest,
+            @Nullable String cosignTagDigest,
             @Nullable String predicateType,
             Boolean signed) {
         this.status = status;
         this.referrerDigest = referrerDigest;
-        this.sidecarDigest = sidecarDigest;
+        this.cosignTagDigest = cosignTagDigest;
         this.predicateType = predicateType;
         this.signed = signed;
     }
@@ -40,20 +40,20 @@ public final class AttestationOutcome extends Model {
 
     /**
      * Digest of the published OCI referrer manifest. Absent under <code>--signature-format
-     * simplesigning</code>, which publishes the <code>sha256-&lt;hex&gt;.att</code> sidecar alone
-     * and no referrer. A <code>Digest</code>.
+     * simplesigning</code>, which publishes the <code>sha256-&lt;hex&gt;.att</code> cosign tag
+     * alone and no referrer. A <code>Digest</code>.
      */
     public @Nullable String getReferrerDigest() {
         return referrerDigest;
     }
 
     /**
-     * Digest of the <code>sha256-&lt;hex&gt;.att</code> sidecar manifest, when
+     * Digest of the <code>sha256-&lt;hex&gt;.att</code> cosign tag manifest, when
      * <code>--signature-format</code> asked for one. Spelled as in the <code>ocx package
      * attest</code> report, so one vocabulary names both addresses. A <code>Digest</code>.
      */
-    public @Nullable String getSidecarDigest() {
-        return sidecarDigest;
+    public @Nullable String getCosignTagDigest() {
+        return cosignTagDigest;
     }
 
     /**
@@ -80,7 +80,7 @@ public final class AttestationOutcome extends Model {
         return new AttestationOutcome(
                 Wire.required(o, "status", AttestationStatus::fromJson),
                 Wire.optional(o, "referrer_digest", Wire::string),
-                Wire.optional(o, "sidecar_digest", Wire::string),
+                Wire.optional(o, "cosign_tag_digest", Wire::string),
                 Wire.optional(o, "predicate_type", Wire::string),
                 Wire.required(o, "signed", Wire::bool));
     }
@@ -90,7 +90,7 @@ public final class AttestationOutcome extends Model {
         return Wire.build()
                 .put("status", status)
                 .putOptional("referrer_digest", referrerDigest)
-                .putOptional("sidecar_digest", sidecarDigest)
+                .putOptional("cosign_tag_digest", cosignTagDigest)
                 .putOptional("predicate_type", predicateType)
                 .put("signed", signed)
                 .done();

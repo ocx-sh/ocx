@@ -6,12 +6,12 @@ Not matrix coordinates. Each one pins a property of `ocx package sign` /
 `ocx package verify` that the 16 cells cannot reach, because each needs a
 registry state with **two** shapes in it, or two runs one flag apart:
 
-* **X-01** — `--signature-format both` writes a bundle *and* a sidecar, each
+* **X-01** — `--signature-format both` writes a bundle *and* a cosign tag, each
   pin verifies its own, and each pin reds when its own shape is corrupted.
 * **X-01b** — the divergence that leg uncovered, now closed: a bundle that is
   present, fetched and **cryptographically refused** must fail closed with its
-  own exit code rather than let the unpinned scan exit 0 through the sidecar.
-* **X-02** — the D9 preference: with only a sidecar, unpinned verify reports
+  own exit code rather than let the unpinned scan exit 0 through the cosign tag.
+* **X-02** — the D9 preference: with only a cosign tag, unpinned verify reports
   `simplesigning`; with a bundle beside it, the same command reports `bundle`.
 * **X-02b** — the fallback's decided trigger, the one X-01b is not: a bundle
   that is merely *absent*, because a mirror stopped serving its referrer.
@@ -27,7 +27,7 @@ it pins was measured against cosign v3.1.1 and recorded in
 `assert_single_candidate` (C-008) is used by **none** of these tests and is not
 imported. It asserts a *total* of one candidate, which is right for a matrix
 cell and wrong for every test in this file: these publish a bundle **and** a
-sidecar on purpose, and the whole question they ask is which door a verifier
+cosign tag on purpose, and the whole question they ask is which door a verifier
 then walks through. :func:`_assert_open_doors` is the stronger form for that
 state — it names the exact count behind each of the three doors, so a stray
 extra candidate, or a shape a test believed it had published and had not, reds
@@ -67,7 +67,7 @@ from tests.fixtures.cosign_matrix import (
 from tests.fixtures.sigstore_stack import SigstoreStack
 
 #: What `discoverable_candidates` returns for a subject nothing has signed.
-_NO_DOORS = {"referrers_api": 0, "fallback_index": 0, "sidecar_tag": 0}
+_NO_DOORS = {"referrers_api": 0, "fallback_index": 0, "cosign_tag": 0}
 
 #: Every member a successful `ocx package verify` report carries for a key-mode
 #: signature with no Rekor entry (no certificate, no signing time).
@@ -92,12 +92,12 @@ _REPORT_KEYS = {
 #:
 #: An ocx bundle is a DSSE in-toto statement whose predicate type is
 #: `oci::attest::COSIGN_SIGN_PREDICATE_TYPE`, and cosign echoes that as the
-#: claim type; an ocx sidecar carries a real simplesigning claim, whose type is
+#: claim type; an ocx cosign tag carries a real simplesigning claim, whose type is
 #: `oci::simplesigning::SIMPLESIGNING_CLAIM_TYPE`. Measured on the pinned
 #: cosign image, exactly like every constant in the driver (C-004): a bump
 #: re-measures these before it moves the pin.
 _COSIGN_BUNDLE_CLAIM_TYPE = "https://sigstore.dev/cosign/sign/v1"
-_COSIGN_SIDECAR_CLAIM_TYPE = "cosign container image signature"
+_COSIGN_TAG_CLAIM_TYPE = "cosign container image signature"
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -110,7 +110,7 @@ def _assert_open_doors(cell: Cell, repo: str, subject_digest: str, expected: dic
 
     The two-shape form of C-008. `assert_single_candidate` asserts a total of
     one, which is right for a matrix cell and wrong for every test here: these
-    publish a bundle *and* a sidecar deliberately, and the whole question they
+    publish a bundle *and* a cosign tag deliberately, and the whole question they
     ask is which door a verifier then walks through. Asserting the per-door
     counts instead keeps the same protection — a stray extra candidate, or a
     shape a test believed it had published and had not, reds here rather than
@@ -174,7 +174,7 @@ def _publish_both(
     _sign(runner, cell, pkg, stack=stack, identity_token=identity_token, signature_format="both")
     _assert_open_doors(
         cell, pkg.repo, subject_digest,
-        {"referrers_api": 1, "fallback_index": 0, "sidecar_tag": 1},
+        {"referrers_api": 1, "fallback_index": 0, "cosign_tag": 1},
         "`--signature-format both` on a Referrers-API registry",
     )
     return runner, pkg, subject_digest, image_ref(cell, pkg, subject_digest)
@@ -192,11 +192,11 @@ def test_signature_format_both_writes_two_shapes_each_pinned_verify_reaching_its
     reaches its own shape — proved by corrupting one shape at a time.
 
     Two subjects, because the two negatives are mutually destructive: corrupting
-    the sidecar and then the bundle on one subject would leave nothing intact to
+    the cosign tag and then the bundle on one subject would leave nothing intact to
     ask the third question of.
 
-    **Subject A — corrupt the sidecar only.** The bundle pin stays green and the
-    sidecar pin reds. That is what makes each pin's green mean "this pin read
+    **Subject A — corrupt the cosign tag only.** The bundle pin stays green and the
+    cosign tag pin reds. That is what makes each pin's green mean "this pin read
     *this* shape" rather than "something on this subject verified".
 
     **Subject B — corrupt the bundle only.** The bundle pin reds, which is the
@@ -207,8 +207,8 @@ def test_signature_format_both_writes_two_shapes_each_pinned_verify_reaching_its
     the intact `both` artifact, and a bare exit 0 would not say which of the two
     discoverable shapes it accepted — so the claim cosign prints is destructured
     and its `critical.type` asserted to be :data:`_COSIGN_BUNDLE_CLAIM_TYPE`.
-    Measured: cosign reads the **bundle**, not the sidecar
-    (:data:`_COSIGN_SIDECAR_CLAIM_TYPE` is what the other answer would look
+    Measured: cosign reads the **bundle**, not the cosign tag
+    (:data:`_COSIGN_TAG_CLAIM_TYPE` is what the other answer would look
     like), which makes this leg a statement about bundle interop rather than
     "something on this subject satisfied cosign".
 
@@ -217,16 +217,16 @@ def test_signature_format_both_writes_two_shapes_each_pinned_verify_reaching_its
     rule rather than of `--signature-format both`, and it is pinned in
     :func:`test_a_cryptographically_refused_bundle_fails_closed_instead_of_downgrading`.
 
-    **The sidecar pin is also this file's positive control for transparency-log
+    **The cosign tag pin is also this file's positive control for transparency-log
     evidence.** ocx writes `dev.sigstore.cosign/bundle` onto the layer, so the
-    keyless sidecar here carries a real Rekor entry and must verify *and* report
+    keyless cosign tag here carries a real Rekor entry and must verify *and* report
     it — the counterweight to every cell that asserts an evidence-free keyless
-    sidecar is refused.
+    cosign tag is refused.
     """
     bundle = Cell(registry=registry, referrers=True, key_mode="keyless", fmt="bundle")
-    sidecar = Cell(registry=registry, referrers=True, key_mode="keyless", fmt="simplesigning")
+    cosign_tag = Cell(registry=registry, referrers=True, key_mode="keyless", fmt="simplesigning")
 
-    # ── Subject A: both shapes intact, then the sidecar alone corrupted ───────
+    # ── Subject A: both shapes intact, then the cosign tag alone corrupted ───────
     runner, pkg, subject, ref = _publish_both(
         ocx, bundle, unique_repo, tmp_path, stack=sigstore_stack, identity_token=identity_token
     )
@@ -241,7 +241,7 @@ def test_signature_format_both_writes_two_shapes_each_pinned_verify_reaching_its
     [claim] = json.loads(accepted.stdout)
     assert claim["critical"]["type"] == _COSIGN_BUNDLE_CLAIM_TYPE, (
         f"cosign accepted the `both` artifact through a shape other than the bundle "
-        f"(the sidecar's claim type is {_COSIGN_SIDECAR_CLAIM_TYPE!r}): {claim!r}"
+        f"(the cosign tag's claim type is {_COSIGN_TAG_CLAIM_TYPE!r}): {claim!r}"
     )
 
     on_bundle = accepted_signature(
@@ -250,55 +250,55 @@ def test_signature_format_both_writes_two_shapes_each_pinned_verify_reaching_its
     )
     assert (on_bundle["signature_format"], on_bundle["discovery_method"]) == ("bundle", "referrers_api"), on_bundle
 
-    on_sidecar = accepted_signature(
-        ocx_verify(runner, sidecar, ref, stack=sigstore_stack, pin_format="simplesigning"),
+    on_cosign_tag = accepted_signature(
+        ocx_verify(runner, cosign_tag, ref, stack=sigstore_stack, pin_format="simplesigning"),
         "the simplesigning pin against an intact `both` artifact",
     )
-    assert (on_sidecar["signature_format"], on_sidecar["discovery_method"]) == (
-        "simplesigning", "sidecar_tag",
-    ), on_sidecar
+    assert (on_cosign_tag["signature_format"], on_cosign_tag["discovery_method"]) == (
+        "simplesigning", "cosign_tag",
+    ), on_cosign_tag
     # The evidence half, and the reason this cell is the positive control for
-    # the keyless sidecar's transparency requirement: ocx writes
+    # the keyless cosign tag's transparency requirement: ocx writes
     # `dev.sigstore.cosign/bundle` onto the layer it signs, so unlike cosign's
-    # own `attach signature` output this sidecar carries a real Rekor entry —
+    # own `attach signature` output this cosign tag carries a real Rekor entry —
     # and verify now checks its SET, binds its body to this signature, and
     # reports what it proved. Both fields were absent before that landed, so a
     # regression to "accept without reading the annotation" reds here rather
     # than passing quietly.
-    assert isinstance(on_sidecar.get("transparency_log_index"), int), (
-        "an ocx-written keyless sidecar carries a verified Rekor entry, and its log index "
-        f"must be reported: {on_sidecar!r}"
+    assert isinstance(on_cosign_tag.get("transparency_log_index"), int), (
+        "an ocx-written keyless cosign tag carries a verified Rekor entry, and its log index "
+        f"must be reported: {on_cosign_tag!r}"
     )
-    assert on_sidecar.get("signed_at"), (
-        "the signing instant comes from that entry's integratedTime, and a keyless sidecar "
-        f"that verified must report one: {on_sidecar!r}"
+    assert on_cosign_tag.get("signed_at"), (
+        "the signing instant comes from that entry's integratedTime, and a keyless cosign tag "
+        f"that verified must report one: {on_cosign_tag!r}"
     )
-    assert on_bundle["referrer_digest"] != on_sidecar["referrer_digest"], (
+    assert on_bundle["referrer_digest"] != on_cosign_tag["referrer_digest"], (
         "the two pins reported the same carrier digest, so `both` wrote one shape twice "
-        f"rather than two shapes: {on_bundle!r} / {on_sidecar!r}"
+        f"rather than two shapes: {on_bundle!r} / {on_cosign_tag!r}"
     )
 
     # `corrupt_signature` reads the served signature bytes back on both sides of
     # the mutation and asserts they differ itself, so there is no caller-side
     # copy of that check here or below.
-    corrupt_signature(sidecar, registry, pkg.repo, subject)
+    corrupt_signature(cosign_tag, registry, pkg.repo, subject)
     _assert_open_doors(
-        sidecar, pkg.repo, subject,
-        {"referrers_api": 1, "fallback_index": 0, "sidecar_tag": 1},
-        "a corrupted sidecar replaces the sidecar candidate rather than adding one",
+        cosign_tag, pkg.repo, subject,
+        {"referrers_api": 1, "fallback_index": 0, "cosign_tag": 1},
+        "a corrupted cosign tag replaces the cosign tag candidate rather than adding one",
     )
 
     still_green = accepted_signature(
         ocx_verify(runner, bundle, ref, stack=sigstore_stack, pin_format="bundle"),
-        "the bundle pin after only the sidecar was corrupted",
+        "the bundle pin after only the cosign tag was corrupted",
     )
     assert (still_green["signature_format"], still_green["discovery_method"]) == (
         "bundle", "referrers_api",
     ), still_green
     assert_ocx_refusal(
-        ocx_verify(runner, sidecar, ref, stack=sigstore_stack, pin_format="simplesigning"),
-        sidecar,
-        "the simplesigning pin after the sidecar was corrupted",
+        ocx_verify(runner, cosign_tag, ref, stack=sigstore_stack, pin_format="simplesigning"),
+        cosign_tag,
+        "the simplesigning pin after the cosign tag was corrupted",
     )
 
     # ── Subject B: both shapes intact, then the bundle alone corrupted ────────
@@ -309,7 +309,7 @@ def test_signature_format_both_writes_two_shapes_each_pinned_verify_reaching_its
     corrupt_signature(bundle, registry, pkg_b.repo, subject_b)
     _assert_open_doors(
         bundle, pkg_b.repo, subject_b,
-        {"referrers_api": 1, "fallback_index": 0, "sidecar_tag": 1},
+        {"referrers_api": 1, "fallback_index": 0, "cosign_tag": 1},
         "a corrupted bundle replaces the bundle candidate rather than adding one",
     )
 
@@ -321,7 +321,7 @@ def test_signature_format_both_writes_two_shapes_each_pinned_verify_reaching_its
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# X-01b — a refused bundle must fail closed, never downgrade onto the sidecar
+# X-01b — a refused bundle must fail closed, never downgrade onto the cosign tag
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -334,15 +334,15 @@ def test_a_cryptographically_refused_bundle_fails_closed_instead_of_downgrading(
     tmp_path: Path,
 ) -> None:
     """X-01b. A bundle fetched and **cryptographically refused** must fail
-    closed with its own exit code — never be walked past onto the sidecar.
+    closed with its own exit code — never be walked past onto the cosign tag.
 
     X-02b is the other trigger: a bundle that is merely *absent*, where the
-    fallback is the decided behaviour and the scan does land on the sidecar.
+    fallback is the decided behaviour and the scan does land on the cosign tag.
     The two triggers were once one branch — `pipeline.rs`'s
     `VerifyPipeline::scan` fired the simplesigning door on `matches.is_empty()`,
     which a *refused* candidate satisfies exactly as a missing one does — and
     unpinned `ocx package verify` exited **0** here, reporting `simplesigning` /
-    `sidecar_tag`, with `found.refused` dropped on the floor so the JSON named
+    `cosign_tag`, with `found.refused` dropped on the floor so the JSON named
     nothing that had failed. A signature that fails verification must never end
     in exit 0 by silently taking a weaker path.
 
@@ -360,24 +360,24 @@ def test_a_cryptographically_refused_bundle_fails_closed_instead_of_downgrading(
        the refusal is real and exact — never a bare non-zero, and in particular
        never 79, which would mean discovery failed rather than crypto;
     2. the **unpinned** scan refuses with that same pair, over a subject whose
-       sidecar is still standing and still discoverable;
-    3. that sidecar, asked for by name, still verifies — so (2) is a deliberate
+       cosign tag is still standing and still discoverable;
+    3. that cosign tag, asked for by name, still verifies — so (2) is a deliberate
        fail-closed and not a subject on which nothing works any more. Without
-       it a broken sidecar would produce the same red and this test could not
+       it a broken cosign tag would produce the same red and this test could not
        tell the two apart.
     """
     bundle = Cell(registry=registry, referrers=True, key_mode="keyless", fmt="bundle")
-    sidecar = Cell(registry=registry, referrers=True, key_mode="keyless", fmt="simplesigning")
+    cosign_tag = Cell(registry=registry, referrers=True, key_mode="keyless", fmt="simplesigning")
 
     runner, pkg, subject, ref = _publish_both(
         ocx, bundle, unique_repo, tmp_path, stack=sigstore_stack, identity_token=identity_token
     )
 
-    # (3) first, while the bundle is still intact: the sidecar verifies on its
+    # (3) first, while the bundle is still intact: the cosign tag verifies on its
     # own. Asserted before the corruption so it cannot be read as an artefact of
     # it, and it is the control that keeps (2) from passing vacuously.
     accepted_signature(
-        ocx_verify(runner, sidecar, ref, stack=sigstore_stack, pin_format="simplesigning"),
+        ocx_verify(runner, cosign_tag, ref, stack=sigstore_stack, pin_format="simplesigning"),
         "the simplesigning pin before anything was corrupted",
     )
 
@@ -386,9 +386,9 @@ def test_a_cryptographically_refused_bundle_fails_closed_instead_of_downgrading(
     corrupt_signature(bundle, registry, pkg.repo, subject)
     _assert_open_doors(
         bundle, pkg.repo, subject,
-        {"referrers_api": 1, "fallback_index": 0, "sidecar_tag": 1},
+        {"referrers_api": 1, "fallback_index": 0, "cosign_tag": 1},
         "a corrupted bundle replaces the bundle candidate rather than adding one, and the "
-        "sidecar door is still open — which is the whole point: the scan can reach it and must not",
+        "cosign tag door is still open — which is the whole point: the scan can reach it and must not",
     )
 
     # (1) the refusal is real, and exact.
@@ -404,7 +404,7 @@ def test_a_cryptographically_refused_bundle_fails_closed_instead_of_downgrading(
     assert_ocx_refusal(
         ocx_verify(runner, bundle, ref, stack=sigstore_stack),
         bundle,
-        "the UNPINNED scan after the bundle was corrupted, with the sidecar still standing",
+        "the UNPINNED scan after the bundle was corrupted, with the cosign tag still standing",
     )
 
 
@@ -413,7 +413,7 @@ def test_a_cryptographically_refused_bundle_fails_closed_instead_of_downgrading(
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_unpinned_verify_prefers_the_bundle_once_one_is_published_beside_the_sidecar(
+def test_unpinned_verify_prefers_the_bundle_once_one_is_published_beside_the_cosign_tag(
     ocx: OcxRunner,
     registry: str,
     unique_repo: str,
@@ -421,47 +421,47 @@ def test_unpinned_verify_prefers_the_bundle_once_one_is_published_beside_the_sid
     identity_token: Path,
     tmp_path: Path,
 ) -> None:
-    """X-02. One subject, one command, two registry states: the sidecar wins when it
+    """X-02. One subject, one command, two registry states: the cosign tag wins when it
     is alone, and loses the moment a bundle exists.
 
     The pair is the falsifiable form. "Unpinned verify reports `bundle`" on its
     own is satisfied by an implementation that can only ever report `bundle`;
     the preference is demonstrated only when the *same* command reports
-    something else for a different registry state. So the sidecar is published
+    something else for a different registry state. So the cosign tag is published
     first and asked, then the bundle is added and the identical command asked
     again — the only thing that changed between the two answers is what the
     registry serves.
 
-    **Key mode, deliberately.** The keyless sidecar path passes through the open
+    **Key mode, deliberately.** The keyless cosign tag path passes through the open
     finding in `simplesigning_read.rs:438` (a Fulcio certificate checked against
     its own `notBefore`, so satisfied by construction); a keyless green here
     would depend on that as well as on the preference, and the two would not be
     separable. Under a key there is no certificate window to be wrong about.
     """
-    sidecar = Cell(registry=registry, referrers=True, key_mode="key", fmt="simplesigning")
+    cosign_tag = Cell(registry=registry, referrers=True, key_mode="key", fmt="simplesigning")
     bundle = Cell(registry=registry, referrers=True, key_mode="key", fmt="bundle")
 
-    runner, pkg, subject, _size = subject_package(ocx, sidecar, unique_repo, tmp_path)
-    ref = image_ref(sidecar, pkg, subject)
+    runner, pkg, subject, _size = subject_package(ocx, cosign_tag, unique_repo, tmp_path)
+    ref = image_ref(cosign_tag, pkg, subject)
 
-    _sign(runner, sidecar, pkg, stack=sigstore_stack, identity_token=identity_token)
+    _sign(runner, cosign_tag, pkg, stack=sigstore_stack, identity_token=identity_token)
     _assert_open_doors(
-        sidecar, pkg.repo, subject,
-        {"referrers_api": 0, "fallback_index": 0, "sidecar_tag": 1},
-        "state 1: the sidecar is the only signature published",
+        cosign_tag, pkg.repo, subject,
+        {"referrers_api": 0, "fallback_index": 0, "cosign_tag": 1},
+        "state 1: the cosign tag is the only signature published",
     )
 
     alone = accepted_signature(
-        ocx_verify(runner, sidecar, ref, stack=sigstore_stack),
-        "the unpinned scan with only a sidecar published",
+        ocx_verify(runner, cosign_tag, ref, stack=sigstore_stack),
+        "the unpinned scan with only a cosign tag published",
     )
-    assert (alone["signature_format"], alone["discovery_method"]) == ("simplesigning", "sidecar_tag"), alone
+    assert (alone["signature_format"], alone["discovery_method"]) == ("simplesigning", "cosign_tag"), alone
 
     _sign(runner, bundle, pkg, stack=sigstore_stack, identity_token=identity_token)
     _assert_open_doors(
         bundle, pkg.repo, subject,
-        {"referrers_api": 1, "fallback_index": 0, "sidecar_tag": 1},
-        "state 2: a bundle now sits beside the untouched sidecar",
+        {"referrers_api": 1, "fallback_index": 0, "cosign_tag": 1},
+        "state 2: a bundle now sits beside the untouched cosign tag",
     )
 
     preferred = accepted_signature(
@@ -480,7 +480,7 @@ def test_unpinned_verify_prefers_the_bundle_once_one_is_published_beside_the_sid
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_an_unreachable_bundle_downgrades_the_unpinned_scan_onto_the_sidecar(
+def test_an_unreachable_bundle_downgrades_the_unpinned_scan_onto_the_cosign_tag(
     ocx: OcxRunner,
     registry: str,
     unique_repo: str,
@@ -490,7 +490,7 @@ def test_an_unreachable_bundle_downgrades_the_unpinned_scan_onto_the_sidecar(
 ) -> None:
     """X-02b. The fallback's one decided trigger: a bundle that is **absent**.
 
-    `pipeline.rs`'s `VerifyPipeline::scan` fires the sidecar door when the bundle
+    `pipeline.rs`'s `VerifyPipeline::scan` fires the cosign tag door when the bundle
     shape produced neither a match nor a refusal, and absence is whatever the
     registry served. Nothing distinguishes "this subject has no bundle" from
     "this registry did not hand me the one it has", so a mirror that 404s the
@@ -506,27 +506,27 @@ def test_an_unreachable_bundle_downgrades_the_unpinned_scan_onto_the_sidecar(
     two apart: it must stay green as that one goes red on a refusal, or the fix
     has swallowed the legitimate trigger along with the illegitimate one.
 
-    The setup is a valid bundle **and** a valid sidecar, both verifying, then
-    the bundle removed with the sidecar untouched. Asserted below: unpinned
-    `ocx package verify` **exits 0 reporting `simplesigning` / `sidecar_tag`**,
+    The setup is a valid bundle **and** a valid cosign tag, both verifying, then
+    the bundle removed with the cosign tag untouched. Asserted below: unpinned
+    `ocx package verify` **exits 0 reporting `simplesigning` / `cosign_tag`**,
     and the pinned control `--signature-format bundle` refuses **79 /
     `no_signatures_found`** — the pair is what makes the unpinned green a
     downgrade rather than a disagreement about whether the bundle is gone.
 
-    **Key mode throughout**, and not incidentally: a keyless sidecar carrying no
+    **Key mode throughout**, and not incidentally: a keyless cosign tag carrying no
     transparency-log evidence is refused (see
-    :func:`test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar`),
+    :func:`test_a_withheld_bundle_must_not_expose_an_expired_certificate_cosign_tag`),
     so the exit 0 this cell is about is only reachable under a key.
     """
     bundle = Cell(registry=registry, referrers=True, key_mode="key", fmt="bundle")
-    sidecar = Cell(registry=registry, referrers=True, key_mode="key", fmt="simplesigning")
+    cosign_tag = Cell(registry=registry, referrers=True, key_mode="key", fmt="simplesigning")
 
     runner, pkg, subject, _size = subject_package(ocx, bundle, unique_repo, tmp_path)
     ref = image_ref(bundle, pkg, subject)
     _sign(runner, bundle, pkg, stack=sigstore_stack, identity_token=identity_token, signature_format="both")
     _assert_open_doors(
         bundle, pkg.repo, subject,
-        {"referrers_api": 1, "fallback_index": 0, "sidecar_tag": 1},
+        {"referrers_api": 1, "fallback_index": 0, "cosign_tag": 1},
         "both shapes published and reachable",
     )
 
@@ -538,7 +538,7 @@ def test_an_unreachable_bundle_downgrades_the_unpinned_scan_onto_the_sidecar(
     )
     assert (intact["signature_format"], intact["discovery_method"]) == ("bundle", "referrers_api"), intact
     accepted_signature(
-        ocx_verify(runner, sidecar, ref, stack=sigstore_stack, pin_format="simplesigning"),
+        ocx_verify(runner, cosign_tag, ref, stack=sigstore_stack, pin_format="simplesigning"),
         "the simplesigning pin while the bundle is still reachable",
     )
 
@@ -552,8 +552,8 @@ def test_an_unreachable_bundle_downgrades_the_unpinned_scan_onto_the_sidecar(
     reg.delete_manifest(registry, pkg.repo, referrer["digest"])
     _assert_open_doors(
         bundle, pkg.repo, subject,
-        {"referrers_api": 0, "fallback_index": 0, "sidecar_tag": 1},
-        "the bundle referrer is gone and the sidecar is the only door left",
+        {"referrers_api": 0, "fallback_index": 0, "cosign_tag": 1},
+        "the bundle referrer is gone and the cosign tag is the only door left",
     )
 
     downgraded_result = ocx_verify(runner, bundle, ref, stack=sigstore_stack)
@@ -562,9 +562,9 @@ def test_an_unreachable_bundle_downgrades_the_unpinned_scan_onto_the_sidecar(
         "the UNPINNED scan after the bundle was made unreachable (see this test's docstring)",
     )
     assert (downgraded["signature_format"], downgraded["discovery_method"]) == (
-        "simplesigning", "sidecar_tag",
+        "simplesigning", "cosign_tag",
     ), (
-        "unpinned verify no longer downgrades onto the sidecar when the bundle stops being "
+        "unpinned verify no longer downgrades onto the cosign tag when the bundle stops being "
         f"served. If that is a deliberate change, this whole test is the record to update: {downgraded!r}"
     )
     assert set(json.loads(downgraded_result.stdout)) == _REPORT_KEYS, (
@@ -763,26 +763,26 @@ def test_the_keyless_no_rekor_upload_refusal_carries_its_usage_exit_code(
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# X-04 — the composition: an expired-cert sidecar reached because the bundle
+# X-04 — the composition: an expired-cert cosign tag reached because the bundle
 # was withheld. Neither half is new; the two together are the actual attack.
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar(
+def test_a_withheld_bundle_must_not_expose_an_expired_certificate_cosign_tag(
     ocx: OcxRunner,
     unique_repo: str,
     registry: str,
 ) -> None:
     """X-04. The attack the matrix otherwise pins only in halves — must fail closed.
 
-    Finding (a) says a keyless sidecar's certificate window is checked against
+    Finding (a) says a keyless cosign tag's certificate window is checked against
     the certificate's own `notBefore`, so it is satisfied by construction and an
-    expired Fulcio leaf stays acceptable for ever. Finding (b) says the sidecar
+    expired Fulcio leaf stays acceptable for ever. Finding (b) says the cosign tag
     door opens whenever the bundle match set comes back empty, and emptiness is
     whatever the registry served. Each is pinned elsewhere, and each pin passes.
 
     Two passing halves say nothing about the composition. This is it: an
-    attacker with push access parks a sidecar bearing a **historically issued**
+    attacker with push access parks a cosign tag bearing a **historically issued**
     certificate for the pinned identity, and a mirror stops serving the bundle.
     (a) makes the stale certificate acceptable, (b) routes verification to it,
     and the operator gets a clean exit 0 over a signature they never intended to
@@ -793,14 +793,14 @@ def test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar(
     the assertion carried the contract and the marker carried the defect —
     rather than pinning exit 0 and inverting later, the mistake this file made
     once with the key-mode refusal code. Both halves have landed and the marker
-    is gone: a keyless simplesigning sidecar now verifies only with
+    is gone: a keyless simplesigning cosign tag now verifies only with
     transparency-log evidence (signing instant from Rekor's `integratedTime`,
     reversing the G1 `CallerSupplied(notBefore)` contract), and the
     bundle→simplesigning fallback fires on **absence** only.
 
     It stays here as the composition's own regression test. Its two halves are
     pinned separately — X-01b for the fallback, `test_verify.py` for the
-    expired-certificate sidecar — and either could be relaxed without the other
+    expired-certificate cosign tag — and either could be relaxed without the other
     noticing; this is the cell that reds if the two together ever yield exit 0
     again.
 
@@ -812,12 +812,12 @@ def test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar(
     """
     subject, subject_size = cosign_artifacts.push_subject(registry, unique_repo)
 
-    # ── Ingredient A: a sidecar whose certificate expired long ago ───────────
-    sidecar_manifest = cosign_artifacts.GOLDEN / "simplesigning_keyless_manifest.json"
-    _tag, layer_digest = cosign_artifacts.push_sidecar(
-        registry, unique_repo, subject, sidecar_manifest
+    # ── Ingredient A: a cosign tag whose certificate expired long ago ───────────
+    cosign_tag_manifest = cosign_artifacts.GOLDEN / "simplesigning_keyless_manifest.json"
+    _tag, layer_digest = cosign_artifacts.push_cosign_tag(
+        registry, unique_repo, subject, cosign_tag_manifest
     )
-    annotations = json.loads(sidecar_manifest.read_text())["layers"][0]["annotations"]
+    annotations = json.loads(cosign_tag_manifest.read_text())["layers"][0]["annotations"]
     certificate = x509.load_pem_x509_certificate(
         annotations["dev.sigstore.cosign/certificate"].encode()
     )
@@ -829,7 +829,7 @@ def test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar(
         "nothing — mint a short-window leaf rather than widening this assertion"
     )
     assert "dev.sigstore.cosign/bundle" not in annotations, (
-        "the sidecar must carry no transparency-log material, or the end-state rule this "
+        "the cosign tag must carry no transparency-log material, or the end-state rule this "
         f"test is written against would be satisfied by it: {sorted(annotations)}"
     )
 
@@ -841,7 +841,7 @@ def test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar(
     _assert_open_doors(
         Cell(registry=registry, referrers=True, key_mode="keyless", fmt="bundle"),
         unique_repo, subject,
-        {"referrers_api": 1, "fallback_index": 0, "sidecar_tag": 1},
+        {"referrers_api": 1, "fallback_index": 0, "cosign_tag": 1},
         "both shapes must be live before one is withheld, or 'withheld' means 'never pushed'",
     )
 
@@ -849,8 +849,8 @@ def test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar(
     _assert_open_doors(
         Cell(registry=registry, referrers=True, key_mode="keyless", fmt="bundle"),
         unique_repo, subject,
-        {"referrers_api": 0, "fallback_index": 0, "sidecar_tag": 1},
-        "the bundle is gone and the sidecar remains — the exact state a hostile mirror serves",
+        {"referrers_api": 0, "fallback_index": 0, "cosign_tag": 1},
+        "the bundle is gone and the cosign tag remains — the exact state a hostile mirror serves",
     )
 
     # ── The composition must fail closed ─────────────────────────────────────
@@ -858,7 +858,7 @@ def test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar(
     verified = ocx.run(
         "package", "verify",
         # A Rekor that cannot be reached, deliberately: the end-state rule requires
-        # transparency-log *evidence*, and evidence this sidecar does not carry
+        # transparency-log *evidence*, and evidence this cosign tag does not carry
         # must not be substitutable by a live lookup that happens to succeed.
         "--rekor-url", cosign_artifacts.DEAD_REKOR_URL,
         "--sigstore-trusted-root", str(cosign_artifacts.TRUST_ROOT),
@@ -869,9 +869,9 @@ def test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar(
     )
     assert verified.returncode == 65, (
         "the composed attack must fail closed: an expired certificate carries no verifiable "
-        "signing instant, and a withheld bundle must not silently promote the sidecar that "
+        "signing instant, and a withheld bundle must not silently promote the cosign tag that "
         f"bears it. Got exit {verified.returncode}\n"
         f"stdout: {verified.stdout}\nstderr: {verified.stderr.strip()}"
     )
     assert json.loads(verified.stdout)["error"]["detail"] == "signature_invalid", verified.stdout
-    assert layer_digest, "the sidecar layer is what the refusal must be about"
+    assert layer_digest, "the cosign tag layer is what the refusal must be about"

@@ -16,11 +16,11 @@ these cannot come from a capture.
 |---|---|---|---|
 | `foreign_subject_payload.json` | `golden/simplesigning_keyless_payload.json` | `critical.image.docker-manifest-digest` names another manifest — the cross-subject splice (S-006) | `simplesigning_read.rs::the_claim_reader_refuses_a_payload_naming_another_manifest` |
 | `foreign_claim_type_payload.json` | same | `critical.type` is not `cosign container image signature` | `simplesigning_read.rs::the_claim_reader_refuses_another_claim_type` |
-| `untrusted_ca_manifest.json` | `golden/simplesigning_keyless_manifest.json` | the certificate annotation is a leaf from an unrelated CA (S-014) | `simplesigning_read.rs::a_sidecar_certificate_outside_the_fulcio_root_is_refused`, plus a chain-gate test in `attestation_sidecar.rs` |
-| `tampered_signature_manifest.json` | same | one byte flipped inside the DER ECDSA signature | `simplesigning_read.rs::a_tampered_sidecar_signature_is_refused`, and (the only fixtures here that do) pushed into a real registry and refused through the shipped binary by `test_verify.py`'s cosign-interop cell |
+| `untrusted_ca_manifest.json` | `golden/simplesigning_keyless_manifest.json` | the certificate annotation is a leaf from an unrelated CA (S-014) | `simplesigning_read.rs::a_cosign_tag_certificate_outside_the_fulcio_root_is_refused`, plus a chain-gate test in `attestation_cosign_tag.rs` |
+| `tampered_signature_manifest.json` | same | one byte flipped inside the DER ECDSA signature | `simplesigning_read.rs::a_tampered_cosign_tag_signature_is_refused`, and (the only fixtures here that do) pushed into a real registry and refused through the shipped binary by `test_verify.py`'s cosign-interop cell |
 | `tampered_key_signature_manifest.json` | `golden/simplesigning_key_manifest.json` | the same flip, key mode — no certificate to fall back on | nothing in Rust — only `test_verify.py`'s cosign-interop cell exercises it |
 | `publisher_formatted_payload.json` | `golden/simplesigning_key_payload.json` | the same claim, indented with a trailing newline instead of compact — a genuine signature over that formatting | `simplesigning_read.rs::the_signature_covers_the_served_bytes_not_a_re_serialized_claim` |
-| `publisher_formatted_manifest.json` | `golden/simplesigning_key_manifest.json` | carries the payload above as its sidecar layer | same test |
+| `publisher_formatted_manifest.json` | `golden/simplesigning_key_manifest.json` | carries the payload above as its cosign tag layer | same test |
 
 Every fixture above is read directly by a `simplesigning_read.rs` unit test
 except `tampered_key_signature_manifest.json`, which has no Rust consumer —

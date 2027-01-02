@@ -140,7 +140,7 @@ pub fn matching_policies<'a>(
 /// [`matching_policies`].
 ///
 /// `message` is the signed bytes, never their base64 text: the DSSE PAE ([`crate::attest::dsse::pae`]) on the
-/// bundle path, the raw simplesigning payload as served on the sidecar path.
+/// bundle path, the raw simplesigning payload as served on the cosign tag path.
 ///
 /// # Errors
 ///

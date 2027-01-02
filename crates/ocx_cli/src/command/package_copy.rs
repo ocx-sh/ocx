@@ -209,8 +209,8 @@ impl PackageCopy {
         let report = CopyReport::from_outcome(outcome, description);
         context.ui().status(report.action(), report.summary());
         context.api().report(&report)?;
-        // Sidecar conflicts exit 65 only after the report, or the conflicting tag names are lost.
-        Ok(match report.sidecar_conflicts.is_empty() {
+        // Cosign tag conflicts exit 65 only after the report, or the conflicting tag names are lost.
+        Ok(match report.cosign_tag_conflicts.is_empty() {
             true => ExitCode::SUCCESS,
             false => ExitCode::from(ocx_exit::ExitCode::DataError),
         })

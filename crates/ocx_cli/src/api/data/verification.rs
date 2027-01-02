@@ -26,7 +26,7 @@ pub struct SignatureEntry {
     pub discovery_method: DiscoveryMethod,
     /// What produced it: `keyless`, `file`, or a key-backend scheme.
     pub key_backend: KeyBackendKind,
-    /// Digest of the referrer manifest or sidecar layer carrying it.
+    /// Digest of the referrer manifest or cosign tag layer carrying it.
     pub referrer_digest: ocx_oci::Digest,
     /// Certificate SAN (identity) embedded in the Fulcio cert. Absent under a
     /// key — a legal shape, not malformed input. Registry-served, so it is
@@ -69,7 +69,7 @@ pub struct VerificationReport {
     /// blob's digest for a cosign simplesigning signature, however it was
     /// found (one layer is one signature). Discriminate on
     /// `signatures[].signature_format`, never `discovery_method`: a
-    /// simplesigning sidecar found via the Referrers API still reports a layer
+    /// simplesigning cosign tag found via the Referrers API still reports a layer
     /// digest. Addressable as `GET /v2/<name>/manifests/<digest>` only under
     /// `signature_format == "bundle"`.
     pub referrer_digest: ocx_oci::Digest,

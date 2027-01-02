@@ -589,7 +589,7 @@ mod tests {
         let bytes =
             br#"{"schemaVersion":2,"artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json","layers":[]}"#;
         let tagged = put_blob(rig.dir.path(), REG, bytes);
-        let tag = crate::tag::sidecar_tag(&rig.subject, ".sig");
+        let tag = crate::tag::cosign_tag(&rig.subject, ".sig");
         rig.name(
             rig.dir.path(),
             Referrer::of_manifest(&tagged, bytes).with_tags([tag.clone()]),
@@ -603,7 +603,7 @@ mod tests {
     #[tokio::test]
     async fn a_stored_tag_names_every_manifest_in_digest_order() {
         let rig = Rig::new();
-        let tag = crate::tag::sidecar_tag(&rig.subject, ".sig");
+        let tag = crate::tag::cosign_tag(&rig.subject, ".sig");
         let mut expected = Vec::new();
         for (root, nonce) in [(rig.home.path(), 1), (rig.dir.path(), 2), (rig.dir.path(), 3)] {
             let bytes = referrer_manifest(&rig.subject, SIGNATURE, nonce);
@@ -618,7 +618,7 @@ mod tests {
         assert_eq!(stored, Some(expected.clone()));
         let limited = transport.stored_tag(&rig.subject, &tag, 2).await.unwrap();
         assert_eq!(limited, Some(expected[..2].to_vec()));
-        let other = crate::tag::sidecar_tag(&rig.subject, ".att");
+        let other = crate::tag::cosign_tag(&rig.subject, ".att");
         let none = transport.stored_tag(&rig.subject, &other, 8).await.unwrap();
         assert!(none.is_none_or(|found| found.is_empty()));
     }
@@ -665,7 +665,7 @@ mod tests {
         let limit = MAX_LISTED_MANIFEST_BYTES / MAX_MANIFEST_BYTES;
         for (damaged, expected) in [(limit - 1, 1), (limit, 0)] {
             let rig = Rig::new();
-            let tag = crate::tag::sidecar_tag(&rig.subject, ".sig");
+            let tag = crate::tag::cosign_tag(&rig.subject, ".sig");
             let manifest = |nonce| referrer_manifest(&rig.subject, SIGNATURE, nonce);
             // The last in digest order, so that every damaged one is read before it.
             let good = (0..64).map(manifest).max_by_key(|bytes| sha256(bytes)).unwrap();

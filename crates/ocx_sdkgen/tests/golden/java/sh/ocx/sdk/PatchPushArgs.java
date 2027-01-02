@@ -282,8 +282,9 @@ public final class PatchPushArgs {
     }
 
     /**
-     * Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-     * never replacing one; <code>attest</code> with no signing identity refuses it (exit 64)
+     * Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+     * to the cosign tag, never replacing one; <code>attest</code> with no signing identity refuses
+     * it (exit 64)
      */
     public PatchPushArgs withSignatureFormat(SignatureFormatChoice value) {
         return new PatchPushArgs(

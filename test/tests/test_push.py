@@ -123,7 +123,7 @@ def assert_no_signature(ocx: OcxRunner, repo: str, subject_digest: str) -> None:
     The Referrers API is where a bundle lands on a registry that serves it
     (zot does), the ``sha256-<hex>`` fallback index is where it lands on one
     that does not, and ``sha256-<hex>.sig`` is the cosign simplesigning
-    sidecar. Asserting only the first would pass for an implementation that
+    cosign tag. Asserting only the first would pass for an implementation that
     wrote to either of the others.
     """
     status, index = list_referrers(ocx.registry, repo, subject_digest)
@@ -136,9 +136,9 @@ def assert_no_signature(ocx: OcxRunner, repo: str, subject_digest: str) -> None:
     )
 
     algorithm, encoded = subject_digest.split(":", 1)
-    sidecar = f"{algorithm}-{encoded}.sig"
-    assert manifest_status(ocx.registry, repo, sidecar) == 404, (
-        f"the simplesigning sidecar tag {sidecar} exists on an unsigned push"
+    cosign_tag = f"{algorithm}-{encoded}.sig"
+    assert manifest_status(ocx.registry, repo, cosign_tag) == 404, (
+        f"the simplesigning cosign tag {cosign_tag} exists on an unsigned push"
     )
 
 
@@ -264,7 +264,7 @@ def test_push_sign_reports_the_key_model_and_the_absent_transparency_record(
 def test_push_sign_honours_the_signature_format(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """``--signature-format simplesigning`` writes the sidecar, not a referrer.
+    """``--signature-format simplesigning`` writes the cosign tag, not a referrer.
 
     The flag reaching the inline signing is the point: a run that ignored it
     would write a bundle referrer and leave the ``sha256-<hex>.sig`` tag absent,
@@ -285,12 +285,12 @@ def test_push_sign_honours_the_signature_format(
     subject = row["report"]["digest"]
     algorithm, encoded = subject.split(":", 1)
     assert manifest_status(ocx.registry, pkg.repo, f"{algorithm}-{encoded}.sig") == 200, (
-        "the simplesigning leg must write the cosign sidecar tag"
+        "the simplesigning leg must write the cosign tag"
     )
     status, index = list_referrers(ocx.registry, pkg.repo, subject)
     assert status == 200
     assert index["manifests"] == [], (
-        "simplesigning writes the sidecar only; a bundle referrer means the format flag was ignored"
+        "simplesigning writes the cosign tag only; a bundle referrer means the format flag was ignored"
     )
 
 
@@ -532,47 +532,47 @@ def test_an_unimplemented_key_backend_exits_82_from_sign_attest_and_push(
         )
 
 
-def test_push_sbom_under_simplesigning_reports_the_sidecar_and_succeeds(
+def test_push_sbom_under_simplesigning_reports_the_cosign_tag_and_succeeds(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """``--sbom --signature-format simplesigning`` publishes the ``.att`` sidecar.
+    """``--sbom --signature-format simplesigning`` publishes the ``.att`` cosign tag.
 
-    That format writes the ``sha256-<hex>.att`` sidecar and **no** referrer
+    That format writes the ``sha256-<hex>.att`` cosign tag and **no** referrer
     manifest, which is a published attestation and not a failure. ``push`` read
     the absent referrer as one: it reported ``attestation.status = failed``,
     logged the miss to stderr, and folded a non-zero code into the run -- while
-    the sidecar sat in the registry. The combination is admitted by the flag
+    the cosign tag sat in the registry. The combination is admitted by the flag
     grammar and had no test.
 
     The default half runs beside it against the same package, so neither a
     permanently-absent ``referrer_digest`` nor a permanently-absent
-    ``sidecar_digest`` can satisfy this on its own.
+    ``cosign_tag_digest`` can satisfy this on its own.
     """
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
     sbom = tmp_path / "sbom.cdx.json"
     sbom.write_bytes(attestations.PRETTY_CYCLONEDX_PATH.read_bytes())
     key_args = ["--sbom", str(sbom), "--key", str(COSIGN_KEY)]
 
-    # Half 1 — the default format: a referrer, no sidecar.
+    # Half 1 — the default format: a referrer, no cosign tag.
     default = push_report(ocx, pkg, tmp_path, key_args, env_overrides=KEY_PASSWORD)["attestation"]
     assert default["status"] == "succeeded", default
-    assert "sidecar_digest" not in default, f"the default wrote a sidecar: {default}"
+    assert "cosign_tag_digest" not in default, f"the default wrote a cosign tag: {default}"
     assert manifest_status(ocx.registry, pkg.repo, default["referrer_digest"]) == 200, default
 
     # Half 2 — the same package under `--signature-format simplesigning`.
-    sidecar = push_report(
+    cosign_tag = push_report(
         ocx, pkg, tmp_path,
         [*key_args, "--signature-format", "simplesigning"],
         env_overrides=KEY_PASSWORD,
     )["attestation"]
-    assert sidecar["status"] == "succeeded", (
-        f"the sidecar is the published attestation, not a failed referrer: {sidecar}"
+    assert cosign_tag["status"] == "succeeded", (
+        f"the cosign tag is the published attestation, not a failed referrer: {cosign_tag}"
     )
-    assert "referrer_digest" not in sidecar, (
-        f"simplesigning publishes no referrer bundle: {sidecar}"
+    assert "referrer_digest" not in cosign_tag, (
+        f"simplesigning publishes no referrer bundle: {cosign_tag}"
     )
-    assert manifest_status(ocx.registry, pkg.repo, sidecar["sidecar_digest"]) == 200, (
-        f"the reported sidecar digest names no manifest in the registry: {sidecar}"
+    assert manifest_status(ocx.registry, pkg.repo, cosign_tag["cosign_tag_digest"]) == 200, (
+        f"the reported cosign tag digest names no manifest in the registry: {cosign_tag}"
     )
 
 

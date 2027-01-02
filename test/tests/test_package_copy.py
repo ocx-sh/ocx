@@ -516,21 +516,21 @@ def test_referrers_against_a_registry_without_the_api_exits_82(
 
 
 # ---------------------------------------------------------------------------
-# cosign sidecar tags (#376)
+# cosign tags (#376)
 # ---------------------------------------------------------------------------
 
 
 def _push_signed_subject(registry: str, repo: str) -> tuple[str, str, str]:
     """Put cosign's own key-mode simplesigning artifact into ``registry``.
 
-    Returns ``(subject digest, sidecar tag, payload layer digest)``. Every
+    Returns ``(subject digest, cosign tag, payload layer digest)``. Every
     signature-bearing byte is the committed capture's — nothing here signs,
     re-canonicalises or re-derives anything, so a promotion that altered one
     byte is caught by the verify at the far end rather than by a fixture that
     was regenerated to agree with it.
     """
     subject, _ = cosign_artifacts.push_subject(registry, repo)
-    tag, layer_digest = cosign_artifacts.push_sidecar(
+    tag, layer_digest = cosign_artifacts.push_cosign_tag(
         registry, repo, subject, cosign_artifacts.GOLDEN / "simplesigning_key_manifest.json"
     )
     return subject, tag, layer_digest
@@ -559,7 +559,7 @@ def _copy_by_digest(
     )
 
 
-def test_a_cosign_sidecar_signature_survives_the_promotion(
+def test_a_cosign_tag_signature_survives_the_promotion(
     ocx: OcxRunner, target_registry: str, unique_repo: str
 ) -> None:
     """S-016 / S-019 — the whole point of #376.
@@ -570,7 +570,7 @@ def test_a_cosign_sidecar_signature_survives_the_promotion(
     dropped the signature and exited 0.
 
     Three things are asserted, and the third is the one an earlier reading of
-    this feature would have missed: the sidecar manifest arrives byte-identical,
+    this feature would have missed: the cosign tag manifest arrives byte-identical,
     its **payload blob** arrives too, and `ocx package verify` against the
     destination alone succeeds. Copying the manifest without the blob would
     publish a signature at the target that resolves to nothing behind it.
@@ -583,12 +583,12 @@ def test_a_cosign_sidecar_signature_survives_the_promotion(
     source_bytes, _ = fetch_manifest_raw(ocx.registry, unique_repo, tag)
     target_bytes, _ = fetch_manifest_raw(target_registry, unique_repo, tag)
     assert target_bytes == source_bytes, (
-        "the sidecar must land under the same tag, byte for byte — a re-serialised "
+        "the cosign tag must land under the same tag, byte for byte — a re-serialised "
         "manifest changes the digest cosign's own tooling addresses it by"
     )
     assert fetch_blob(target_registry, unique_repo, layer_digest), (
         "the signed payload is a layer blob, not an annotation; without it the "
-        "sidecar at the target names bytes nobody transferred"
+        "cosign tag at the target names bytes nobody transferred"
     )
 
     verified = subprocess.run(
@@ -606,23 +606,23 @@ def test_a_cosign_sidecar_signature_survives_the_promotion(
     )
     assert verified.returncode == 0, f"stdout: {verified.stdout}\nstderr: {verified.stderr.strip()}"
     [entry] = json.loads(verified.stdout)["signatures"]
-    assert entry["discovery_method"] == "sidecar_tag", entry
+    assert entry["discovery_method"] == "cosign_tag", entry
     assert entry["signature_format"] == "simplesigning", entry
 
 
-def test_sidecar_tags_land_on_a_registry_without_the_referrers_api(
+def test_cosign_tags_land_on_a_registry_without_the_referrers_api(
     ocx: OcxRunner, legacy_registry: str, unique_repo: str
 ) -> None:
-    """S-017 — and the reason the *position* of the sidecar step is the contract.
+    """S-017 — and the reason the *position* of the cosign tag step is the contract.
 
     `ensure_target_serves_referrers` refuses a destination with no OCI 1.1
     Referrers API, which is backwards for a mechanism that exists precisely for
-    registries lacking one. It also *returns*, so a sidecar step placed after it
+    registries lacking one. It also *returns*, so a cosign tag step placed after it
     could never run against `registry:2` — and this test would pass by never
     executing.
 
     So the assertion is deliberately two-sided: the copy still exits 82, proving
-    the referrers verdict is unchanged, **and** the sidecar is already at the
+    the referrers verdict is unchanged, **and** the cosign tag is already at the
     destination, proving the sweep ran before it. The `.att` tag, which the
     source never had, is the control that keeps the positive from being vacuous.
     """
@@ -632,7 +632,7 @@ def test_sidecar_tags_land_on_a_registry_without_the_referrers_api(
     assert refused.returncode == 82, refused.stderr
 
     assert _target_has_tag(legacy_registry, unique_repo, tag), (
-        "the sidecar must have landed before the referrers gate refused the target"
+        "the cosign tag must have landed before the referrers gate refused the target"
     )
     assert get_manifest(legacy_registry, unique_repo, tag) == get_manifest(ocx.registry, unique_repo, tag)
     assert fetch_blob(legacy_registry, unique_repo, layer_digest)
@@ -642,12 +642,12 @@ def test_sidecar_tags_land_on_a_registry_without_the_referrers_api(
     )
 
 
-def test_no_referrers_copies_no_sidecar_tags(
+def test_no_referrers_copies_no_cosign_tags(
     ocx: OcxRunner, target_registry: str, unique_repo: str
 ) -> None:
     """S-024 — one flag governs everything anchored to the leaf.
 
-    `--no-referrers` is how a caller says "content only". A sidecar tag is
+    `--no-referrers` is how a caller says "content only". A cosign tag is
     signature material by another name, so it is skipped on the same word.
     """
     subject, tag, _ = _push_signed_subject(ocx.registry, unique_repo)
@@ -657,11 +657,11 @@ def test_no_referrers_copies_no_sidecar_tags(
 
     assert not _target_has_tag(target_registry, unique_repo, tag)
     assert _target_has_tag(ocx.registry, unique_repo, tag), (
-        "control: the sidecar the copy was asked to skip does exist at the source"
+        "control: the cosign tag the copy was asked to skip does exist at the source"
     )
 
 
-def test_a_destination_sidecar_tag_holding_a_different_manifest_is_refused(
+def test_a_destination_cosign_tag_holding_a_different_manifest_is_refused(
     ocx: OcxRunner, target_registry: str, unique_repo: str
 ) -> None:
     """S-020 — the destination's own signatures are not collateral.
@@ -672,14 +672,14 @@ def test_a_destination_sidecar_tag_holding_a_different_manifest_is_refused(
     layer sets is not the alternative — merging is reconstruction, and
     reconstruction is what corrupts signatures (cosign#4207).
 
-    So the refusal is per-sidecar, not per-copy: the leaf lands, the `.att`
-    sidecar lands, the `.sig` is named, and the exit is 65. Failing the whole
+    So the refusal is per-tag, not per-copy: the leaf lands, the `.att`
+    cosign tag lands, the `.sig` is named, and the exit is 65. Failing the whole
     promotion would block the legitimate case this guard exists to permit —
     re-promoting onto a destination that merely holds *more* signatures than the
     source, which by construction has a different `.sig` digest.
     """
     subject, sig_tag, _ = _push_signed_subject(ocx.registry, unique_repo)
-    # A second sidecar under `.att`, which has no conflict and must still land.
+    # A second cosign tag under `.att`, which has no conflict and must still land.
     att_tag = sig_tag.replace(".sig", ".att")
     put_manifest(
         ocx.registry,
@@ -698,7 +698,7 @@ def test_a_destination_sidecar_tag_holding_a_different_manifest_is_refused(
     push_blob(target_registry, unique_repo, fetch_blob(ocx.registry, unique_repo, occupier["layers"][0]["digest"]))
     put_manifest(target_registry, unique_repo, sig_tag, occupier_bytes, IMAGE_MANIFEST_MEDIA_TYPE)
     assert occupier_bytes != fetch_manifest_raw(ocx.registry, unique_repo, sig_tag)[0], (
-        "the destination's sidecar must genuinely differ from the source's, "
+        "the destination's cosign tag must genuinely differ from the source's, "
         "or the refusal below has nothing to refuse"
     )
 
@@ -706,15 +706,15 @@ def test_a_destination_sidecar_tag_holding_a_different_manifest_is_refused(
 
     assert result.returncode == 65, result.stderr
     report = json.loads(result.stdout)
-    assert report["sidecar_conflicts"] == [sig_tag], report
+    assert report["cosign_tag_conflicts"] == [sig_tag], report
     assert sig_tag in result.stderr, "the receipt must name the tag an operator has to go look at"
 
     assert fetch_manifest_raw(target_registry, unique_repo, sig_tag)[0] == occupier_bytes, (
         "the destination's own signature must survive untouched"
     )
-    assert report["copied_sidecar_count"] == 1, report
+    assert report["copied_cosign_tag_count"] == 1, report
     assert _target_has_tag(target_registry, unique_repo, att_tag), (
-        "the non-conflicting sidecar still lands — the refusal is local to one tag"
+        "the non-conflicting cosign tag still lands — the refusal is local to one tag"
     )
     assert fetch_platform_manifest_digest(target_registry, unique_repo, "promoted") == subject, (
         "and so does the leaf, under its target tag"

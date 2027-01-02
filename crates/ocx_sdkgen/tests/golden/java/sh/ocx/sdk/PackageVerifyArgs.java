@@ -232,7 +232,7 @@ public final class PackageVerifyArgs {
     }
 
     /**
-     * Accept a keyless cosign sidecar that carries no transparency-log entry
+     * Accept a keyless cosign tag that carries no transparency-log entry
      */
     public PackageVerifyArgs withAllowUnloggedSignature(boolean value) {
         return new PackageVerifyArgs(

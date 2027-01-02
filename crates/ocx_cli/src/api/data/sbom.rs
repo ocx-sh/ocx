@@ -106,7 +106,7 @@ pub struct SbomEntry {
     ///
     /// Almost always the OCI referrer manifest's digest; the **layer** blob's
     /// digest in exactly one case, a verified attestation read off a cosign
-    /// `sha256-<hex>.att` sidecar tag (one layer is one document), where
+    /// `sha256-<hex>.att` cosign tag (one layer is one document), where
     /// `GET /v2/<name>/manifests/<digest>` 404s. This row carries no
     /// discriminator: to address the digest, read the same subject through
     /// `ocx --format json package verify --attestation`, whose `signatures[]`

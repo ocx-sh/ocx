@@ -23,7 +23,7 @@ use ocx_oci::{self};
 use ocx_sign::sign::state::SigningStatePaths;
 use ocx_sign::verify::trust_cache::cache_key_for_rekor;
 use ocx_sign::verify::{
-    DiscoveryMethod, SidecarKind, Transparency, TrustRoot, VerifyError, VerifyErrorKind, resolve_instance_trust_root,
+    CosignTagKind, DiscoveryMethod, Transparency, TrustRoot, VerifyError, VerifyErrorKind, resolve_instance_trust_root,
     resolve_local_trust_root, resolve_trust_root,
 };
 use ocx_store::file_structure::StateStore;
@@ -359,8 +359,8 @@ impl PackageManager {
             return Ok(());
         };
         let subject = &signature.subject_digest;
-        let tag = (signature.discovery_method == DiscoveryMethod::SidecarTag)
-            .then(|| ocx_sign::verify::sidecar_tag(subject, SidecarKind::Signature));
+        let tag = (signature.discovery_method == DiscoveryMethod::CosignTag)
+            .then(|| ocx_sign::verify::cosign_tag(subject, CosignTagKind::Signature));
         let referrer = Referrer::of_manifest(manifest_digest, manifest).with_tags(tag);
         let mut blobs = self.signature_blobs(registry, manifest, &signature.source).await?;
         // Last, so a stored manifest never names missing blobs, and the list is written after it.
@@ -820,7 +820,7 @@ impl PackageManager {
                 no_cache: false,
                 // Signatures only: a subject whose referrers are all attestations fails closed.
                 content: VerifyContentMode::Signature,
-                // Default discovery order and no unlogged keyless sidecar: an install gate must not widen what
+                // Default discovery order and no unlogged keyless cosign tag: an install gate must not widen what
                 // counts as signed.
                 signature_format: None,
                 allow_unlogged_signature: false,
@@ -2628,7 +2628,7 @@ mod tests {
     async fn a_signature_found_behind_the_sig_tag_keeps_the_tag() {
         let root = TempDir::new().unwrap();
         let (_, mut signature) = kept_signature(b"{}", b"bundle");
-        signature.discovery_method = ocx_sign::verify::DiscoveryMethod::SidecarTag;
+        signature.discovery_method = ocx_sign::verify::DiscoveryMethod::CosignTag;
 
         assert!(keep(root.path(), StubTransportData::new(), &[signature]).await);
 

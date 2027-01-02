@@ -80,7 +80,7 @@ pub struct RecordingTransport {
     /// Answer a `sha256-`-prefixed tag read with `ManifestNotFound`, the way a
     /// registry with no fallback index yet does. Off by default, because a
     /// pipeline that *serves* a referrer at such a tag must not 404 it.
-    sidecar_tags_absent: bool,
+    cosign_tags_absent: bool,
     /// What a referrers listing returns; empty is the successful listing the
     /// capability probe reads as "this registry has the Referrers API".
     referrers: Vec<Descriptor>,
@@ -96,7 +96,7 @@ pub struct RecordingTransport {
     /// When set, the FIRST manifest PUT to a `.sig` tag is answered `Ok` and
     /// then overwritten by these bytes — the lost update a plain
     /// read-append-write cannot see, and the reason the append reads back.
-    clobber_first_sidecar_put: Option<Vec<u8>>,
+    clobber_first_cosign_tag_put: Option<Vec<u8>>,
     /// Whether that clobber has already fired.
     clobbered: Arc<Mutex<bool>>,
     /// Panic on any write. A read-only pipeline says so here, so a push it was
@@ -146,10 +146,10 @@ impl RecordingTransport {
         self
     }
 
-    /// 404 a `sha256-`-prefixed tag read: no fallback index, no cosign sidecar.
+    /// 404 a `sha256-`-prefixed tag read: no fallback index, no cosign tag.
     #[must_use]
-    pub fn absent_sidecar_tags(mut self) -> Self {
-        self.sidecar_tags_absent = true;
+    pub fn absent_cosign_tags(mut self) -> Self {
+        self.cosign_tags_absent = true;
         self
     }
 
@@ -181,10 +181,10 @@ impl RecordingTransport {
         self
     }
 
-    /// Let a rival writer clobber the first `.sig` sidecar PUT with `rival`.
+    /// Let a rival writer clobber the first `.sig` cosign tag PUT with `rival`.
     #[must_use]
-    pub fn clobbering_first_sidecar_put(mut self, rival: &[u8]) -> Self {
-        self.clobber_first_sidecar_put = Some(rival.to_vec());
+    pub fn clobbering_first_cosign_tag_put(mut self, rival: &[u8]) -> Self {
+        self.clobber_first_cosign_tag_put = Some(rival.to_vec());
         self
     }
 
@@ -265,7 +265,7 @@ impl RecordingTransport {
         {
             return Ok((bytes, claimed));
         }
-        if self.sidecar_tags_absent && image.tag().is_some_and(|tag| tag.starts_with("sha256-")) {
+        if self.cosign_tags_absent && image.tag().is_some_and(|tag| tag.starts_with("sha256-")) {
             return Err(ClientError::ManifestNotFound(image.whole()));
         }
         Ok((self.default_manifest.clone().unwrap_or_else(|| b"{}".to_vec()), claimed))
@@ -362,7 +362,7 @@ impl OciTransport for RecordingTransport {
         // A concurrent writer read the same base manifest and pushed after us:
         // our PUT returned `Ok` and its layer is gone. The guards are ordered so
         // the "already fired" flag is only spent on a PUT that would clobber.
-        let rival = match &self.clobber_first_sidecar_put {
+        let rival = match &self.clobber_first_cosign_tag_put {
             Some(rival)
                 if key.ends_with(".sig")
                     && !std::mem::replace(&mut *self.clobbered.lock().expect("clobber lock"), true) =>
@@ -499,13 +499,13 @@ impl ServedReferrer {
 /// What a `sha256-<hex>.sbom` tag serves: one manifest and the blob each of its
 /// layers names.
 #[derive(Clone)]
-struct SbomSidecar {
+struct SbomCosignTag {
     manifest: Vec<u8>,
     /// One document per manifest layer, in manifest order.
     documents: Vec<Vec<u8>>,
 }
 
-impl SbomSidecar {
+impl SbomCosignTag {
     fn digest(&self) -> Digest {
         Algorithm::Sha256.hash(&self.manifest)
     }
@@ -516,7 +516,7 @@ impl SbomSidecar {
     /// document is served exactly as inconsistently as a registry would serve
     /// it, instead of being silently repaired here.
     fn document_for(&self, digest: &str) -> Option<Vec<u8>> {
-        let manifest: ImageManifest = serde_json::from_slice(&self.manifest).expect("sidecar manifest parses");
+        let manifest: ImageManifest = serde_json::from_slice(&self.manifest).expect("cosign tag manifest parses");
         let position = manifest.layers.iter().position(|layer| layer.digest == digest)?;
         Some(
             self.documents
@@ -528,7 +528,7 @@ impl SbomSidecar {
 }
 
 /// Serves a caller-chosen referrer set — and, when one is hung on it, the
-/// `sha256-<hex>.sbom` sidecar tag — recording what was asked for.
+/// `sha256-<hex>.sbom` cosign tag — recording what was asked for.
 ///
 /// Honours the server-side `artifactType` filter, unlike the spec-permitted
 /// registry that ignores it — which is the point: a signed pass must ask for
@@ -543,7 +543,7 @@ pub struct SbomTransport {
     referrers: Vec<ServedReferrer>,
     /// `None` — the overwhelmingly common case — is a subject with no `.sbom`
     /// tag, which the transport answers with `ManifestNotFound`.
-    sidecar: Option<SbomSidecar>,
+    cosign_tag: Option<SbomCosignTag>,
     listing_filters: Arc<Mutex<Vec<Option<String>>>>,
     /// Every subject digest a referrer listing was addressed with, in call
     /// order. A second pass over a different subject is otherwise invisible
@@ -558,18 +558,18 @@ impl SbomTransport {
         Self {
             subject_manifest: subject_manifest.to_vec(),
             referrers,
-            sidecar: None,
+            cosign_tag: None,
             listing_filters: Arc::new(Mutex::new(Vec::new())),
             listed_subjects: Arc::new(Mutex::new(Vec::new())),
             pulled_blobs: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
-    /// Hang a `sha256-<hex>.sbom` sidecar off the subject, one document per
+    /// Hang a `sha256-<hex>.sbom` cosign tag off the subject, one document per
     /// layer the manifest declares.
     #[must_use]
-    pub fn with_sidecar(mut self, manifest: &[u8], documents: &[&[u8]]) -> Self {
-        self.sidecar = Some(SbomSidecar {
+    pub fn with_cosign_tag(mut self, manifest: &[u8], documents: &[&[u8]]) -> Self {
+        self.cosign_tag = Some(SbomCosignTag {
             manifest: manifest.to_vec(),
             documents: documents.iter().map(|body| body.to_vec()).collect(),
         });
@@ -616,18 +616,18 @@ impl OciTransport for SbomTransport {
         if image.digest() == Some(subject.to_string().as_str()) {
             return Ok((self.subject_manifest.clone(), subject.to_string()));
         }
-        // Tag-addressed: the `sha256-<hex>.att` and `.sbom` sidecar doors. The
-        // `.sbom` one is served when a test hung a sidecar on the subject;
+        // Tag-addressed: the `sha256-<hex>.att` and `.sbom` cosign tag doors. The
+        // `.sbom` one is served when a test hung a cosign tag on the subject;
         // everything else 404s, which is what a real registry does and what the
         // readers must read as "no legacy artifact" — modelled here rather than
         // panicked on, so a scan that legitimately tries a door does not fail a
         // test about something else. Every *digest*-addressed read still has to
         // be one this transport listed.
         let Some(wanted) = image.digest().map(str::to_owned) else {
-            if let (Some(tag), Some(sidecar)) = (image.tag(), self.sidecar.as_ref())
+            if let (Some(tag), Some(cosign_tag)) = (image.tag(), self.cosign_tag.as_ref())
                 && tag.ends_with(".sbom")
             {
-                return Ok((sidecar.manifest.clone(), sidecar.digest().to_string()));
+                return Ok((cosign_tag.manifest.clone(), cosign_tag.digest().to_string()));
             }
             return Err(ClientError::ManifestNotFound(image.to_string()));
         };
@@ -662,8 +662,8 @@ impl OciTransport for SbomTransport {
             .lock()
             .expect("recorder lock")
             .push(digest.to_string());
-        if let Some(sidecar) = self.sidecar.as_ref()
-            && let Some(document) = sidecar.document_for(&digest.to_string())
+        if let Some(cosign_tag) = self.cosign_tag.as_ref()
+            && let Some(document) = cosign_tag.document_for(&digest.to_string())
         {
             return Ok(Box::new(std::io::Cursor::new(document)));
         }

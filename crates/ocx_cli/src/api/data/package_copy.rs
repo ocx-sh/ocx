@@ -87,11 +87,11 @@ pub struct CopyReport {
     pub keep_tags_written: Vec<String>,
     /// Referrer manifests carried over — signatures, SBOMs, attestations.
     pub copied_referrer_count: usize,
-    /// cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.
-    pub copied_sidecar_count: usize,
-    /// Sidecar tags the target already held under a different manifest, and
+    /// `<algorithm>-<hex>.{sig,att,sbom}` cosign tags carried over.
+    pub copied_cosign_tag_count: usize,
+    /// Cosign tags the target already held under a different manifest, and
     /// this copy therefore refused to overwrite. Non-empty means exit 65.
-    pub sidecar_conflicts: Vec<String>,
+    pub cosign_tag_conflicts: Vec<String>,
     /// Blob traffic, summed over every platform.
     pub blob_counts: BlobCounts,
     /// What became of the repository description; absent when
@@ -146,8 +146,8 @@ impl CopyReport {
             rolling_tags_written: outcome.cascade_tags,
             keep_tags_written: outcome.keep_tags,
             copied_referrer_count: outcome.referrers,
-            copied_sidecar_count: outcome.sidecars,
-            sidecar_conflicts: outcome.sidecar_conflicts,
+            copied_cosign_tag_count: outcome.cosign_tags,
+            cosign_tag_conflicts: outcome.cosign_tag_conflicts,
             blob_counts: BlobCounts {
                 present_count: outcome.blobs.present,
                 mounted_count: outcome.blobs.mounted,
@@ -191,11 +191,11 @@ impl CopyReport {
             line.push_str(&format!("; description {description}"));
         }
         // Named, not counted: the operator has to know which tag to act on.
-        if !self.sidecar_conflicts.is_empty() {
+        if !self.cosign_tag_conflicts.is_empty() {
             line.push_str(&format!(
-                "; REFUSED {} sidecar tag(s) already at the target under a different manifest: {}",
-                self.sidecar_conflicts.len(),
-                self.sidecar_conflicts
+                "; REFUSED {} cosign tag(s) already at the target under a different manifest: {}",
+                self.cosign_tag_conflicts.len(),
+                self.cosign_tag_conflicts
                     .iter()
                     .map(|tag| sanitize_for_terminal(tag))
                     .collect::<Vec<_>>()
@@ -274,8 +274,8 @@ mod tests {
             rolling_tags_written: Vec::new(),
             keep_tags_written: Vec::new(),
             copied_referrer_count: 0,
-            copied_sidecar_count: 0,
-            sidecar_conflicts: Vec::new(),
+            copied_cosign_tag_count: 0,
+            cosign_tag_conflicts: Vec::new(),
             blob_counts: BlobCounts {
                 present_count: 0,
                 mounted_count: 0,
@@ -382,7 +382,7 @@ mod tests {
         };
         let mut hostile = report(CopyStatus::Copied, vec![platform_row(platform, Disposition::Added)]);
         hostile.rolling_tags_written = vec![HOSTILE.to_string()];
-        hostile.sidecar_conflicts = vec![HOSTILE.to_string()];
+        hostile.cosign_tag_conflicts = vec![HOSTILE.to_string()];
         hostile.target = format!("prod.example.com/acme/{HOSTILE}");
 
         for column in hostile.plain_rows() {

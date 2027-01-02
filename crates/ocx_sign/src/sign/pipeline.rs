@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Sign pipeline — the push-side state machine: bundle referrer and/or cosign `.sig` sidecar
+//! Sign pipeline — the push-side state machine: bundle referrer and/or `.sig` cosign tag
 //! (`adr_oci_referrers_signing_v1.md` § Amendment 10).
 
 use std::future::Future;
@@ -108,7 +108,7 @@ pub struct SignatureLeg {
 pub struct LegDigests {
     /// The payload blob: the Sigstore bundle, the simplesigning claim, or the `.att` DSSE envelope.
     pub payload_digest: Digest,
-    /// The manifest the payload hangs from: the referrer, or the `.sig`/`.att` sidecar.
+    /// The manifest the payload hangs from: the referrer, or the `.sig`/`.att` cosign tag.
     pub manifest_digest: Digest,
 }
 
@@ -465,7 +465,7 @@ impl SignPipeline {
         ))
     }
 
-    /// The `simplesigning` leg: a second signature, over the claim bytes, in a `.sig` sidecar.
+    /// The `simplesigning` leg: a second signature, over the claim bytes, in a `.sig` cosign tag.
     async fn write_simplesigning_leg(
         transport: &dyn OciTransport,
         ctx: &SignContext<'_>,
@@ -486,7 +486,7 @@ impl SignPipeline {
             transport,
             write_image,
             subject_digest,
-            crate::verify::SidecarKind::Signature,
+            crate::verify::CosignTagKind::Signature,
             Some(&payload_digest),
             None,
             probe,
@@ -501,7 +501,7 @@ impl SignPipeline {
             .signer
             .sign_blob(&payload, token, ctx.fulcio_url, ctx.rekor_url)
             .await?;
-        let layer = simplesigning_write::SidecarLayer::signature(payload, &signed);
+        let layer = simplesigning_write::CosignTagLayer::signature(payload, &signed);
         let manifest_digest = simplesigning_write::append_layer(transport, write_image, subject_digest, &layer).await?;
 
         Ok((
@@ -621,13 +621,13 @@ mod platform_narrowing_tests {
     }
 
     /// **A subject OCX cannot address in a cosign artifact is refused here**,
-    /// at resolution, before a blob, a sidecar tag or a Rekor entry exists.
+    /// at resolution, before a blob, a cosign tag or a Rekor entry exists.
     ///
     /// `--platform` is what makes this reachable with nothing hand-written: the
     /// child descriptor's algorithm is the index author's choice, and nothing
     /// between here and the write narrowed it. The digest then travelled
     /// verbatim into both artifacts, each of which fails later and worse — the
-    /// sidecar tag was spelled with 96 hex characters and read back with 64
+    /// cosign tag was spelled with 96 hex characters and read back with 64
     /// (exit 79 `no_signatures_found`, for a signature OCX had just written),
     /// and the in-toto Statement carried a DigestSet `binds_subject` refuses,
     /// discovered only after a permanent transparency-log entry was burned.
@@ -851,16 +851,16 @@ mod tests {
     /// The shared recording transport, configured the way this pipeline needs
     /// it: a registry that claims the subject digest the indirecting index
     /// resolved, and whose `sha256-`-prefixed doors (the referrers fallback
-    /// index and the cosign sidecar) are empty until sign writes them.
+    /// index and the cosign tag) are empty until sign writes them.
     fn recording_transport() -> RecordingTransport {
         RecordingTransport::default()
             .serving_subject_digest(indirection_subject_digest().to_string())
-            .absent_sidecar_tags()
+            .absent_cosign_tags()
     }
 
-    /// The sidecar a rival writer clobbers ours with: a well-formed
+    /// The cosign tag a rival writer clobbers ours with: a well-formed
     /// simplesigning manifest carrying someone else's signature layer.
-    fn rival_sidecar() -> Vec<u8> {
+    fn rival_cosign_tag() -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({
             "schemaVersion": 2,
             "mediaType": OCI_IMAGE_MEDIA_TYPE,
@@ -1241,10 +1241,10 @@ mod tests {
         );
     }
 
-    // ── WP5b: the cosign simplesigning sidecar ──
+    // ── WP5b: the cosign simplesigning cosign tag ──
 
-    /// The `.sig` sidecar tag for `indirection_subject_digest()`.
-    fn sidecar_reference() -> String {
+    /// The `.sig` cosign tag for `indirection_subject_digest()`.
+    fn cosign_tag_reference() -> String {
         format!("8.8.8.8/acme/tool:sha256-{}.sig", indirection_subject_digest().hex())
     }
 
@@ -1262,12 +1262,12 @@ mod tests {
         (result.expect("signing must complete"), transport, signer)
     }
 
-    /// The sidecar manifest stored at the `.sig` tag, parsed.
-    fn stored_sidecar(transport: &RecordingTransport) -> serde_json::Value {
+    /// The cosign tag manifest stored at the `.sig` tag, parsed.
+    fn stored_cosign_tag(transport: &RecordingTransport) -> serde_json::Value {
         let bytes = transport
-            .stored(&sidecar_reference())
-            .expect("the simplesigning sidecar was written");
-        serde_json::from_slice(&bytes).expect("the sidecar is JSON")
+            .stored(&cosign_tag_reference())
+            .expect("the simplesigning cosign tag was written");
+        serde_json::from_slice(&bytes).expect("the cosign tag is JSON")
     }
 
     /// WP5b round trip: layer media type, the claim bytes as the layer, and the
@@ -1276,7 +1276,7 @@ mod tests {
     /// The claim is signed as **opaque bytes**, so the layer's digest is the
     /// digest of exactly what was signed — asserted here rather than trusted.
     #[tokio::test]
-    async fn a_simplesigning_sidecar_carries_the_claim_and_its_cosign_annotations() {
+    async fn a_simplesigning_cosign_tag_carries_the_claim_and_its_cosign_annotations() {
         let (result, transport, signer) = drive_format(SignatureFormat::Simplesigning).await;
 
         let payload = signer
@@ -1297,8 +1297,8 @@ mod tests {
         );
         assert_eq!(claim["critical"]["identity"]["docker-reference"], "8.8.8.8/acme/tool");
 
-        let sidecar = stored_sidecar(&transport);
-        let layers = sidecar["layers"].as_array().expect("the sidecar has layers");
+        let cosign_tag = stored_cosign_tag(&transport);
+        let layers = cosign_tag["layers"].as_array().expect("the cosign tag has layers");
         assert_eq!(layers.len(), 1, "one signature, one layer");
         assert_eq!(
             layers[0]["mediaType"],
@@ -1317,7 +1317,7 @@ mod tests {
         );
         assert!(
             annotations["dev.sigstore.cosign/certificate"].is_string(),
-            "a keyless sidecar carries its Fulcio leaf in an annotation: {annotations}",
+            "a keyless cosign tag carries its Fulcio leaf in an annotation: {annotations}",
         );
         assert!(
             annotations["dev.sigstore.cosign/bundle"].is_string(),
@@ -1354,7 +1354,7 @@ mod tests {
     /// deduped on the address alone, which is the defect the layer identity
     /// predicate exists to stop.
     #[tokio::test]
-    async fn re_signing_appends_a_layer_rather_than_replacing_the_sidecar() {
+    async fn re_signing_appends_a_layer_rather_than_replacing_the_cosign_tag() {
         let transport = recording_transport();
         let their_digest = harness_claim_digest().to_string();
         let foreign = serde_json::json!({
@@ -1373,7 +1373,7 @@ mod tests {
             }],
         });
         transport.seed(
-            &sidecar_reference(),
+            &cosign_tag_reference(),
             serde_json::to_vec(&foreign).expect("seed manifest"),
         );
 
@@ -1384,29 +1384,29 @@ mod tests {
             SignatureFormat::Simplesigning,
         )
         .await;
-        result.expect("signing must complete against an existing sidecar");
+        result.expect("signing must complete against an existing cosign tag");
 
-        let sidecar = stored_sidecar(&transport);
-        let layers = sidecar["layers"].as_array().expect("layers");
-        assert_eq!(layers.len(), 2, "the existing signature survives: {sidecar}");
+        let cosign_tag = stored_cosign_tag(&transport);
+        let layers = cosign_tag["layers"].as_array().expect("layers");
+        assert_eq!(layers.len(), 2, "the existing signature survives: {cosign_tag}");
         assert_eq!(
             layers[0]["annotations"]["dev.cosignproject.cosign/signature"], "c29tZW9uZS1lbHNl",
-            "the pre-existing signature stays first and unmodified: {sidecar}",
+            "the pre-existing signature stays first and unmodified: {cosign_tag}",
         );
         assert_ne!(
             layers[1]["annotations"]["dev.cosignproject.cosign/signature"],
             layers[0]["annotations"]["dev.cosignproject.cosign/signature"],
-            "the appended layer must be OUR signature, not a copy of theirs: {sidecar}",
+            "the appended layer must be OUR signature, not a copy of theirs: {cosign_tag}",
         );
     }
 
-    /// The other half of the same identity question: a sidecar that already
+    /// The other half of the same identity question: a cosign tag that already
     /// holds **our** signature is not appended to twice.
     ///
     /// Without it the predicate could be "annotations differ" alone, and a retry
     /// after an ambiguous read-back would stack a duplicate every time.
     #[tokio::test]
-    async fn a_sidecar_already_holding_this_signature_is_left_alone() {
+    async fn a_cosign_tag_already_holding_this_signature_is_left_alone() {
         let transport = recording_transport();
         let (first, calls, _temp, _signer) = drive_sign_at(
             "8.8.8.8/acme/tool:1.0",
@@ -1416,7 +1416,7 @@ mod tests {
         )
         .await;
         first.expect("the first signature lands");
-        let published = stored_sidecar(&transport);
+        let published = stored_cosign_tag(&transport);
         assert_eq!(published["layers"].as_array().expect("layers").len(), 1);
         let _ = calls;
 
@@ -1436,24 +1436,24 @@ mod tests {
         let claim = SimpleSigningClaim::new("8.8.8.8/acme/tool", &indirection_subject_digest());
         let payload = claim.to_signing_bytes().expect("claim serializes");
         let image = native::Reference::try_from("8.8.8.8/acme/tool:1.0").expect("reference");
-        let before = transport.stored(&sidecar_reference()).expect("sidecar exists");
-        let layer = simplesigning_write::SidecarLayer::signature(payload, &signed);
+        let before = transport.stored(&cosign_tag_reference()).expect("cosign tag exists");
+        let layer = simplesigning_write::CosignTagLayer::signature(payload, &signed);
         simplesigning_write::append_layer(&transport, &image, &indirection_subject_digest(), &layer)
             .await
             .expect("a re-append of the same signature is a no-op, not a failure");
-        let after = transport.stored(&sidecar_reference()).expect("sidecar exists");
-        assert_eq!(before, after, "the sidecar must not have been rewritten");
+        let after = transport.stored(&cosign_tag_reference()).expect("cosign tag exists");
+        assert_eq!(before, after, "the cosign tag must not have been rewritten");
     }
 
     /// The concurrent case D4 names: a writer that clobbers our PUT is caught
     /// by the read-back, and the retry lands our layer on top of theirs.
     ///
-    /// Modelled by a transport that drops the FIRST manifest PUT to the sidecar
+    /// Modelled by a transport that drops the FIRST manifest PUT to the cosign tag
     /// tag and substitutes a rival's — precisely the lost update a plain
     /// read-append-write cannot see.
     #[tokio::test]
-    async fn a_clobbered_sidecar_write_is_caught_by_the_read_back_and_retried() {
-        let transport = recording_transport().clobbering_first_sidecar_put(&rival_sidecar());
+    async fn a_clobbered_cosign_tag_write_is_caught_by_the_read_back_and_retried() {
+        let transport = recording_transport().clobbering_first_cosign_tag_put(&rival_cosign_tag());
         let (result, calls, _temp, _signer) = drive_sign_at(
             "8.8.8.8/acme/tool:1.0",
             ocx_oci::client::MirrorMap::default(),
@@ -1463,34 +1463,34 @@ mod tests {
         .await;
         result.expect("the append must converge rather than lose the signature");
 
-        let sidecar_puts = calls
+        let cosign_tag_puts = calls
             .iter()
-            .filter(|call| call == &&format!("push_manifest_raw:{}", sidecar_reference()))
+            .filter(|call| call == &&format!("push_manifest_raw:{}", cosign_tag_reference()))
             .count();
         assert!(
-            sidecar_puts >= 2,
+            cosign_tag_puts >= 2,
             "the read-back must have forced a retry; puts were {calls:?}",
         );
 
-        let sidecar = stored_sidecar(&transport);
-        let layers = sidecar["layers"].as_array().expect("layers");
+        let cosign_tag = stored_cosign_tag(&transport);
+        let layers = cosign_tag["layers"].as_array().expect("layers");
         assert!(
             layers
                 .iter()
                 .any(|layer| layer["annotations"]["dev.cosignproject.cosign/signature"]
                     == serde_json::json!("dGVzdC1zaWduYXR1cmU=")),
-            "our signature must be present after the retry: {sidecar}",
+            "our signature must be present after the retry: {cosign_tag}",
         );
         assert!(
             layers
                 .iter()
                 .any(|layer| layer["digest"] == serde_json::json!(format!("sha256:{}", "cc".repeat(32)))),
-            "the rival's layer must survive too — an append never deletes: {sidecar}",
+            "the rival's layer must survive too — an append never deletes: {cosign_tag}",
         );
     }
 
     /// `--signature-format both` emits **each** shape: an OCI referrer and a
-    /// `.sig` sidecar, from two independent signatures.
+    /// `.sig` cosign tag, from two independent signatures.
     #[tokio::test]
     async fn signature_format_both_emits_each_shape() {
         let (result, transport, _signer) = drive_format(SignatureFormat::Both).await;
@@ -1505,22 +1505,22 @@ mod tests {
             "the bundle leg publishes exactly one OCI referrer",
         );
         assert!(
-            transport.stored(&sidecar_reference()).is_some(),
-            "the simplesigning leg publishes the sidecar tag",
+            transport.stored(&cosign_tag_reference()).is_some(),
+            "the simplesigning leg publishes the cosign tag",
         );
     }
 
-    /// The default is `bundle` alone: no sidecar tag is written unless asked
+    /// The default is `bundle` alone: no cosign tag is written unless asked
     /// for. A second wire shape nobody selected is a second thing to verify and
     /// a second thing to get wrong.
     #[tokio::test]
-    async fn the_default_format_writes_no_simplesigning_sidecar() {
+    async fn the_default_format_writes_no_simplesigning_cosign_tag() {
         let (result, transport, _signer) = drive_format(SignatureFormat::Bundle).await;
         assert_eq!(result.legs.len(), 1);
         assert_eq!(result.legs[0].format, SignatureFormat::Bundle);
         assert!(
-            transport.stored(&sidecar_reference()).is_none(),
-            "no sidecar without --signature-format simplesigning|both",
+            transport.stored(&cosign_tag_reference()).is_none(),
+            "no cosign tag without --signature-format simplesigning|both",
         );
     }
 

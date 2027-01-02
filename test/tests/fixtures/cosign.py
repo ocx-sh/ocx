@@ -2,7 +2,7 @@
 
 Neither caller of this module is working around a discovery gap. Probe P3 in
 `analysis_cosign_interop_probes.md` measured `cosign verify <ref>` reading the
-Referrers API, the OCI fallback tag, and the `.sig` sidecar — cosign discovers
+Referrers API, the OCI fallback tag, and the `.sig` cosign tag — cosign discovers
 an ocx-produced signature on a real registry just fine. `test_cosign_interop.py`
 uses the blob commands here (`verify-blob`, `attest-blob`, `sign-blob`) for a
 narrower reason: those tests assert payload agreement, not discovery, so each

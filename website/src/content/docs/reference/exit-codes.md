@@ -94,6 +94,7 @@ The command line is invalid: unknown flag, wrong argument count or bad syntax.
 | `binding_not_selected` | The named binding is declared in no selected group |
 | `bot_identity` | The acting identity is a bot account |
 | `config_push_platform_requires_legacy` | A platform was given for a config document; drop it or push with --legacy |
+| `cosign_tag_requires_signature` | A cosign tag signature format was requested without a signing identity |
 | `delete_needs_tag` | A tag delete names no single tag, or also names a digest |
 | `destination_not_a_directory` | The destination exists and is not a directory |
 | `destination_not_empty` | The destination directory is not empty |
@@ -141,7 +142,6 @@ The command line is invalid: unknown flag, wrong argument count or bad syntax.
 | `rekor_upload_required_for_keyless` | Skipping the transparency log upload requires a signing key |
 | `removed_spelling` | The command or flag spelling was removed; the replacement is named |
 | `self_fork_refused` | The fork namespace is the upstream's own |
-| `sidecar_requires_signature` | A sidecar signature format was requested without a signing identity |
 | `symlink_requires_tag` | Symlink resolution needs a tag, not a digest |
 | `terminal_output_refused` | Unsanitized document bytes were bound for a terminal; redirect to a file or a pipe |
 | `unknown_group` | A group filter names a group ocx.toml does not declare |

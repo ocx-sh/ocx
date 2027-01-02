@@ -36,10 +36,10 @@ pub struct VerifyOptions<'a> {
     pub no_cache: bool,
     /// Which signed content to look for; not defaulted, so a verify run states what it verifies.
     pub content: VerifyContentMode,
-    /// The pinned cosign wire shape, or `None` to prefer a bundle and fall back to a simplesigning sidecar;
+    /// The pinned cosign wire shape, or `None` to prefer a bundle and fall back to a simplesigning cosign tag;
     /// a fetched bundle that is refused fails closed rather than falling back.
     pub signature_format: Option<SignatureFormat>,
-    /// Accept a keyless simplesigning sidecar with no transparency-log evidence (`--allow-unlogged-signature`).
+    /// Accept a keyless simplesigning cosign tag with no transparency-log evidence (`--allow-unlogged-signature`).
     pub allow_unlogged_signature: bool,
     /// Collect every verified candidate, not just the first; widens the report, never the verdict.
     pub report_all: bool,

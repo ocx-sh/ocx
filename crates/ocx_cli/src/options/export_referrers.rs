@@ -3,7 +3,7 @@
 
 /// Whether an export also carries the artifacts anchored to each manifest: signatures, SBOMs, attestations.
 ///
-/// `options::Referrers` names the Referrers API and cosign sidecar tags of a registry copy, which an export has
+/// `options::Referrers` names the Referrers API and cosign tags of a registry copy, which an export has
 /// no use for, so export flattens this struct, whose help describes the directory.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct ExportReferrers {

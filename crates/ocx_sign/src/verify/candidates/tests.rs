@@ -5,7 +5,7 @@
 //!
 //! **OCX-C-2** — [`list_signature_candidates`] lists *signature* candidates
 //! and nothing else: referrers-with-fallback filtered to signature-typed
-//! artifacts, plus the `sha256-<hex>.sig` sidecar tag. `.att` and `.sbom` are
+//! artifacts, plus the `sha256-<hex>.sig` cosign tag. `.att` and `.sbom` are
 //! excluded by the 2026-09-02 ruling, because counting them would let the
 //! mirror's backfill skip a subject that carries no signature at all.
 //!
@@ -25,7 +25,7 @@
 
 use super::*;
 
-use crate::verify::simplesigning_read::{SidecarKind, sidecar_tag};
+use crate::verify::simplesigning_read::{CosignTagKind, cosign_tag};
 use ocx_oci::client::sibling_tag_reference;
 use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
 use ocx_oci::referrer::ReferrerManifest;
@@ -45,7 +45,7 @@ const GOLDEN_KEYLESS_BUNDLE: &str = include_str!("../../../../../test/tests/fixt
 /// hardcodes one shape.
 const GOLDEN_KEY_BUNDLE: &str = include_str!("../../../../../test/tests/fixtures/golden/key_bundle.json");
 
-/// A real cosign `sha256-<hex>.sig` sidecar manifest, so the sidecar door is
+/// A real `sha256-<hex>.sig` cosign tag manifest, so the cosign tag door is
 /// exercised against bytes cosign wrote rather than against a hand-built
 /// manifest that could agree with a wrong reader.
 const GOLDEN_SIMPLESIGNING_MANIFEST: &str =
@@ -147,7 +147,7 @@ fn attestation_bundle() -> Vec<u8> {
     serde_json::to_vec(&bundle).expect("the bundle re-serializes")
 }
 
-/// Parks `bytes` at a sibling tag of [`image`], the way a cosign sidecar or a
+/// Parks `bytes` at a sibling tag of [`image`], the way a cosign tag or a
 /// fallback index sits beside the subject it belongs to.
 fn seed_tag(data: &StubTransportData, tag: String, bytes: &[u8]) {
     let target = sibling_tag_reference(&image(), tag);
@@ -215,14 +215,14 @@ async fn no_signature_anywhere_is_an_empty_vector_not_an_error() {
     );
 }
 
-/// **OCX-C-2.** A sidecar read that fails for any reason other than an absent
+/// **OCX-C-2.** A cosign tag read that fails for any reason other than an absent
 /// tag is an `Err`, not an empty vector.
 ///
-/// The referrers half answers cleanly here, so this isolates the sidecar door:
-/// a reader that mapped every sidecar failure to "no sidecar" would return
+/// The referrers half answers cleanly here, so this isolates the cosign tag door:
+/// a reader that mapped every cosign tag failure to "no cosign tag" would return
 /// `Ok(vec![])` and pass every test above.
 #[tokio::test]
-async fn a_failing_sidecar_read_is_an_error_not_an_absent_sidecar() {
+async fn a_failing_cosign_tag_read_is_an_error_not_an_absent_cosign_tag() {
     let data = StubTransportData::new();
     // Fires for any image not in `manifests`, which is exactly the `.sig` tag.
     data.write().pull_manifest_error_override = Some("registry is unreachable".to_string());
@@ -315,43 +315,43 @@ async fn the_same_signature_through_the_fallback_tag_reports_fallback_tag() {
     assert_eq!(candidate.artifact_type.as_deref(), Some(SIGSTORE_BUNDLE_V03));
 }
 
-/// **OCX-C-2.** A cosign `sha256-<hex>.sig` sidecar lists as one candidate
-/// reporting `SidecarTag`.
+/// **OCX-C-2.** A `sha256-<hex>.sig` cosign tag lists as one candidate
+/// reporting `CosignTag`.
 ///
 /// This door needs no Referrers API at all, which is why it is a door and not
 /// a filter over the listing: a registry serving the API and holding no
 /// referrers still holds this tag.
 #[tokio::test]
-async fn a_sig_sidecar_tag_lists_with_sidecar_tag_discovery() {
+async fn a_sig_cosign_tag_lists_with_cosign_tag_discovery() {
     let data = StubTransportData::new();
-    let sidecar = GOLDEN_SIMPLESIGNING_MANIFEST.as_bytes();
-    seed_tag(&data, sidecar_tag(&subject(), SidecarKind::Signature), sidecar);
+    let manifest = GOLDEN_SIMPLESIGNING_MANIFEST.as_bytes();
+    seed_tag(&data, cosign_tag(&subject(), CosignTagKind::Signature), manifest);
 
     let candidate = only(candidates(&data).await.expect("the listing succeeds"));
 
-    assert_eq!(candidate.discovery, DiscoveryMethod::SidecarTag);
+    assert_eq!(candidate.discovery, DiscoveryMethod::CosignTag);
     assert_eq!(
         candidate.digest.to_string(),
-        Algorithm::Sha256.hash(sidecar).to_string(),
-        "a sidecar candidate is addressed by its manifest digest"
+        Algorithm::Sha256.hash(manifest).to_string(),
+        "a cosign tag candidate is addressed by its manifest digest"
     );
 }
 
-/// A sidecar manifest past the referrer ceiling is refused, not listed: the ceiling reaches the transport,
+/// A cosign tag manifest past the referrer ceiling is refused, not listed: the ceiling reaches the transport,
 /// which counts the stream, so the body is never held whole. One byte under it still lists.
 #[tokio::test]
-async fn an_oversize_sig_sidecar_is_refused_by_a_capped_read() {
+async fn an_oversize_sig_cosign_tag_is_refused_by_a_capped_read() {
     let cap = usize::try_from(super::MAX_REFERRER_MANIFEST_BYTES).expect("cap fits usize");
 
     let data = StubTransportData::new();
     seed_tag(
         &data,
-        sidecar_tag(&subject(), SidecarKind::Signature),
+        cosign_tag(&subject(), CosignTagKind::Signature),
         &vec![b' '; cap + 1],
     );
     let error = candidates(&data)
         .await
-        .expect_err("an oversize sidecar must be refused");
+        .expect_err("an oversize cosign tag must be refused");
     assert!(matches!(error, ClientError::InvalidManifest(_)), "got: {error:?}");
     assert_eq!(
         data.read().manifest_caps,
@@ -360,16 +360,20 @@ async fn an_oversize_sig_sidecar_is_refused_by_a_capped_read() {
     );
 
     let data = StubTransportData::new();
-    seed_tag(&data, sidecar_tag(&subject(), SidecarKind::Signature), &vec![b' '; cap]);
+    seed_tag(
+        &data,
+        cosign_tag(&subject(), CosignTagKind::Signature),
+        &vec![b' '; cap],
+    );
     assert_eq!(
         only(candidates(&data).await.expect("a body at the cap lists")).discovery,
-        DiscoveryMethod::SidecarTag
+        DiscoveryMethod::CosignTag
     );
 }
 
 // ── OCX-C-2: what is NOT a signature ───────────────────────────────────
 
-/// **OCX-C-2, the 2026-09-02 narrowing.** `.att` and `.sbom` sidecars, and
+/// **OCX-C-2, the 2026-09-02 narrowing.** `.att` and `.sbom` cosign tags, and
 /// referrers whose `artifactType` is not a signature, are not candidates.
 ///
 /// This is the arm the whole contract turns on. An attestation and an SBOM are
@@ -390,12 +394,12 @@ async fn attestation_and_sbom_attachments_are_not_signature_candidates() {
     seed_referrer(&data, "application/vnd.example.attestation.v1+json", b"{}").await;
     seed_tag(
         &data,
-        sidecar_tag(&subject(), SidecarKind::Attestation),
+        cosign_tag(&subject(), CosignTagKind::Attestation),
         GOLDEN_SIMPLESIGNING_MANIFEST.as_bytes(),
     );
     seed_tag(
         &data,
-        ocx_oci::tag::sbom_sidecar_tag(&subject()),
+        ocx_oci::tag::sbom_cosign_tag(&subject()),
         GOLDEN_SIMPLESIGNING_MANIFEST.as_bytes(),
     );
 
@@ -417,7 +421,7 @@ async fn attestation_and_sbom_attachments_are_not_signature_candidates() {
 /// annotation on a signature, so neither producer-controlled field separates
 /// the two: only the bundle's own Statement does. Without that check this
 /// subject reports one signature and the mirror's backfill skips an artifact
-/// nobody ever signed — the same failure the `.att` sidecar arm above prevents,
+/// nobody ever signed — the same failure the `.att` cosign tag arm above prevents,
 /// reached through the referrers door instead.
 #[tokio::test]
 async fn an_attestation_referrer_under_the_signature_artifact_type_is_not_a_candidate() {
@@ -695,7 +699,7 @@ fn a_candidate_built_through_the_public_constructor_round_trips_its_fields() {
         "an unset field must stay unset — a keyless candidate carries no hint"
     );
 
-    let key_mode = SignerCandidate::new(DiscoveryMethod::SidecarTag, digest).with_public_key_hint("abcd");
+    let key_mode = SignerCandidate::new(DiscoveryMethod::CosignTag, digest).with_public_key_hint("abcd");
     assert_eq!(key_mode.public_key_hint.as_deref(), Some("abcd"));
     assert_eq!(
         key_mode.certificate_identity, None,

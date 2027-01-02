@@ -161,7 +161,7 @@ pub enum SignErrorKind {
     /// The subject digest is not sha256, which cosign artifacts require. Exit 65.
     ///
     /// Raised before any write: `binds_subject` accepts only sha256, so a later refusal follows a permanent Rekor entry.
-    /// The sidecar tag truncates the digest to 64 characters, so a colliding tag would carry another subject's signature.
+    /// The cosign tag cuts the digest to 64 characters, so a colliding tag would carry another subject's signature.
     #[error("cosign artifacts address their subject by sha256; this reference resolves to a {algorithm} digest")]
     #[exit(
         DataError,
@@ -281,17 +281,17 @@ pub enum SignErrorKind {
     )]
     UnsignedTypeUnsupported { predicate_type: String },
 
-    /// A sidecar `--signature-format` reached an attach with no signing identity. Exit 64.
+    /// A cosign tag `--signature-format` reached an attach with no signing identity. Exit 64.
     #[error(
-        "--signature-format {format} writes a sha256-<hex>.att sidecar, which carries a signed \
+        "--signature-format {format} writes a sha256-<hex>.att cosign tag, which carries a signed \
          DSSE envelope; supply an OIDC identity or a --key, or drop the flag"
     )]
     #[exit(
         UsageError,
-        slug = "sidecar_requires_signature",
-        summary = "A sidecar signature format was requested without a signing identity"
+        slug = "cosign_tag_requires_signature",
+        summary = "A cosign tag signature format was requested without a signing identity"
     )]
-    SidecarRequiresSignature { format: crate::sign::SignatureFormat },
+    CosignTagRequiresSignature { format: crate::sign::SignatureFormat },
 
     /// A `--key` reference named a recognised but unimplemented key backend. Exit 82.
     ///

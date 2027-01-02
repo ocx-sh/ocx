@@ -178,12 +178,12 @@ pub struct CopyOutcome {
     pub keep_tags: Vec<String>,
     /// Referrer manifests copied, summed over every platform.
     pub referrers: usize,
-    /// cosign sidecar tags carried, summed over every platform.
-    pub sidecars: usize,
-    /// Sidecar tags left alone because the target holds a different manifest under them; the
+    /// cosign tags carried, summed over every platform.
+    pub cosign_tags: usize,
+    /// Cosign tags left alone because the target holds a different manifest under them; the
     /// caller turns a non-empty list into a non-zero exit.
     // Data, not an error: failing here would block re-promoting onto a target with extra signatures.
-    pub sidecar_conflicts: Vec<String>,
+    pub cosign_tag_conflicts: Vec<String>,
     pub blobs: ocx_oci::copy::BlobTransfers,
     /// True when nothing was written.
     pub dry_run: bool,
@@ -233,8 +233,8 @@ async fn run(
     let mut copied_leaves: Vec<(ocx_oci::Platform, ocx_oci::Digest, i64)> = Vec::new();
     let mut blobs = ocx_oci::copy::BlobTransfers::default();
     let mut referrers = 0usize;
-    let mut sidecars = 0usize;
-    let mut sidecar_conflicts: Vec<String> = Vec::new();
+    let mut cosign_tags = 0usize;
+    let mut cosign_tag_conflicts: Vec<String> = Vec::new();
     let mut cascade_tags: Vec<String> = Vec::new();
     let mut keep_tags: Vec<String> = Vec::new();
 
@@ -267,8 +267,8 @@ async fn run(
         .await?;
         blobs += copied.blobs;
         referrers += copied.referrers;
-        sidecars += copied.sidecars.copied;
-        sidecar_conflicts.extend(copied.sidecars.conflicts);
+        cosign_tags += copied.cosign_tags.copied;
+        cosign_tag_conflicts.extend(copied.cosign_tags.conflicts);
         copied_leaves.push((platform.clone(), source_digest.clone(), copied.size));
     }
 
@@ -332,8 +332,8 @@ async fn run(
         cascade_tags,
         keep_tags,
         referrers,
-        sidecars,
-        sidecar_conflicts,
+        cosign_tags,
+        cosign_tag_conflicts,
         blobs,
         dry_run: request.dry_run,
     })
