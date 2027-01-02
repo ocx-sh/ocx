@@ -244,6 +244,17 @@ def test_strip_progress_keeps_the_line_before_a_spinner() -> None:
     assert rec.events[0].data == "metadata mytool.json\r\nstaging x\r\n"
 
 
+def test_a_spinner_redrawn_in_a_later_event_leaves_no_frame() -> None:
+    """The recorder holds back the last characters it read, so the erase of a frame starts the next event."""
+    events = [
+        CastEvent(0.0, "o", "metadata mytool.json\r\n⠁ Verifying pins   "),
+        CastEvent(0.3, "o", "  \r\x1b[2K⠂ Verifying pins     \r\x1b[2Kstaging x\r\n"),
+        CastEvent(0.9, "o", "done\r\n"),
+    ]
+    rec = CastRecording(events=events).strip_progress()
+    assert "".join(e.data for e in rec.events) == "metadata mytool.json\r\nstaging x\r\ndone\r\n"
+
+
 def test_screen_joins_an_escape_split_across_events(tmp_path: Path) -> None:
     """A PTY read can end between ESC and `[3m`; the player joins them, so must the decoder."""
     path = tmp_path / "x.cast"
