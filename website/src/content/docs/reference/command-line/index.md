@@ -197,7 +197,7 @@ Every command is documented on the page of its group.
 | --- | --- |
 | [`ocx cache`](./cache.md) | `ocx cache`, `ocx cache prune` |
 | [Top-level commands](./commands.md) | `ocx about`, `ocx add`, `ocx clean`, `ocx env`, `ocx exec`, `ocx export`, `ocx import`, `ocx init`, `ocx inspect`, `ocx lock`, `ocx login`, `ocx logout`, `ocx pull`, `ocx remove`, `ocx status`, `ocx update`, `ocx upgrade`, `ocx vendor`, `ocx version` |
-| [`ocx config`](./config.md) | `ocx config`, `ocx config push`, `ocx config setup`, `ocx config test`, `ocx config update`, `ocx config upgrade`, `ocx config why` |
+| [`ocx config`](./config.md) | `ocx config`, `ocx config history`, `ocx config history undo`, `ocx config push`, `ocx config setup`, `ocx config test`, `ocx config update`, `ocx config upgrade`, `ocx config why` |
 | [`ocx direnv`](./direnv.md) | `ocx direnv`, `ocx direnv export`, `ocx direnv init` |
 | [`ocx index`](./index-commands.md) | `ocx index`, `ocx index catalog`, `ocx index list`, `ocx index regenerate`, `ocx index sign`, `ocx index sync`, `ocx index update` |
 | [`ocx package`: publishing](./package-publishing.md) | `ocx package`, `ocx package announce`, `ocx package attest`, `ocx package cascade`, `ocx package cascade check`, `ocx package cascade repair`, `ocx package claim`, `ocx package copy`, `ocx package create`, `ocx package description`, `ocx package description pull`, `ocx package description push`, `ocx package export`, `ocx package push`, `ocx package sign`, `ocx package test`, `ocx package vendor` |
@@ -233,6 +233,8 @@ These anchors resolve on the page listed.
 | `cache-prune` | [cache.md#cache-prune](./cache.md#cache-prune) |
 | `clean` | [commands.md#clean](./commands.md#clean) |
 | `config` | [config.md#config](./config.md#config) |
+| `config-history` | [config.md#config-history](./config.md#config-history) |
+| `config-history-undo` | [config.md#config-history-undo](./config.md#config-history-undo) |
 | `config-push` | [config.md#config-push](./config.md#config-push) |
 | `config-setup` | [config.md#config-setup](./config.md#config-setup) |
 | `config-test` | [config.md#config-test](./config.md#config-test) |

@@ -751,6 +751,32 @@ public final class Ocx {
     }
 
     /**
+     * Forget the move <code>ocx config upgrade</code> recorded
+     *
+     * <p>Runs <code>ocx config history undo</code>.
+     *
+     * @throws OcxException when ocx fails or its output cannot be decoded
+     */
+    @Generated
+    public sh.ocx.sdk.types.ConfigHistoryUndoReport configHistoryUndo(ConfigHistoryUndoArgs arguments) {
+        Argv argv = argv("config", "history", "undo");
+        arguments.push(argv);
+        return call("config history undo", Roots.CONFIG_HISTORY_UNDO_REPORT, argv);
+    }
+
+    /**
+     * Forget the move <code>ocx config upgrade</code> recorded
+     *
+     * <p>Runs <code>ocx config history undo</code>.
+     *
+     * @throws OcxException when ocx fails or its output cannot be decoded
+     */
+    @Generated
+    public sh.ocx.sdk.types.ConfigHistoryUndoReport configHistoryUndo() {
+        return configHistoryUndo(new ConfigHistoryUndoArgs());
+    }
+
+    /**
      * Push a config file as a <code>config.v2</code> document
      *
      * <p>Runs <code>ocx config push</code>.

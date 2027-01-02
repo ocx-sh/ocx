@@ -306,7 +306,7 @@ One check does run at use. Where signatures are `required` for a document's regi
 Three consequences follow from the gate:
 
 - A policy edit takes effect at the next refresh or sync, not at the next command. The accepted state is not re-judged, as an operator policy added after a package was installed does not re-judge that package.
-- A policy the accepted state cannot satisfy appears as a failing refresh or sync, never as a silently dropped layer. Dropping accepted state is explicit: `ocx config upgrade --revert`, a reseed, or removing a rule set's source or pin.
+- A policy the accepted state cannot satisfy appears as a failing refresh or sync, never as a silently dropped layer. Dropping accepted state is explicit: `ocx config history undo`, a reseed, or removing a rule set's source or pin.
 - A chain move does not re-judge pinned rule sets. A pin stays until a sync verifies its source under the new chain.
 
 Every invocation on one home shares the accepted state. A stricter `--config` or `OCX_CONFIG` governs what that invocation fetches, and a looser one admits what it accepts into the shared state. A fleet puts document policy in a tier every invocation shares, and the system tier is the one no other tier relaxes.

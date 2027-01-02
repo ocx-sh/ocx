@@ -14,6 +14,7 @@
 pub const MUTATING: &[&str] = &[
     "cache prune",
     "clean",
+    "config history undo",
     "config push",
     "config setup",
     "config update",

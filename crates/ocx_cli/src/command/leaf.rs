@@ -33,6 +33,7 @@ leaves! {
     Add,
     CachePrune,
     Clean,
+    ConfigHistoryUndo,
     ConfigPush,
     ConfigSetup,
     ConfigTest,
@@ -120,6 +121,7 @@ impl Leaf {
             Self::ConfigPush => &["config", "push"],
             Self::ConfigSetup => &["config", "setup"],
             Self::ConfigTest => &["config", "test"],
+            Self::ConfigHistoryUndo => &["config", "history", "undo"],
             Self::ConfigUpdate => &["config", "update"],
             Self::ConfigUpgrade => &["config", "upgrade"],
             Self::ConfigWhy => &["config", "why"],
@@ -217,6 +219,10 @@ impl Leaf {
             Self::ConfigTest => (
                 1,
                 const { &[OutputMode::report::<data::config_test::ConfigTestData>()] },
+            ),
+            Self::ConfigHistoryUndo => (
+                1,
+                const { &[OutputMode::report::<data::config_history_undo::ConfigHistoryUndoReport>()] },
             ),
             Self::ConfigUpdate => (
                 1,
@@ -510,6 +516,7 @@ impl Command {
     /// The leaf this invocation runs; `None` for an external `ocx-<name>` plugin, which has no row.
     pub fn leaf(&self) -> Option<Leaf> {
         use super::config::ConfigGroup;
+        use super::config_history::ConfigHistoryGroup;
         use super::index::Index;
         use super::launcher::Launcher;
         use super::package::Package;
@@ -528,6 +535,7 @@ impl Command {
                 ConfigGroup::Setup(_) => Leaf::ConfigSetup,
                 ConfigGroup::Update(_) => Leaf::ConfigUpdate,
                 ConfigGroup::Upgrade(_) => Leaf::ConfigUpgrade,
+                ConfigGroup::History(ConfigHistoryGroup::Undo(_)) => Leaf::ConfigHistoryUndo,
                 ConfigGroup::Why(_) => Leaf::ConfigWhy,
                 ConfigGroup::Push(_) => Leaf::ConfigPush,
                 ConfigGroup::Test(_) => Leaf::ConfigTest,
@@ -696,7 +704,7 @@ mod tests {
         let valid: &[&[&str]] = &[
             &["ocx", "config", "upgrade"],
             &["ocx", "config", "upgrade", "--check"],
-            &["ocx", "config", "upgrade", "--revert"],
+            &["ocx", "config", "history", "undo"],
             &["ocx", "config", "why"],
             &["ocx", "config", "why", "registry.default"],
             &["ocx", "config", "push", "-i", "corp/cfg:1.0", "c.toml"],
@@ -807,7 +815,8 @@ mod tests {
                 "https://r",
                 "r.toml",
             ],
-            &["ocx", "config", "upgrade", "--check", "--revert"],
+            &["ocx", "config", "upgrade", "--revert"],
+            &["ocx", "config", "history", "undo", "--check"],
             &["ocx", "patch", "push", "r.toml"],
             // A descriptor's address is `--global` or `--base`, never both and never an identifier.
             &["ocx", "patch", "push", "--legacy", "d.json"],

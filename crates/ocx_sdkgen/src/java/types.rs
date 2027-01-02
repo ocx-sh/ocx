@@ -803,7 +803,7 @@ mod tests {
     fn the_emitter_writes_one_file_per_type_but_the_aliases() {
         let ir = real();
         let files = emitted(&ir);
-        assert_eq!(shape_count(&ir, |s| matches!(s, Shape::Struct(_))), 194);
+        assert_eq!(shape_count(&ir, |s| matches!(s, Shape::Struct(_))), 195);
         assert_eq!(
             shape_count(&ir, |s| matches!(
                 s,
@@ -812,7 +812,7 @@ mod tests {
                     ..
                 }
             )),
-            76
+            77
         );
         assert_eq!(
             shape_count(&ir, |s| matches!(
@@ -825,7 +825,7 @@ mod tests {
             2
         );
         assert_eq!(shape_count(&ir, |s| matches!(s, Shape::Union(_))), 14);
-        assert_eq!(files.len(), 286, "291 files of the package minus the 5 templates");
+        assert_eq!(files.len(), 288, "293 files of the package minus the 5 templates");
         for def in &ir.types {
             let path = PathBuf::from(format!("{PACKAGE_ROOT}/types/{}.java", names::type_name(&def.name)));
             let present = files.iter().any(|file| file.path == path);

@@ -16,6 +16,7 @@ public final class Contract {
             java.util.Map.entry("add", 1),
             java.util.Map.entry("cache prune", 1),
             java.util.Map.entry("clean", 1),
+            java.util.Map.entry("config history undo", 1),
             java.util.Map.entry("config push", 2),
             java.util.Map.entry("config setup", 1),
             java.util.Map.entry("config test", 1),
@@ -100,6 +101,7 @@ public final class Contract {
             java.util.Map.entry("CatalogPreview", 1),
             java.util.Map.entry("ClaimReport", 2),
             java.util.Map.entry("Clean", 2),
+            java.util.Map.entry("ConfigHistoryUndoReport", 1),
             java.util.Map.entry("ConfigSetupData", 2),
             java.util.Map.entry("ConfigTestData", 2),
             java.util.Map.entry("ConfigUpdateData", 2),
@@ -158,6 +160,7 @@ public final class Contract {
     private static final java.util.Set<String> mutating = java.util.Set.of(
             "cache prune",
             "clean",
+            "config history undo",
             "config push",
             "config setup",
             "config update",

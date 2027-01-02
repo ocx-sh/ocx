@@ -419,13 +419,10 @@ class ConfigUpgradeArgs:
 
     check: bool = False
     """Report the offered successor without moving"""
-    revert: bool = False
-    """Forget the recorded move and return to the previous configuration"""
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.switch("check", self.check)
-        argv.switch("revert", self.revert)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2892,6 +2889,14 @@ class Ocx(Client):
         argv = self._argv("clean")
         args.push(argv)
         return self._call("clean", "Clean", types.Clean, argv)
+
+    def config_history_undo(self) -> types.ConfigHistoryUndoReport:
+        """Forget the move `ocx config upgrade` recorded.
+
+        Runs `ocx config history undo`.
+        """
+        argv = self._argv("config", "history", "undo")
+        return self._call("config history undo", "ConfigHistoryUndoReport", types.ConfigHistoryUndoReport, argv)
 
     def config_push(self, args: ConfigPushArgs, /) -> types.PushReport:
         """Push a config file as a `config.v2` document.

@@ -629,6 +629,7 @@ fn leaf_evaluates_environment(leaf: command::leaf::Leaf) -> bool {
         | Leaf::ConfigPush
         | Leaf::ConfigSetup
         | Leaf::ConfigTest
+        | Leaf::ConfigHistoryUndo
         | Leaf::ConfigUpdate
         | Leaf::ConfigUpgrade
         | Leaf::ConfigWhy
@@ -709,6 +710,7 @@ fn leaf_may_prune(leaf: command::leaf::Leaf) -> bool {
         | Leaf::ConfigPush
         | Leaf::ConfigSetup
         | Leaf::ConfigTest
+        | Leaf::ConfigHistoryUndo
         | Leaf::ConfigUpdate
         | Leaf::ConfigUpgrade
         | Leaf::ConfigWhy

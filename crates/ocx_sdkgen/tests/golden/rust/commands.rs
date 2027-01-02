@@ -7,11 +7,12 @@ use std::path::PathBuf;
 
 use super::runtime::{Error, Ocx, Outcome, Raw};
 use super::types::{
-    About, AnnounceReport, CachePrune, Catalog, ClaimReport, Clean, ConfigSetupData, ConfigTestData, ConfigUpdateData,
-    ConfigUpgradeReport, ConfigWhyReport, CopyReport, ExportReport, ImportReport, IndexSignReport, InspectReport,
-    Installs, LocatedPaths, LockReport, LoginResult, LogoutResult, PackageCascadeCheck, PackageCascadeRepair,
-    PackageDescriptions, PackageReceipt, PatchFreezeReport, PatchSyncReport, PatchWhyReport, Paths, PruneOutcome,
-    PushReport, RegenerateReport, Removed, SelfSetupData, StatusReport, Tags, VendorReport, VerificationReport,
+    About, AnnounceReport, CachePrune, Catalog, ClaimReport, Clean, ConfigHistoryUndoReport, ConfigSetupData,
+    ConfigTestData, ConfigUpdateData, ConfigUpgradeReport, ConfigWhyReport, CopyReport, ExportReport, ImportReport,
+    IndexSignReport, InspectReport, Installs, LocatedPaths, LockReport, LoginResult, LogoutResult, PackageCascadeCheck,
+    PackageCascadeRepair, PackageDescriptions, PackageReceipt, PatchFreezeReport, PatchSyncReport, PatchWhyReport,
+    Paths, PruneOutcome, PushReport, RegenerateReport, Removed, SelfSetupData, StatusReport, Tags, VendorReport,
+    VerificationReport,
 };
 use super::wire::{Argv, Hyphen, Presence, Secret};
 
@@ -1087,8 +1088,6 @@ impl ConfigUpdateArgs {
 pub struct ConfigUpgradeArgs {
     /// Report the offered successor without moving
     check: bool,
-    /// Forget the recorded move and return to the previous configuration
-    revert: bool,
 }
 
 impl ConfigUpgradeArgs {
@@ -1105,17 +1104,9 @@ impl ConfigUpgradeArgs {
         self
     }
 
-    /// Forget the recorded move and return to the previous configuration
-    #[must_use]
-    pub fn with_revert(mut self, value: bool) -> Self {
-        self.revert = value;
-        self
-    }
-
     /// Appends the arguments to `argv`.
     pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
-        argv.switch("revert", self.revert);
     }
 }
 
@@ -7295,6 +7286,19 @@ impl Ocx {
         let mut argv = self.argv(&["clean"]);
         arguments.push(&mut argv);
         self.call("clean", "Clean", argv)
+    }
+
+    /// Forget the move `ocx config upgrade` recorded
+    ///
+    /// Runs `ocx config history undo`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Ocx`] when `ocx` fails with an error document, [`Error::Exited`] when it fails without one, and the
+    /// errors of running it and decoding what it printed.
+    pub fn config_history_undo(&self) -> Result<ConfigHistoryUndoReport, Error> {
+        let argv = self.argv(&["config", "history", "undo"]);
+        self.call("config history undo", "ConfigHistoryUndoReport", argv)
     }
 
     /// Push a config file as a `config.v2` document

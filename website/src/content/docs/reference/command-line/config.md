@@ -11,6 +11,32 @@ Manage the corporate managed-configuration tier.
 ocx config [OPTIONS] <COMMAND>
 ```
 
+## `ocx config history` {#config-history}
+
+Go back to an earlier configuration of this host.
+
+```text
+ocx config history [OPTIONS] <COMMAND>
+```
+
+## `ocx config history undo` {#config-history-undo}
+
+Forget the move `ocx config upgrade` recorded.
+
+The host returns to the configuration its seed names. On a host seeded with a package the command removes the recorded chain, with no network access.
+
+On a host seeded directly with a `config.v2` document it refreshes the seed's own chain, and fails like `ocx config update` when that chain cannot be fetched or read. Rule-set pins stay.
+
+After several moves the host returns to its seed, not to the previous successor. There is no redo; run `ocx config upgrade` to move again.
+
+The `status` is `undone`, or `unchanged` when no move is recorded. Both exit 0.
+
+Details: <https://ocx.sh/docs/reference/command-line/config/#config-history-undo>
+
+```text
+ocx config history undo [OPTIONS]
+```
+
 ## `ocx config push` {#config-push}
 
 Push a config file as a `config.v2` document.
@@ -151,11 +177,9 @@ When the root configuration document names a `[[successor]]` this OCX can satisf
 
 Accepting a successor hands it the seed's authority over the keys it sets.
 
-`--check` reports the offer and who signed the candidate root, and writes nothing. `--revert` forgets the recorded move: on a host seeded with a package it removes the recorded chain, with no network access; on a host seeded directly with a `config.v2` document it refreshes the seed's own chain.
+`--check` reports the offer and who signed the candidate root, and writes nothing. `ocx config history undo` forgets the recorded move.
 
-Rule-set pins stay.
-
-The `status` is `moved`, `would_move` (`--check`), `no_successor`, `blocked`, `reverted` or `unchanged`. `blocked` means every candidate needs a newer OCX: the move fails with exit 82, and `--check` prints the report and exits 82.
+The `status` is `moved`, `would_move` (`--check`), `no_successor` or `blocked`. `blocked` means every candidate needs a newer OCX: the move fails with exit 82, and `--check` prints the report and exits 82.
 
 A named successor that cannot be reached, read or verified fails the move and `--check` alike with the exit code of its cause (79, 65, 75, 69, 80 or 81) and an error document, and no report. `--check` exits 88 for `would_move`, 82 for `blocked` and 0 for the other statuses.
 
@@ -170,7 +194,6 @@ ocx config upgrade [OPTIONS]
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--check` |  | Report the offered successor without moving |
-| `--revert` |  | Forget the recorded move and return to the previous configuration |
 
 ## `ocx config why` {#config-why}
 

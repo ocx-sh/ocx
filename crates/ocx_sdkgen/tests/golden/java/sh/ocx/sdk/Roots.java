@@ -61,6 +61,12 @@ public final class Roots {
             new Root<>("Clean", sh.ocx.sdk.types.Clean::fromJson);
 
     /**
+     * The report root <code>ConfigHistoryUndoReport</code>.
+     */
+    public static final Root<sh.ocx.sdk.types.ConfigHistoryUndoReport> CONFIG_HISTORY_UNDO_REPORT =
+            new Root<>("ConfigHistoryUndoReport", sh.ocx.sdk.types.ConfigHistoryUndoReport::fromJson);
+
+    /**
      * The report root <code>ConfigSetupData</code>.
      */
     public static final Root<sh.ocx.sdk.types.ConfigSetupData> CONFIG_SETUP_DATA =
@@ -403,6 +409,7 @@ public final class Roots {
             case "CatalogPreview" -> CATALOG_PREVIEW;
             case "ClaimReport" -> CLAIM_REPORT;
             case "Clean" -> CLEAN;
+            case "ConfigHistoryUndoReport" -> CONFIG_HISTORY_UNDO_REPORT;
             case "ConfigSetupData" -> CONFIG_SETUP_DATA;
             case "ConfigTestData" -> CONFIG_TEST_DATA;
             case "ConfigUpdateData" -> CONFIG_UPDATE_DATA;

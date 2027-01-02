@@ -355,7 +355,7 @@ mod tests {
         generate_sdk(Lang::Java, &ir::tests::documents(), out.path()).expect("the Java backend runs");
         let written = names(out.path());
         let choice_types = shape::choice_types(&ir::load(&ir::tests::documents()).expect("the IR loads")).len();
-        assert_eq!(written.len(), 421 + choice_types);
+        assert_eq!(written.len(), 424 + choice_types);
         assert_eq!(choice_types, 16);
         assert!(written.contains("sh/ocx/sdk/LazyModeChoice.java"));
         assert!(written.contains("sh/ocx/sdk/Ocx.java"));
