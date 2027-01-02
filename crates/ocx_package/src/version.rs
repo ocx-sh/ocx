@@ -9,6 +9,8 @@ type Result<T> = std::result::Result<T, Error>;
 
 pub mod build_meta;
 mod identifier_order;
+#[cfg(test)]
+mod shared_cases;
 pub use build_meta::{BuildTimestampFormat, build_timestamp};
 pub(crate) use identifier_order::cmp_identifiers;
 

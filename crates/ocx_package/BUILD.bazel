@@ -40,7 +40,10 @@ rust_test(
     data = glob(
         ["src/**"],
         allow_empty = True,
-    ),
+    ) + [
+        # The version cases of `src/version/shared_cases.rs`.
+        "//crates/ocx_schema:contract",
+    ],
     rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_package"},
     deps = all_crate_deps(normal_dev = True),
 )
