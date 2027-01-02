@@ -216,11 +216,11 @@ impl PackageManager {
 
 /// A rule-set tag that moved to a lower version is followed, as `ocx config update` follows a lower config version.
 fn warn_when_moved_down(source: &str, before: Option<&str>, now: Option<&str>) {
-    use ocx_package::version_spec::{compare_stated, parse_candidate};
+    use ocx_package::{version::Version, version_spec::compare_stated};
     let (Some(before), Some(now)) = (before, now) else {
         return;
     };
-    if let (Some(old), Some(new)) = (parse_candidate(before), parse_candidate(now))
+    if let (Some(old), Some(new)) = (Version::parse(before), Version::parse(now))
         && compare_stated(&new, &old) == std::cmp::Ordering::Less
     {
         log::warn!("'{source}' moved from {before} to {now}");

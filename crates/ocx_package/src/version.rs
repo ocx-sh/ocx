@@ -13,21 +13,21 @@ pub use build_meta::{BuildTimestampFormat, build_timestamp};
 pub(crate) use identifier_order::cmp_identifiers;
 
 type PatchRest = (Option<String>, Option<String>);
-type MinorRest = Option<(u32, PatchRest)>;
+type MinorRest = Option<(u64, PatchRest)>;
 
 #[derive(Clone, Hash, PartialEq, Eq)]
 pub struct Version {
     /// `None` is the default variant.
     variant: Option<String>,
-    major: u32,
+    major: u64,
     /// `(minor, (patch, (build, prerelease)))`, nested so no part exists without its parent.
-    rest: Option<(u32, MinorRest)>,
+    rest: Option<(u64, MinorRest)>,
 }
 
 /// Semver-like version with rolling parents (`3`, `3.28`) and an optional variant prefix
 /// (`debug-3.12.5`, see `adr_variants.md`).
 impl Version {
-    pub fn new_major(major: u32) -> Self {
+    pub fn new_major(major: u64) -> Self {
         Self {
             variant: None,
             major,
@@ -35,7 +35,7 @@ impl Version {
         }
     }
 
-    pub fn new_minor(major: u32, minor: u32) -> Self {
+    pub fn new_minor(major: u64, minor: u64) -> Self {
         Self {
             variant: None,
             major,
@@ -43,7 +43,7 @@ impl Version {
         }
     }
 
-    pub fn new_patch(major: u32, minor: u32, patch: u32) -> Self {
+    pub fn new_patch(major: u64, minor: u64, patch: u64) -> Self {
         Self {
             variant: None,
             major,
@@ -51,7 +51,7 @@ impl Version {
         }
     }
 
-    pub fn new_build(major: u32, minor: u32, patch: u32, build: impl Into<String>) -> Self {
+    pub fn new_build(major: u64, minor: u64, patch: u64, build: impl Into<String>) -> Self {
         Self {
             variant: None,
             major,
@@ -59,7 +59,7 @@ impl Version {
         }
     }
 
-    pub fn new_prerelease(major: u32, minor: u32, patch: u32, prerelease: impl Into<String>) -> Self {
+    pub fn new_prerelease(major: u64, minor: u64, patch: u64, prerelease: impl Into<String>) -> Self {
         Self {
             variant: None,
             major,
@@ -68,9 +68,9 @@ impl Version {
     }
 
     pub fn new_prerelease_with_build(
-        major: u32,
-        minor: u32,
-        patch: u32,
+        major: u64,
+        minor: u64,
+        patch: u64,
         prerelease: impl Into<String>,
         build: impl Into<String>,
     ) -> Self {
@@ -116,11 +116,11 @@ impl Version {
         }
     }
 
-    pub fn major(&self) -> u32 {
+    pub fn major(&self) -> u64 {
         self.major
     }
 
-    pub fn minor(&self) -> Option<u32> {
+    pub fn minor(&self) -> Option<u64> {
         if let Some((minor, _)) = self.rest {
             Some(minor)
         } else {
@@ -132,7 +132,7 @@ impl Version {
         matches!(self.rest, Some((_, _)))
     }
 
-    pub fn patch(&self) -> Option<u32> {
+    pub fn patch(&self) -> Option<u64> {
         if let Some((_, Some((patch, _)))) = self.rest {
             Some(patch)
         } else {
@@ -216,7 +216,7 @@ impl Version {
     }
 
     /// Parses `[<variant>-]<version>`, e.g. `"pgo.lto-3.12.5_b1"`; a bare variant name
-    /// (`"debug"`) is `None`.
+    /// (`"debug"`) is `None`, and so is a major, minor or patch beyond `u64`.
     pub fn parse(value: &str) -> Option<Self> {
         use regex::Regex;
         use std::sync::LazyLock;
@@ -240,7 +240,7 @@ impl Version {
             .get(3)
             .expect("group 3 always captures")
             .as_str()
-            .parse::<u32>()
+            .parse::<u64>()
             .ok()?;
         let minor = match captures.get(5).map(|m| m.as_str()) {
             Some("") | None => {
@@ -250,16 +250,7 @@ impl Version {
                     rest: None,
                 });
             }
-            Some(minor) => match minor.parse::<u32>().ok() {
-                None => {
-                    return Some(Version {
-                        variant,
-                        major,
-                        rest: None,
-                    });
-                }
-                Some(minor) => minor,
-            },
+            Some(minor) => minor.parse::<u64>().ok()?,
         };
         let patch = match captures.get(7).map(|m| m.as_str()) {
             Some("") | None => {
@@ -269,16 +260,7 @@ impl Version {
                     rest: Some((minor, None)),
                 });
             }
-            Some(patch) => match patch.parse::<u32>().ok() {
-                None => {
-                    return Some(Version {
-                        variant,
-                        major,
-                        rest: Some((minor, None)),
-                    });
-                }
-                Some(patch) => patch,
-            },
+            Some(patch) => patch.parse::<u64>().ok()?,
         };
         let prerelease = captures.get(9).map(|x| x.as_str().to_string());
         let build = captures.get(11).map(|x| x.as_str().to_string());
@@ -765,6 +747,24 @@ mod tests {
         ] {
             assert!(Version::parse(text).is_none(), "{text}");
         }
+    }
+
+    /// A dropped minor would turn the tag into the rolling tag above it: `1.18446744073709551616` is not `1`.
+    #[test]
+    fn a_number_beyond_u64_is_refused_not_dropped() {
+        assert!(Version::parse("18446744073709551615.18446744073709551615.18446744073709551615").is_some());
+        for text in [
+            "18446744073709551616",
+            "1.18446744073709551616",
+            "1.2.18446744073709551616",
+            "1.2.18446744073709551616-rc1",
+            "debug-1.99999999999999999999",
+        ] {
+            assert!(Version::parse(text).is_none(), "{text}");
+        }
+        // Pre-release and build ids are never read as an integer.
+        assert!(Version::parse("1.2.3-99999999999999999999").is_some());
+        assert!(Version::parse("1.2.3_20261112175442").is_some());
     }
 
     /// Dots order versions; only `_` and the numeric components make rolling tags.

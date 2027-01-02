@@ -170,7 +170,7 @@ fn parse_entry(text: &str) -> Result<Entry, SpecError> {
         return Err(invalid("surrounding or non-space whitespace"));
     }
     if !text.starts_with(['<', '>']) {
-        let line = parse_candidate(text).ok_or_else(|| invalid("not an OCX version"))?;
+        let line = Version::parse(text).ok_or_else(|| invalid("not an OCX version"))?;
         return Ok(Entry {
             text: text.to_owned(),
             variant: line.variant().map(str::to_owned),
@@ -190,7 +190,7 @@ fn parse_entry(text: &str) -> Result<Entry, SpecError> {
         } else {
             return Err(invalid("a range comparator needs an operator"));
         };
-        let bound = parse_candidate(rest).ok_or_else(|| invalid("comparator is not `op` plus an OCX version"))?;
+        let bound = Version::parse(rest).ok_or_else(|| invalid("comparator is not `op` plus an OCX version"))?;
         comparators.push((op, bound));
     }
     let variant = comparators[0].1.variant().map(str::to_owned);
@@ -239,21 +239,6 @@ pub fn compare_stated(candidate: &Version, bound: &Version) -> Ordering {
     ord
 }
 
-/// § 7.5.2 step 1: `Version::parse` plus the refusal of a major, minor or patch beyond `u32`.
-pub fn parse_candidate(text: &str) -> Option<Version> {
-    let version = Version::parse(text)?;
-    // `Version::parse` drops an overflowing minor or patch and returns the shorter version, so count the
-    // numeric segments the text states against the ones the parse kept.
-    let numeric = if text.starts_with(|c: char| c.is_ascii_lowercase()) {
-        text.split_once('-')?.1
-    } else {
-        text
-    };
-    let numeric = numeric.split(['-', '_', '+']).next().unwrap_or(numeric);
-    let kept = 1 + usize::from(version.has_minor()) + usize::from(version.has_patch());
-    (numeric.split('.').count() == kept).then_some(version)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,7 +255,7 @@ mod tests {
         let Ok(spec) = VersionSpec::parse(entries.iter().copied()) else {
             return Invalid;
         };
-        match parse_candidate(candidate) {
+        match Version::parse(candidate) {
             None => No,
             Some(c) if spec.admits(&c).admitted => Yes,
             Some(_) => No,
@@ -324,7 +309,7 @@ mod tests {
         ("dotted_build_longer_is_newer",         &[">=17.0.9_9"], "17.0.9_9.1", Yes),
         ("numeric_build_below_text_build",       &[">=17.0.9_1a"], "17.0.9_9", No),
         ("plus_reads_as_build_separator",        &["17.0.9_9"], "17.0.9+9", Yes),
-        ("component_beyond_u32_is_not_a_version",&["17"], "17.99999999999", No),
+        ("component_beyond_u64_is_not_a_version",&["17"], "17.99999999999999999999", No),
         ("build_digit_run_compared_numerically", &[">=0.6.6_20261112175442"], "0.6.6_20261112175443", Yes),
         ("timestamp_build_is_valid_version",     &["0.6.6_20261112175442"], "0.6.6_20261112175442", Yes),
         ("requires_prerelease_of_line_passes",   &[">=0.7.0"], "0.7.0-rc1", Yes),
@@ -356,7 +341,7 @@ mod tests {
 
     #[test]
     fn prerelease_and_build_use_the_shared_identifier_order() {
-        let v = |s: &str| parse_candidate(s).unwrap();
+        let v = |s: &str| Version::parse(s).unwrap();
         let lt = |a: &str, b: &str| compare_stated(&v(a), &v(b)) == Ordering::Less;
         assert!(lt("1.0.0-rc2", "1.0.0-rc10"));
         assert!(lt("1.0.0-alpha", "1.0.0-beta"));
@@ -384,7 +369,7 @@ mod tests {
         assert_eq!(decide(&["debug-17"], "release-17.0.1"), No);
         assert_eq!(decide(&["pgo.lto-17"], "pgo.lto-17.0.1"), Yes);
         let spec = VersionSpec::parse(["17"]).unwrap();
-        let verdict = spec.admits(&parse_candidate("debug-17.0.1").unwrap());
+        let verdict = spec.admits(&Version::parse("debug-17.0.1").unwrap());
         assert!(!verdict.admitted);
         assert!(verdict.reason.contains("variant"), "{}", verdict.reason);
     }
@@ -392,7 +377,7 @@ mod tests {
     #[test]
     fn variant_reason_names_the_entry_variant_when_the_value_has_none() {
         let spec = VersionSpec::parse([">=full-1"]).unwrap();
-        let verdict = spec.admits(&parse_candidate("1.0.0").unwrap());
+        let verdict = spec.admits(&Version::parse("1.0.0").unwrap());
         assert!(!verdict.admitted);
         assert!(
             verdict.reason.contains("variant \"full\"") && verdict.reason.contains("no variant"),
@@ -466,20 +451,6 @@ mod tests {
             Err(SpecError::InvalidEntry { entry, reason }) => SpecError::InvalidEntry { entry, reason },
             other => panic!("expected InvalidEntry for {entry:?}, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn parse_candidate_refuses_components_beyond_u32() {
-        assert!(parse_candidate("4294967295.4294967295.4294967295").is_some());
-        assert!(parse_candidate("4294967296").is_none());
-        assert!(parse_candidate("1.4294967296").is_none());
-        assert!(parse_candidate("1.2.4294967296").is_none());
-        assert!(parse_candidate("1.2.4294967296-rc1").is_none());
-        assert!(parse_candidate("debug-1.99999999999").is_none());
-        // prerelease and build text is never read as an integer
-        assert!(parse_candidate("1.2.3-99999999999999999999").is_some());
-        assert!(parse_candidate("1.2.3_20261112175442").is_some());
-        assert!(parse_candidate("not a version").is_none());
     }
 
     // ---- grids -------------------------------------------------------------------------------
@@ -563,7 +534,7 @@ mod tests {
             for c in grid() {
                 let n = stated_len(&b);
                 let want = key(&c)[..n].cmp(&key(&b)[..n]);
-                let got = compare_stated(&parse_candidate(&c).unwrap(), &parse_candidate(&b).unwrap());
+                let got = compare_stated(&Version::parse(&c).unwrap(), &Version::parse(&b).unwrap());
                 assert_eq!(got, want, "compare_stated({c}, {b})");
             }
         }
@@ -571,7 +542,7 @@ mod tests {
 
     #[test]
     fn compare_stated_is_a_total_preorder_on_version_grid() {
-        let g: Vec<_> = full_grid().iter().map(|s| parse_candidate(s).unwrap()).collect();
+        let g: Vec<_> = full_grid().iter().map(|s| Version::parse(s).unwrap()).collect();
         for a in &g {
             assert_eq!(compare_stated(a, a), Ordering::Equal, "reflexive: {a}");
             for b in &g {
@@ -596,7 +567,7 @@ mod tests {
             let spec = VersionSpec::parse([line]).unwrap();
             let stated: Vec<_> = line.split('.').collect();
             for c in grid() {
-                let cand = parse_candidate(&c).unwrap();
+                let cand = Version::parse(&c).unwrap();
                 let nums: Vec<_> = c.split(['-', '_']).next().unwrap().split('.').collect();
                 let mut padded = nums.clone();
                 padded.resize(3, "0");
@@ -609,10 +580,7 @@ mod tests {
     #[test]
     fn admits_is_monotone_in_lower_bound_grid() {
         let bounds = full_grid();
-        let candidates: Vec<_> = grid()
-            .iter()
-            .map(|c| (c.clone(), parse_candidate(c).unwrap()))
-            .collect();
+        let candidates: Vec<_> = grid().iter().map(|c| (c.clone(), Version::parse(c).unwrap())).collect();
         let specs: Vec<_> = bounds
             .iter()
             .map(|b| VersionSpec::parse([format!(">={b}").as_str()]).unwrap())
@@ -634,14 +602,14 @@ mod tests {
     #[test]
     fn reason_names_the_candidate_and_is_escaped_and_capped() {
         let spec = VersionSpec::parse(["17"]).unwrap();
-        let no = spec.admits(&parse_candidate("18.0.1").unwrap());
+        let no = spec.admits(&Version::parse("18.0.1").unwrap());
         assert!(!no.admitted);
         assert!(no.reason.contains("18.0.1"), "{}", no.reason);
-        let yes = spec.admits(&parse_candidate("17.0.1").unwrap());
+        let yes = spec.admits(&Version::parse("17.0.1").unwrap());
         assert!(yes.admitted && yes.reason.contains("17.0.1"), "{}", yes.reason);
         let many: Vec<String> = (0..200).map(|i| format!("{}", 1000 + i)).collect();
         let long = VersionSpec::parse(many.iter().map(String::as_str)).unwrap();
-        let verdict = long.admits(&parse_candidate("5").unwrap());
+        let verdict = long.admits(&Version::parse("5").unwrap());
         assert!(verdict.reason.len() <= DECLARATIVE_REASON_MAX_BYTES);
     }
 

@@ -22,7 +22,7 @@ use ocx_oci::client::error::ClientError;
 use ocx_oci::client::{DocumentLimits, FetchedDocument, ReadAddressing};
 use ocx_oci::media_type::DocumentKind;
 use ocx_oci::{Digest, OciIdentifier, PackageRef, PinnedPackageRef};
-use ocx_package::version_spec::{compare_stated, parse_candidate};
+use ocx_package::{version::Version, version_spec::compare_stated};
 use ocx_util::fs::LockedFile;
 
 use super::auto_verify::ReferrerSource;
@@ -1334,7 +1334,7 @@ fn downgrades(previous: Option<&StoredChain>, layers: &[ChainLayerState]) -> Vec
                 .version
                 .clone()?;
             let now = layer.version.clone()?;
-            let (old, new) = (parse_candidate(&before)?, parse_candidate(&now)?);
+            let (old, new) = (Version::parse(&before)?, Version::parse(&now)?);
             (compare_stated(&new, &old) == std::cmp::Ordering::Less).then(|| Downgrade {
                 reference: layer.reference.clone(),
                 previous_version: before,
