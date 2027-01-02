@@ -6,7 +6,7 @@ Every cell is image-level. cosign writes its artifact into a real registry and
 `ocx package verify` resolves it back out of that same registry by digest — no
 blob command, no bundle handed between the two tools as a file. Three axes
 vary: the wire format (Sigstore bundle / `sha256-<hex>.sig` simplesigning
-sidecar), the key model (keyless Fulcio + Rekor / key pair), and whether the
+cosign tag), the key model (keyless Fulcio + Rekor / key pair), and whether the
 registry serves the OCI 1.1 Referrers API (zot does, registry:2 does not).
 
 Each cell carries both verdicts in one function (C-002). The acceptance is
@@ -17,9 +17,9 @@ discoverable, before *and* after, so neither verdict can have come from a
 different artifact that happened to be lying around.
 
 **All eight cells are parity now, and two of them were not.**
-:func:`test_ocx_refuses_a_cosign_keyless_sidecar_exactly_as_cosign_does` and
+:func:`test_ocx_refuses_a_cosign_keyless_cosign_tag_exactly_as_cosign_does` and
 its legacy-registry twin carried `@pytest.mark.divergence` while ocx *accepted*
-a keyless sidecar cosign refuses — an artifact with no transparency-log entry,
+a keyless cosign tag cosign refuses — an artifact with no transparency-log entry,
 whose ten-minute Fulcio certificate nothing timestamped. They were pins on what
 ocx did, written to go red the day it was fixed; it was, they did, and they now
 assert both tools refusing and each accepting only under its own explicit
@@ -90,7 +90,7 @@ def _signed_subject(
     package's index — the object both tools address (C-005).
 
     The producer is the cell's format: `cosign sign` always writes a bundle and
-    never a sidecar on v3.1.1 (probe P2), so the sidecar half has to go the long
+    never a cosign tag on v3.1.1 (probe P2), so the cosign tag half has to go the long
     way round through `generate` -> `sign-blob` -> `attach signature`. Which
     door the bundle lands behind is the registry's choice, not a flag's.
     """
@@ -106,7 +106,7 @@ def _signed_subject(
             f"cosign sign failed for {cell}\nstdout: {signed.stdout}\nstderr: {signed.stderr}"
         )
     else:
-        # Raises on any of the three steps; a half-attached sidecar is not a
+        # Raises on any of the three steps; a half-attached cosign tag is not a
         # shape worth asserting against.
         cosign_attach_simplesigning(work, cell, ref, stack=stack, identity_token=identity_token)
 
@@ -138,7 +138,7 @@ def _assert_corruption_is_refused(
     (`no_signatures_found`), which would mean the mutation destroyed discovery
     rather than the signature.
 
-    ``extra_args`` exists for the cosign-authored keyless sidecar cells, which
+    ``extra_args`` exists for the cosign-authored keyless cosign tag cells, which
     pass `--allow-unlogged-signature`. Those artifacts carry no transparency-log
     entry, so without the flag they are refused with the *same* pair before the
     corruption is ever reached — and this helper would then be asserting nothing
@@ -216,7 +216,7 @@ def test_ocx_verifies_a_cosign_bundle_keyless_over_the_referrers_api(
     checked against the identity and issuer the local stack mints. `signed_at`
     and `transparency_log_index` are both reported here — the bundle carries the log
     entry, so ocx has a proved signing instant, which is exactly what the two
-    sidecar cells below turn out not to have.
+    cosign tag cells below turn out not to have.
     """
     cell = Cell(registry=registry, referrers=True, key_mode="keyless", fmt="bundle")
     runner, pkg, subject = _signed_subject(
@@ -361,7 +361,7 @@ def test_ocx_verifies_a_cosign_bundle_key_through_the_fallback_tag(
 # M-13, M-14 — the two cells that pass because of an open finding
 # ──────────────────────────────────────────────────────────────────────────────
 
-#: What both tools now do with a cosign-authored keyless sidecar, and why they
+#: What both tools now do with a cosign-authored keyless cosign tag, and why they
 #: agree. Cited by **symbol** rather than by line number: these citations
 #: outlive the code they name, and a line number silently drifts off it while
 #: still looking precise.
@@ -376,18 +376,18 @@ def test_ocx_verifies_a_cosign_bundle_key_through_the_fallback_tag(
 #: `signature_invalid` from `simplesigning_read::verify_keyless`.
 #:
 #: This is where the matrix's largest open finding used to live. ocx **accepted**
-#: this artifact: `sidecar_bundle` set the synthesised log entry's
+#: this artifact: `cosign_tag_bundle` set the synthesised log entry's
 #: `integrated_time` to the leaf certificate's own `notBefore`, `sigstore`'s
 #: `Verifier::verify` anchored both its chain build and its certificate-expiry
 #: check on that same instant, and `verify_keyless` re-asserted it a third time
 #: as `SigningInstant::CallerSupplied`. Every time check on the path was true by
 #: construction and none consulted the clock, so a leaf valid for ten minutes a
 #: year ago verified for ever. The durable proof of that was
-#: `test_verify.py`'s committed sidecar whose certificate expired at
+#: `test_verify.py`'s committed cosign tag whose certificate expired at
 #: 2026-08-29T02:17:58Z; that cell now asserts the refusal, and its sibling
 #: asserts `--allow-unlogged-signature` brings the artifact back.
-KEYLESS_SIDECAR_NO_TLOG = (
-    "a cosign-authored keyless sidecar carries no `dev.sigstore.cosign/bundle`, so nothing proves "
+KEYLESS_COSIGN_TAG_NO_TLOG = (
+    "a cosign-authored keyless cosign tag carries no `dev.sigstore.cosign/bundle`, so nothing proves "
     "when its ten-minute Fulcio certificate was used. cosign refuses it (rc 12, "
     "\"signature not found in transparency log\") and so does ocx (65, `signature_invalid`); both "
     "accept it only under an explicit opt-out -- `--insecure-ignore-tlog` and "
@@ -398,7 +398,7 @@ KEYLESS_SIDECAR_NO_TLOG = (
 _ALLOW_UNLOGGED = ("--allow-unlogged-signature",)
 
 
-def _assert_the_keyless_sidecar_parity(
+def _assert_the_keyless_cosign_tag_parity(
     runner: OcxRunner,
     cell: Cell,
     pkg: PackageInfo,
@@ -412,7 +412,7 @@ def _assert_the_keyless_sidecar_parity(
     Four assertions, in the order that makes the last two mean something:
 
     1. `cosign verify --insecure-ignore-tlog=true` **accepts**. cosign can read
-       this sidecar and its cryptography checks out, so nothing below is either
+       this cosign tag and its cryptography checks out, so nothing below is either
        tool failing to find or parse the artifact.
     2. `cosign verify` **without** the flag is refused, exit
        :data:`COSIGN_NO_TLOG_EXIT` with :data:`COSIGN_NO_TLOG_ENTRY`. That
@@ -422,7 +422,7 @@ def _assert_the_keyless_sidecar_parity(
        entry for this signature.
     3. `ocx package verify` refuses too, and with the exact pair
        :func:`ocx_refusal` names — never a bare non-zero, and in particular
-       never 79, which would mean ocx never found the sidecar and the agreement
+       never 79, which would mean ocx never found the cosign tag and the agreement
        would be an accident.
     4. `ocx package verify --allow-unlogged-signature` **accepts**, and the row
        it accepts carries neither `signed_at` nor `transparency_log_index`. This is
@@ -431,13 +431,13 @@ def _assert_the_keyless_sidecar_parity(
        opt-out is reachable. The two absences are the flag's contract — it buys
        acceptance of a signature nothing timestamps, never an invented instant.
 
-    See :data:`KEYLESS_SIDECAR_NO_TLOG` for what each tool is objecting to.
+    See :data:`KEYLESS_COSIGN_TAG_NO_TLOG` for what each tool is objecting to.
     """
     ref = image_ref(cell, pkg, subject_digest)
 
     readable = cosign_verify(work, cell, ref, stack=stack, ignore_tlog=True)
     assert readable.returncode == 0, (
-        "cosign must be able to read and cryptographically accept this sidecar, or the refusals "
+        "cosign must be able to read and cryptographically accept this cosign tag, or the refusals "
         f"below would just be cosign failing to find it\nstdout: {readable.stdout}\n"
         f"stderr: {readable.stderr}"
     )
@@ -454,15 +454,15 @@ def _assert_the_keyless_sidecar_parity(
     assert_ocx_refusal(
         ocx_verify(runner, cell, ref, stack=stack),
         cell,
-        f"a cosign keyless sidecar with no transparency-log entry\n{KEYLESS_SIDECAR_NO_TLOG}",
+        f"a cosign keyless cosign tag with no transparency-log entry\n{KEYLESS_COSIGN_TAG_NO_TLOG}",
     )
 
     lifted = accepted_signature(
         ocx_verify(runner, cell, ref, stack=stack, extra_args=_ALLOW_UNLOGGED),
-        "the same sidecar under --allow-unlogged-signature",
+        "the same cosign tag under --allow-unlogged-signature",
     )
     assert (lifted["signature_format"], lifted["discovery_method"], lifted["key_backend"]) == (
-        "simplesigning", "sidecar_tag", "keyless",
+        "simplesigning", "cosign_tag", "keyless",
     ), lifted
     assert "signed_at" not in lifted, (
         f"the opt-out accepts a signature nothing timestamps; it must not report an instant: {lifted!r}"
@@ -472,7 +472,7 @@ def _assert_the_keyless_sidecar_parity(
     )
 
 
-def test_ocx_refuses_a_cosign_keyless_sidecar_exactly_as_cosign_does(
+def test_ocx_refuses_a_cosign_keyless_cosign_tag_exactly_as_cosign_does(
     ocx: OcxRunner,
     unique_repo: str,
     registry: str,
@@ -491,16 +491,16 @@ def test_ocx_refuses_a_cosign_keyless_sidecar_exactly_as_cosign_does(
 
     It was `divergence`-marked and green for the opposite reason: ocx exited 0,
     reporting neither `signed_at` nor `transparency_log_index`, its acceptance resting
-    on no signing-time evidence at all. See :data:`KEYLESS_SIDECAR_NO_TLOG`.
+    on no signing-time evidence at all. See :data:`KEYLESS_COSIGN_TAG_NO_TLOG`.
 
     **What this cell proves and what it does not.** The artifact is signed here
     and verified seconds later, well inside the leaf's ten-minute Fulcio window,
     so this cell would read the same on an implementation that enforced expiry
     and one that did not — it measures the *tlog requirement*, not the window.
     The claim that a once-valid leaf must not stay acceptable indefinitely is
-    carried by `test_verify.py`'s committed sidecar whose certificate expired at
+    carried by `test_verify.py`'s committed cosign tag whose certificate expired at
     2026-08-29T02:17:58Z, and by
-    `test_cosign_matrix_extras.py::test_a_withheld_bundle_must_not_expose_an_expired_certificate_sidecar`,
+    `test_cosign_matrix_extras.py::test_a_withheld_bundle_must_not_expose_an_expired_certificate_cosign_tag`,
     which composes it with a withheld bundle.
 
     The negative half still runs underneath, so the refusal above is not
@@ -514,7 +514,7 @@ def test_ocx_refuses_a_cosign_keyless_sidecar_exactly_as_cosign_does(
         ocx, cell, unique_repo, tmp_path, stack=sigstore_stack, identity_token=identity_token
     )
 
-    _assert_the_keyless_sidecar_parity(
+    _assert_the_keyless_cosign_tag_parity(
         runner, cell, pkg, subject, tmp_path / "cosign", stack=sigstore_stack
     )
     _assert_corruption_is_refused(
@@ -522,7 +522,7 @@ def test_ocx_refuses_a_cosign_keyless_sidecar_exactly_as_cosign_does(
     )
 
 
-def test_ocx_refuses_a_cosign_keyless_sidecar_on_a_legacy_registry_as_cosign_does(
+def test_ocx_refuses_a_cosign_keyless_cosign_tag_on_a_legacy_registry_as_cosign_does(
     ocx: OcxRunner,
     unique_repo: str,
     legacy_registry: str,
@@ -530,12 +530,12 @@ def test_ocx_refuses_a_cosign_keyless_sidecar_on_a_legacy_registry_as_cosign_doe
     identity_token: Path,
     tmp_path: Path,
 ) -> None:
-    """M-14. The same parity on registry:2, where the sidecar tag is the only door.
+    """M-14. The same parity on registry:2, where the cosign tag is the only door.
 
-    Identical to M-13 in substance: :data:`KEYLESS_SIDECAR_NO_TLOG`, both tools
+    Identical to M-13 in substance: :data:`KEYLESS_COSIGN_TAG_NO_TLOG`, both tools
     refusing, both accepting only under their own opt-out.
 
-    Run separately rather than folded into M-13 because the sidecar door is the
+    Run separately rather than folded into M-13 because the cosign tag door is the
     *only* door on a registry with no Referrers API, so this is where a
     verification that silently landed on the weaker path is indistinguishable
     from one that chose it. Asserting the premise (`/referrers/` 404s) is part
@@ -546,7 +546,7 @@ def test_ocx_refuses_a_cosign_keyless_sidecar_on_a_legacy_registry_as_cosign_doe
         ocx, cell, unique_repo, tmp_path, stack=sigstore_stack, identity_token=identity_token
     )
 
-    _assert_the_keyless_sidecar_parity(
+    _assert_the_keyless_cosign_tag_parity(
         runner, cell, pkg, subject, tmp_path / "cosign", stack=sigstore_stack
     )
     _assert_corruption_is_refused(
@@ -555,11 +555,11 @@ def test_ocx_refuses_a_cosign_keyless_sidecar_on_a_legacy_registry_as_cosign_doe
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# M-15, M-16 — cosign's key-mode sidecar, ocx verifies
+# M-15, M-16 — cosign's key-mode cosign tag, ocx verifies
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_ocx_verifies_a_cosign_sidecar_key_on_a_referrers_registry(
+def test_ocx_verifies_a_cosign_tag_key_on_a_referrers_registry(
     ocx: OcxRunner,
     unique_repo: str,
     registry: str,
@@ -586,20 +586,20 @@ def test_ocx_verifies_a_cosign_sidecar_key_on_a_referrers_registry(
 
     entry = accepted_signature(
         ocx_verify(runner, cell, image_ref(cell, pkg, subject), stack=sigstore_stack),
-        "a cosign key-mode sidecar",
+        "a cosign key-mode cosign tag",
     )
     assert (entry["signature_format"], entry["discovery_method"], entry["key_backend"]) == (
-        "simplesigning", "sidecar_tag", "file",
+        "simplesigning", "cosign_tag", "file",
     ), entry
     # The same two absences M-13/M-14 assert, on the same evidence-free shape —
     # asserted here too so the pair means "no transparency material was found"
     # rather than "this cell happened to check one field and that one happened
     # to check the other".
     assert "signed_at" not in entry, (
-        f"a key-mode sidecar carries no transparency material, so no signing instant is proved: {entry!r}"
+        f"a key-mode cosign tag carries no transparency material, so no signing instant is proved: {entry!r}"
     )
     assert "transparency_log_index" not in entry, (
-        f"a key-mode sidecar carries no transparency material, so there is no log index to report: {entry!r}"
+        f"a key-mode cosign tag carries no transparency material, so there is no log index to report: {entry!r}"
     )
 
     # The negative half lives in
@@ -610,7 +610,7 @@ def test_ocx_verifies_a_cosign_sidecar_key_on_a_referrers_registry(
     # times while making each cell's positive half harder to read.
 
 
-def test_ocx_verifies_a_cosign_sidecar_key_on_a_legacy_registry(
+def test_ocx_verifies_a_cosign_tag_key_on_a_legacy_registry(
     ocx: OcxRunner,
     unique_repo: str,
     legacy_registry: str,
@@ -618,7 +618,7 @@ def test_ocx_verifies_a_cosign_sidecar_key_on_a_legacy_registry(
     identity_token: Path,
     tmp_path: Path,
 ) -> None:
-    """M-16. The same key-mode sidecar on registry:2, where the tag is the only door.
+    """M-16. The same key-mode cosign tag on registry:2, where the tag is the only door.
 
     `cosign attach signature` writes a plain tag, so it works against a registry
     with no Referrers API at all (probe P6) — and the premise is asserted rather
@@ -632,16 +632,16 @@ def test_ocx_verifies_a_cosign_sidecar_key_on_a_legacy_registry(
 
     entry = accepted_signature(
         ocx_verify(runner, cell, image_ref(cell, pkg, subject), stack=sigstore_stack),
-        "a cosign key-mode sidecar on a legacy registry",
+        "a cosign key-mode cosign tag on a legacy registry",
     )
     assert (entry["signature_format"], entry["discovery_method"], entry["key_backend"]) == (
-        "simplesigning", "sidecar_tag", "file",
+        "simplesigning", "cosign_tag", "file",
     ), entry
     assert "signed_at" not in entry, (
-        f"a key-mode sidecar carries no transparency material, so no signing instant is proved: {entry!r}"
+        f"a key-mode cosign tag carries no transparency material, so no signing instant is proved: {entry!r}"
     )
     assert "transparency_log_index" not in entry, (
-        f"a key-mode sidecar carries no transparency material, so there is no log index to report: {entry!r}"
+        f"a key-mode cosign tag carries no transparency material, so there is no log index to report: {entry!r}"
     )
 
     # The negative half lives in

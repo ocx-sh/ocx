@@ -45,7 +45,7 @@ public final class SignatureLegReport extends Model {
 
     /**
      * Digest of the manifest the payload hangs from &#x2014; the OCI referrer under
-     * <code>bundle</code>, the <code>sha256-&lt;hex&gt;.sig</code> sidecar under
+     * <code>bundle</code>, the <code>sha256-&lt;hex&gt;.sig</code> cosign tag under
      * <code>simplesigning</code>. A <code>Digest</code>.
      */
     public @Nullable String getManifestDigest() {

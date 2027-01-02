@@ -84,8 +84,8 @@ pub struct LeafCopy {
     pub blobs: BlobTransfers,
     /// Referrer manifests copied, across the whole chain.
     pub referrers: usize,
-    /// What became of the leaf's cosign sidecar tags.
-    pub sidecars: SidecarCopy,
+    /// What became of the leaf's cosign tags.
+    pub cosign_tags: CosignTagCopy,
 }
 
 /// What became of the three cosign `<algorithm>-<hex>.{sig,att,sbom}` tags.
@@ -93,8 +93,8 @@ pub struct LeafCopy {
 /// `conflicts` is data, not an error, or re-promoting onto a target holding more signatures fails the whole
 /// copy; the caller turns a non-empty list into a non-zero exit.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct SidecarCopy {
-    /// Sidecar manifests written to the target, or already there under the same digest.
+pub struct CosignTagCopy {
+    /// Cosign tag manifests written to the target, or already there under the same digest.
     pub copied: usize,
     /// Tags left untouched because the target holds a different manifest under them.
     pub conflicts: Vec<String>,
@@ -174,11 +174,11 @@ pub async fn copy_leaf(
         .await?;
     log::debug!("Copied leaf manifest {digest} to {target_leaf}");
 
-    // Before the Referrers gate, which refuses registries lacking the API, the ones sidecars exist for.
-    let sidecars = if include_referrers {
-        transfer.copy_sidecar_tags(&digest).await?
+    // Before the Referrers gate, which refuses registries lacking the API, the ones cosign tags exist for.
+    let cosign_tags = if include_referrers {
+        transfer.copy_cosign_tags(&digest).await?
     } else {
-        SidecarCopy::default()
+        CosignTagCopy::default()
     };
 
     let referrers = if include_referrers {
@@ -198,7 +198,7 @@ pub async fn copy_leaf(
         size,
         blobs,
         referrers,
-        sidecars,
+        cosign_tags,
     })
 }
 
@@ -309,20 +309,20 @@ impl Transfer<'_> {
         }
     }
 
-    /// Copies cosign's `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags verbatim, under the same tag: re-homing
+    /// Copies the `<algorithm>-<hex>.{sig,att,sbom}` cosign tags verbatim, under the same tag: re-homing
     /// reconstructs the manifest, which corrupts signatures
     /// ([cosign#4207](https://github.com/sigstore/cosign/issues/4207)).
     ///
     /// HEADed unconditionally, not only when Referrers came back empty, or a mid-migration `.sig` is dropped.
     /// A manifest stored behind the tag in a blob directory is sent when the source names none.
-    /// A different manifest at the destination is data ([`SidecarCopy`]), not an error.
-    async fn copy_sidecar_tags(&self, subject: &Digest) -> Result<SidecarCopy, ClientError> {
+    /// A different manifest at the destination is data ([`CosignTagCopy`]), not an error.
+    async fn copy_cosign_tags(&self, subject: &Digest) -> Result<CosignTagCopy, ClientError> {
         let transport = self.client.transport();
         let source_image = self.client.read_reference(self.source, ReadAddressing::Canonical);
         let target_image = self.client.transport_write_reference(self.target);
         let stored = self.stored_referrers(subject).await;
         let mut source_answers = true;
-        let mut outcome = SidecarCopy::default();
+        let mut outcome = CosignTagCopy::default();
 
         for tag in crate::tag::cosign_tags(subject) {
             let source_tag = super::client::sibling_tag_reference(&source_image, tag.clone());
@@ -362,21 +362,21 @@ impl Transfer<'_> {
             }
 
             // By the HEAD's digest, never the tag, or a tag moved in between substitutes an unchecked manifest.
-            let sidecar_id = self.source.without_tag().clone_with_digest(served.clone());
-            let Some((bytes, digest, manifest)) = self.fetch_manifest(&sidecar_id).await? else {
+            let cosign_tag_id = self.source.without_tag().clone_with_digest(served.clone());
+            let Some((bytes, digest, manifest)) = self.fetch_manifest(&cosign_tag_id).await? else {
                 return Err(ClientError::InvalidManifest(format!(
-                    "sidecar tag {tag} of {subject} resolves to {served} but the source cannot serve it; \
+                    "cosign tag {tag} of {subject} resolves to {served} but the source cannot serve it; \
                      re-run the copy, and if it persists the source registry is inconsistent"
                 )));
             };
 
             let super::Manifest::Image(image) = &manifest else {
                 return Err(ClientError::InvalidManifest(format!(
-                    "sidecar {tag} of {subject} is an image index; its children are not copied"
+                    "cosign tag {tag} of {subject} is an image index; its children are not copied"
                 )));
             };
             // The signed payload is a layer blob; pushing the manifest alone names a blob nobody transferred.
-            match self.copy_blobs(&blob_set(image, &sidecar_id)?).await {
+            match self.copy_blobs(&blob_set(image, &cosign_tag_id)?).await {
                 Err(error) if from_store && is_bad_copy(&error) => {
                     log::warn!("ignoring the stored manifest {served} behind {tag}: {error}");
                     continue;
@@ -812,8 +812,8 @@ mod tests {
     const EMPTY_CONFIG: &[u8] = b"{}";
     const SBOM_PAYLOAD: &[u8] = b"an SPDX document, pretend";
     const SIGNATURE_PAYLOAD: &[u8] = b"a sigstore bundle, pretend";
-    const SIDECAR_PAYLOAD: &[u8] = b"a simplesigning payload, pretend";
-    const OTHER_SIDECAR_PAYLOAD: &[u8] = b"a second simplesigning payload, pretend";
+    const COSIGN_TAG_PAYLOAD: &[u8] = b"a simplesigning payload, pretend";
+    const OTHER_COSIGN_TAG_PAYLOAD: &[u8] = b"a second simplesigning payload, pretend";
 
     fn client_for(data: &StubTransportData) -> Client {
         Client::with_transport(Box::new(StubTransport::new(data.clone())))
@@ -940,16 +940,16 @@ mod tests {
         tempfile::tempdir().expect("a scratch root for the blob spool")
     }
 
-    // ── cosign sidecar tags ──────────────────────────────────────────────
+    // ── cosign tags ──────────────────────────────────────────────
 
     /// A cosign `sha256-<hex>.sig` manifest: empty config, the signed payload as
     /// the single layer, and **no** `subject` or `artifactType`.
     ///
     /// Those two absences are the whole reason this mechanism needs its own
-    /// sweep: nothing lists a sidecar, so the tag name is the only way in — and
+    /// sweep: nothing lists a cosign tag, so the tag name is the only way in — and
     /// they are why it cannot be re-homed as a referrer without reconstructing
     /// the manifest, which is what corrupts signatures (cosign#4207).
-    fn sidecar_manifest(payload: &'static [u8]) -> super::super::Manifest {
+    fn cosign_tag_manifest(payload: &'static [u8]) -> super::super::Manifest {
         super::super::Manifest::Image(super::super::ImageManifest {
             media_type: Some(MEDIA_TYPE_OCI_IMAGE_MANIFEST.to_string()),
             config: descriptor("application/vnd.oci.empty.v1+json", EMPTY_CONFIG),
@@ -958,8 +958,8 @@ mod tests {
         })
     }
 
-    fn sidecar_reference(identifier: &OciIdentifier, subject: &Digest, suffix: &str) -> crate::native::Reference {
-        crate::client::sibling_tag_reference(&canonical(identifier), crate::tag::sidecar_tag(subject, suffix))
+    fn cosign_tag_reference(identifier: &OciIdentifier, subject: &Digest, suffix: &str) -> crate::native::Reference {
+        crate::client::sibling_tag_reference(&canonical(identifier), crate::tag::cosign_tag(subject, suffix))
     }
 
     /// Files `bytes` under BOTH keys a registry answers a tagged manifest on —
@@ -969,7 +969,7 @@ mod tests {
     /// then fetches by the *digest* that answered. Seeding only the tag is
     /// exactly the listed-but-unservable state, which one test below wants
     /// deliberately.
-    fn seed_sidecar_raw(
+    fn seed_cosign_tag_raw(
         data: &StubTransportData,
         repository: &OciIdentifier,
         subject: &Digest,
@@ -979,31 +979,31 @@ mod tests {
     ) -> Digest {
         let digest = seed_raw(data, repository, bytes, blobs);
         data.write().manifests.insert(
-            sidecar_reference(repository, subject, suffix).to_string(),
+            cosign_tag_reference(repository, subject, suffix).to_string(),
             (bytes.to_vec(), digest.to_string()),
         );
         digest
     }
 
-    /// [`seed_sidecar_raw`] with the manifest serialised **pretty-printed**.
+    /// [`seed_cosign_tag_raw`] with the manifest serialised **pretty-printed**.
     ///
     /// Indented bytes are a shape serde's writer never emits, so a copy that
-    /// parsed and re-encoded the sidecar fails the byte comparison on the first
+    /// parsed and re-encoded the cosign tag fails the byte comparison on the first
     /// byte of whitespace. Seeded compactly the assertion could not fail — the
     /// same reason `leaf_manifest_bytes_survive_the_copy_verbatim` seeds pretty.
-    fn seed_sidecar(
+    fn seed_cosign_tag(
         data: &StubTransportData,
         repository: &OciIdentifier,
         subject: &Digest,
         suffix: &str,
         payload: &'static [u8],
     ) -> (Digest, Vec<u8>) {
-        let bytes = serde_json::to_vec_pretty(&sidecar_manifest(payload)).expect("serialize");
-        let digest = seed_sidecar_raw(data, repository, subject, suffix, &bytes, &[EMPTY_CONFIG, payload]);
+        let bytes = serde_json::to_vec_pretty(&cosign_tag_manifest(payload)).expect("serialize");
+        let digest = seed_cosign_tag_raw(data, repository, subject, suffix, &bytes, &[EMPTY_CONFIG, payload]);
         (digest, bytes)
     }
 
-    fn sidecar_at(
+    fn cosign_tag_at(
         data: &StubTransportData,
         identifier: &OciIdentifier,
         subject: &Digest,
@@ -1011,7 +1011,7 @@ mod tests {
     ) -> Option<Vec<u8>> {
         data.read()
             .manifests
-            .get(&sidecar_reference(identifier, subject, suffix).to_string())
+            .get(&cosign_tag_reference(identifier, subject, suffix).to_string())
             .map(|(bytes, _)| bytes.clone())
     }
 
@@ -1023,42 +1023,42 @@ mod tests {
             .count()
     }
 
-    /// The sidecar's bytes, its tag name and its payload blob all have to reach
+    /// The cosign tag's bytes, its tag name and its payload blob all have to reach
     /// the target — and the bytes have to arrive unchanged, because a
     /// simplesigning signature is over the payload the manifest names and the
     /// verification material rides in the layer's annotations.
     ///
     /// The payload blob is the half an earlier reading of this feature missed:
-    /// "sidecar payloads are annotation-embedded" is half true, and pushing the
-    /// manifest alone publishes a sidecar at the target naming a blob nobody
+    /// "cosign tag payloads are annotation-embedded" is half true, and pushing the
+    /// manifest alone publishes a cosign tag at the target naming a blob nobody
     /// transferred.
     #[tokio::test]
-    async fn a_cosign_sidecar_tag_and_its_payload_blob_are_carried_verbatim() {
+    async fn a_cosign_tag_and_its_payload_blob_are_carried_verbatim() {
         let scratch = scratch_dir();
         let data = StubTransportData::new();
         let source = identifier("dev.example.com", "team/demo");
         let target = identifier("prod.example.com", "team/demo");
         let leaf = seed_source(&data, &source, &leaf_manifest());
-        let (_, sidecar_bytes) = seed_sidecar(&data, &source, &leaf, ".sig", SIDECAR_PAYLOAD);
+        let (_, cosign_tag_bytes) = seed_cosign_tag(&data, &source, &leaf, ".sig", COSIGN_TAG_PAYLOAD);
 
         let copied = copy_leaf(&client_for(&data), &source, &target, &leaf, true, scratch.path())
             .await
             .expect("copy");
 
-        assert_eq!(copied.sidecars.copied, 1, "one sidecar tag carried");
-        assert!(copied.sidecars.conflicts.is_empty());
+        assert_eq!(copied.cosign_tags.copied, 1, "one cosign tag carried");
+        assert!(copied.cosign_tags.conflicts.is_empty());
         assert_eq!(
-            sidecar_at(&data, &target, &leaf, ".sig").as_deref(),
-            Some(sidecar_bytes.as_slice()),
-            "the sidecar must land under the same tag, byte for byte"
+            cosign_tag_at(&data, &target, &leaf, ".sig").as_deref(),
+            Some(cosign_tag_bytes.as_slice()),
+            "the cosign tag must land under the same tag, byte for byte"
         );
         assert_ne!(
-            sidecar_bytes,
-            serde_json::to_vec(&sidecar_manifest(SIDECAR_PAYLOAD)).expect("serialize"),
+            cosign_tag_bytes,
+            serde_json::to_vec(&cosign_tag_manifest(COSIGN_TAG_PAYLOAD)).expect("serialize"),
             "the fixture must differ from what a re-serialising copy would emit, \
              or the assertion above cannot fail"
         );
-        let payload = Algorithm::Sha256.hash(SIDECAR_PAYLOAD).to_string();
+        let payload = Algorithm::Sha256.hash(COSIGN_TAG_PAYLOAD).to_string();
         let target_key = crate::client::test_transport::blob_location_key(&canonical(&target));
         assert!(
             data.read()
@@ -1066,28 +1066,28 @@ mod tests {
                 .as_ref()
                 .and_then(|locations| locations.get(&target_key))
                 .is_some_and(|digests| digests.contains(&payload)),
-            "the signed payload blob must be at the target, or the sidecar names bytes nobody transferred"
+            "the signed payload blob must be at the target, or the cosign tag names bytes nobody transferred"
         );
     }
 
     /// The ordering is the contract (C-091). `ensure_target_serves_referrers`
     /// refuses a target without the OCI 1.1 Referrers API — which is backwards
     /// for a mechanism that exists *for* registries lacking it — and it returns
-    /// before `copy_referrers`. A sidecar sweep placed after it could never run
-    /// against such a target, and the scenario asserting sidecars still land
+    /// before `copy_referrers`. A cosign tag sweep placed after it could never run
+    /// against such a target, and the scenario asserting cosign tags still land
     /// there would pass only because it never executed.
     ///
-    /// So the assertion is deliberately "the copy fails AND the sidecar is at
+    /// So the assertion is deliberately "the copy fails AND the cosign tag is at
     /// the target": the error proves the gate still fires, the tag proves the
     /// sweep ran first.
     #[tokio::test]
-    async fn the_sidecar_sweep_runs_before_the_referrers_gate() {
+    async fn the_cosign_tag_sweep_runs_before_the_referrers_gate() {
         let scratch = scratch_dir();
         let data = StubTransportData::new();
         let source = identifier("dev.example.com", "team/demo");
         let target = identifier("prod.example.com", "team/demo");
         let leaf = seed_source(&data, &source, &leaf_manifest());
-        let (_, sidecar_bytes) = seed_sidecar(&data, &source, &leaf, ".sig", SIDECAR_PAYLOAD);
+        let (_, cosign_tag_bytes) = seed_cosign_tag(&data, &source, &leaf, ".sig", COSIGN_TAG_PAYLOAD);
         data.write().referrers_unsupported = true;
 
         let error = copy_leaf(&client_for(&data), &source, &target, &leaf, true, scratch.path())
@@ -1099,9 +1099,9 @@ mod tests {
             "unexpected error: {error}"
         );
         assert_eq!(
-            sidecar_at(&data, &target, &leaf, ".sig").as_deref(),
-            Some(sidecar_bytes.as_slice()),
-            "the sidecar must already have landed when the gate refused, or it runs after it"
+            cosign_tag_at(&data, &target, &leaf, ".sig").as_deref(),
+            Some(cosign_tag_bytes.as_slice()),
+            "the cosign tag must already have landed when the gate refused, or it runs after it"
         );
     }
 
@@ -1109,7 +1109,7 @@ mod tests {
     /// anything (C-094).
     ///
     /// The fixture is the mid-migration state that makes this matter: an OCX
-    /// referrer the Referrers API *does* list, alongside a cosign sidecar. Under
+    /// referrer the Referrers API *does* list, alongside a cosign tag. Under
     /// a probe-only-when-empty rule the referrer satisfies discovery, the probe
     /// never runs, and the signature is dropped at exit 0.
     ///
@@ -1118,13 +1118,13 @@ mod tests {
     /// HEAD-shaped call — the whole point of using it is that three absent tags
     /// cost three sets of headers rather than three manifest bodies.
     #[tokio::test]
-    async fn all_three_sidecar_tags_are_probed_even_when_the_referrers_api_answers() {
+    async fn all_three_cosign_tags_are_probed_even_when_the_referrers_api_answers() {
         let source = identifier("dev.example.com", "team/demo");
         let target = identifier("prod.example.com", "team/demo");
         let sbom = referrer_manifest("application/spdx+json", SBOM_PAYLOAD);
         let sbom_bytes = serde_json::to_vec(&sbom).expect("serialize");
 
-        // Run 1 — nothing under any sidecar tag, so every `fetch_manifest_digest`
+        // Run 1 — nothing under any cosign tag, so every `fetch_manifest_digest`
         // in the log is a source probe and the count is exact.
         let data = StubTransportData::new();
         let scratch = scratch_dir();
@@ -1144,9 +1144,13 @@ mod tests {
             "primary discovery must be non-empty for this fixture to bite"
         );
         assert_eq!(probe_count(&data), 3, "one HEAD per suffix, unconditionally");
-        assert_eq!(copied.sidecars, SidecarCopy::default(), "and nothing was there to copy");
+        assert_eq!(
+            copied.cosign_tags,
+            CosignTagCopy::default(),
+            "and nothing was there to copy"
+        );
 
-        // Run 2 — the same non-empty discovery, plus a sidecar under `.att`,
+        // Run 2 — the same non-empty discovery, plus a cosign tag under `.att`,
         // deliberately not the first suffix: a sweep that stopped at the first
         // 404 would still be green on `.sig`.
         let data = StubTransportData::new();
@@ -1157,38 +1161,38 @@ mod tests {
             format!("{}@{leaf}", source.repository()),
             vec![descriptor(MEDIA_TYPE_OCI_IMAGE_MANIFEST, &sbom_bytes)],
         );
-        let (_, att_bytes) = seed_sidecar(&data, &source, &leaf, ".att", SIDECAR_PAYLOAD);
+        let (_, att_bytes) = seed_cosign_tag(&data, &source, &leaf, ".att", COSIGN_TAG_PAYLOAD);
 
         let copied = copy_leaf(&client_for(&data), &source, &target, &leaf, true, scratch.path())
             .await
             .expect("copy");
 
-        assert_eq!(copied.sidecars.copied, 1);
+        assert_eq!(copied.cosign_tags.copied, 1);
         assert_eq!(
-            sidecar_at(&data, &target, &leaf, ".att").as_deref(),
+            cosign_tag_at(&data, &target, &leaf, ".att").as_deref(),
             Some(att_bytes.as_slice()),
-            "the sidecar must travel even though the Referrers API answered"
+            "the cosign tag must travel even though the Referrers API answered"
         );
     }
 
-    /// `--no-referrers` governs everything anchored to the leaf, sidecar tags
+    /// `--no-referrers` governs everything anchored to the leaf, cosign tags
     /// included (C-096) — and it must cost no probe at all, not merely no write.
     #[tokio::test]
-    async fn no_referrers_skips_the_sidecar_tags_entirely() {
+    async fn no_referrers_skips_the_cosign_tags_entirely() {
         let scratch = scratch_dir();
         let data = StubTransportData::new();
         let source = identifier("dev.example.com", "team/demo");
         let target = identifier("prod.example.com", "team/demo");
         let leaf = seed_source(&data, &source, &leaf_manifest());
-        seed_sidecar(&data, &source, &leaf, ".sig", SIDECAR_PAYLOAD);
+        seed_cosign_tag(&data, &source, &leaf, ".sig", COSIGN_TAG_PAYLOAD);
 
         let copied = copy_leaf(&client_for(&data), &source, &target, &leaf, false, scratch.path())
             .await
             .expect("copy");
 
-        assert_eq!(copied.sidecars, SidecarCopy::default(), "nothing swept");
+        assert_eq!(copied.cosign_tags, CosignTagCopy::default(), "nothing swept");
         assert_eq!(probe_count(&data), 0, "not even probed");
-        assert!(sidecar_at(&data, &target, &leaf, ".sig").is_none());
+        assert!(cosign_tag_at(&data, &target, &leaf, ".sig").is_none());
     }
 
     /// A tag that HEADs and then cannot be fetched fails the whole copy (C-095).
@@ -1200,23 +1204,23 @@ mod tests {
     ///
     /// The control is the identical fixture with the digest key also seeded,
     /// which copies — so the failure below is the absence being caught, not the
-    /// fixture being unable to carry a sidecar at all.
+    /// fixture being unable to carry a cosign tag at all.
     #[tokio::test]
-    async fn a_sidecar_tag_that_heads_but_cannot_be_fetched_fails_the_copy() {
+    async fn a_cosign_tag_that_heads_but_cannot_be_fetched_fails_the_copy() {
         let source = identifier("dev.example.com", "team/demo");
         let target = identifier("prod.example.com", "team/demo");
-        let bytes = serde_json::to_vec_pretty(&sidecar_manifest(SIDECAR_PAYLOAD)).expect("serialize");
+        let bytes = serde_json::to_vec_pretty(&cosign_tag_manifest(COSIGN_TAG_PAYLOAD)).expect("serialize");
 
         let control = StubTransportData::new();
         let control_scratch = scratch_dir();
         let control_leaf = seed_source(&control, &source, &leaf_manifest());
-        seed_sidecar_raw(
+        seed_cosign_tag_raw(
             &control,
             &source,
             &control_leaf,
             ".sig",
             &bytes,
-            &[EMPTY_CONFIG, SIDECAR_PAYLOAD],
+            &[EMPTY_CONFIG, COSIGN_TAG_PAYLOAD],
         );
         let copied = copy_leaf(
             &client_for(&control),
@@ -1227,8 +1231,11 @@ mod tests {
             control_scratch.path(),
         )
         .await
-        .expect("control: a servable sidecar copies");
-        assert_eq!(copied.sidecars.copied, 1, "control must actually carry the sidecar");
+        .expect("control: a servable cosign tag copies");
+        assert_eq!(
+            copied.cosign_tags.copied, 1,
+            "control must actually carry the cosign tag"
+        );
 
         // The real case: the TAG answers, the digest behind it does not.
         let data = StubTransportData::new();
@@ -1236,13 +1243,13 @@ mod tests {
         let leaf = seed_source(&data, &source, &leaf_manifest());
         let orphan = Algorithm::Sha256.hash(&bytes);
         data.write().manifests.insert(
-            sidecar_reference(&source, &leaf, ".sig").to_string(),
+            cosign_tag_reference(&source, &leaf, ".sig").to_string(),
             (bytes.clone(), orphan.to_string()),
         );
 
         let error = copy_leaf(&client_for(&data), &source, &target, &leaf, true, scratch.path())
             .await
-            .expect_err("a sidecar the source cannot serve must fail the copy");
+            .expect_err("a cosign tag the source cannot serve must fail the copy");
 
         let rendered = error.to_string();
         assert!(
@@ -1253,17 +1260,17 @@ mod tests {
             rendered.contains("cannot serve it") && rendered.contains(&orphan.to_string()),
             "the failure must name the disagreement and the manifest: {rendered}"
         );
-        assert!(sidecar_at(&data, &target, &leaf, ".sig").is_none());
+        assert!(cosign_tag_at(&data, &target, &leaf, ".sig").is_none());
     }
 
-    /// An image-index-shaped sidecar is refused before any push (C-097a).
+    /// An image-index-shaped cosign tag is refused before any push (C-097a).
     ///
     /// `blob_set` takes an `&ImageManifest` and cannot see an index's children,
     /// so a hostile source serving an index under `sha256-<hex>.sig` would
     /// otherwise land at the target naming children that were never
     /// transferred — the same defect the referrer path already refuses.
     #[tokio::test]
-    async fn an_index_shaped_sidecar_is_refused_before_any_push() {
+    async fn an_index_shaped_cosign_tag_is_refused_before_any_push() {
         let scratch = scratch_dir();
         let data = StubTransportData::new();
         let source = identifier("dev.example.com", "team/demo");
@@ -1277,26 +1284,26 @@ mod tests {
             annotations: None,
         });
         let bytes = serde_json::to_vec(&index).expect("serialize");
-        seed_sidecar_raw(&data, &source, &leaf, ".sig", &bytes, &[]);
+        seed_cosign_tag_raw(&data, &source, &leaf, ".sig", &bytes, &[]);
 
         let error = copy_leaf(&client_for(&data), &source, &target, &leaf, true, scratch.path())
             .await
-            .expect_err("an index-shaped sidecar must be refused");
+            .expect_err("an index-shaped cosign tag must be refused");
 
         assert!(
             matches!(error, ClientError::InvalidManifest(ref message) if message.contains("image index")),
             "unexpected error: {error}"
         );
         assert!(
-            sidecar_at(&data, &target, &leaf, ".sig").is_none(),
+            cosign_tag_at(&data, &target, &leaf, ".sig").is_none(),
             "nothing may be pushed"
         );
     }
 
-    /// The three destination states of one sidecar tag (C-098): absent → write,
+    /// The three destination states of one cosign tag (C-098): absent → write,
     /// identical → no-op, different → refuse *that tag* and carry on.
     ///
-    /// The refusal is per-sidecar rather than whole-copy on purpose. A
+    /// The refusal is per-tag rather than whole-copy on purpose. A
     /// `.sig`/`.att` manifest accumulates signatures as layers within itself, so
     /// a verbatim PUT over a different manifest silently destroys every
     /// signature the target holds and the source does not — but the source view
@@ -1305,35 +1312,35 @@ mod tests {
     /// *more* signatures than the source. So the leaf lands, `.att` lands, and
     /// `.sig` is named.
     #[tokio::test]
-    async fn a_destination_sidecar_tag_holding_a_different_manifest_is_refused_and_named() {
+    async fn a_destination_cosign_tag_holding_a_different_manifest_is_refused_and_named() {
         let scratch = scratch_dir();
         let data = StubTransportData::new();
         let source = identifier("dev.example.com", "team/demo");
         let target = identifier("prod.example.com", "team/demo");
         let leaf = seed_source(&data, &source, &leaf_manifest());
-        let (_, sig_bytes) = seed_sidecar(&data, &source, &leaf, ".sig", SIDECAR_PAYLOAD);
-        let (_, att_bytes) = seed_sidecar(&data, &source, &leaf, ".att", SIDECAR_PAYLOAD);
+        let (_, sig_bytes) = seed_cosign_tag(&data, &source, &leaf, ".sig", COSIGN_TAG_PAYLOAD);
+        let (_, att_bytes) = seed_cosign_tag(&data, &source, &leaf, ".att", COSIGN_TAG_PAYLOAD);
 
         // The target already holds a DIFFERENT `.sig` — the shape of a
         // destination carrying a signature the source never had.
-        let occupier = serde_json::to_vec(&sidecar_manifest(OTHER_SIDECAR_PAYLOAD)).expect("serialize");
+        let occupier = serde_json::to_vec(&cosign_tag_manifest(OTHER_COSIGN_TAG_PAYLOAD)).expect("serialize");
         let occupier_digest = Algorithm::Sha256.hash(&occupier);
         data.write().manifests.insert(
-            sidecar_reference(&target, &leaf, ".sig").to_string(),
+            cosign_tag_reference(&target, &leaf, ".sig").to_string(),
             (occupier.clone(), occupier_digest.to_string()),
         );
 
         let copied = copy_leaf(&client_for(&data), &source, &target, &leaf, true, scratch.path())
             .await
-            .expect("a sidecar conflict must not fail the copy");
+            .expect("a cosign tag conflict must not fail the copy");
 
         assert_eq!(
-            copied.sidecars.conflicts,
-            vec![crate::tag::sidecar_tag(&leaf, ".sig")],
+            copied.cosign_tags.conflicts,
+            vec![crate::tag::cosign_tag(&leaf, ".sig")],
             "the refusal must name the tag it refused"
         );
         assert_eq!(
-            sidecar_at(&data, &target, &leaf, ".sig").as_deref(),
+            cosign_tag_at(&data, &target, &leaf, ".sig").as_deref(),
             Some(occupier.as_slice()),
             "the target's own signature must survive untouched"
         );
@@ -1341,9 +1348,9 @@ mod tests {
             occupier, sig_bytes,
             "the fixture must be a genuinely different manifest"
         );
-        assert_eq!(copied.sidecars.copied, 1, "the other sidecar still lands");
+        assert_eq!(copied.cosign_tags.copied, 1, "the other cosign tag still lands");
         assert_eq!(
-            sidecar_at(&data, &target, &leaf, ".att").as_deref(),
+            cosign_tag_at(&data, &target, &leaf, ".att").as_deref(),
             Some(att_bytes.as_slice())
         );
         assert!(
@@ -1352,19 +1359,19 @@ mod tests {
         );
     }
 
-    /// A destination already serving the identical sidecar is a no-op, not a
+    /// A destination already serving the identical cosign tag is a no-op, not a
     /// conflict and not a re-push (C-098, "same digest → the copy proceeds").
     #[tokio::test]
-    async fn a_destination_sidecar_tag_holding_the_same_manifest_is_a_no_op() {
+    async fn a_destination_cosign_tag_holding_the_same_manifest_is_a_no_op() {
         let scratch = scratch_dir();
         let data = StubTransportData::new();
         let source = identifier("dev.example.com", "team/demo");
         let target = identifier("prod.example.com", "team/demo");
         let leaf = seed_source(&data, &source, &leaf_manifest());
-        let (sidecar_digest, sidecar_bytes) = seed_sidecar(&data, &source, &leaf, ".sig", SIDECAR_PAYLOAD);
+        let (cosign_tag_digest, cosign_tag_bytes) = seed_cosign_tag(&data, &source, &leaf, ".sig", COSIGN_TAG_PAYLOAD);
         data.write().manifests.insert(
-            sidecar_reference(&target, &leaf, ".sig").to_string(),
-            (sidecar_bytes.clone(), sidecar_digest.to_string()),
+            cosign_tag_reference(&target, &leaf, ".sig").to_string(),
+            (cosign_tag_bytes.clone(), cosign_tag_digest.to_string()),
         );
         data.write().calls.clear();
 
@@ -1372,13 +1379,16 @@ mod tests {
             .await
             .expect("copy");
 
-        assert_eq!(copied.sidecars.copied, 1, "counted: the target does serve it");
-        assert!(copied.sidecars.conflicts.is_empty());
+        assert_eq!(copied.cosign_tags.copied, 1, "counted: the target does serve it");
+        assert!(copied.cosign_tags.conflicts.is_empty());
         assert!(
-            !data.read().calls.iter().any(
-                |c| c.starts_with("push_blob:") && c.contains(&Algorithm::Sha256.hash(SIDECAR_PAYLOAD).to_string())
-            ),
-            "an identical sidecar must cost no transfer, calls: {:?}",
+            !data
+                .read()
+                .calls
+                .iter()
+                .any(|c| c.starts_with("push_blob:")
+                    && c.contains(&Algorithm::Sha256.hash(COSIGN_TAG_PAYLOAD).to_string())),
+            "an identical cosign tag must cost no transfer, calls: {:?}",
             data.read().calls
         );
     }
@@ -1400,26 +1410,26 @@ mod tests {
     /// interleaving itself. Two writers converge, three need not: that limit is
     /// inherited from the pattern, not fixed here.
     #[tokio::test]
-    async fn a_sidecar_the_target_does_not_serve_back_is_reported_as_a_conflict() {
+    async fn a_cosign_tag_the_target_does_not_serve_back_is_reported_as_a_conflict() {
         let scratch = scratch_dir();
         let data = StubTransportData::new();
         let source = identifier("dev.example.com", "team/demo");
         let target = identifier("prod.example.com", "team/demo");
         let leaf = seed_source(&data, &source, &leaf_manifest());
-        seed_sidecar(&data, &source, &leaf, ".sig", SIDECAR_PAYLOAD);
+        seed_cosign_tag(&data, &source, &leaf, ".sig", COSIGN_TAG_PAYLOAD);
         // Accepts every PUT and stores none of it.
         data.write().capture_pushes = false;
 
         let copied = copy_leaf(&client_for(&data), &source, &target, &leaf, true, scratch.path())
             .await
-            .expect("the copy continues; the sidecar is reported");
+            .expect("the copy continues; the cosign tag is reported");
 
         assert_eq!(
-            copied.sidecars.conflicts,
-            vec![crate::tag::sidecar_tag(&leaf, ".sig")],
+            copied.cosign_tags.conflicts,
+            vec![crate::tag::cosign_tag(&leaf, ".sig")],
             "a PUT whose read-back does not answer our digest is a conflict, not a success"
         );
-        assert_eq!(copied.sidecars.copied, 0);
+        assert_eq!(copied.cosign_tags.copied, 0);
     }
 
     #[tokio::test]
@@ -2300,7 +2310,7 @@ mod tests {
         let mut entries: Vec<Referrer> = stored.iter().map(|manifest| named(manifest)).collect();
         entries.extend([named(&names_damaged), Referrer::of_manifest(&damaged, b"{}")]);
         // The last one of `stored` is an image index, which a cosign tag can name too.
-        let index = entries[3].clone().with_tags([crate::tag::sidecar_tag(&leaf, ".sig")]);
+        let index = entries[3].clone().with_tags([crate::tag::cosign_tag(&leaf, ".sig")]);
         entries[3] = index;
         list_in(dir.path(), &leaf, entries, true);
         let data = StubTransportData::new();
@@ -2309,7 +2319,7 @@ mod tests {
         let copied = copy_over(&data, dir.path(), &leaf).await.expect("copy");
 
         assert_eq!(copied.referrers, 1);
-        assert_eq!(copied.sidecars, SidecarCopy::default());
+        assert_eq!(copied.cosign_tags, CosignTagCopy::default());
         assert!(pushed_manifest(&data, &release(), &good).is_some());
         let calls = data.read().calls.clone();
         assert!(!calls.iter().any(|call| call == "pull_manifest_raw"), "{calls:?}");
@@ -2421,8 +2431,8 @@ mod tests {
     /// Every request for a referrer list or a cosign tag of `subject` at the source fails.
     fn source_down(data: &StubTransportData, source: &OciIdentifier, subject: &Digest) {
         let mut inner = data.write();
-        for suffix in crate::tag::SIDECAR_SUFFIXES {
-            let tag = sidecar_reference(source, subject, suffix).to_string();
+        for suffix in crate::tag::COSIGN_TAG_SUFFIXES {
+            let tag = cosign_tag_reference(source, subject, suffix).to_string();
             inner.manifest_errors.insert(tag, "connection refused".to_string());
         }
         inner.referrers_errors.insert(
@@ -2441,11 +2451,11 @@ mod tests {
     fn store_tagged(dir: &Path, leaf: &Digest, payload: &'static [u8]) -> Digest {
         use crate::blob_lookup::test_support::put_blob;
 
-        let bytes = serde_json::to_vec(&sidecar_manifest(payload)).expect("serialize");
+        let bytes = serde_json::to_vec(&cosign_tag_manifest(payload)).expect("serialize");
         let digest = put_blob(dir, LOOKUP_REGISTRY, &bytes);
         put_blob(dir, LOOKUP_REGISTRY, EMPTY_CONFIG);
         put_blob(dir, LOOKUP_REGISTRY, payload);
-        let tag = crate::tag::sidecar_tag(leaf, ".sig");
+        let tag = crate::tag::cosign_tag(leaf, ".sig");
         let entry = Referrer::of_manifest(&digest, &bytes).with_tags([tag]);
         let complete = ReferrerList::read(dir, LOOKUP_REGISTRY, leaf).expect("list").complete;
         list_in(dir, leaf, vec![entry], complete);
@@ -2493,7 +2503,7 @@ mod tests {
     async fn a_source_that_is_gone_sends_the_stored_referrers_and_tags() {
         for complete in [true, false] {
             let (dir, leaf, referrer) = export_dir(complete);
-            store_tagged(dir.path(), &leaf, SIDECAR_PAYLOAD);
+            store_tagged(dir.path(), &leaf, COSIGN_TAG_PAYLOAD);
             let data = StubTransportData::new();
             data.write().capture_pushes = true;
             let source = identifier(LOOKUP_REGISTRY, "team/demo");
@@ -2507,8 +2517,8 @@ mod tests {
 
             assert_eq!(copied.referrers, 1, "complete = {complete}");
             assert!(pushed_manifest(&data, &target, &referrer).is_some());
-            assert_eq!(copied.sidecars.copied, 1, "complete = {complete}");
-            assert!(pushed_manifest_at(&data, &sidecar_reference(&target, &leaf, ".sig")).is_some());
+            assert_eq!(copied.cosign_tags.copied, 1, "complete = {complete}");
+            assert!(pushed_manifest_at(&data, &cosign_tag_reference(&target, &leaf, ".sig")).is_some());
         }
     }
 
@@ -2543,34 +2553,34 @@ mod tests {
     #[tokio::test]
     async fn two_stored_manifests_for_one_tag_are_not_pushed() {
         let (dir, leaf, _) = export_dir(true);
-        let first = store_tagged(dir.path(), &leaf, SIDECAR_PAYLOAD);
-        let second = store_tagged(dir.path(), &leaf, OTHER_SIDECAR_PAYLOAD);
+        let first = store_tagged(dir.path(), &leaf, COSIGN_TAG_PAYLOAD);
+        let second = store_tagged(dir.path(), &leaf, OTHER_COSIGN_TAG_PAYLOAD);
         let data = StubTransportData::new();
         data.write().capture_pushes = true;
         let target = release();
 
         let copied = copy_over(&data, dir.path(), &leaf).await.expect("copy");
 
-        assert_eq!(copied.sidecars, SidecarCopy::default());
+        assert_eq!(copied.cosign_tags, CosignTagCopy::default());
         assert!(pushed_manifest(&data, &target, &first).is_none());
         assert!(pushed_manifest(&data, &target, &second).is_none());
-        assert!(pushed_manifest_at(&data, &sidecar_reference(&target, &leaf, ".sig")).is_none());
+        assert!(pushed_manifest_at(&data, &cosign_tag_reference(&target, &leaf, ".sig")).is_none());
     }
 
     #[tokio::test]
     async fn the_manifest_the_source_names_for_a_tag_wins_over_the_stored_one() {
         let (dir, leaf, _) = export_dir(true);
-        let stored = store_tagged(dir.path(), &leaf, SIDECAR_PAYLOAD);
+        let stored = store_tagged(dir.path(), &leaf, COSIGN_TAG_PAYLOAD);
         let data = StubTransportData::new();
         data.write().capture_pushes = true;
         let source = identifier(LOOKUP_REGISTRY, "team/demo");
         let target = release();
-        let (_, named) = seed_sidecar(&data, &source, &leaf, ".sig", OTHER_SIDECAR_PAYLOAD);
+        let (_, named) = seed_cosign_tag(&data, &source, &leaf, ".sig", OTHER_COSIGN_TAG_PAYLOAD);
 
         let copied = copy_over(&data, dir.path(), &leaf).await.expect("copy");
 
-        assert_eq!(copied.sidecars.copied, 1);
-        let pushed = pushed_manifest_at(&data, &sidecar_reference(&target, &leaf, ".sig")).expect("pushed");
+        assert_eq!(copied.cosign_tags.copied, 1);
+        let pushed = pushed_manifest_at(&data, &cosign_tag_reference(&target, &leaf, ".sig")).expect("pushed");
         assert_eq!(pushed, named);
         assert!(pushed_manifest(&data, &target, &stored).is_none());
     }
@@ -2596,7 +2606,7 @@ mod source_guard_tests {
     /// A source scan, deliberately: the property is the *absence* of a call, and
     /// there is no behaviour to observe when a function is never invoked. The
     /// refusal half already has behavioural cover in `copy.rs`'s own tests
-    /// (`the_sidecar_sweep_runs_before_the_referrers_gate` and its two siblings
+    /// (`the_cosign_tag_sweep_runs_before_the_referrers_gate` and its two siblings
     /// asserting `ClientError::ReferrersUnsupported`); this guard exists for the
     /// half those cannot express, and re-asserts the refusal's presence only so a
     /// gutted `copy.rs` cannot pass by having nothing left to find.

@@ -235,12 +235,12 @@ def arm_push_signing(
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def sidecar_tag(subject_digest: str) -> str:
-    """cosign's `sha256-<hex>.sig` sidecar tag for `subject_digest`.
+def cosign_tag(subject_digest: str) -> str:
+    """The `sha256-<hex>.sig` cosign tag for `subject_digest`.
 
     Derived from ``referrers_fallback_tag`` rather than re-split here, because
     that is how the production writer derives it too
-    (``package::tag::sidecar_tag``): one spelling of the dash-separated digest
+    (``package::tag::cosign_tag``): one spelling of the dash-separated digest
     half, one suffix on top. Re-splitting the digest locally would put a fourth
     copy of that rule in the suite, free to drift from the three that exist.
     ``tests/fixtures/cosign_matrix.py`` already spells it this way.
@@ -283,20 +283,20 @@ def assert_signed(
     """`subject_digest` carries a signature, in `signature_format`'s place and no other.
 
     Both halves, in both directions: a bundle is a referrer and leaves the
-    sidecar tag absent, a sidecar is the tag and leaves the referrers empty.
+    cosign tag absent, simplesigning writes the tag and leaves the referrers empty.
     Asserting only the positive half would pass for an implementation that
     ignored `--signature-format` and always wrote a bundle.
     """
     bundles = bundle_referrers(registry, repo, subject_digest)
-    sidecar = manifest_status(registry, repo, sidecar_tag(subject_digest))
+    tag_status = manifest_status(registry, repo, cosign_tag(subject_digest))
     if signature_format == "bundle":
         assert bundles, f"no bundle referrer on {what} ({subject_digest})"
-        assert sidecar == 404, (
-            f"{what} grew a cosign sidecar under --signature-format bundle"
+        assert tag_status == 404, (
+            f"{what} grew a cosign tag under --signature-format bundle"
         )
     else:
-        assert sidecar == 200, (
-            f"no cosign sidecar tag {sidecar_tag(subject_digest)} on {what}"
+        assert tag_status == 200, (
+            f"no cosign tag {cosign_tag(subject_digest)} on {what}"
         )
         assert not bundles, (
             f"{what} grew a bundle referrer under --signature-format "
@@ -309,7 +309,7 @@ def assert_unsigned(registry: str, repo: str, subject_digest: str, what: str) ->
 
     The Referrers API is where a bundle lands on a registry that serves it (zot
     does), the ``sha256-<hex>`` fallback index is where it lands on one that
-    does not, and ``sha256-<hex>.sig`` is the cosign sidecar. Asserting only the
+    does not, and ``sha256-<hex>.sig`` is the cosign tag. Asserting only the
     first would pass for an implementation that wrote to either of the others.
     """
     status, index = list_referrers(registry, repo, subject_digest)
@@ -321,8 +321,8 @@ def assert_unsigned(registry: str, repo: str, subject_digest: str, what: str) ->
     assert manifest_status(registry, repo, fallback) == 404, (
         f"{what} has a referrers fallback index at {fallback}"
     )
-    assert manifest_status(registry, repo, sidecar_tag(subject_digest)) == 404, (
-        f"{what} has a cosign sidecar at {sidecar_tag(subject_digest)}"
+    assert manifest_status(registry, repo, cosign_tag(subject_digest)) == 404, (
+        f"{what} has a cosign tag at {cosign_tag(subject_digest)}"
     )
 
 

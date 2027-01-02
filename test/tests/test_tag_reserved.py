@@ -7,8 +7,8 @@ families are reserved — the `__ocx` namespace (prefix-based and
 case-insensitive, so `__ocx`, `__ocxfoo`, `__OCX.desc` and the keep tag
 `__ocx.keep.<algorithm>-<hex>` all match) and the frozen legacy keep-tag form
 `<algorithm>.<hex>` — plus the OCI referrers tag-schema fallback index
-`<algorithm>-<encoded truncated to 64>` and the cosign `.sig` / `.att` /
-`.sbom` sidecars parked beside it. The rule is one implementation,
+`<algorithm>-<encoded truncated to 64>` and the `.sig` / `.att` /
+`.sbom` cosign tags parked beside it. The rule is one implementation,
 `Tag::is_reserved` (`crates/ocx_package/src/tag.rs`).
 
 Two surfaces enforce it, and they fail differently, so both live here rather
@@ -66,13 +66,13 @@ pytestmark = [pytestmark, pytest.mark.requires_testing_build]
 # alone misses the last.
 _LEGACY_KEEP = "sha256." + "a" * 64
 _KEEP = "__ocx.keep.sha256-" + "a" * 64
-# The OCI referrers tag-schema fallback index, and the cosign sidecar suffixes
+# The OCI referrers tag-schema fallback index, and the cosign tag suffixes
 # parked beside it. The encoded section is truncated to 64 characters for EVERY
 # algorithm, so the sha512 form below is the tag a registry actually uses — the
 # untruncated spelling is not a tag anything writes.
 _FALLBACK = "sha256-" + "a" * 64
 _FALLBACK_SHA512 = "sha512-" + "a" * 64
-_SIDECAR_SBOM = "sha256-" + "a" * 64 + ".sbom"
+_COSIGN_TAG_SBOM = "sha256-" + "a" * 64 + ".sbom"
 RESERVED_FORMS = [
     "__ocx.desc",
     "__ocx",
@@ -82,7 +82,7 @@ RESERVED_FORMS = [
     _LEGACY_KEEP,
     _FALLBACK,
     _FALLBACK_SHA512,
-    _SIDECAR_SBOM,
+    _COSIGN_TAG_SBOM,
 ]
 
 

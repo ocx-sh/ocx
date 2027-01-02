@@ -43,7 +43,7 @@ pub const ANY_MANIFEST_TYPES: &[&str] = &[
     "application/vnd.docker.distribution.manifest.list.v2+json",
 ];
 
-/// Manifest media types a signer or verifier accepts when it fetches a referrer or a sidecar: the OCI image manifest
+/// Manifest media types a signer or verifier accepts when it fetches a referrer or a cosign tag: the OCI image manifest
 /// and the Docker v2 manifest, never an index.
 pub const SIGNABLE_MANIFEST_TYPES: &[&str] = &[
     MEDIA_TYPE_OCI_IMAGE_MANIFEST,

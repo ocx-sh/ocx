@@ -12,8 +12,8 @@ use crate::api::data::sanitize_for_terminal;
 ///
 /// Digests are always full in JSON. `payload_digest` and `referrer_digest`
 /// describe the OCI 1.1 referrer and are absent under `--signature-format
-/// simplesigning`, which publishes only the `sha256-<hex>.att` sidecar that
-/// `sidecar_digest` names. `predicate_type` is the **resolved** URI, not the
+/// simplesigning`, which publishes only the `sha256-<hex>.att` cosign tag that
+/// `cosign_tag_digest` names. `predicate_type` is the **resolved** URI, not the
 /// `--type` spelling passed: alias resolution decides what is published,
 /// annotated and hashed, and echoing it keeps that resolution visible.
 #[derive(Serialize, schemars::JsonSchema)]
@@ -35,10 +35,10 @@ pub struct AttestationReport {
     /// Digest of the published OCI referrer manifest wrapping the payload.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub referrer_digest: Option<ocx_oci::Digest>,
-    /// Digest of the `sha256-<hex>.att` sidecar manifest, when
+    /// Digest of the `sha256-<hex>.att` cosign tag manifest, when
     /// `--signature-format` asked for one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sidecar_digest: Option<ocx_oci::Digest>,
+    pub cosign_tag_digest: Option<ocx_oci::Digest>,
     /// Whether the referrer carries a signature. `false` means the document was
     /// attached as-is, with no identity behind it — the two certificate fields
     /// below are then absent rather than empty.
@@ -79,7 +79,7 @@ impl AttestationReport {
             predicate_type: result.predicate_type,
             payload_digest: result.referrer.as_ref().map(|leg| leg.payload_digest.clone()),
             referrer_digest: result.referrer.map(|leg| leg.manifest_digest),
-            sidecar_digest: result.sidecar.map(|leg| leg.manifest_digest),
+            cosign_tag_digest: result.cosign_tag.map(|leg| leg.manifest_digest),
             signed: result.signed,
             certificate_identity: result.certificate_identity,
             certificate_oidc_issuer: result.certificate_oidc_issuer,
@@ -118,7 +118,7 @@ impl AttestationReport {
         for (label, digest) in [
             ("Payload digest", self.payload_digest.as_ref()),
             ("Referrer digest", self.referrer_digest.as_ref()),
-            ("Sidecar digest", self.sidecar_digest.as_ref()),
+            ("Cosign tag digest", self.cosign_tag_digest.as_ref()),
         ] {
             if let Some(digest) = digest {
                 fields.push((label, sanitize_for_terminal(&digest.to_short_string())));
@@ -186,7 +186,7 @@ mod tests {
                     payload_digest: digest('b'),
                     manifest_digest: digest('c'),
                 }),
-                sidecar: None,
+                cosign_tag: None,
                 signed: true,
                 certificate_identity: Some("signer@example.com".into()),
                 certificate_oidc_issuer: Some("https://accounts.google.com".into()),
@@ -219,7 +219,7 @@ mod tests {
                     payload_digest: digest('b'),
                     manifest_digest: digest('c'),
                 }),
-                sidecar: None,
+                cosign_tag: None,
                 signed: false,
                 certificate_identity: None,
                 certificate_oidc_issuer: None,
@@ -270,7 +270,7 @@ mod tests {
                         payload_digest: digest('b'),
                         manifest_digest: digest('c'),
                     }),
-                    sidecar: None,
+                    cosign_tag: None,
                     signed: true,
                     certificate_identity: None,
                     certificate_oidc_issuer: None,
@@ -379,7 +379,7 @@ mod tests {
                 payload_digest: digest('b'),
                 manifest_digest: digest('c'),
             }),
-            sidecar: None,
+            cosign_tag: None,
             signed: true,
             certificate_identity: Some("signer\u{202e}moc.elpmaxe@".into()),
             certificate_oidc_issuer: Some("https://accounts.google.com".into()),

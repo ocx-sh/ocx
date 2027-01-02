@@ -629,7 +629,7 @@ mod tests {
         }
 
         fn sig(&self) -> String {
-            crate::tag::sidecar_tag(&self.subject, ".sig")
+            crate::tag::cosign_tag(&self.subject, ".sig")
         }
     }
 
@@ -718,7 +718,7 @@ mod tests {
     #[test]
     fn a_later_tag_and_acceptance_join_the_same_entry() {
         let rig = Rig::new();
-        let both = [rig.sig(), crate::tag::sbom_sidecar_tag(&rig.subject)];
+        let both = [rig.sig(), crate::tag::sbom_cosign_tag(&rig.subject)];
         rig.merge(&[entry("x")], HOME);
         rig.merge(&[entry("x").accepted(true)], HOME);
         rig.merge(&[entry("x").with_tags([rig.sig()])], HOME);
@@ -787,7 +787,7 @@ mod tests {
     #[test]
     fn a_tag_of_another_subject_and_a_plain_tag_are_ignored() {
         let rig = Rig::new();
-        let other = crate::tag::sidecar_tag(&sha256(b"other"), ".sig");
+        let other = crate::tag::cosign_tag(&sha256(b"other"), ".sig");
         let name = |tag: &str| serde_json::json!({"org.opencontainers.image.ref.name": tag});
         rig.write(&index_of(
             &[

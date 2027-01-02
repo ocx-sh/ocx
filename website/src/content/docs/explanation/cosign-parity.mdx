@@ -12,7 +12,7 @@ This page explains how far OCX and [cosign][cosign] interoperate on signatures. 
 
 You may already sign container images with cosign and be asked to adopt a second tool. The question that decides it is whether the signature OCX writes is one your `cosign verify` step accepts. The reverse matters too: does OCX accept the signature your existing pipeline writes?
 
-Both hold. OCX and cosign read and write the same [Sigstore][sigstore] documents. One is a [bundle v0.3][sigstore-bundle] published as an [OCI referrer][oci-referrers-spec]. The others are the `sha256-<hex>.sig` and `sha256-<hex>.att` sidecar tags. Neither tool needs a flag to read what the other wrote, and a signature does not have to be re-issued to cross between them.
+Both hold. OCX and cosign read and write the same [Sigstore][sigstore] documents. One is a [bundle v0.3][sigstore-bundle] published as an [OCI referrer][oci-referrers-spec]. The others are the `sha256-<hex>.sig` and `sha256-<hex>.att` cosign tags. Neither tool needs a flag to read what the other wrote, and a signature does not have to be re-issued to cross between them.
 
 Where OCX diverges, it is a design decision with a reason, recorded here rather than smoothed over. For how signing works at all, see [Signing][in-depth-signing]. This page assumes it.
 
@@ -66,12 +66,12 @@ Every combination of those four works, in both directions. Each row below was te
 | Bundle referrer | Keyless | Fallback tag | Accepts, transparency-log check included |
 | Bundle referrer | `--key` | Referrers API | Accepts with `--key` and `--insecure-ignore-tlog` |
 | Bundle referrer | `--key` | Fallback tag | Accepts with `--key` and `--insecure-ignore-tlog` |
-| `sha256-<hex>.sig` sidecar | Keyless | Referrers API | Accepts, transparency-log check included |
-| `sha256-<hex>.sig` sidecar | Keyless | Fallback tag | Accepts, transparency-log check included |
-| `sha256-<hex>.sig` sidecar | `--key` | Referrers API | Accepts with `--key` and `--insecure-ignore-tlog` |
-| `sha256-<hex>.sig` sidecar | `--key` | Fallback tag | Accepts with `--key` and `--insecure-ignore-tlog` |
+| `sha256-<hex>.sig` cosign tag | Keyless | Referrers API | Accepts, transparency-log check included |
+| `sha256-<hex>.sig` cosign tag | Keyless | Fallback tag | Accepts, transparency-log check included |
+| `sha256-<hex>.sig` cosign tag | `--key` | Referrers API | Accepts with `--key` and `--insecure-ignore-tlog` |
+| `sha256-<hex>.sig` cosign tag | `--key` | Fallback tag | Accepts with `--key` and `--insecure-ignore-tlog` |
 
-The default `bundle` format needs no opt-in on either side. cosign discovers an OCX bundle through the Referrers API where the registry has one. Where it does not, cosign uses the `sha256-<hex>` fallback tag. `--signature-format simplesigning` (or `both`) writes the sidecar as well, for a consumer that reads only that shape. It is not needed to make discovery work.
+The default `bundle` format needs no opt-in on either side. cosign discovers an OCX bundle through the Referrers API where the registry has one. Where it does not, cosign uses the `sha256-<hex>` fallback tag. `--signature-format simplesigning` (or `both`) writes the cosign tag as well, for a consumer that reads only that shape. It is not needed to make discovery work.
 
 A key-mode signature carries no transparency-log entry unless one was requested ([the Rekor rule](#divergences)). So cosign needs `--insecure-ignore-tlog` to accept one, the same flag it needs for its own key-mode signatures. Under keyless, no such flag is involved in either direction.
 
@@ -83,14 +83,14 @@ A key-mode signature carries no transparency-log entry unless one was requested 
 | Bundle referrer | Keyless | Fallback tag | Accepts, `discovery_method` `fallback_tag` |
 | Bundle referrer | `--key` | Referrers API | Accepts with `--key`, `discovery_method` `referrers_api` |
 | Bundle referrer | `--key` | Fallback tag | Accepts with `--key`, `discovery_method` `fallback_tag` |
-| `sha256-<hex>.sig` sidecar | Keyless | Referrers API | Accepts with [`--allow-unlogged-signature`](#sidecar-tlog) |
-| `sha256-<hex>.sig` sidecar | Keyless | Fallback tag | Accepts with [`--allow-unlogged-signature`](#sidecar-tlog) |
-| `sha256-<hex>.sig` sidecar | `--key` | Referrers API | Accepts with `--key`, `discovery_method` `sidecar_tag` |
-| `sha256-<hex>.sig` sidecar | `--key` | Fallback tag | Accepts with `--key`, `discovery_method` `sidecar_tag` |
+| `sha256-<hex>.sig` cosign tag | Keyless | Referrers API | Accepts with [`--allow-unlogged-signature`](#sidecar-tlog) |
+| `sha256-<hex>.sig` cosign tag | Keyless | Fallback tag | Accepts with [`--allow-unlogged-signature`](#sidecar-tlog) |
+| `sha256-<hex>.sig` cosign tag | `--key` | Referrers API | Accepts with `--key`, `discovery_method` `cosign_tag` |
+| `sha256-<hex>.sig` cosign tag | `--key` | Fallback tag | Accepts with `--key`, `discovery_method` `cosign_tag` |
 
 Verify reads all three discovery paths with no flag. It reports which one carried the signature it accepted in the `signatures[]` array of `ocx --format json package verify`.
 
-The two keyless sidecar rows are the one place a flag is unavoidable, and it is not an OCX quirk. `cosign attach signature` writes no transparency-log annotation, so **cosign refuses those artifacts too**. It needs `--insecure-ignore-tlog` for exactly the same reason. The two tools agree on the artifact and on the opt-out. See [The Keyless Sidecar Rule](#sidecar-tlog) for what the opt-out costs.
+The two keyless cosign tag rows are the one place a flag is unavoidable, and it is not an OCX quirk. `cosign attach signature` writes no transparency-log annotation, so **cosign refuses those artifacts too**. It needs `--insecure-ignore-tlog` for exactly the same reason. The two tools agree on the artifact and on the opt-out. See [The Keyless Cosign Tag Rule](#sidecar-tlog) for what the opt-out costs.
 
 ### Attestations \{#attestations\}
 
@@ -103,7 +103,7 @@ The two keyless sidecar rows are the one place a flag is unavoidable, and it is 
 
 Bundle-referrer interop is tested keyless only. Key-mode attestation uses the same signing path as key-mode signatures, which is covered above. No test drives a key-mode attestation across the two tools through the bundle shape.
 
-`ocx package verify --attestation` also reads the legacy `sha256-<hex>.att` sidecar tag that `cosign attach attestation` writes. That shape is reachable **by tag and by nothing else**. Its manifest declares neither `artifactType` nor `subject`, and cosign publishes no attestation artifact type at all, so no Referrers listing can reach it. OCX looks for it only under `--attestation`, and only once nothing bundle-shaped verified. An ordinary run never pays the extra request.
+`ocx package verify --attestation` also reads the legacy `sha256-<hex>.att` cosign tag that `cosign attach attestation` writes. That shape is reachable **by tag and by nothing else**. Its manifest declares neither `artifactType` nor `subject`, and cosign publishes no attestation artifact type at all, so no Referrers listing can reach it. OCX looks for it only under `--attestation`, and only once nothing bundle-shaped verified. An ordinary run never pays the extra request.
 
 The two `.att` key models rest on different evidence. The **key-mode** shape is pinned to real `cosign attach attestation` output, captured as a committed fixture.
 
@@ -135,7 +135,7 @@ The layer type OCX reads is cosign's, which is not always the registered spellin
 - Both of those list.
 - `--type syft` writes `application/vnd.syft+json`. OCX refuses it by name (`sbom_media_type_unsupported`, exit 65), because no in-toto predicate type names syft's native format and there is nothing to label it with.
 
-There is no reverse direction. OCX has no writer for an unsigned SBOM sidecar and does not intend one. `ocx package push --sbom` and `ocx package attest` produce a signed attestation instead.
+There is no reverse direction. OCX has no writer for an unsigned SBOM cosign tag and does not intend one. `ocx package push --sbom` and `ocx package attest` produce a signed attestation instead.
 
 Also read: cosign's OCI 1.1 SBOM **referrer**. `COSIGN_EXPERIMENTAL=1 cosign attach sbom --registry-referrers-mode oci-1-1` writes it with `artifactType: application/vnd.dev.cosign.artifact.sbom.v1+json` and types its layer by the document. Both shapes land in the same listing.
 
@@ -195,15 +195,15 @@ On the read side, `keyid` is a lookup hint and never a security decision. OCX ac
 A registry with neither the Referrers API nor a fallback tag makes `ocx package verify` exit 79 (no signatures found), never 82 (`referrers_unsupported`). Verify reads both shapes, so "nothing is there" is the verdict rather than a capability refusal. The 82 belongs to the commands that must *write* a referrer, and only when the fallback write is refused too.
 :::
 
-## The Keyless Sidecar Rule \{#sidecar-tlog\}
+## The Keyless Cosign Tag Rule \{#sidecar-tlog\}
 
-A `sha256-<hex>.sig` or `sha256-<hex>.att` sidecar carries its verification material in layer annotations. For a keyless signature the `dev.sigstore.cosign/bundle` annotation, the offline Rekor entry, is required. A sidecar without it is refused with exit 65 (`signature_invalid`).
+A `sha256-<hex>.sig` or `sha256-<hex>.att` cosign tag carries its verification material in layer annotations. For a keyless signature the `dev.sigstore.cosign/bundle` annotation, the offline Rekor entry, is required. A cosign tag without it is refused with exit 65 (`signature_invalid`).
 
 **Both shapes are held to one gate.** The `.att` reader was built against the `.sig` path rather than reimplemented beside it. No shape verifies on weaker evidence than the other.
 
 The reason is the certificate's lifetime. [Fulcio][fulcio] issues a certificate valid for roughly ten minutes. The transparency-log entry's `integratedTime` is the only thing that places the signature inside that window. Without an entry there is no instant to check the certificate against. A certificate that expired months ago stays as acceptable as one issued a moment ago.
 
-`--allow-unlogged-signature` accepts the sidecar anyway. It exists for air-gapped CI, where the entry could not be fetched or was never written.
+`--allow-unlogged-signature` accepts the cosign tag anyway. It exists for air-gapped CI, where the entry could not be fetched or was never written.
 
 **What it stops checking.** Three checks do not run. They are skipped, not satisfied by a substitute:
 
@@ -215,10 +215,10 @@ The reason is the certificate's lifetime. [Fulcio][fulcio] issues a certificate 
 
 The practical consequence is this. Under `--allow-unlogged-signature` a signature is proven to come from a certificate the trust root vouches for. It is not proven to have been made while that certificate was valid. An accepted signature reports neither `signed_at` nor `transparency_log_index`, because there is no timestamp to report. The absence of those fields is how a downstream consumer tells the two cases apart.
 
-The flag is inert everywhere else. It does not affect the bundle path, where transparency evidence stays mandatory under keyless. It does not affect key-mode verification of either sidecar shape, which never reads the annotation. A key signature's trust rests on the committed public key rather than on a signing instant.
+The flag is inert everywhere else. It does not affect the bundle path, where transparency evidence stays mandatory under keyless. It does not affect key-mode verification of either tag shape, which never reads the annotation. A key signature's trust rests on the committed public key rather than on a signing instant.
 
 :::note[cosign's counterpart]
-`--insecure-ignore-tlog` is the same idea on the cosign side. cosign needs it for artifacts that `cosign attach signature` produced, because that command writes no annotation either. The difference is scope. cosign's flag applies to any verification. OCX's flag applies only to the keyless sidecar shapes and is ignored on every other path.
+`--insecure-ignore-tlog` is the same idea on the cosign side. cosign needs it for artifacts that `cosign attach signature` produced, because that command writes no annotation either. The difference is scope. cosign's flag applies to any verification. OCX's flag applies only to the keyless tag shapes and is ignored on every other path.
 :::
 
 ## Known Gaps \{#gaps\}
@@ -226,7 +226,7 @@ The flag is inert everywhere else. It does not affect the bundle path, where tra
 Four things do not work, or do not work fully. Unlike the divergences above, none of them is a design decision.
 
 - **cosign's fallback-tag write drops annotations.** On a registry without the Referrers API, cosign's own fallback tag loses `dev.sigstore.bundle.content`, `dev.sigstore.bundle.predicateType` and `org.opencontainers.image.created` from the referrer descriptor ([sigstore/cosign#4641][gh-cosign-4641]). `artifactType` survives. OCX reads these artifacts regardless, and OCX's own fallback write preserves all four. The reader is not weakened to match.
-- **Signing is sha256-only.** [`ocx package sign`][cmd-package-sign] and [`ocx package attest`][cmd-package-attest] refuse a subject addressed by sha384 or sha512 with exit 65 (`subject_digest_unsupported`), before anything is published or logged. cosign is sha256-only in the same places. The in-toto Statement binds on `sha256`, and the sidecar tag truncates the digest to 64 characters. The alternative is a signature that publishes and then cannot be verified. Verification is unaffected, so an already-published artifact reads back as written.
+- **Signing is sha256-only.** [`ocx package sign`][cmd-package-sign] and [`ocx package attest`][cmd-package-attest] refuse a subject addressed by sha384 or sha512 with exit 65 (`subject_digest_unsupported`), before anything is published or logged. cosign is sha256-only in the same places. The in-toto Statement binds on `sha256`, and the cosign tag truncates the digest to 64 characters. The alternative is a signature that publishes and then cannot be verified. Verification is unaffected, so an already-published artifact reads back as written.
 - **KMS key backends are not implemented.** `awskms://`, `gcpkms://`, `azurekms://`, `hashivault://` and `k8s://` are recognised by name and refused with exit 82 (`unsupported_key_backend`). That holds for `--key`, for a `key = "…"` signer in a matched [`[[trust.policy]]`][config-trust], and for a managed-config payload. cosign implements all five. The distinct slug lets a script tell "not built yet" from a malformed config (78) or a missing file (74) without parsing stderr.
 - **Rekor v1 only.** OCX targets Rekor v1 entries. A bundle from a Rekor v2 instance is rejected with exit 65 (`rekor_set_absent_tsa_present`). This bounds interop with any cosign configured against a v2 log. See [Current Limitations][in-depth-signing-limitations].
 

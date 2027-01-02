@@ -213,7 +213,7 @@
   "crates/ocx_sign/src/sign/rekor.rs": 6,
   "crates/ocx_sign/src/sign/signer.rs": 9,
   "crates/ocx_sign/src/sign/simplesigning_write.rs": 68,
-  "crates/ocx_sign/src/verify/attestation_sidecar.rs": 107,
+  "crates/ocx_sign/src/verify/attestation_cosign_tag.rs": 107,
   "crates/ocx_sign/src/verify/candidates/tests.rs": 60,
   "crates/ocx_sign/src/verify/dsse.rs": 6,
   "crates/ocx_sign/src/verify/identity.rs": 7,

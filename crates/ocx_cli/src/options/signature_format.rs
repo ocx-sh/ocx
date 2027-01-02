@@ -8,14 +8,14 @@ use ocx_sign::sign::SignatureFormat;
 // Read only through `write_format`/`pin`: a direct read lets `both` reach a verify, which must pin one shape.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct SignatureFormatOpt {
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64).
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit 64).
     ///
     /// `bundle` writes an OCI 1.1 referrer carrying a Sigstore bundle.
-    /// `simplesigning` writes the cosign `sha256-<hex>.sig` sidecar tag
+    /// `simplesigning` writes the `sha256-<hex>.sig` cosign tag
     /// instead. `both` writes each of them.
     ///
     /// Verifying or listing SBOMs, this pins the one shape to accept. Omitted, a bundle is tried
-    /// first, then the sidecar. There `both` is a usage error (exit 64).
+    /// first, then the cosign tag. There `both` is a usage error (exit 64).
     #[clap(long = "signature-format", value_enum, value_name = "FORMAT")]
     signature_format: Option<SignatureFormat>,
 }
@@ -26,7 +26,7 @@ pub fn read_side(arg: clap::Arg) -> clap::Arg {
         .help("Signature wire format to accept: bundle or simplesigning")
         .long_help(
             "Signature wire format to accept: bundle or simplesigning.\n\n\
-             Pins the one shape to accept. Omitted, a bundle is tried first, then the sidecar.",
+             Pins the one shape to accept. Omitted, a bundle is tried first, then the cosign tag.",
         )
 }
 
@@ -102,7 +102,11 @@ mod tests {
     /// would have produced.
     #[test]
     fn the_read_side_pins_one_shape_and_refuses_both() {
-        assert_eq!(parse(&[]).pin(), Ok(None), "no pin means prefer bundle, then sidecar");
+        assert_eq!(
+            parse(&[]).pin(),
+            Ok(None),
+            "no pin means prefer bundle, then cosign tag"
+        );
         assert_eq!(
             parse(&["--signature-format", "bundle"]).pin(),
             Ok(Some(SignatureFormat::Bundle))

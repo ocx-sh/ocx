@@ -1436,18 +1436,7 @@
     ],
     "definition": "A file stored next to an archive or blob to carry its metadata, such as the `metadata.json` beside a bundle.",
     "learnMore": "publishing/bundle-anatomy/#sidecars",
-    "category": "ocx",
-    "except": [
-      "sidecar appends",
-      "sidecar shape",
-      "sidecar shapes",
-      "sidecar tag",
-      "sidecar tags"
-    ],
-    "excludePages": [
-      "explanation/cosign-parity/",
-      "reference/command-line/package-consuming/"
-    ]
+    "category": "ocx"
   },
   {
     "id": "sink",
@@ -2394,7 +2383,11 @@
     ],
     "definition": "Finding a package's signatures, SBOMs and attestations through cosign's tags, such as `sha256-<hex>.sig`, instead of the Referrers API.",
     "learnMore": "explanation/signing/#tag-based-discovery",
-    "category": "signing"
+    "category": "signing",
+    "avoid": [
+      "sidecar tag",
+      "sidecar tags"
+    ]
   },
   {
     "id": "attestation",

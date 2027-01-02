@@ -22,13 +22,12 @@ public final class DiscoveryMethod extends Model {
      */
     public static final DiscoveryMethod FALLBACK_TAG = new DiscoveryMethod("fallback_tag", true);
     /**
-     * The cosign <code>sha256-&lt;hex&gt;.sig</code> / <code>.att</code> / <code>.sbom</code>
-     * sidecar tag.
+     * The <code>sha256-&lt;hex&gt;.sig</code> / <code>.att</code> / <code>.sbom</code> cosign tag.
      */
-    public static final DiscoveryMethod SIDECAR_TAG = new DiscoveryMethod("sidecar_tag", true);
+    public static final DiscoveryMethod COSIGN_TAG = new DiscoveryMethod("cosign_tag", true);
 
     private static final java.util.Map<String, DiscoveryMethod> byValue =
-            Wire.index(REFERRERS_API, FALLBACK_TAG, SIDECAR_TAG);
+            Wire.index(REFERRERS_API, FALLBACK_TAG, COSIGN_TAG);
 
     private final String value;
     private final boolean known;

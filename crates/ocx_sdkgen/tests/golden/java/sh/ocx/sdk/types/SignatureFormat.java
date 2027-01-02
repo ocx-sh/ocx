@@ -17,7 +17,7 @@ public final class SignatureFormat extends Model {
      */
     public static final SignatureFormat BUNDLE = new SignatureFormat("bundle", true);
     /**
-     * The cosign <code>sha256-&lt;hex&gt;.sig</code> sidecar tag, whose layers carry simplesigning
+     * The <code>sha256-&lt;hex&gt;.sig</code> cosign tag, whose layers carry simplesigning
      * payloads.
      */
     public static final SignatureFormat SIMPLESIGNING = new SignatureFormat("simplesigning", true);

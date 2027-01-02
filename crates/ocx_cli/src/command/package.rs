@@ -44,7 +44,7 @@ pub enum Package {
         invocation did not publish. The `--tags` sweep behaves exactly as for `sign`, with \
         one attestation per distinct index, and the token sources are identical to `sign`.\n\n\
         `--format json` reports `identifier`, `digest`, `predicate_type` and `signed`, \
-        plus the `referrer_digest`, `payload_digest` or `sidecar_digest` that was written.")]
+        plus the `referrer_digest`, `payload_digest` or `cosign_tag_digest` that was written.")]
     Attest(super::package_attest::PackageAttest),
     /// Audit and repair the rolling tags a published package cascades into.
     ///
@@ -311,7 +311,7 @@ pub enum Package {
         The read-side counterpart to `ocx package attest`. A manifest can carry a signed \
         attestation (a DSSE bundle with a Fulcio certificate and a Rekor entry behind it). It can also carry an \
         unsigned attach with no signature over it. Either is found as a referrer (what `oras attach` \
-        writes) or as the cosign `sha256-<hex>.sbom` sidecar tag. No referrer listing \
+        writes) or as the `sha256-<hex>.sbom` cosign tag. No referrer listing \
         reaches that tag, so it is read by name.\n\n\
         The payload layer's own media type is the only claim about the document, so it is both \
         the gate and the label. A layer typed outside the SBOM set is refused (exit 65, \
@@ -371,7 +371,7 @@ pub enum Package {
         The resulting Sigstore bundle v0.3 is pushed as a referrer of the target manifest, where \
         `ocx package verify` and `cosign verify` find it. The push uses the Referrers API where the \
         registry has one and the fallback tag where it does not. `--signature-format \
-        simplesigning` (or `both`) also writes the cosign `sha256-<hex>.sig` sidecar tag for \
+        simplesigning` (or `both`) also writes the `sha256-<hex>.sig` cosign tag for \
         consumers that read only that shape.\n\n\
         Signing needs network access: `--offline` exits 81.\n\n\
         `--tags` and `--tags-file` sweep the indices a publish left behind. `push` signs each \
@@ -451,12 +451,12 @@ pub enum Package {
         `--sigstore-trusted-root` (or another trust-root rung) or a fresh trust-root cache entry.\n\n\
         With no trust root from any rung and no cache entry, verify fetches the public-good root \
         over TUF. `--sigstore-trusted-root` pins a self-hosted deployment's own.\n\n\
-        A keyless cosign sidecar (`sha256-<hex>.sig`, or `.att` under `--attestation`) needs \
+        A keyless cosign tag (`sha256-<hex>.sig`, or `.att` under `--attestation`) needs \
         transparency-log evidence of its own. Its layer must carry a `dev.sigstore.cosign/bundle` \
         annotation. The annotation's Signed Entry Timestamp must verify against the log key, and its logged \
         body must bind to that signature or envelope. A Fulcio certificate lives about ten minutes, \
         so without an entry nothing shows the signature was made while it was live. The \
-        sidecar is therefore refused (exit 65, `signature_invalid`).\n\n\
+        cosign tag is therefore refused (exit 65, `signature_invalid`).\n\n\
         `cosign attach signature` writes no such annotation and needs `--insecure-ignore-tlog` \
         here; `ocx package sign --signature-format simplesigning` does write one. \
         `--allow-unlogged-signature` is the opt-out for air-gapped CI.\n\n\

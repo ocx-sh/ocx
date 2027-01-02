@@ -3,7 +3,7 @@
 
 //! Attest pipeline — the push-side state machine for in-toto attestations. Per
 //! [`adr_sbom_attestations.md`](../../../../../.claude/artifacts/adr_sbom_attestations.md).
-//! No `.sbom` sidecar is written: that tag is cosign's unsigned raw-document convention.
+//! No `.sbom` cosign tag is written: that tag is cosign's unsigned raw-document convention.
 
 use serde_json::value::RawValue;
 use url::Url;
@@ -15,7 +15,7 @@ use crate::sign::pipeline::{LegDigests, SubjectResolver};
 use crate::sign::referrers::{
     IdentityProbe, ReferrerPayload, find_bundle_referrer, map_client_error, push_referrer, referrers_capability,
 };
-use crate::sign::simplesigning_write::{self, SidecarLayer};
+use crate::sign::simplesigning_write::{self, CosignTagLayer};
 use crate::sign::state::SigningStatePaths;
 use crate::sign::{SignError, SignErrorKind, SignatureFormat, Signer, TokenProvider};
 use ocx_oci::client::Client;
@@ -79,10 +79,10 @@ pub struct AttestResult {
     /// The resolved predicateType URI.
     pub predicate_type: String,
     /// Where the `bundle` shape landed; `None` under `--signature-format simplesigning`.
-    /// At least one of this and [`Self::sidecar`] is always `Some`.
+    /// At least one of this and [`Self::cosign_tag`] is always `Some`.
     pub referrer: Option<LegDigests>,
     /// Where the `simplesigning` shape landed; `None` unless asked for.
-    pub sidecar: Option<LegDigests>,
+    pub cosign_tag: Option<LegDigests>,
     /// `false` means the document was attached as-is, with no identity behind it.
     pub signed: bool,
     /// Cert SAN (the OIDC subject); `None` when unsigned.
@@ -129,7 +129,7 @@ impl AttestPipeline {
         }
         // A `.att` layer IS a DSSE envelope, so an unsigned attach has nothing to put in one.
         if ctx.mode == AttestMode::Unsigned && ctx.format.writes_simplesigning() {
-            return Err(SignErrorKind::SidecarRequiresSignature { format: ctx.format });
+            return Err(SignErrorKind::CosignTagRequiresSignature { format: ctx.format });
         }
         if predicate::is_provenance_below_v1(ctx.predicate_type) {
             return Err(SignErrorKind::ProvenanceVersionUnsupported {
@@ -233,13 +233,13 @@ impl AttestPipeline {
                     }
                     false => None,
                 };
-                let existing_sidecar = match ctx.format.writes_simplesigning() {
+                let existing_cosign_tag = match ctx.format.writes_simplesigning() {
                     true => {
                         simplesigning_write::find_signed_layer(
                             transport,
                             &write_image,
                             &subject_digest,
-                            crate::verify::SidecarKind::Attestation,
+                            crate::verify::CosignTagKind::Attestation,
                             None,
                             Some(&statement_bytes),
                             &mut probe,
@@ -249,9 +249,9 @@ impl AttestPipeline {
                     false => None,
                 };
                 let missing_referrer = ctx.format.writes_bundle() && existing_referrer.is_none();
-                let missing_sidecar = ctx.format.writes_simplesigning() && existing_sidecar.is_none();
-                if !missing_referrer && !missing_sidecar {
-                    let found = existing_referrer.as_ref().or(existing_sidecar.as_ref());
+                let missing_cosign_tag = ctx.format.writes_simplesigning() && existing_cosign_tag.is_none();
+                if !missing_referrer && !missing_cosign_tag {
+                    let found = existing_referrer.as_ref().or(existing_cosign_tag.as_ref());
                     let identity = found.map(|existing| &existing.identity);
                     let (certificate_identity, certificate_oidc_issuer, key_backend, public_key_hint) = match identity {
                         Some(crate::sign::SignerIdentity::Keyless {
@@ -274,7 +274,7 @@ impl AttestPipeline {
                         subject_digest,
                         predicate_type,
                         referrer: existing_referrer.map(|existing| existing.digests),
-                        sidecar: existing_sidecar.map(|existing| existing.digests),
+                        cosign_tag: existing_cosign_tag.map(|existing| existing.digests),
                         signed: true,
                         certificate_identity,
                         certificate_oidc_issuer,
@@ -319,12 +319,12 @@ impl AttestPipeline {
                     }
                 };
 
-                let sidecar = match missing_sidecar {
-                    false => existing_sidecar.map(|existing| existing.digests),
+                let cosign_tag = match missing_cosign_tag {
+                    false => existing_cosign_tag.map(|existing| existing.digests),
                     true => {
                         // The bare DSSE envelope, not the bundle: cosign's `.att` layer predates bundles.
                         let payload_digest = Algorithm::Sha256.hash(&bundle.envelope_json);
-                        let layer = SidecarLayer::attestation(
+                        let layer = CosignTagLayer::attestation(
                             bundle.envelope_json,
                             bundle.certificate_pem.as_deref(),
                             bundle.rekor_bundle.as_deref(),
@@ -342,7 +342,7 @@ impl AttestPipeline {
                     subject_digest,
                     predicate_type,
                     referrer,
-                    sidecar,
+                    cosign_tag,
                     signed: true,
                     certificate_identity: Some(bundle.certificate_identity),
                     certificate_oidc_issuer: Some(bundle.certificate_oidc_issuer),
@@ -385,7 +385,7 @@ impl AttestPipeline {
                         payload_digest,
                         manifest_digest: referrer_digest,
                     }),
-                    sidecar: None,
+                    cosign_tag: None,
                     signed: false,
                     certificate_identity: None,
                     certificate_oidc_issuer: None,
@@ -467,11 +467,11 @@ mod tests {
     /// The shared recording transport, configured the way this pipeline needs
     /// it: a registry that claims the subject digest the indirecting index
     /// resolved, and whose `sha256-`-prefixed doors (the referrers fallback
-    /// index and the legacy `.att` sidecar) are empty until attest writes them.
+    /// index and the legacy `.att` cosign tag) are empty until attest writes them.
     fn recording_transport() -> RecordingTransport {
         RecordingTransport::default()
             .serving_subject_digest(subject_digest().to_string())
-            .absent_sidecar_tags()
+            .absent_cosign_tags()
     }
 
     /// Build an unsigned JWT (`header.payload.sig`) whose payload is `claims`.
@@ -569,7 +569,7 @@ mod tests {
             };
             let digest = Algorithm::Sha256.hash(&bytes);
             // A recognisable stand-in for the DSSE envelope the real signers
-            // return: the `.att` sidecar layer is these bytes verbatim, so a
+            // return: the `.att` cosign tag layer is these bytes verbatim, so a
             // test can address the layer by hashing them.
             Ok(SignedBundle {
                 key_backend: ocx_trust::key_ref::KeyBackendKind::Keyless,
@@ -1634,31 +1634,31 @@ mod tests {
             DSSE_ENVELOPE_MEDIA_TYPE,
         };
 
-        /// The cosign sidecar tag an attestation over the fixture subject lands on.
+        /// The cosign tag an attestation over the fixture subject lands on.
         ///
-        /// Spelled out rather than derived from `sidecar_tag`, so a change to the
+        /// Spelled out rather than derived from `cosign_tag`, so a change to the
         /// tag schema reds here instead of following the producer silently.
         fn att_reference() -> String {
             format!("8.8.8.8/acme/tool:sha256-{}.att", subject_digest().hex())
         }
 
-        /// The `.att` sidecar manifest the run published, parsed.
-        fn stored_sidecar(transport: &RecordingTransport) -> ImageManifest {
+        /// The `.att` cosign tag manifest the run published, parsed.
+        fn stored_cosign_tag(transport: &RecordingTransport) -> ImageManifest {
             let bytes = transport
                 .stored(&att_reference())
-                .unwrap_or_else(|| panic!("no sidecar manifest at {}", att_reference()));
-            serde_json::from_slice(&bytes).expect("the sidecar is an image manifest")
+                .unwrap_or_else(|| panic!("no cosign tag manifest at {}", att_reference()));
+            serde_json::from_slice(&bytes).expect("the cosign tag is an image manifest")
         }
 
         /// The default, and the shape every invocation that predates the flag gets:
-        /// an OCI referrer and no sidecar tag at all.
+        /// an OCI referrer and no cosign tag at all.
         #[tokio::test]
-        async fn bundle_writes_the_referrer_and_no_att_sidecar() {
+        async fn bundle_writes_the_referrer_and_no_att_cosign_tag() {
             let run = drive_format(SignatureFormat::Bundle).await;
             let result = run.result.expect("run succeeded");
 
             assert!(result.referrer.is_some(), "the bundle shape publishes a referrer");
-            assert!(result.sidecar.is_none(), "no sidecar was asked for");
+            assert!(result.cosign_tag.is_none(), "no cosign tag was asked for");
             assert!(
                 run.transport.stored(&att_reference()).is_none(),
                 "an .att tag was written for --signature-format bundle"
@@ -1673,20 +1673,23 @@ mod tests {
             );
         }
 
-        /// The pin the spec's §Registry-visible names states: the sidecar tag is
+        /// The pin the spec's §Registry-visible names states: the cosign tag is
         /// written **only** under `simplesigning`/`both`, and under `simplesigning`
         /// the referrer is not written at all.
         #[tokio::test]
-        async fn simplesigning_writes_the_att_sidecar_and_no_referrer() {
+        async fn simplesigning_writes_the_att_cosign_tag_and_no_referrer() {
             let run = drive_format(SignatureFormat::Simplesigning).await;
             let result = run.result.expect("run succeeded");
 
-            assert!(result.sidecar.is_some(), "the sidecar shape publishes a sidecar");
+            assert!(
+                result.cosign_tag.is_some(),
+                "the cosign tag shape publishes a cosign tag"
+            );
             assert!(
                 result.referrer.is_none(),
                 "--signature-format simplesigning must not publish a referrer bundle"
             );
-            assert_eq!(stored_sidecar(&run.transport).layers.len(), 1);
+            assert_eq!(stored_cosign_tag(&run.transport).layers.len(), 1);
             assert!(
                 !run.transport
                     .calls()
@@ -1707,7 +1710,7 @@ mod tests {
             let result = run.result.expect("run succeeded");
 
             assert!(result.referrer.is_some(), "the referrer half of `both` is missing");
-            assert!(result.sidecar.is_some(), "the sidecar half of `both` is missing");
+            assert!(result.cosign_tag.is_some(), "the cosign tag half of `both` is missing");
             assert!(run.transport.stored(&att_reference()).is_some());
             assert!(
                 run.transport
@@ -1729,7 +1732,7 @@ mod tests {
         async fn the_att_layer_is_the_dsse_envelope_itself() {
             let run = drive_format(SignatureFormat::Simplesigning).await;
             let expected = test_envelope(&run.signer.signed_bytes());
-            let manifest = stored_sidecar(&run.transport);
+            let manifest = stored_cosign_tag(&run.transport);
             let [layer] = manifest.layers.as_slice() else {
                 panic!("expected exactly one layer, got {}", manifest.layers.len());
             };
@@ -1757,10 +1760,10 @@ mod tests {
         /// the *key*. On an `.att` layer cosign reads the key as a presence
         /// marker: `cosign verify-attestation` refuses a layer without it
         /// ("signature layer sha256:… is missing dev.cosignproject.cosign/signature
-        /// annotation"), so the old contract published `.att` sidecars no cosign
+        /// annotation"), so the old contract published `.att` cosign tags no cosign
         /// release can verify — which no OCX-side test could see. cosign's own
         /// `attach attestation` writes the key with an empty value, pinned by
-        /// `test/tests/fixtures/golden/attestation_sidecar_key_manifest.json`.
+        /// `test/tests/fixtures/golden/attestation_cosign_tag_key_manifest.json`.
         ///
         /// The empty value is therefore asserted exactly, not merely tolerated:
         /// anything else in that position would be material claimed but not
@@ -1768,7 +1771,7 @@ mod tests {
         #[tokio::test]
         async fn the_att_layer_carries_the_cosign_verification_annotations_and_an_empty_signature_marker() {
             let run = drive_format(SignatureFormat::Simplesigning).await;
-            let manifest = stored_sidecar(&run.transport);
+            let manifest = stored_cosign_tag(&run.transport);
             let annotations = manifest.layers[0]
                 .annotations
                 .as_ref()
@@ -1808,7 +1811,7 @@ mod tests {
             )
             .await;
             first.result.expect("the first attestation lands");
-            let first_layer = stored_sidecar(&transport).layers[0].digest.clone();
+            let first_layer = stored_cosign_tag(&transport).layers[0].digest.clone();
 
             // A different predicate, therefore a different Statement, therefore a
             // different envelope — the shape two real signings always have.
@@ -1824,7 +1827,7 @@ mod tests {
             .await;
             second.result.expect("the second attestation lands");
 
-            let layers = stored_sidecar(&transport).layers;
+            let layers = stored_cosign_tag(&transport).layers;
             assert_eq!(layers.len(), 2, "the second attestation replaced the first");
             assert_eq!(
                 layers[0].digest, first_layer,
@@ -1837,7 +1840,7 @@ mod tests {
         /// layer — and quietly writing the referrer instead would make the flag
         /// mean something it does not say. Refused before any network contact.
         #[tokio::test]
-        async fn an_unsigned_attach_refuses_a_sidecar_request() {
+        async fn an_unsigned_attach_refuses_a_cosign_tag_request() {
             for format in [SignatureFormat::Simplesigning, SignatureFormat::Both] {
                 let run = drive_attest_with(
                     recording_transport(),
@@ -1854,8 +1857,8 @@ mod tests {
                     panic!("an unsigned attach must refuse --signature-format {format}");
                 };
                 assert!(
-                    matches!(error.kind, SignErrorKind::SidecarRequiresSignature { .. }),
-                    "expected the sidecar refusal for {format}, got: {error}"
+                    matches!(error.kind, SignErrorKind::CosignTagRequiresSignature { .. }),
+                    "expected the cosign tag refusal for {format}, got: {error}"
                 );
                 assert!(
                     run.transport.calls().is_empty(),

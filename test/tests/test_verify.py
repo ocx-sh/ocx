@@ -65,11 +65,11 @@ def _referrer_digest(data: dict) -> str:
 
     The sign report is per-leg since ``--signature-format`` landed: a leg's
     ``manifest_digest`` is the manifest its payload hangs from — the OCI
-    referrer under ``bundle``, the ``sha256-<hex>.sig`` sidecar under
+    referrer under ``bundle``, the ``sha256-<hex>.sig`` cosign tag under
     ``simplesigning`` — so the two are not interchangeable and the surgery below
     needs the ``bundle`` one specifically. Selected by format and pinned to
     exactly one match rather than taken at ``[0]``: a run that grew a second leg
-    would otherwise silently point the surgery at the sidecar.
+    would otherwise silently point the surgery at the cosign tag.
     """
     legs = [leg for leg in data["legs"] if leg["signature_format"] == "bundle"]
     assert len(legs) == 1, f"expected exactly one `bundle` leg in the sign report, got {data['legs']}"
@@ -1479,9 +1479,9 @@ def _verify_golden(
     spelled per call site.
 
     ``allow_unlogged`` adds `--allow-unlogged-signature`, the opt-out from the
-    keyless sidecar's transparency-log requirement. Default off, because off is
+    keyless cosign tag's transparency-log requirement. Default off, because off is
     the contract and a helper that quietly passed it would make every keyless
-    sidecar cell say nothing.
+    cosign tag cell say nothing.
     """
     assert (identity is None) != (key is None), "a cell verifies keyless or by key, never both"
     return subprocess.run(
@@ -1652,7 +1652,7 @@ def test_verify_refuses_cosigns_key_mode_bundle_with_one_signature_byte_flipped(
     _refusal(result, 65, "signature_invalid", "a flipped key-mode signature byte")
 
 
-def test_verify_accepts_cosigns_key_mode_simplesigning_sidecar(ocx: OcxRunner, unique_repo: str) -> None:
+def test_verify_accepts_cosigns_key_mode_simplesigning_cosign_tag(ocx: OcxRunner, unique_repo: str) -> None:
     """Criterion 2: the `sha256-<hex>.sig` shape, with no verification material at all.
 
     No certificate, no chain, no `dev.sigstore.cosign/bundle` — one base64
@@ -1661,7 +1661,7 @@ def test_verify_accepts_cosigns_key_mode_simplesigning_sidecar(ocx: OcxRunner, u
     mode, and refusing it as malformed would be refusing a legal cosign output.
     """
     subject, _ = cosign_artifacts.push_subject(ocx.registry, unique_repo)
-    _, layer_digest = cosign_artifacts.push_sidecar(
+    _, layer_digest = cosign_artifacts.push_cosign_tag(
         ocx.registry, unique_repo, subject,
         cosign_artifacts.GOLDEN / "simplesigning_key_manifest.json",
     )
@@ -1674,21 +1674,21 @@ def test_verify_accepts_cosigns_key_mode_simplesigning_sidecar(ocx: OcxRunner, u
     data = json.loads(result.stdout)
     [entry] = data["signatures"]
     assert entry["signature_format"] == "simplesigning", entry
-    assert entry["discovery_method"] == "sidecar_tag", entry
+    assert entry["discovery_method"] == "cosign_tag", entry
     assert entry["key_backend"] == "file", entry
     assert entry["referrer_digest"] == layer_digest, (
-        "one layer is one signature, so the row names the layer, not the sidecar manifest"
+        "one layer is one signature, so the row names the layer, not the cosign tag manifest"
     )
     assert "signed_at" not in entry, (
-        "cosign v3.1.1 attaches no offline transparency material to a sidecar, so "
+        "cosign v3.1.1 attaches no offline transparency material to a cosign tag, so "
         f"there is no proved signing instant to report: {entry}"
     )
 
 
-def test_verify_refuses_a_key_mode_sidecar_whose_signature_was_tampered(
+def test_verify_refuses_a_key_mode_cosign_tag_whose_signature_was_tampered(
     ocx: OcxRunner, unique_repo: str
 ) -> None:
-    """The key-mode sidecar negative — committed bytes, not a mutation minted here.
+    """The key-mode cosign tag negative — committed bytes, not a mutation minted here.
 
     `simplesigning/tampered_key_signature_manifest.json` is the golden key-mode
     manifest with one byte flipped inside the DER ECDSA signature; the layer it
@@ -1696,28 +1696,28 @@ def test_verify_refuses_a_key_mode_sidecar_whose_signature_was_tampered(
     payload and the flipped byte is the only difference.
     """
     subject, _ = cosign_artifacts.push_subject(ocx.registry, unique_repo)
-    tag, _ = cosign_artifacts.push_sidecar(
+    tag, _ = cosign_artifacts.push_cosign_tag(
         ocx.registry, unique_repo, subject,
         cosign_artifacts.NEGATIVES / "tampered_key_signature_manifest.json",
     )
-    served = cosign_artifacts.served_sidecar_signature(ocx.registry, unique_repo, tag)
-    assert served != cosign_artifacts.golden_sidecar_signature("key"), (
-        "the sidecar the registry serves still carries cosign's signature"
+    served = cosign_artifacts.served_cosign_tag_signature(ocx.registry, unique_repo, tag)
+    assert served != cosign_artifacts.golden_cosign_tag_signature("key"), (
+        "the cosign tag the registry serves still carries cosign's signature"
     )
 
     result = _verify_golden(
         ocx, f"{ocx.registry}/{unique_repo}@{subject}",
         key=cosign_artifacts.GOLDEN / "keys" / "cosign.pub",
     )
-    _refusal(result, 65, "signature_invalid", "a tampered key-mode sidecar signature")
+    _refusal(result, 65, "signature_invalid", "a tampered key-mode cosign tag signature")
 
 
-def test_verify_refuses_a_keyless_simplesigning_sidecar_with_no_transparency_evidence(
+def test_verify_refuses_a_keyless_simplesigning_cosign_tag_with_no_transparency_evidence(
     ocx: OcxRunner, unique_repo: str
 ) -> None:
     """A keyless `.sig` with a certificate and **no** bundle annotation is refused.
 
-    This is the normal cosign-authored keyless sidecar — `attach signature
+    This is the normal cosign-authored keyless cosign tag — `attach signature
     --rekor-response` writes no `dev.sigstore.cosign/bundle` annotation in
     v3.1.1 — and this cell used to assert ocx **accepted** it, exit 0 with
     `signed_at` absent, "the honest report" for a signature nothing timestamps.
@@ -1731,33 +1731,33 @@ def test_verify_refuses_a_keyless_simplesigning_sidecar_with_no_transparency_evi
     live, which is exactly why cosign refuses this artifact by default (rc 12,
     "signature not found in transparency log").
 
-    The exact pair is asserted, not a bare non-zero: 79 would mean the sidecar
+    The exact pair is asserted, not a bare non-zero: 79 would mean the cosign tag
     was never discovered, and this cell must fail *after* finding it. Its
     sibling below proves the opt-out brings the same artifact back, so neither
     half can be satisfied by a gate that is simply stuck.
     """
     subject, _ = cosign_artifacts.push_subject(ocx.registry, unique_repo)
-    _, layer_digest = cosign_artifacts.push_sidecar(
+    _, layer_digest = cosign_artifacts.push_cosign_tag(
         ocx.registry, unique_repo, subject,
         cosign_artifacts.GOLDEN / "simplesigning_keyless_manifest.json",
     )
-    assert layer_digest, "the sidecar layer is what the refusal must be about"
+    assert layer_digest, "the cosign tag layer is what the refusal must be about"
     identity, issuer = cosign_artifacts.golden_certificate_identity("keyless")
 
     result = _verify_golden(
         ocx, f"{ocx.registry}/{unique_repo}@{subject}", identity=identity, issuer=issuer,
     )
-    _refusal(result, 65, "signature_invalid", "a keyless sidecar carrying no transparency-log entry")
+    _refusal(result, 65, "signature_invalid", "a keyless cosign tag carrying no transparency-log entry")
 
 
-def test_verify_accepts_that_same_sidecar_under_allow_unlogged_signature(
+def test_verify_accepts_that_same_cosign_tag_under_allow_unlogged_signature(
     ocx: OcxRunner, unique_repo: str
 ) -> None:
     """`--allow-unlogged-signature` is reachable: the same artifact, accepted.
 
     The other half of the pair above, on the same fixture through the same
     binary, one flag apart. Without it the refusal above is indistinguishable
-    from a keyless sidecar path that never verifies anything, and the flag would
+    from a keyless cosign tag path that never verifies anything, and the flag would
     be one nobody can use.
 
     The identity gate still runs in full — the reported SAN and issuer are read
@@ -1770,7 +1770,7 @@ def test_verify_accepts_that_same_sidecar_under_allow_unlogged_signature(
     default.
     """
     subject, _ = cosign_artifacts.push_subject(ocx.registry, unique_repo)
-    _, layer_digest = cosign_artifacts.push_sidecar(
+    _, layer_digest = cosign_artifacts.push_cosign_tag(
         ocx.registry, unique_repo, subject,
         cosign_artifacts.GOLDEN / "simplesigning_keyless_manifest.json",
     )
@@ -1784,7 +1784,7 @@ def test_verify_accepts_that_same_sidecar_under_allow_unlogged_signature(
     data = json.loads(result.stdout)
     [entry] = data["signatures"]
     assert entry["signature_format"] == "simplesigning", entry
-    assert entry["discovery_method"] == "sidecar_tag", entry
+    assert entry["discovery_method"] == "cosign_tag", entry
     assert entry["key_backend"] == "keyless", entry
     assert entry["referrer_digest"] == layer_digest
     assert (entry["certificate_identity"], entry["certificate_oidc_issuer"]) == (identity, issuer), entry
@@ -1792,10 +1792,10 @@ def test_verify_accepts_that_same_sidecar_under_allow_unlogged_signature(
     assert "transparency_log_index" not in entry, f"no log holds this signature: {entry}"
 
 
-def test_verify_refuses_a_keyless_sidecar_whose_signature_was_tampered(
+def test_verify_refuses_a_keyless_cosign_tag_whose_signature_was_tampered(
     ocx: OcxRunner, unique_repo: str
 ) -> None:
-    """The keyless sidecar negative, from the committed `simplesigning/` set.
+    """The keyless cosign tag negative, from the committed `simplesigning/` set.
 
     Gives `tampered_signature_manifest.json` — until now read only by a Rust
     unit test — an end-to-end consumer: the same bytes, through the shipped
@@ -1803,27 +1803,27 @@ def test_verify_refuses_a_keyless_sidecar_whose_signature_was_tampered(
 
     Asked **twice**, and the second call is what keeps it a signature test. This
     fixture carries no `dev.sigstore.cosign/bundle` either, so since keyless
-    sidecars require transparency-log evidence a plain run would answer 65 /
+    cosign tags require transparency-log evidence a plain run would answer 65 /
     `signature_invalid` whether or not the signature was tampered — the same
     pair for two different causes. Re-asking under
     `--allow-unlogged-signature` lifts the evidence requirement and leaves the
     flipped byte as the only thing left to refuse.
     """
     subject, _ = cosign_artifacts.push_subject(ocx.registry, unique_repo)
-    tag, _ = cosign_artifacts.push_sidecar(
+    tag, _ = cosign_artifacts.push_cosign_tag(
         ocx.registry, unique_repo, subject,
         cosign_artifacts.NEGATIVES / "tampered_signature_manifest.json",
     )
-    served = cosign_artifacts.served_sidecar_signature(ocx.registry, unique_repo, tag)
-    assert served != cosign_artifacts.golden_sidecar_signature("keyless"), (
-        "the sidecar the registry serves still carries cosign's signature"
+    served = cosign_artifacts.served_cosign_tag_signature(ocx.registry, unique_repo, tag)
+    assert served != cosign_artifacts.golden_cosign_tag_signature("keyless"), (
+        "the cosign tag the registry serves still carries cosign's signature"
     )
 
     identity, issuer = cosign_artifacts.golden_certificate_identity("keyless")
     result = _verify_golden(
         ocx, f"{ocx.registry}/{unique_repo}@{subject}", identity=identity, issuer=issuer,
     )
-    _refusal(result, 65, "signature_invalid", "a tampered keyless sidecar signature")
+    _refusal(result, 65, "signature_invalid", "a tampered keyless cosign tag signature")
 
     lifted = _verify_golden(
         ocx, f"{ocx.registry}/{unique_repo}@{subject}",
@@ -1831,7 +1831,7 @@ def test_verify_refuses_a_keyless_sidecar_whose_signature_was_tampered(
     )
     _refusal(
         lifted, 65, "signature_invalid",
-        "a tampered keyless sidecar signature with the transparency requirement lifted",
+        "a tampered keyless cosign tag signature with the transparency requirement lifted",
     )
 
 

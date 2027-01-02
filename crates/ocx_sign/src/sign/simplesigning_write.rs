@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Writing a cosign sidecar tag — `sha256-<hex>.sig` and `sha256-<hex>.att`.
+//! Writing a cosign tag — `sha256-<hex>.sig` and `sha256-<hex>.att`.
 //!
 //! Re-signing appends, never replaces: replacing would delete a signature someone else published.
 
@@ -14,7 +14,7 @@ use super::pipeline::LegDigests;
 use super::referrers::{ExistingSignature, IdentityProbe, map_client_error, push_empty_config};
 use super::rekor::RekorEntry;
 use super::signer::SignedBlob;
-use crate::verify::SidecarKind;
+use crate::verify::CosignTagKind;
 use ocx_oci::client::OciTransport;
 use ocx_oci::client::error::ClientError;
 use ocx_oci::referrer::media_types::{
@@ -26,21 +26,21 @@ use ocx_oci::{Algorithm, Descriptor, Digest, ImageManifest, OCI_IMAGE_MEDIA_TYPE
 /// Bounded so a concurrent-writer race becomes a loud, retryable failure, never a lost signature.
 const MAX_APPEND_ATTEMPTS: usize = 5;
 
-/// Layers one sidecar manifest may carry; unbounded, anyone with push access can make verification arbitrarily expensive.
-const MAX_SIDECAR_LAYERS: usize = 32;
+/// Layers one cosign tag manifest may carry; unbounded, anyone with push access can make a check arbitrarily expensive.
+const MAX_COSIGN_TAG_LAYERS: usize = 32;
 
-/// One sidecar layer, ready to append.
+/// One cosign tag layer, ready to append.
 ///
 /// Built only by the two constructors, or a swapped kind/media type publishes a layer no cosign reader accepts.
-pub(crate) struct SidecarLayer {
-    /// The reader's enum: the tag is spelled once, in [`crate::verify::sidecar_tag`].
-    kind: SidecarKind,
+pub(crate) struct CosignTagLayer {
+    /// The reader's enum: the tag is spelled once, in [`crate::verify::cosign_tag`].
+    kind: CosignTagKind,
     media_type: &'static str,
     payload: Vec<u8>,
     annotations: BTreeMap<String, String>,
 }
 
-impl SidecarLayer {
+impl CosignTagLayer {
     /// The `sha256-<hex>.sig` layer; `payload` is the exact claim bytes the signature covers.
     pub(crate) fn signature(payload: Vec<u8>, signed: &SignedBlob) -> Self {
         use base64::Engine as _;
@@ -59,7 +59,7 @@ impl SidecarLayer {
             signed.rekor_bundle.as_deref(),
         );
         Self {
-            kind: SidecarKind::Signature,
+            kind: CosignTagKind::Signature,
             media_type: SIMPLESIGNING_MEDIA_TYPE,
             payload,
             annotations,
@@ -74,7 +74,7 @@ impl SidecarLayer {
         annotations.insert(ANNOTATION_COSIGN_SIGNATURE.to_string(), String::new());
         insert_present(&mut annotations, certificate_pem, None, rekor_bundle);
         Self {
-            kind: SidecarKind::Attestation,
+            kind: CosignTagKind::Attestation,
             media_type: DSSE_ENVELOPE_MEDIA_TYPE,
             payload: envelope,
             annotations,
@@ -112,22 +112,22 @@ fn insert_present(
     }
 }
 
-/// Append `layer` to the sidecar manifest at its tag, creating the manifest when absent.
+/// Append `layer` to the cosign tag manifest at its tag, creating the manifest when absent.
 ///
 /// `image` must be the write reference: a signature written to a mirror is never seen by verifiers.
 ///
 /// # Errors
 ///
 /// The push's error; [`ClientError::RegistryTransient`] when concurrent writers exhaust [`MAX_APPEND_ATTEMPTS`];
-/// [`ClientError::InvalidManifest`] when the sidecar is full. Both wrapped in [`SignErrorKind::Internal`].
+/// [`ClientError::InvalidManifest`] when the cosign tag is full. Both wrapped in [`SignErrorKind::Internal`].
 pub(crate) async fn append_layer(
     transport: &dyn OciTransport,
     image: &native::Reference,
     subject: &Digest,
-    layer: &SidecarLayer,
+    layer: &CosignTagLayer,
 ) -> Result<Digest, SignErrorKind> {
     let payload = layer.payload.as_slice();
-    let tag = crate::verify::sidecar_tag(subject, layer.kind);
+    let tag = crate::verify::cosign_tag(subject, layer.kind);
     let target = ocx_oci::client::sibling_tag_reference(image, tag.clone());
     let layer = layer.descriptor();
 
@@ -140,25 +140,25 @@ pub(crate) async fn append_layer(
     push_empty_config(transport, image).await?;
 
     for _attempt in 0..MAX_APPEND_ATTEMPTS {
-        let published = read_sidecar(transport, &target).await?;
+        let published = read_cosign_tag(transport, &target).await?;
         let existing = published
             .as_ref()
-            .map_or_else(empty_sidecar, |(manifest, _)| manifest.clone());
+            .map_or_else(empty_cosign_tag, |(manifest, _)| manifest.clone());
         if let Some((_, served_digest)) = &published
             && existing.layers.iter().any(|held| is_same_layer(held, &layer))
         {
             // Report the served digest, never a re-serialization: serde may not reproduce the published bytes.
             return Ok(served_digest.clone());
         }
-        if existing.layers.len() >= MAX_SIDECAR_LAYERS {
+        if existing.layers.len() >= MAX_COSIGN_TAG_LAYERS {
             log::warn!(
-                "cosign sidecar {tag} already holds {} layers; appending would pass the \
-                 {MAX_SIDECAR_LAYERS} limit",
+                "cosign tag {tag} already holds {} layers; appending would pass the \
+                 {MAX_COSIGN_TAG_LAYERS} limit",
                 existing.layers.len()
             );
             return Err(SignErrorKind::Internal(Box::new(ClientError::InvalidManifest(
                 format!(
-                    "cosign sidecar {tag} holds {} layers, the limit is {MAX_SIDECAR_LAYERS}",
+                    "cosign tag {tag} holds {} layers, the limit is {MAX_COSIGN_TAG_LAYERS}",
                     existing.layers.len()
                 ),
             ))));
@@ -174,7 +174,7 @@ pub(crate) async fn append_layer(
             .map_err(map_client_error)?;
 
         // The only evidence the PUT survived: a concurrent writer's PUT returns `Ok` to us and drops our layer.
-        let after = read_sidecar(transport, &target).await?;
+        let after = read_cosign_tag(transport, &target).await?;
         if after.is_some_and(|(manifest, _)| manifest.layers.iter().any(|held| is_same_layer(held, &layer))) {
             return Ok(digest);
         }
@@ -182,32 +182,32 @@ pub(crate) async fn append_layer(
 
     Err(SignErrorKind::Internal(Box::new(ClientError::RegistryTransient(
         format!(
-            "cosign sidecar {tag} was overwritten by a concurrent writer {MAX_APPEND_ATTEMPTS} times; \
+            "cosign tag {tag} was overwritten by a concurrent writer {MAX_APPEND_ATTEMPTS} times; \
              the layer was not appended"
         )
         .into(),
     ))))
 }
 
-/// The `kind` sidecar layer `probe`'s identity already published for `subject`, if any.
+/// The `kind` cosign tag layer `probe`'s identity already published for `subject`, if any.
 ///
 /// `.sig`: the layer must hold `payload_digest`'s claim. `.att`: the envelope's payload must be `statement`, byte for byte.
-/// Only certificate-annotated layers can match, so a key-mode sidecar is always rewritten (fail-open).
+/// Only certificate-annotated layers can match, so a key-mode cosign tag is always rewritten (fail-open).
 ///
 /// # Errors
 ///
-/// An unreadable sidecar, as [`append_layer`] would raise, and the probe's.
+/// An unreadable cosign tag, as [`append_layer`] would raise, and the probe's.
 pub(crate) async fn find_signed_layer(
     transport: &dyn OciTransport,
     image: &native::Reference,
     subject: &Digest,
-    kind: SidecarKind,
+    kind: CosignTagKind,
     payload_digest: Option<&Digest>,
     statement: Option<&[u8]>,
     probe: &mut IdentityProbe<'_>,
 ) -> Result<Option<ExistingSignature>, SignErrorKind> {
-    let target = ocx_oci::client::sibling_tag_reference(image, crate::verify::sidecar_tag(subject, kind));
-    let Some((manifest, manifest_digest)) = read_sidecar(transport, &target).await? else {
+    let target = ocx_oci::client::sibling_tag_reference(image, crate::verify::cosign_tag(subject, kind));
+    let Some((manifest, manifest_digest)) = read_cosign_tag(transport, &target).await? else {
         return Ok(None);
     };
     let candidates: Vec<(Digest, &str)> = manifest
@@ -277,10 +277,10 @@ fn signature_annotation(descriptor: &Descriptor) -> Option<&String> {
     descriptor.annotations.as_ref()?.get(ANNOTATION_COSIGN_SIGNATURE)
 }
 
-/// Read the sidecar manifest at `target`, and its digest; `None` when the tag does not exist.
+/// Read the cosign tag manifest at `target`, and its digest; `None` when the tag does not exist.
 ///
 /// Only a missing tag is `Ok(None)`: treating an unreadable one alike republishes over others' signatures.
-async fn read_sidecar(
+async fn read_cosign_tag(
     transport: &dyn OciTransport,
     target: &native::Reference,
 ) -> Result<Option<(ImageManifest, Digest)>, SignErrorKind> {
@@ -291,7 +291,7 @@ async fn read_sidecar(
         Ok((bytes, _served_digest)) => {
             let manifest: ImageManifest = serde_json::from_slice(&bytes).map_err(|error| {
                 SignErrorKind::Internal(Box::new(ClientError::InvalidManifest(format!(
-                    "simplesigning sidecar is not an image manifest: {error}"
+                    "simplesigning cosign tag is not an image manifest: {error}"
                 ))))
             })?;
             // Hashed from the served bytes, never a re-serialization.
@@ -302,8 +302,8 @@ async fn read_sidecar(
     }
 }
 
-/// The manifest a sidecar tag starts from when nothing is published there.
-fn empty_sidecar() -> ImageManifest {
+/// The manifest a cosign tag starts from when nothing is published there.
+fn empty_cosign_tag() -> ImageManifest {
     ImageManifest {
         schema_version: 2,
         media_type: Some(OCI_IMAGE_MEDIA_TYPE.to_string()),
@@ -322,7 +322,7 @@ fn empty_sidecar() -> ImageManifest {
 ///
 /// Keep the config: cosign's `.sig` points at a real image config, and resetting it orphans what cosign published.
 fn rebuild_with(existing: ImageManifest, layer: Descriptor) -> ImageManifest {
-    let mut next = empty_sidecar();
+    let mut next = empty_cosign_tag();
     next.config = Descriptor {
         media_type: existing.config.media_type,
         digest: existing.config.digest,
@@ -393,7 +393,7 @@ fn serialization(error: serde_json::Error) -> SignErrorKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::verify::sidecar_tag;
+    use crate::verify::cosign_tag;
     use ocx_oci::client::Client;
     use ocx_oci::client::sibling_tag_reference;
     use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
@@ -413,18 +413,18 @@ mod tests {
     /// seam the production caller goes through. The tag is derived with the
     /// same two helpers `append_layer` uses, so a test can never key its stub
     /// on a tag the code does not address.
-    fn client_and_sidecar_key(data: &StubTransportData) -> (Client, native::Reference, String) {
+    fn client_and_cosign_tag_key(data: &StubTransportData) -> (Client, native::Reference, String) {
         let client = Client::with_transport(Box::new(StubTransport::new(data.clone())));
         let image = client.transport_write_reference(
             &OciIdentifier::parse_target("registry.example/team/pkg:1.0", DEFAULT_REGISTRY).expect("test identifier"),
         );
-        let key = sibling_tag_reference(&image, sidecar_tag(&subject(), SidecarKind::Signature)).to_string();
+        let key = sibling_tag_reference(&image, cosign_tag(&subject(), CosignTagKind::Signature)).to_string();
         (client, image, key)
     }
 
     /// The layer under test: a `.sig` layer over a fixed claim.
-    fn our_layer() -> SidecarLayer {
-        SidecarLayer::signature(
+    fn our_layer() -> CosignTagLayer {
+        CosignTagLayer::signature(
             b"{\"critical\":{}}".to_vec(),
             &SignedBlob {
                 signature: b"ours".to_vec(),
@@ -438,14 +438,14 @@ mod tests {
         )
     }
 
-    /// A published sidecar holding `count` layers this client did not author.
+    /// A published cosign tag holding `count` layers this client did not author.
     ///
     /// Each layer carries a distinct digest *and* a distinct signature
     /// annotation, so none of them can be mistaken for the layer under test by
     /// [`is_same_layer`] — the tests below all turn on "our layer is not in
     /// there", and a seeded collision would make them pass for the wrong
     /// reason.
-    fn foreign_sidecar(count: usize) -> Vec<u8> {
+    fn foreign_cosign_tag(count: usize) -> Vec<u8> {
         let layers: Vec<_> = (0..count)
             .map(|n| {
                 serde_json::json!({
@@ -466,7 +466,7 @@ mod tests {
             },
             "layers": layers,
         }))
-        .expect("foreign sidecar manifest")
+        .expect("foreign cosign tag manifest")
     }
 
     /// Seed `bytes` at the `.sig` tag of the shared subject.
@@ -502,12 +502,12 @@ mod tests {
             .count()
     }
 
-    /// A sidecar read that fails for any reason but "not found" must NOT be
+    /// A cosign tag read that fails for any reason but "not found" must NOT be
     /// treated as an empty tag.
     ///
-    /// Failure this pins: `read_sidecar`'s `Err(other) => Err(map_client_error(other))`
+    /// Failure this pins: `read_cosign_tag`'s `Err(other) => Err(map_client_error(other))`
     /// arm collapsed to `Ok(None)`. A 401, 429, 5xx or timeout on the
-    /// `sha256-<hex>.sig` read then reads as "no sidecar exists", the append
+    /// `sha256-<hex>.sig` read then reads as "no cosign tag exists", the append
     /// PUTs a manifest holding only our layer over every signature another
     /// signer published at that tag, and the read-back — seeing our own layer —
     /// reports success. The module doc names exactly this: "treating the second
@@ -520,14 +520,14 @@ mod tests {
     /// being relabelled, and — the one that cannot be faked — the foreign
     /// manifest is still the published one, because nothing was ever pushed.
     #[tokio::test]
-    async fn a_sidecar_read_that_fails_is_never_read_as_an_absent_sidecar() {
+    async fn a_cosign_tag_read_that_fails_is_never_read_as_an_absent_cosign_tag() {
         let data = StubTransportData::new();
-        let (client, image, key) = client_and_sidecar_key(&data);
-        let published = foreign_sidecar(1);
+        let (client, image, key) = client_and_cosign_tag_key(&data);
+        let published = foreign_cosign_tag(1);
         seed(&data, &key, published.clone());
         {
             let mut inner = data.write();
-            // Wins over the seeded manifest: a healthy, published sidecar whose
+            // Wins over the seeded manifest: a healthy, published cosign tag whose
             // read fails transiently is the whole shape under test.
             inner
                 .manifest_errors
@@ -538,7 +538,7 @@ mod tests {
 
         let error = append_layer(client.transport(), &image, &subject(), &our_layer())
             .await
-            .expect_err("a 503 on the sidecar read must not be reported as success");
+            .expect_err("a 503 on the cosign tag read must not be reported as success");
 
         let rendered = causes(&error);
         assert!(
@@ -547,17 +547,17 @@ mod tests {
         );
         assert!(
             !rendered.contains("concurrent writer"),
-            "an unreadable sidecar is not a lost update, got: {rendered}"
+            "an unreadable cosign tag is not a lost update, got: {rendered}"
         );
         assert_eq!(
             data.read().manifests.get(&key).map(|(bytes, _)| bytes.clone()),
             Some(published),
-            "the signatures published at the sidecar tag must survive an unreadable read"
+            "the signatures published at the cosign tag must survive an unreadable read"
         );
         assert_eq!(
             push_count(&data),
             0,
-            "nothing may be PUT to a sidecar tag whose current contents could not be read"
+            "nothing may be PUT to a cosign tag whose current contents could not be read"
         );
     }
 
@@ -574,10 +574,10 @@ mod tests {
     /// keeps it — every PUT is accepted and immediately overwritten, which is
     /// precisely the lost update a plain read-append-write cannot see.
     #[tokio::test]
-    async fn a_sidecar_append_that_never_survives_is_reported_not_claimed() {
+    async fn a_cosign_tag_append_that_never_survives_is_reported_not_claimed() {
         let data = StubTransportData::new();
-        let (client, image, key) = client_and_sidecar_key(&data);
-        seed(&data, &key, foreign_sidecar(1));
+        let (client, image, key) = client_and_cosign_tag_key(&data);
+        seed(&data, &key, foreign_cosign_tag(1));
         // `capture_pushes` left off: each PUT answers `Ok` and the tag keeps
         // serving the rival's document, so no attempt ever reads its own layer
         // back.
@@ -603,10 +603,10 @@ mod tests {
         assert_eq!(MAX_APPEND_ATTEMPTS, 5, "the append budget is part of the contract");
     }
 
-    /// A sidecar already at [`MAX_SIDECAR_LAYERS`] is refused before anything is
+    /// A cosign tag already at [`MAX_COSIGN_TAG_LAYERS`] is refused before anything is
     /// written.
     ///
-    /// Failure this pins: the bound deleted, or raised out of reach. A sidecar
+    /// Failure this pins: the bound deleted, or raised out of reach. A cosign tag
     /// is a mutable tag anyone with push access authors and every layer is a
     /// signature a verifier will fetch and try, so unbounded growth is "a cheap
     /// way to make verification arbitrarily expensive for one subject" — this
@@ -616,10 +616,10 @@ mod tests {
     /// tree seeds more than two layers, so this is the only place the guard is
     /// reachable at all.
     #[tokio::test]
-    async fn a_sidecar_at_the_layer_limit_refuses_a_further_append() {
+    async fn a_cosign_tag_at_the_layer_limit_refuses_a_further_append() {
         let data = StubTransportData::new();
-        let (client, image, key) = client_and_sidecar_key(&data);
-        seed(&data, &key, foreign_sidecar(MAX_SIDECAR_LAYERS));
+        let (client, image, key) = client_and_cosign_tag_key(&data);
+        seed(&data, &key, foreign_cosign_tag(MAX_COSIGN_TAG_LAYERS));
         data.write().capture_pushes = true;
 
         let error = append_layer(client.transport(), &image, &subject(), &our_layer())
@@ -628,7 +628,7 @@ mod tests {
 
         let rendered = causes(&error);
         assert!(
-            rendered.contains(&format!("holds {MAX_SIDECAR_LAYERS} layers")),
+            rendered.contains(&format!("holds {MAX_COSIGN_TAG_LAYERS} layers")),
             "the refusal must name the bound it enforces, got: {rendered}"
         );
         assert_eq!(
@@ -640,28 +640,28 @@ mod tests {
         // seed above follows the constant, so raising the bound would raise the
         // seed with it and leave this test green while verification got more
         // expensive per subject.
-        assert_eq!(MAX_SIDECAR_LAYERS, 32, "the layer bound is part of the contract");
+        assert_eq!(MAX_COSIGN_TAG_LAYERS, 32, "the layer bound is part of the contract");
     }
 
-    /// A document at the sidecar tag that is not an image manifest is refused,
+    /// A document at the cosign tag that is not an image manifest is refused,
     /// not appended to.
     ///
-    /// The untrusted-input arm: a sidecar is a mutable tag anyone with push
+    /// The untrusted-input arm: a cosign tag is a mutable tag anyone with push
     /// access authors, so the bytes at it are attacker-controlled and need not
     /// be a manifest at all. Parsing them is where that input enters, and the
     /// refusal must happen before the tag is rewritten — otherwise a single
     /// junk PUT by anyone would get laundered into a manifest signed by us.
     #[tokio::test]
-    async fn a_sidecar_tag_holding_something_other_than_a_manifest_is_refused() {
+    async fn a_cosign_tag_holding_something_other_than_a_manifest_is_refused() {
         let data = StubTransportData::new();
-        let (client, image, key) = client_and_sidecar_key(&data);
+        let (client, image, key) = client_and_cosign_tag_key(&data);
         seed(&data, &key, b"<!doctype html><title>login</title>".to_vec());
         data.write().capture_pushes = true;
         let transport_key = key.clone();
 
         let error = append_layer(client.transport(), &image, &subject(), &our_layer())
             .await
-            .expect_err("a sidecar tag holding a non-manifest must be refused");
+            .expect_err("a cosign tag holding a non-manifest must be refused");
 
         assert!(
             causes(&error).contains("is not an image manifest"),
@@ -689,7 +689,7 @@ mod tests {
     ///
     /// That layer is one no cosign release can verify, and a re-attest is the
     /// only thing that can repair it. Treating it as already-present because the
-    /// digests match returns `Ok` with a `sidecar_digest`, publishes nothing,
+    /// digests match returns `Ok` with a `cosign_tag_digest`, publishes nothing,
     /// and leaves the tag exactly as unverifiable as it was — success reported
     /// for a repair that did not happen.
     ///
@@ -708,15 +708,15 @@ mod tests {
     /// **Appended twice on purpose.** A repair is only a repair if it
     /// converges: the second call reads back the layer the first one published,
     /// `Some("") == Some("")`, and pushes nothing. Without that assertion a
-    /// re-attest would be free to burn one of the [`MAX_SIDECAR_LAYERS`] slots
+    /// re-attest would be free to burn one of the [`MAX_COSIGN_TAG_LAYERS`] slots
     /// every run — the only bound on this tag — with the whole suite green.
     #[tokio::test]
     async fn an_att_repair_appends_beside_the_broken_layer_and_then_converges() {
         let envelope = b"{\"payloadType\":\"application/vnd.in-toto+json\"}".to_vec();
         let digest = Algorithm::Sha256.hash(&envelope).to_string();
         let data = StubTransportData::new();
-        let (client, image, _) = client_and_sidecar_key(&data);
-        let key = sibling_tag_reference(&image, sidecar_tag(&subject(), SidecarKind::Attestation)).to_string();
+        let (client, image, _) = client_and_cosign_tag_key(&data);
+        let key = sibling_tag_reference(&image, cosign_tag(&subject(), CosignTagKind::Attestation)).to_string();
         let published = serde_json::to_vec(&serde_json::json!({
             "schemaVersion": 2,
             "mediaType": OCI_IMAGE_MEDIA_TYPE,
@@ -744,28 +744,28 @@ mod tests {
                 },
             ],
         }))
-        .expect("an unannotated attestation sidecar");
+        .expect("an unannotated attestation cosign tag");
         seed(&data, &key, published);
         data.write().capture_pushes = true;
 
-        let layer = SidecarLayer::attestation(envelope, None, None);
+        let layer = CosignTagLayer::attestation(envelope, None, None);
         append_layer(client.transport(), &image, &subject(), &layer)
             .await
-            .expect("re-attesting an unverifiable sidecar must repair it");
+            .expect("re-attesting an unverifiable cosign tag must repair it");
         append_layer(client.transport(), &image, &subject(), &layer)
             .await
-            .expect("a repaired sidecar must re-attest without publishing again");
+            .expect("a repaired cosign tag must re-attest without publishing again");
 
         assert_eq!(
             push_count(&data),
             1,
             "the annotated layer must reach the registry exactly once: deduping on the digest \
              alone leaves the tag unverifiable by every cosign release, and failing to dedupe \
-             against the layer just repaired spends one of the {MAX_SIDECAR_LAYERS} slots per \
+             against the layer just repaired spends one of the {MAX_COSIGN_TAG_LAYERS} slots per \
              re-attest"
         );
         let (bytes, _) = data.read().manifests.get(&key).cloned().expect("the tag was rewritten");
-        let manifest: ImageManifest = serde_json::from_slice(&bytes).expect("the rewritten sidecar parses");
+        let manifest: ImageManifest = serde_json::from_slice(&bytes).expect("the rewritten cosign tag parses");
         let shape: Vec<_> = manifest
             .layers
             .iter()
@@ -787,15 +787,15 @@ mod tests {
     /// annotation, so an attestation layer must carry it — empty.
     ///
     /// Failure this pins: the annotation omitted, as it was until this branch.
-    /// `cosign verify-attestation` then refuses every `.att` sidecar OCX
+    /// `cosign verify-attestation` then refuses every `.att` cosign tag OCX
     /// publishes ("signature layer sha256:… is missing
     /// dev.cosignproject.cosign/signature annotation"), which no OCX-side test
     /// could see. The empty value is cosign's own: it is what
     /// `attach attestation` writes, pinned by
-    /// `test/tests/fixtures/golden/attestation_sidecar_key_manifest.json`.
+    /// `test/tests/fixtures/golden/attestation_cosign_tag_key_manifest.json`.
     #[test]
     fn an_attestation_layer_carries_cosigns_empty_signature_annotation() {
-        let layer = SidecarLayer::attestation(b"{\"payloadType\":\"x\"}".to_vec(), None, None).descriptor();
+        let layer = CosignTagLayer::attestation(b"{\"payloadType\":\"x\"}".to_vec(), None, None).descriptor();
         assert_eq!(
             signature_annotation(&layer).map(String::as_str),
             Some(""),

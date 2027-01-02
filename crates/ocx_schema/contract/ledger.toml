@@ -2903,3 +2903,73 @@ subjects = ["VerboseShellState"]
 rule = "semantic"
 pointer = "/$defs/VerboseShellStateRoot/properties/lock_refusal"
 reason = "the text also reports an ocx.toml that does not parse and a lock without a single build for this host; the prompt exits 0 and prints it"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "doc"
+pointer = "/$defs/AttestationOutcome/properties/referrer_digest"
+reason = "the cosign sidecar tag is now called a cosign tag; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "B02"
+pointer = "/$defs/AttestationOutcome/properties/sidecar_digest"
+reason = "sidecar_digest is renamed to cosign_tag_digest; the value is the same"
+
+[[break]]
+document = "reports"
+subjects = ["AttestationReport", "SweepReport<AttestationReport>"]
+rule = "B02"
+pointer = "/$defs/AttestationReport/properties/sidecar_digest"
+reason = "sidecar_digest is renamed to cosign_tag_digest; the value is the same"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "B02"
+pointer = "/$defs/CopyReportRoot/properties/sidecar_conflicts"
+reason = "sidecar_conflicts is renamed to cosign_tag_conflicts; the value is the same"
+
+[[break]]
+document = "reports"
+subjects = ["VerificationReport"]
+rule = "B05"
+pointer = "/$defs/DiscoveryMethod/x-ocx-enum/2"
+reason = "the word sidecar_tag is now cosign_tag; it names the same way a signature was found"
+
+[[break]]
+document = "reports"
+subjects = ["VerificationReport"]
+rule = "doc"
+pointer = "/$defs/SignatureEntry/properties/referrer_digest"
+reason = "the cosign sidecar tag is now called a cosign tag; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["VerificationReport"]
+rule = "doc"
+pointer = "/$defs/SignatureFormat/x-ocx-enum/1"
+reason = "the cosign sidecar tag is now called a cosign tag; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport", "SignatureReport", "SweepReport<SignatureReport>"]
+rule = "doc"
+pointer = "/$defs/SignatureLegReport/properties/manifest_digest"
+reason = "the cosign sidecar tag is now called a cosign tag; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["VerificationReport"]
+rule = "doc"
+pointer = "/$defs/VerificationReportRoot/properties/referrer_digest"
+reason = "the cosign sidecar tag is now called a cosign tag; the meaning is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/423"
+reason = "sidecar_requires_signature is now cosign_tag_requires_signature; the old slug is gone and the exit code is unchanged"

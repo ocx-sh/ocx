@@ -20,8 +20,8 @@
   },
   "known_gaps": [
     "cosign v3.1.1 `attach signature --rekor-response` writes no `dev.sigstore.cosign/bundle` annotation: the flag parses its input (garbage JSON exits 1) but the result never reaches the layer. Verified against the Rekor API response map and the legacy RekorBundle shape, with and without --certificate. Offline tlog material for the legacy shape is consequently not capturable with this cosign; use the *_bundle.json fixtures for it.",
-    "cosign v3.1.1 cannot write a KEYLESS `sha256-<hex>.att` sidecar: `attach attestation` accepts only --attestation (no --certificate/--chain), and `attest` no longer writes the tag at all -- it writes an OCI 1.1 referrer typed application/vnd.dev.sigstore.bundle.v0.3+json. The committed `.att` fixture is therefore key-mode, where the DSSE envelope carries its own signature and needs no annotation; ocx's keyless `.att` arm is covered by a Rust unit test built from the cosign-authored keyless_bundle.json instead.",
-    "a `sha256-<hex>.sbom` sidecar is unsigned BY CONSTRUCTION: `cosign attach sbom` writes the document as the layer and signs nothing (it prints \"Attaching SBOMs this way does not sign them\"), and no cosign command signs that tag afterwards. The fixture therefore carries no signature, no certificate and no Rekor material, and ocx lists it verified:false in permissive mode and refuses it (unsigned_rejected_by_policy, exit 77) in demand mode."
+    "cosign v3.1.1 cannot write a KEYLESS `sha256-<hex>.att` cosign tag: `attach attestation` accepts only --attestation (no --certificate/--chain), and `attest` no longer writes the tag at all -- it writes an OCI 1.1 referrer typed application/vnd.dev.sigstore.bundle.v0.3+json. The committed `.att` fixture is therefore key-mode, where the DSSE envelope carries its own signature and needs no annotation; ocx's keyless `.att` arm is covered by a Rust unit test built from the cosign-authored keyless_bundle.json instead.",
+    "a `sha256-<hex>.sbom` cosign tag is unsigned BY CONSTRUCTION: `cosign attach sbom` writes the document as the layer and signs nothing (it prints \"Attaching SBOMs this way does not sign them\"), and no cosign command signs that tag afterwards. The fixture therefore carries no signature, no certificate and no Rekor material, and ocx lists it verified:false in permissive mode and refuses it (unsigned_rejected_by_policy, exit 77) in demand mode."
   ],
   "fixtures": {
     "keyless_referrer_manifest.json": {
@@ -98,16 +98,16 @@
       "command": "cosign generate --allow-http-registry localhost:5000/golden/simplesigning-key@sha256:47f8439476b73b7e7bb389322dd6d5c6eef89efc61c86bfef8bade66774b36fe",
       "form": "VERBATIM \u2014 these are the signed bytes; the layer digest is over them"
     },
-    "attestation_sidecar_key_manifest.json": {
+    "attestation_cosign_tag_key_manifest.json": {
       "what": "the legacy `sha256-<hex>.att` manifest, key mode",
       "source": "localhost:5000/golden/attestation-sidecar-key:sha256-47f8439476b73b7e7bb389322dd6d5c6eef89efc61c86bfef8bade66774b36fe.att",
       "served_digest": "sha256:c470d9819fe76d512fa0d79d3a5b289c0d2fb83739530159bd449284b5dc386c",
       "subject_digest": "sha256:47f8439476b73b7e7bb389322dd6d5c6eef89efc61c86bfef8bade66774b36fe",
       "command": "cosign attest-blob --key keys/cosign.key --signing-config signing-config-key.json --trusted-root trusted_root.json --predicate predicate.cdx.json --type cyclonedx --bundle att-blob-bundle.json --yes subject.manifest ; cosign attach attestation --allow-http-registry --attestation attestation.json localhost:5000/golden/attestation-sidecar-key@sha256:47f8439476b73b7e7bb389322dd6d5c6eef89efc61c86bfef8bade66774b36fe",
       "form": "pretty-printed (2-space); registry served compact bytes",
-      "gap": "cosign v3.1.1 cannot write a KEYLESS `sha256-<hex>.att` sidecar: `attach attestation` accepts only --attestation (no --certificate/--chain), and `attest` no longer writes the tag at all -- it writes an OCI 1.1 referrer typed application/vnd.dev.sigstore.bundle.v0.3+json. The committed `.att` fixture is therefore key-mode, where the DSSE envelope carries its own signature and needs no annotation; ocx's keyless `.att` arm is covered by a Rust unit test built from the cosign-authored keyless_bundle.json instead."
+      "gap": "cosign v3.1.1 cannot write a KEYLESS `sha256-<hex>.att` cosign tag: `attach attestation` accepts only --attestation (no --certificate/--chain), and `attest` no longer writes the tag at all -- it writes an OCI 1.1 referrer typed application/vnd.dev.sigstore.bundle.v0.3+json. The committed `.att` fixture is therefore key-mode, where the DSSE envelope carries its own signature and needs no annotation; ocx's keyless `.att` arm is covered by a Rust unit test built from the cosign-authored keyless_bundle.json instead."
     },
-    "attestation_sidecar_key_envelope.json": {
+    "attestation_cosign_tag_key_envelope.json": {
       "what": "the DSSE envelope the manifest's single layer holds",
       "source": "localhost:5000/golden/attestation-sidecar-key blob sha256:5f2de89a45a6986c693ebd5bd685ae8583beea889fbc663e9fadc2e591cbf7bb",
       "served_digest": "sha256:5f2de89a45a6986c693ebd5bd685ae8583beea889fbc663e9fadc2e591cbf7bb",
@@ -115,16 +115,16 @@
       "command": "cosign attest-blob --key keys/cosign.key --signing-config signing-config-key.json --trusted-root trusted_root.json --predicate predicate.cdx.json --type cyclonedx --bundle att-blob-bundle.json --yes subject.manifest",
       "form": "VERBATIM -- the layer digest is over these bytes"
     },
-    "sbom_sidecar_manifest.json": {
+    "sbom_cosign_tag_manifest.json": {
       "what": "the legacy `sha256-<hex>.sbom` manifest",
       "source": "localhost:5000/golden/sbom-sidecar:sha256-47f8439476b73b7e7bb389322dd6d5c6eef89efc61c86bfef8bade66774b36fe.sbom",
       "served_digest": "sha256:1a5ba6a95418cdcffacd44b5d7370aa8e7e375335ead5bc22458eef814b63b3f",
       "subject_digest": "sha256:47f8439476b73b7e7bb389322dd6d5c6eef89efc61c86bfef8bade66774b36fe",
       "command": "cosign attach sbom --allow-http-registry --sbom sbom.cdx.json --type cyclonedx localhost:5000/golden/sbom-sidecar@sha256:47f8439476b73b7e7bb389322dd6d5c6eef89efc61c86bfef8bade66774b36fe",
       "form": "pretty-printed (2-space); registry served compact bytes",
-      "gap": "a `sha256-<hex>.sbom` sidecar is unsigned BY CONSTRUCTION: `cosign attach sbom` writes the document as the layer and signs nothing (it prints \"Attaching SBOMs this way does not sign them\"), and no cosign command signs that tag afterwards. The fixture therefore carries no signature, no certificate and no Rekor material, and ocx lists it verified:false in permissive mode and refuses it (unsigned_rejected_by_policy, exit 77) in demand mode."
+      "gap": "a `sha256-<hex>.sbom` cosign tag is unsigned BY CONSTRUCTION: `cosign attach sbom` writes the document as the layer and signs nothing (it prints \"Attaching SBOMs this way does not sign them\"), and no cosign command signs that tag afterwards. The fixture therefore carries no signature, no certificate and no Rekor material, and ocx lists it verified:false in permissive mode and refuses it (unsigned_rejected_by_policy, exit 77) in demand mode."
     },
-    "sbom_sidecar_document.json": {
+    "sbom_cosign_tag_document.json": {
       "what": "the CycloneDX document the manifest's single layer holds",
       "source": "localhost:5000/golden/sbom-sidecar blob sha256:2f4735a8dc10478c57d963a9ef2e5b3f45ffbfa5106f9ddd065cba87f2baf71e",
       "served_digest": "sha256:2f4735a8dc10478c57d963a9ef2e5b3f45ffbfa5106f9ddd065cba87f2baf71e",

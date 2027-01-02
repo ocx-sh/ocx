@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Reads cosign's `sha256-<hex>.att` sidecar, the tag-only attestation shape.
+//! Reads the `sha256-<hex>.att` cosign tag, the tag-only attestation shape.
 //!
-//! The `.att` manifest carries neither `artifactType` nor `subject` (`attestation_sidecar_key_manifest.json` pins both
-//! absences), so the Referrers API never lists it; `cosign attest` referrers are found by [`super::pipeline`]'s bundle
+//! The `.att` manifest carries neither `artifactType` nor `subject`, as `attestation_cosign_tag_key_manifest.json`
+//! pins, so the Referrers API never lists it; `cosign attest` referrers are found by [`super::pipeline`]'s bundle
 //! scan. Structure is checked by [`super::dsse::verify_envelope`] and trust by the `Verifier` both other doors use.
 
 use base64::Engine as _;
@@ -19,11 +19,11 @@ use super::error::VerifyErrorKind;
 use super::identity::{self, matching_policies, oidc_issuer, parse_certificate, subject_identity};
 use super::pipeline::{
     PolicyDeferredToOcx, RefusedCandidate, ScanStop, VerifiedSignature, VerifyResult, check_layer,
-    fetch_sidecar_manifests, map_verification_error, pull_blob_capped,
+    fetch_cosign_tag_manifests, map_verification_error, pull_blob_capped,
 };
 use super::signing_instant::SigningInstant;
 use super::simplesigning_read::{
-    LoggedEntry, SIGSTORE_BUNDLE_V01_MEDIA_TYPE, SidecarKind, SidecarVerification, layer_certificate, layer_chain,
+    CosignTagKind, CosignTagVerification, LoggedEntry, SIGSTORE_BUNDLE_V01_MEDIA_TYPE, layer_certificate, layer_chain,
     logged_entry,
 };
 use super::tlog;
@@ -36,15 +36,15 @@ use ocx_oci::referrer::media_types::DSSE_ENVELOPE_MEDIA_TYPE;
 use ocx_oci::{Algorithm, Descriptor, Digest, ImageManifest, native};
 use ocx_trust::key_ref::KeyBackendKind;
 
-/// What one `.att` sidecar yielded.
+/// What one `.att` cosign tag yielded.
 ///
 /// Matches and refusals travel together so one malformed layer cannot hide every valid attestation beside it.
 #[derive(Debug, Default)]
-pub(super) struct AttestationSidecarScan {
+pub(super) struct AttestationCosignTagScan {
     /// How many manifests the tag named: one at a registry, any number in a store.
     pub manifests: usize,
     /// Every DSSE layer that verified, in manifest order.
-    pub matches: Vec<SidecarAttestation>,
+    pub matches: Vec<CosignTagAttestation>,
     /// Every refused DSSE layer; `referrer_digest` is the **layer** digest, since one layer is one attestation.
     pub refused: Vec<RefusedCandidate>,
     /// Bytes actually read, so the caller charges its cross-candidate budget from reads, not declared sizes.
@@ -61,7 +61,7 @@ pub(super) struct AttestationSidecarScan {
 /// [`VerifiedSignature`] rather than a bare [`VerifyResult`]: the dedup key falls back on the signature bytes whenever
 /// no log index is credited, which is every key-mode `.att` layer.
 #[derive(Debug)]
-pub(super) struct SidecarAttestation {
+pub(super) struct CosignTagAttestation {
     /// The verification facts, plus the bytes the dedup key falls back on.
     pub verified: VerifiedSignature,
     pub attestation: VerifiedAttestation,
@@ -76,38 +76,38 @@ pub(super) struct SidecarAttestation {
 /// # Errors
 ///
 /// [`VerifyErrorKind`] when the registry fails other than on a missing manifest, or the only manifest is over-cap or
-/// does not parse; a layer failure lands in [`AttestationSidecarScan::refused`].
+/// does not parse; a layer failure lands in [`AttestationCosignTagScan::refused`].
 #[expect(
     clippy::too_many_arguments,
     reason = "the two subjects, the bounds, and the run-scoped material"
 )]
-pub(super) async fn read_attestation_sidecar_tag(
+pub(super) async fn read_attestation_cosign_tag(
     transport: &dyn OciTransport,
     image: &native::Reference,
     subject_digest: &Digest,
     subject_bytes: &[u8],
-    verify: &SidecarVerification<'_>,
+    verify: &CosignTagVerification<'_>,
     predicate_type: Option<&PredicateType>,
     byte_budget: u64,
     limit: usize,
-) -> Result<Option<AttestationSidecarScan>, VerifyErrorKind> {
-    let tag = super::simplesigning_read::sidecar_tag(subject_digest, SidecarKind::Attestation);
+) -> Result<Option<AttestationCosignTagScan>, VerifyErrorKind> {
+    let tag = super::simplesigning_read::cosign_tag(subject_digest, CosignTagKind::Attestation);
     // One more than may be read, so that one left over is seen and reported as a truncation.
     let asked = limit.saturating_add(1);
-    let mut manifests = fetch_sidecar_manifests(transport, image, subject_digest, tag, asked).await?;
+    let mut manifests = fetch_cosign_tag_manifests(transport, image, subject_digest, tag, asked).await?;
     if manifests.is_empty() {
         return Ok(None);
     }
     let stop = (manifests.len() > limit).then_some(ScanStop::CandidateCap);
     manifests.truncate(limit);
-    let mut scan = AttestationSidecarScan {
+    let mut scan = AttestationCosignTagScan {
         manifests: manifests.len(),
         stop,
-        ..AttestationSidecarScan::default()
+        ..AttestationCosignTagScan::default()
     };
     for (digest, bytes) in &manifests {
         scan.bytes_read = scan.bytes_read.saturating_add(bytes.len() as u64);
-        let read = read_attestation_sidecar_manifest(
+        let read = read_attestation_cosign_tag_manifest(
             transport,
             image,
             bytes,
@@ -142,22 +142,22 @@ pub(super) async fn read_attestation_sidecar_tag(
 /// [`VerifyErrorKind::BundleParseFailed`] when the manifest does not parse.
 #[expect(
     clippy::too_many_arguments,
-    reason = "one sidecar, its two subjects, and the run-scoped material"
+    reason = "one cosign tag, its two subjects, and the run-scoped material"
 )]
-async fn read_attestation_sidecar_manifest(
+async fn read_attestation_cosign_tag_manifest(
     transport: &dyn OciTransport,
     image: &native::Reference,
     manifest_bytes: &[u8],
     subject_digest: &Digest,
     subject_bytes: &[u8],
-    verify: &SidecarVerification<'_>,
+    verify: &CosignTagVerification<'_>,
     predicate_type: Option<&PredicateType>,
     byte_budget: u64,
-) -> Result<AttestationSidecarScan, VerifyErrorKind> {
+) -> Result<AttestationCosignTagScan, VerifyErrorKind> {
     let manifest: ImageManifest =
         serde_json::from_slice(manifest_bytes).map_err(|_| VerifyErrorKind::BundleParseFailed)?;
 
-    let mut scan = AttestationSidecarScan::default();
+    let mut scan = AttestationCosignTagScan::default();
     let layers: Vec<&Descriptor> = manifest
         .layers
         .iter()
@@ -167,14 +167,14 @@ async fn read_attestation_sidecar_manifest(
         // Recorded, not only logged: otherwise a manifest listing one layer 32 times with the real attestation 33rd
         // exits 0 without ever fetching it.
         tracing::debug!(
-            "`.att` sidecar carries {} DSSE layers; examining the first {MAX_ATTESTATION_CANDIDATES}",
+            "`.att` cosign tag carries {} DSSE layers; examining the first {MAX_ATTESTATION_CANDIDATES}",
             layers.len()
         );
         scan.stop = Some(ScanStop::CandidateCap);
     }
     for layer in layers.into_iter().take(MAX_ATTESTATION_CANDIDATES) {
         if scan.bytes_read >= byte_budget {
-            tracing::debug!("`.att` sidecar scan stopped: the cross-candidate byte budget is spent");
+            tracing::debug!("`.att` cosign tag scan stopped: the cross-candidate byte budget is spent");
             scan.stop.get_or_insert(ScanStop::ByteBudget);
             break;
         }
@@ -243,9 +243,9 @@ async fn verify_layer(
     envelope_bytes: &[u8],
     subject_digest: &Digest,
     subject_bytes: &[u8],
-    verify: &SidecarVerification<'_>,
+    verify: &CosignTagVerification<'_>,
     predicate_type: Option<&PredicateType>,
-) -> Result<Option<SidecarAttestation>, VerifyErrorKind> {
+) -> Result<Option<CosignTagAttestation>, VerifyErrorKind> {
     let layer_digest = Digest::try_from(layer.digest.as_str()).map_err(|_| VerifyErrorKind::BundleParseFailed)?;
 
     let envelope = DsseEnvelope::parse(envelope_bytes)?;
@@ -258,7 +258,7 @@ async fn verify_layer(
         .clone();
 
     // No verification material yet: `verify_envelope` reads only the envelope.
-    let structural = sidecar_bundle(&envelope, None, &signature)?;
+    let structural = cosign_tag_bundle(&envelope, None, &signature)?;
     // Structural checks run first: a narrowing miss must not land in `refused`, or a registry could flip
     // `attestation_not_found` into a hard error by corrupting a document nobody asked for.
     let verified = match dsse::verify_envelope(&structural, subject_digest, predicate_type) {
@@ -272,7 +272,7 @@ async fn verify_layer(
         // judges the certificate against its own `notBefore` (`super::signing_instant`).
         Some(leaf_der) => {
             let keyless = gather_keyless(layer, leaf_der, verify).await?;
-            let bundle = sidecar_bundle(&envelope, Some(&keyless), &signature)?;
+            let bundle = cosign_tag_bundle(&envelope, Some(&keyless), &signature)?;
             verify_keyless(keyless, subject_bytes, bundle, verify, &verified).await?
         }
         // Key mode verifies the PAE, never the bare payload, which is forgeable across payload types.
@@ -291,7 +291,7 @@ async fn verify_layer(
         }
     };
 
-    Ok(Some(SidecarAttestation {
+    Ok(Some(CosignTagAttestation {
         verified: VerifiedSignature {
             result: VerifyResult {
                 subject_digest: subject_digest.clone(),
@@ -306,7 +306,7 @@ async fn verify_layer(
                     .as_ref()
                     .and_then(|entry| u64::try_from(entry.integrated_time()).ok()),
                 signature_format: SignatureFormat::Simplesigning,
-                discovery_method: DiscoveryMethod::SidecarTag,
+                discovery_method: DiscoveryMethod::CosignTag,
                 // The verified annotation's index only: the synthesised entry's unchecked `log_index: 0` would key the
                 // caller's dedup on a constant.
                 rekor_log_index: signer.logged.as_ref().map(LoggedEntry::log_index),
@@ -359,7 +359,7 @@ struct KeylessMaterial {
 async fn gather_keyless(
     layer: &Descriptor,
     leaf_der: Vec<u8>,
-    verify: &SidecarVerification<'_>,
+    verify: &CosignTagVerification<'_>,
 ) -> Result<KeylessMaterial, VerifyErrorKind> {
     let cert = parse_certificate(&leaf_der)?;
     let chain_ders = layer_chain(layer)?;
@@ -390,7 +390,7 @@ async fn verify_keyless(
     keyless: KeylessMaterial,
     subject_bytes: &[u8],
     bundle: Bundle,
-    verify: &SidecarVerification<'_>,
+    verify: &CosignTagVerification<'_>,
     verified: &VerifiedEnvelope,
 ) -> Result<VerifiedSigner, VerifyErrorKind> {
     let KeylessMaterial {
@@ -430,7 +430,7 @@ async fn verify_keyless(
         // The opt-out skips the window check: fed the leaf's own `notBefore` it could never fail.
         None if verify.allow_unlogged => {
             tracing::debug!(
-                "accepting a keyless `.att` sidecar with no transparency-log evidence (--allow-unlogged-signature)"
+                "accepting a keyless `.att` cosign tag with no transparency-log evidence (--allow-unlogged-signature)"
             );
         }
         // Refused last, so a wrong-identity attestation still reports `identity_mismatch`, the verdict an operator can fix.
@@ -451,7 +451,7 @@ async fn verify_keyless(
 /// `CheckedBundle` requires exactly one tlog entry, so one is synthesised; its body is never evidence, since `sigstore`
 /// 0.14 verifies neither the SET nor the Merkle proof. The real entry is SET-checked by [`logged_entry`] and bound by
 /// [`dsse::verify_tlog_binding`].
-fn sidecar_bundle(
+fn cosign_tag_bundle(
     envelope: &DsseEnvelope,
     keyless: Option<&KeylessMaterial>,
     signature: &[u8],
@@ -512,7 +512,7 @@ fn sidecar_bundle(
     };
 
     Ok(Bundle {
-        // The 0.1 profile: its structural check accepts an entry with no Merkle proof, the shape a sidecar has.
+        // The 0.1 profile: its structural check accepts an entry with no Merkle proof, the shape a cosign tag has.
         media_type: SIGSTORE_BUNDLE_V01_MEDIA_TYPE.to_owned(),
         verification_material,
         content: Some(bundle::Content::DsseEnvelope(proto)),
@@ -535,12 +535,12 @@ mod tests {
     use sigstore::rekor::apis::configuration::Configuration as RekorConfiguration;
     use url::Url;
 
-    /// The `.att` sidecar cosign v3.1.1 wrote, and the DSSE envelope its one
-    /// layer holds. Captured by `generate.py::_capture_attestation_sidecar`.
+    /// The `.att` cosign tag cosign v3.1.1 wrote, and the DSSE envelope its one
+    /// layer holds. Captured by `generate.py::_capture_attestation_cosign_tag`.
     const ATT_MANIFEST: &str =
-        include_str!("../../../../test/tests/fixtures/golden/attestation_sidecar_key_manifest.json");
+        include_str!("../../../../test/tests/fixtures/golden/attestation_cosign_tag_key_manifest.json");
     const ATT_ENVELOPE: &[u8] =
-        include_bytes!("../../../../test/tests/fixtures/golden/attestation_sidecar_key_envelope.json");
+        include_bytes!("../../../../test/tests/fixtures/golden/attestation_cosign_tag_key_envelope.json");
     const COSIGN_PUBLIC_KEY_PEM: &str = include_str!("../../../../test/tests/fixtures/golden/keys/cosign.pub");
     const TRUSTED_ROOT_JSON: &[u8] = include_bytes!("../../../../test/sigstore/trusted_root.json");
 
@@ -594,7 +594,11 @@ mod tests {
 
     fn layer_of(manifest: &str) -> Descriptor {
         let parsed: ImageManifest = serde_json::from_str(manifest).expect("manifest parses");
-        parsed.layers.into_iter().next().expect("the sidecar carries one layer")
+        parsed
+            .layers
+            .into_iter()
+            .next()
+            .expect("the cosign tag carries one layer")
     }
 
     fn verifier() -> Verifier {
@@ -646,8 +650,8 @@ mod tests {
         policies: &'a [CompiledPolicy],
         root: &'a TrustRoot,
         rekor_url: &'a Url,
-    ) -> SidecarVerification<'a> {
-        SidecarVerification {
+    ) -> CosignTagVerification<'a> {
+        CosignTagVerification {
             verifier,
             policies,
             trust_root: root,
@@ -665,15 +669,15 @@ mod tests {
         policies: &'a [CompiledPolicy],
         root: &'a TrustRoot,
         rekor_url: &'a Url,
-    ) -> SidecarVerification<'a> {
-        SidecarVerification {
+    ) -> CosignTagVerification<'a> {
+        CosignTagVerification {
             allow_unlogged: true,
             ..gate(verifier, policies, root, rekor_url)
         }
     }
 
     /// The golden keyless bundle's own DSSE envelope, re-serialized as the layer
-    /// body an `.att` sidecar carries.
+    /// body an `.att` cosign tag carries.
     fn golden_envelope() -> Vec<u8> {
         let bundle: serde_json::Value = serde_json::from_str(KEYLESS_BUNDLE).expect("the golden bundle is JSON");
         serde_json::to_vec(
@@ -798,8 +802,8 @@ mod tests {
     ///
     /// Returns the manifest JSON and the envelope bytes, so the caller seeds the
     /// same two artifacts a captured fixture would give it.
-    fn keyless_att_sidecar() -> (String, Vec<u8>) {
-        keyless_att_sidecar_with(
+    fn keyless_att_cosign_tag() -> (String, Vec<u8>) {
+        keyless_att_cosign_tag_with(
             &golden_certificate_pem(),
             golden_envelope(),
             Some(golden_bundle_annotation()),
@@ -808,7 +812,7 @@ mod tests {
 
     /// The same layer, with each of its three annotations open to substitution:
     /// a rogue certificate, a tampered envelope, a spliced or absent log entry.
-    fn keyless_att_sidecar_with(
+    fn keyless_att_cosign_tag_with(
         certificate_pem: &str,
         envelope: Vec<u8>,
         bundle_annotation: Option<String>,
@@ -854,7 +858,7 @@ mod tests {
             inner.blobs.insert(layer.digest.clone(), envelope.to_vec());
             let tag_ref = sibling_tag_reference(
                 &image,
-                super::super::simplesigning_read::sidecar_tag(subject, SidecarKind::Attestation),
+                super::super::simplesigning_read::cosign_tag(subject, CosignTagKind::Attestation),
             );
             inner.manifests.insert(
                 tag_ref.to_string(),
@@ -868,11 +872,11 @@ mod tests {
         data: StubTransportData,
         image: &native::Reference,
         subject: &Digest,
-        verify: &SidecarVerification<'_>,
+        verify: &CosignTagVerification<'_>,
         predicate_type: Option<&PredicateType>,
-    ) -> Option<AttestationSidecarScan> {
+    ) -> Option<AttestationCosignTagScan> {
         let transport = StubTransport::new(data);
-        read_attestation_sidecar_tag(
+        read_attestation_cosign_tag(
             &transport,
             image,
             subject,
@@ -883,7 +887,7 @@ mod tests {
             usize::MAX,
         )
         .await
-        .expect("the sidecar read does not fault")
+        .expect("the cosign tag read does not fault")
     }
 
     /// The tag door under the default gate: transparency evidence required.
@@ -893,7 +897,7 @@ mod tests {
         subject: &Digest,
         policies: &[CompiledPolicy],
         predicate_type: Option<&PredicateType>,
-    ) -> Option<AttestationSidecarScan> {
+    ) -> Option<AttestationCosignTagScan> {
         let verifier = verifier();
         let root = trust_root();
         let url = rekor_url();
@@ -914,7 +918,7 @@ mod tests {
         subject: &Digest,
         policies: &[CompiledPolicy],
         predicate_type: Option<&PredicateType>,
-    ) -> Option<AttestationSidecarScan> {
+    ) -> Option<AttestationCosignTagScan> {
         let verifier = verifier();
         let root = trust_root();
         let url = rekor_url();
@@ -932,7 +936,7 @@ mod tests {
     /// instead. Every negative below asserts on a *kind*, never on `is_err()`:
     /// a refusal for a parse or chain reason would satisfy a bare "an error
     /// happened" while proving the gate under test never ran.
-    fn sole_refusal(scan: &AttestationSidecarScan) -> &VerifyErrorKind {
+    fn sole_refusal(scan: &AttestationCosignTagScan) -> &VerifyErrorKind {
         assert!(scan.matches.is_empty(), "expected no match, got {:?}", scan.matches);
         match scan.refused.as_slice() {
             [only] => &only.reason,
@@ -978,7 +982,7 @@ mod tests {
     /// A future cosign that grows either must fail here, not silently leave the
     /// tag door as the only one.
     #[test]
-    fn a_cosign_att_sidecar_is_reachable_by_tag_and_by_nothing_else() {
+    fn a_cosign_att_cosign_tag_is_reachable_by_tag_and_by_nothing_else() {
         let manifest: serde_json::Value = serde_json::from_str(ATT_MANIFEST).expect("the fixture is JSON");
         assert!(
             manifest.get("artifactType").is_none(),
@@ -991,7 +995,7 @@ mod tests {
         assert_eq!(layer_of(ATT_MANIFEST).media_type, DSSE_ENVELOPE_MEDIA_TYPE);
     }
 
-    /// **§WP5, `.att` key mode.** cosign's own `sha256-<hex>.att` sidecar is
+    /// **§WP5, `.att` key mode.** cosign's own `sha256-<hex>.att` cosign tag is
     /// discovered by tag and verified against a `PolicyBackend::Key`.
     ///
     /// The assertion is on the returned match, not on "no error": it pins the
@@ -999,7 +1003,7 @@ mod tests {
     /// carried it, and that both identity fields are absent because a key-mode
     /// envelope has no certificate to read them from.
     #[tokio::test]
-    async fn a_cosign_att_sidecar_verifies_against_a_pinned_key() {
+    async fn a_cosign_att_cosign_tag_verifies_against_a_pinned_key() {
         let subject = golden_subject();
         let (data, image) = seed_att_tag(&subject, ATT_MANIFEST, ATT_ENVELOPE);
         let scan = read_tag(data, &image, &subject, &[key_policy(COSIGN_PUBLIC_KEY_PEM)], None)
@@ -1017,17 +1021,17 @@ mod tests {
             layer_of(ATT_MANIFEST).digest
         );
         assert_eq!(found.verified.result.key_backend, KeyBackendKind::File);
-        assert_eq!(found.verified.result.discovery_method, DiscoveryMethod::SidecarTag);
+        assert_eq!(found.verified.result.discovery_method, DiscoveryMethod::CosignTag);
         assert_eq!(found.verified.result.certificate_identity, None);
         assert_eq!(found.verified.result.certificate_oidc_issuer, None);
         // No transparency evidence is credited on this path, so neither is
-        // invented — the synthetic entry `sidecar_bundle` builds is never
+        // invented — the synthetic entry `cosign_tag_bundle` builds is never
         // reported.
         assert_eq!(found.verified.result.signed_at, None);
         assert_eq!(found.verified.result.rekor_log_index, None);
     }
 
-    /// The DSSE signature is genuinely checked: the same sidecar under a policy
+    /// The DSSE signature is genuinely checked: the same cosign tag under a policy
     /// naming a *different* key is refused.
     ///
     /// Paired with the test above on purpose — an always-Ok signature check
@@ -1039,7 +1043,7 @@ mod tests {
     /// what a caller scripting 65 as "this artifact did not verify" can act on.
     /// The identity kind is reserved there for a policy set naming no key at all.
     #[tokio::test]
-    async fn an_att_sidecar_is_refused_by_a_policy_naming_another_key() {
+    async fn an_att_cosign_tag_is_refused_by_a_policy_naming_another_key() {
         use p256::ecdsa::SigningKey;
         use p256::elliptic_curve::rand_core::OsRng;
         use p256::pkcs8::EncodePublicKey as _;
@@ -1068,7 +1072,7 @@ mod tests {
     /// other respect — the Statement's own subject binding is the only thing
     /// that refuses it.
     #[tokio::test]
-    async fn an_att_sidecar_bound_to_another_manifest_is_refused() {
+    async fn an_att_cosign_tag_bound_to_another_manifest_is_refused() {
         let foreign = Algorithm::Sha256.hash(b"some other manifest entirely");
         let (data, image) = seed_att_tag(&foreign, ATT_MANIFEST, ATT_ENVELOPE);
         let scan = read_tag(data, &image, &foreign, &[key_policy(COSIGN_PUBLIC_KEY_PEM)], None)
@@ -1090,11 +1094,11 @@ mod tests {
     }
 
     /// **S-017 on the `.att` door.** A narrowing miss is neither a match nor a
-    /// defect: asking for a predicateType this sidecar does not carry yields an
+    /// defect: asking for a predicateType this cosign tag does not carry yields an
     /// empty scan with **nothing refused**, so a caller reports not-found
     /// rather than a malformed candidate.
     #[tokio::test]
-    async fn an_att_sidecar_of_another_predicate_type_narrows_without_refusing() {
+    async fn an_att_cosign_tag_of_another_predicate_type_narrows_without_refusing() {
         let subject = golden_subject();
         let (data, image) = seed_att_tag(&subject, ATT_MANIFEST, ATT_ENVELOPE);
         let wanted = PredicateType::Uri(COSIGN_SIGN.to_owned());
@@ -1146,9 +1150,9 @@ mod tests {
     /// material rather than that a call returned `Ok`. Every reported value is
     /// read out of the fixture rather than transcribed.
     #[tokio::test]
-    async fn a_keyless_att_sidecar_passes_the_full_keyless_gate() {
+    async fn a_keyless_att_cosign_tag_passes_the_full_keyless_gate() {
         let subject = golden_subject();
-        let (manifest, envelope) = keyless_att_sidecar();
+        let (manifest, envelope) = keyless_att_cosign_tag();
         let (data, image) = seed_att_tag(&subject, &manifest, &envelope);
         let scan = read_tag(
             data,
@@ -1204,9 +1208,9 @@ mod tests {
     /// timestamped this envelope, so a flag that bought acceptance *and*
     /// invented a signing instant would be worse than the contract it replaced.
     #[tokio::test]
-    async fn a_keyless_att_sidecar_with_no_transparency_evidence_is_refused_unless_opted_out() {
+    async fn a_keyless_att_cosign_tag_with_no_transparency_evidence_is_refused_unless_opted_out() {
         let subject = golden_subject();
-        let (manifest, envelope) = keyless_att_sidecar_with(&golden_certificate_pem(), golden_envelope(), None);
+        let (manifest, envelope) = keyless_att_cosign_tag_with(&golden_certificate_pem(), golden_envelope(), None);
         let policies = [keyless_policy(GOLDEN_IDENTITY, GOLDEN_ISSUER)];
 
         // The layer really is the no-evidence shape: assert it before asserting
@@ -1297,7 +1301,7 @@ mod tests {
                 &mint_set(&spliced, integrated_time, log_index, &log_id),
             );
             let (manifest, envelope) =
-                keyless_att_sidecar_with(&golden_certificate_pem(), golden_envelope(), Some(annotation));
+                keyless_att_cosign_tag_with(&golden_certificate_pem(), golden_envelope(), Some(annotation));
             let (data, image) = seed_att_tag(&subject, &manifest, &envelope);
             let scan = read_tag(data, &image, &subject, &policies, None)
                 .await
@@ -1314,7 +1318,7 @@ mod tests {
     ///
     /// A genuine, SET-valid entry whose `integratedTime` falls an hour past the
     /// leaf's ten-minute window is refused. This is the test the old contract
-    /// could not have failed: `sidecar_bundle` hardcoded the certificate's own
+    /// could not have failed: `cosign_tag_bundle` hardcoded the certificate's own
     /// `notBefore` as the entry's `integrated_time` and `verify_keyless` passed
     /// the same value as the signing instant, so both the library's expiry check
     /// and OCX's own asked the certificate when it was valid and then judged the
@@ -1332,7 +1336,7 @@ mod tests {
         let (body, integrated_time, log_index, log_id, _) = golden_entry();
         // Read the window off the fixture's own certificate rather than
         // transcribing it, then step an hour past `notAfter`.
-        let leaf = layer_certificate(&layer_of(&keyless_att_sidecar().0))
+        let leaf = layer_certificate(&layer_of(&keyless_att_cosign_tag().0))
             .expect("the layer carries a certificate")
             .expect("the layer carries a certificate");
         let cert = parse_certificate(&leaf).expect("the golden leaf parses");
@@ -1352,7 +1356,7 @@ mod tests {
             &mint_set(&body, outside, log_index, &log_id),
         );
         let (manifest, envelope) =
-            keyless_att_sidecar_with(&golden_certificate_pem(), golden_envelope(), Some(annotation));
+            keyless_att_cosign_tag_with(&golden_certificate_pem(), golden_envelope(), Some(annotation));
         let (data, image) = seed_att_tag(&subject, &manifest, &envelope);
         let scan = read_tag(
             data,
@@ -1395,7 +1399,7 @@ mod tests {
         assert_eq!(oidc_issuer(&cert).as_deref(), Some(GOLDEN_ISSUER));
 
         let subject = golden_subject();
-        let (manifest, envelope) = keyless_att_sidecar_with(&rogue, golden_envelope(), None);
+        let (manifest, envelope) = keyless_att_cosign_tag_with(&rogue, golden_envelope(), None);
         let (data, image) = seed_att_tag(&subject, &manifest, &envelope);
         let scan = read_tag_unlogged(
             data,
@@ -1435,7 +1439,7 @@ mod tests {
         assert_ne!(tampered, genuine, "the mutation must land, or this asserts nothing");
 
         let subject = golden_subject();
-        let (manifest, envelope) = keyless_att_sidecar_with(&golden_certificate_pem(), tampered, None);
+        let (manifest, envelope) = keyless_att_cosign_tag_with(&golden_certificate_pem(), tampered, None);
         let (data, image) = seed_att_tag(&subject, &manifest, &envelope);
         let scan = read_tag_unlogged(
             data,
@@ -1487,7 +1491,7 @@ mod tests {
         // No bundle annotation, and the opt-out below is what makes that legal:
         // the fabricated attestation carries no payload for the logged body to
         // bind to, and the pin is what this test is aimed at.
-        let layer = layer_of(&keyless_att_sidecar_with(&golden_certificate_pem(), golden_envelope(), None).0);
+        let layer = layer_of(&keyless_att_cosign_tag_with(&golden_certificate_pem(), golden_envelope(), None).0);
         let envelope = DsseEnvelope::parse(&golden_envelope()).expect("the golden envelope parses");
         let signature = envelope.signatures[0].sig.clone();
         let verifier = verifier();
@@ -1514,7 +1518,7 @@ mod tests {
             )
             .await
             .expect("the golden keyless material reads");
-            let bundle = sidecar_bundle(&envelope, Some(&keyless), &signature).expect("the bundle builds");
+            let bundle = cosign_tag_bundle(&envelope, Some(&keyless), &signature).expect("the bundle builds");
             let verified = VerifiedEnvelope {
                 attestation: provenance(BUILDER),
                 signatures: envelope.signatures.clone(),
@@ -1542,9 +1546,9 @@ mod tests {
     /// The keyless identity gate is not decorative: the same certificate under
     /// a policy naming another SAN is refused.
     #[tokio::test]
-    async fn a_keyless_att_sidecar_is_refused_under_another_identity() {
+    async fn a_keyless_att_cosign_tag_is_refused_under_another_identity() {
         let subject = golden_subject();
-        let (manifest, envelope) = keyless_att_sidecar();
+        let (manifest, envelope) = keyless_att_cosign_tag();
         let (data, image) = seed_att_tag(&subject, &manifest, &envelope);
         let scan = read_tag(
             data,
@@ -1614,7 +1618,7 @@ mod tests {
             let mut inner = data.write();
             let tag_ref = sibling_tag_reference(
                 &image,
-                super::super::simplesigning_read::sidecar_tag(&subject, SidecarKind::Attestation),
+                super::super::simplesigning_read::cosign_tag(&subject, CosignTagKind::Attestation),
             );
             inner.manifests.insert(
                 tag_ref.to_string(),
@@ -1781,7 +1785,7 @@ mod tests {
     async fn a_narrowing_miss_outruns_a_corrupt_transparency_annotation() {
         let subject = golden_subject();
         let policies = [keyless_policy(GOLDEN_IDENTITY, GOLDEN_ISSUER)];
-        let (manifest, envelope) = keyless_att_sidecar_with(
+        let (manifest, envelope) = keyless_att_cosign_tag_with(
             &golden_certificate_pem(),
             golden_envelope(),
             Some("{not a bundle annotation".to_owned()),
@@ -1853,7 +1857,7 @@ mod tests {
             );
         }
 
-        // The byte budget, over the ordinary one-layer sidecar: a budget that
+        // The byte budget, over the ordinary one-layer cosign tag: a budget that
         // the manifest read alone exhausts stops the walk before its first blob.
         for (budget, expected) in [
             (u64::MAX, None),
@@ -1864,7 +1868,7 @@ mod tests {
             let verifier = verifier();
             let root = trust_root();
             let url = rekor_url();
-            let scan = read_attestation_sidecar_tag(
+            let scan = read_attestation_cosign_tag(
                 &transport,
                 &image,
                 &subject,
@@ -1875,7 +1879,7 @@ mod tests {
                 usize::MAX,
             )
             .await
-            .expect("the sidecar read does not fault")
+            .expect("the cosign tag read does not fault")
             .expect("the `.att` tag exists");
             assert_eq!(scan.stop, expected, "byte budget {budget}");
             assert_eq!(scan.matches.len(), usize::from(expected.is_none()));
@@ -1892,7 +1896,7 @@ mod tests {
     /// `.att` arm judges, so the two guards are proven separately.
     #[test]
     fn the_att_leaf_window_guard_refuses_an_instant_outside_it() {
-        let leaf = layer_certificate(&layer_of(&keyless_att_sidecar().0))
+        let leaf = layer_certificate(&layer_of(&keyless_att_cosign_tag().0))
             .expect("the layer carries a certificate")
             .expect("the layer carries a certificate");
         let cert = parse_certificate(&leaf).expect("the golden leaf parses");
@@ -1917,7 +1921,7 @@ mod tests {
     }
 
     /// A layer whose media type is not the DSSE envelope one is **skipped**,
-    /// not refused — a sidecar legitimately carries other layers, and the same
+    /// not refused — a cosign tag legitimately carries other layers, and the same
     /// tolerance its simplesigning sibling applies.
     #[tokio::test]
     async fn a_non_dsse_layer_is_skipped_rather_than_refused() {

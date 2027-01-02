@@ -5,7 +5,7 @@
 `self_check()` was reachable only by hand, which makes it the shape this project
 calls an unchecked green: a validator whose passing state is indistinguishable
 from its never having run. Measured, not assumed — a `.sbom` fixture carrying an
-`artifactType` (the drift `_check_sbom_sidecar`'s headline assertion exists to
+`artifactType` (the drift `_check_sbom_cosign_tag`'s headline assertion exists to
 catch) leaves all 5365 Rust unit tests green, because the readers that
 `include_bytes!` these files pin only the manifest/document digest binding and
 never look at the fields the validator asserts on.

@@ -263,7 +263,7 @@
  "crates/ocx_sign/src/sign/pipeline.rs::bare-id-test": 1,
  "crates/ocx_sign/src/sign/pipeline.rs::short-label": 4,
  "crates/ocx_sign/src/simplesigning.rs::bare-id-test": 2,
- "crates/ocx_sign/src/verify/attestation_sidecar.rs::bare-id-test": 2,
+ "crates/ocx_sign/src/verify/attestation_cosign_tag.rs::bare-id-test": 2,
  "crates/ocx_sign/src/verify/candidates/tests.rs::bare-id-test": 24,
  "crates/ocx_sign/src/verify/candidates/tests.rs::short-label": 2,
  "crates/ocx_sign/src/verify/dsse.rs::bare-id-test": 1,

@@ -465,13 +465,13 @@ pub struct AttestationOutcome {
     /// Whether the attestation was published.
     pub status: AttestationStatus,
     /// Digest of the published OCI referrer manifest. Absent under `--signature-format
-    /// simplesigning`, which publishes the `sha256-<hex>.att` sidecar alone and no referrer.
+    /// simplesigning`, which publishes the `sha256-<hex>.att` cosign tag alone and no referrer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub referrer_digest: Option<Digest>,
-    /// Digest of the `sha256-<hex>.att` sidecar manifest, when `--signature-format` asked for one.
-    /// Spelled as in the `ocx package attest` report, so one vocabulary names both addresses.
+    /// Digest of the `sha256-<hex>.att` cosign tag manifest, when `--signature-format` asked for
+    /// one. Spelled as in the `ocx package attest` report, so one vocabulary names both addresses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sidecar_digest: Option<Digest>,
+    pub cosign_tag_digest: Option<Digest>,
     /// The resolved `predicateType` URI written into the Statement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub predicate_type: Option<String>,
@@ -487,7 +487,7 @@ impl Unknowns for AttestationOutcome {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "referrer_digest", &self.referrer_digest);
-        field(pointer, out, "sidecar_digest", &self.sidecar_digest);
+        field(pointer, out, "cosign_tag_digest", &self.cosign_tag_digest);
         field(pointer, out, "predicate_type", &self.predicate_type);
         field(pointer, out, "signed", &self.signed);
     }
@@ -516,9 +516,10 @@ pub struct AttestationReport {
     /// Digest of the published OCI referrer manifest wrapping the payload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub referrer_digest: Option<Digest>,
-    /// Digest of the `sha256-<hex>.att` sidecar manifest, when `--signature-format` asked for one.
+    /// Digest of the `sha256-<hex>.att` cosign tag manifest, when `--signature-format` asked for
+    /// one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sidecar_digest: Option<Digest>,
+    pub cosign_tag_digest: Option<Digest>,
     /// Whether the referrer carries a signature. `false` means the document was attached as-is,
     /// with no identity behind it — the two certificate fields below are then absent rather than
     /// empty.
@@ -553,7 +554,7 @@ impl Unknowns for AttestationReport {
         field(pointer, out, "predicate_type", &self.predicate_type);
         field(pointer, out, "payload_digest", &self.payload_digest);
         field(pointer, out, "referrer_digest", &self.referrer_digest);
-        field(pointer, out, "sidecar_digest", &self.sidecar_digest);
+        field(pointer, out, "cosign_tag_digest", &self.cosign_tag_digest);
         field(pointer, out, "signed", &self.signed);
         field(pointer, out, "certificate_identity", &self.certificate_identity);
         field(pointer, out, "certificate_oidc_issuer", &self.certificate_oidc_issuer);
@@ -2790,11 +2791,11 @@ pub struct CopyReport {
     pub keep_tags_written: Vec<String>,
     /// Referrer manifests carried over — signatures, `SBOMs`, attestations.
     pub copied_referrer_count: i64,
-    /// cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.
-    pub copied_sidecar_count: i64,
-    /// Sidecar tags the target already held under a different manifest, and this copy therefore
+    /// `<algorithm>-<hex>.{sig,att,sbom}` cosign tags carried over.
+    pub copied_cosign_tag_count: i64,
+    /// Cosign tags the target already held under a different manifest, and this copy therefore
     /// refused to overwrite. Non-empty means exit 65.
-    pub sidecar_conflicts: Vec<String>,
+    pub cosign_tag_conflicts: Vec<String>,
     /// Blob traffic, summed over every platform.
     pub blob_counts: BlobCounts,
     /// What became of the repository description; absent when `--with-description` was not passed.
@@ -2813,8 +2814,8 @@ impl Unknowns for CopyReport {
         field(pointer, out, "rolling_tags_written", &self.rolling_tags_written);
         field(pointer, out, "keep_tags_written", &self.keep_tags_written);
         field(pointer, out, "copied_referrer_count", &self.copied_referrer_count);
-        field(pointer, out, "copied_sidecar_count", &self.copied_sidecar_count);
-        field(pointer, out, "sidecar_conflicts", &self.sidecar_conflicts);
+        field(pointer, out, "copied_cosign_tag_count", &self.copied_cosign_tag_count);
+        field(pointer, out, "cosign_tag_conflicts", &self.cosign_tag_conflicts);
         field(pointer, out, "blob_counts", &self.blob_counts);
         field(pointer, out, "description_status", &self.description_status);
     }
@@ -3169,8 +3170,8 @@ pub enum DiscoveryMethod {
     /// The `sha256-<hex>` fallback referrers index a registry without the Referrers API gets
     /// instead.
     FallbackTag,
-    /// The cosign `sha256-<hex>.sig` / `.att` / `.sbom` sidecar tag.
-    SidecarTag,
+    /// The `sha256-<hex>.sig` / `.att` / `.sbom` cosign tag.
+    CosignTag,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -3182,7 +3183,7 @@ impl DiscoveryMethod {
         match self {
             Self::ReferrersApi => "referrers_api",
             Self::FallbackTag => "fallback_tag",
-            Self::SidecarTag => "sidecar_tag",
+            Self::CosignTag => "cosign_tag",
             Self::Unknown(value) => value,
         }
     }
@@ -3193,7 +3194,7 @@ impl DiscoveryMethod {
         match value.as_str() {
             "referrers_api" => Self::ReferrersApi,
             "fallback_tag" => Self::FallbackTag,
-            "sidecar_tag" => Self::SidecarTag,
+            "cosign_tag" => Self::CosignTag,
             _ => Self::Unknown(value),
         }
     }
@@ -4079,6 +4080,8 @@ pub enum ErrorDetail {
     ConfigPushPlatformRequiresLegacy,
     /// A config document requires a newer OCX; upgrade OCX
     ConfigRequiresNewerOcx,
+    /// A cosign tag signature format was requested without a signing identity
+    CosignTagRequiresSignature,
     /// The credential helper failed to supply credentials
     CredentialHelperFailed,
     /// The credential helper answered with invalid JSON
@@ -4891,8 +4894,6 @@ pub enum ErrorDetail {
     ShimNamesNotEnumerable,
     /// The registry ended a blob download early
     ShortBlobRead,
-    /// A sidecar signature format was requested without a signing identity
-    SidecarRequiresSignature,
     /// The signature does not verify over the subject digest
     SignatureInvalid,
     /// A Sigstore authority is not a valid host and port
@@ -5243,6 +5244,7 @@ impl ErrorDetail {
             Self::ConfigPushNoticeDenied => "config_push_notice_denied",
             Self::ConfigPushPlatformRequiresLegacy => "config_push_platform_requires_legacy",
             Self::ConfigRequiresNewerOcx => "config_requires_newer_ocx",
+            Self::CosignTagRequiresSignature => "cosign_tag_requires_signature",
             Self::CredentialHelperFailed => "credential_helper_failed",
             Self::CredentialHelperInvalidJson => "credential_helper_invalid_json",
             Self::CredentialHelperNotInstalled => "credential_helper_not_installed",
@@ -5644,7 +5646,6 @@ impl ErrorDetail {
             Self::ShimNameNotClaimed => "shim_name_not_claimed",
             Self::ShimNamesNotEnumerable => "shim_names_not_enumerable",
             Self::ShortBlobRead => "short_blob_read",
-            Self::SidecarRequiresSignature => "sidecar_requires_signature",
             Self::SignatureInvalid => "signature_invalid",
             Self::SigstoreAuthorityInvalid => "sigstore_authority_invalid",
             Self::SigstoreProxyAuthFailed => "sigstore_proxy_auth_failed",
@@ -5868,6 +5869,7 @@ impl ErrorDetail {
             "config_push_notice_denied" => Self::ConfigPushNoticeDenied,
             "config_push_platform_requires_legacy" => Self::ConfigPushPlatformRequiresLegacy,
             "config_requires_newer_ocx" => Self::ConfigRequiresNewerOcx,
+            "cosign_tag_requires_signature" => Self::CosignTagRequiresSignature,
             "credential_helper_failed" => Self::CredentialHelperFailed,
             "credential_helper_invalid_json" => Self::CredentialHelperInvalidJson,
             "credential_helper_not_installed" => Self::CredentialHelperNotInstalled,
@@ -6269,7 +6271,6 @@ impl ErrorDetail {
             "shim_name_not_claimed" => Self::ShimNameNotClaimed,
             "shim_names_not_enumerable" => Self::ShimNamesNotEnumerable,
             "short_blob_read" => Self::ShortBlobRead,
-            "sidecar_requires_signature" => Self::SidecarRequiresSignature,
             "signature_invalid" => Self::SignatureInvalid,
             "sigstore_authority_invalid" => Self::SigstoreAuthorityInvalid,
             "sigstore_proxy_auth_failed" => Self::SigstoreProxyAuthFailed,
@@ -13222,7 +13223,7 @@ pub struct SignatureEntry {
     pub discovery_method: DiscoveryMethod,
     /// What produced it: `keyless`, `file`, or a key-backend scheme.
     pub key_backend: KeyBackendKind,
-    /// Digest of the referrer manifest or sidecar layer carrying it.
+    /// Digest of the referrer manifest or cosign tag layer carrying it.
     pub referrer_digest: Digest,
     /// Certificate SAN (identity) embedded in the Fulcio cert. Absent under a key — a legal
     /// shape, not malformed input. Registry-served, so it is untrusted input.
@@ -13262,7 +13263,7 @@ pub enum SignatureFormat {
     /// An OCI 1.1 referrer carrying a Sigstore bundle v0.3. The default, and the only shape `cosign
     /// sign` v3 produces against a registry that implements the Referrers API.
     Bundle,
-    /// The cosign `sha256-<hex>.sig` sidecar tag, whose layers carry simplesigning payloads.
+    /// The `sha256-<hex>.sig` cosign tag, whose layers carry simplesigning payloads.
     Simplesigning,
     /// Write both shapes.
     Both,
@@ -13333,7 +13334,7 @@ pub struct SignatureLegReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload_digest: Option<Digest>,
     /// Digest of the manifest the payload hangs from — the OCI referrer under `bundle`, the
-    /// `sha256-<hex>.sig` sidecar under `simplesigning`.
+    /// `sha256-<hex>.sig` cosign tag under `simplesigning`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manifest_digest: Option<Digest>,
     /// Why the leg failed, when it did. `None` means it was written.

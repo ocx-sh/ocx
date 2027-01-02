@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Reading cosign's *simplesigning* sidecar (`sha256-<hex>.sig` / `.att`): an image manifest whose layers are
+//! Reading cosign's *simplesigning* cosign tag (`sha256-<hex>.sig` / `.att`): an image manifest whose layers are
 //! [`crate::simplesigning`] payloads, one per signature, with their material in annotations.
 //!
 //! Owns no cryptography: layers run the bundle path's gates ([`super::identity::matching_key_policies`],
@@ -38,41 +38,41 @@ use ocx_trust::CompiledPolicy;
 use ocx_trust::key_ref::KeyBackendKind;
 
 /// The Sigstore bundle 0.1 profile media type (`sigstore` keeps its enum private).
-// The only profile a log entry without a Merkle proof satisfies; a misspelling fails every keyless sidecar.
+// The only profile a log entry without a Merkle proof satisfies; a misspelling fails every keyless cosign tag.
 pub(super) const SIGSTORE_BUNDLE_V01_MEDIA_TYPE: &str = "application/vnd.dev.sigstore.bundle+json;version=0.1";
 
 /// Maximum accepted size of one simplesigning payload layer, in bytes (cosign's own are ~256).
 const MAX_SIMPLESIGNING_PAYLOAD_BYTES: usize = 64 * 1024;
 
-/// Which cosign sidecar a tag names.
-// No `.sbom` variant: its layer keeps the SBOM's own type, which [`read_sidecar_manifest`] skips; see
-// `read_sbom_sidecar_tag` in `super::pipeline`.
+/// What a cosign tag carries.
+// No `.sbom` variant: its layer keeps the SBOM's own type, which [`read_cosign_tag_manifest`] skips; see
+// `read_sbom_cosign_tag` in `super::pipeline`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SidecarKind {
+pub enum CosignTagKind {
     /// `sha256-<hex>.sig` — image signatures.
     Signature,
     /// `sha256-<hex>.att` — attestations.
     Attestation,
 }
 
-impl SidecarKind {
+impl CosignTagKind {
     /// The tag suffix, including the leading dot.
     // From `ocx_oci::tag`, so this reader never asks for a suffix the version classifier stopped reserving.
     pub const fn suffix(self) -> &'static str {
         match self {
-            Self::Signature => ocx_oci::tag::SIG_SIDECAR_SUFFIX,
-            Self::Attestation => ocx_oci::tag::ATT_SIDECAR_SUFFIX,
+            Self::Signature => ocx_oci::tag::SIG_COSIGN_TAG_SUFFIX,
+            Self::Attestation => ocx_oci::tag::ATT_COSIGN_TAG_SUFFIX,
         }
     }
 }
 
-/// The cosign sidecar tag naming `subject`'s signatures of `kind`.
-pub fn sidecar_tag(subject: &Digest, kind: SidecarKind) -> String {
-    ocx_oci::tag::sidecar_tag(subject, kind.suffix())
+/// The cosign tag naming `subject`'s signatures of `kind`.
+pub fn cosign_tag(subject: &Digest, kind: CosignTagKind) -> String {
+    ocx_oci::tag::cosign_tag(subject, kind.suffix())
 }
 
-/// Everything a sidecar layer is judged against: the crypto, the policies, and the transparency-log requirements.
-pub struct SidecarVerification<'a> {
+/// Everything a cosign tag layer is judged against: the crypto, the policies, and the transparency-log requirements.
+pub struct CosignTagVerification<'a> {
     /// The `sigstore` verifier the bundle path is handed.
     pub verifier: &'a Verifier,
     /// The resolved ANY-of trust policies.
@@ -89,33 +89,33 @@ pub struct SidecarVerification<'a> {
     pub rekor_keys: RekorKeyMemo,
 }
 
-/// What one sidecar manifest yielded: the layers that verified, and the ones examined and refused.
+/// What one cosign tag manifest yielded: the layers that verified, and the ones examined and refused.
 #[derive(Debug, Default)]
-pub struct SidecarScan {
+pub struct CosignTagScan {
     /// Every simplesigning layer that verified, in manifest order.
     pub verified: Vec<VerifiedSignature>,
     /// Every simplesigning layer examined and refused, in manifest order, keyed by **layer** digest.
     pub refused: Vec<RefusedCandidate>,
 }
 
-/// Verify every simplesigning layer of an already-fetched sidecar manifest; other layers are skipped, not refused.
+/// Verify every simplesigning layer of an already-fetched cosign tag manifest; other layers are skipped, not refused.
 ///
 /// # Errors
 ///
 /// [`VerifyErrorKind::BundleParseFailed`] when the manifest does not parse as an
 /// OCI image manifest.
-pub async fn read_sidecar_manifest(
+pub async fn read_cosign_tag_manifest(
     transport: &dyn OciTransport,
     image: &native::Reference,
     manifest_bytes: &[u8],
     subject_digest: &Digest,
-    verify: &SidecarVerification<'_>,
+    verify: &CosignTagVerification<'_>,
     via: DiscoveryMethod,
-) -> Result<SidecarScan, VerifyErrorKind> {
+) -> Result<CosignTagScan, VerifyErrorKind> {
     let manifest: ImageManifest =
         serde_json::from_slice(manifest_bytes).map_err(|_| VerifyErrorKind::BundleParseFailed)?;
 
-    let mut scan = SidecarScan::default();
+    let mut scan = CosignTagScan::default();
     let layers: Vec<&Descriptor> = manifest
         .layers
         .iter()
@@ -123,7 +123,7 @@ pub async fn read_sidecar_manifest(
         .collect();
     if layers.len() > MAX_SIGNATURE_CANDIDATES {
         tracing::debug!(
-            "sidecar carries {} simplesigning layers; examining the first {MAX_SIGNATURE_CANDIDATES}",
+            "cosign tag carries {} simplesigning layers; examining the first {MAX_SIGNATURE_CANDIDATES}",
             layers.len()
         );
     }
@@ -167,12 +167,12 @@ async fn pull_payload(
 ///
 /// # Errors
 ///
-/// One layer's verdict, never the sidecar's.
+/// One layer's verdict, never the cosign tag's.
 pub(super) async fn verify_layer(
     layer: &Descriptor,
     payload: &[u8],
     subject_digest: &Digest,
-    verify: &SidecarVerification<'_>,
+    verify: &CosignTagVerification<'_>,
     via: DiscoveryMethod,
 ) -> Result<VerifiedSignature, VerifyErrorKind> {
     let layer_digest = Digest::try_from(layer.digest.as_str()).map_err(|_| VerifyErrorKind::BundleParseFailed)?;
@@ -213,8 +213,8 @@ pub(super) async fn verify_layer(
                 .and_then(|entry| u64::try_from(entry.integrated_time).ok()),
             signature_format: SignatureFormat::Simplesigning,
             discovery_method: via,
-            // Never `sidecar_bundle`'s synthesized `log_index: 0`, or every unlogged signature collapses into one dedup
-            // row.
+            // Never `cosign_tag_bundle`'s synthesized `log_index: 0`, or every unlogged signature collapses into one
+            // dedup row.
             rekor_log_index: signer.logged.as_ref().map(|entry| entry.log_index),
             source: SignatureSource {
                 blob: payload.to_vec(),
@@ -234,7 +234,7 @@ struct VerifiedSigner {
     logged: Option<LoggedEntry>,
 }
 
-/// A sidecar layer's transparency-log entry whose SET verified against the log's own key; not yet bound to anything.
+/// A cosign tag layer's transparency-log entry whose SET verified against the log's own key; not yet bound to anything.
 // Fields stay private so only `logged_entry` can mint one; a `pub(super)` field lets an unverified annotation pass.
 #[derive(Debug, Clone)]
 pub(super) struct LoggedEntry {
@@ -270,7 +270,7 @@ async fn verify_keyless(
     payload: &[u8],
     signature: &[u8],
     logged: Option<LoggedEntry>,
-    verify: &SidecarVerification<'_>,
+    verify: &CosignTagVerification<'_>,
 ) -> Result<VerifiedSigner, VerifyErrorKind> {
     let cert = parse_certificate(leaf_der)?;
     // Under the opt-out the leaf's own `notBefore` stands in; a bare `i64`, so it is never passed as a
@@ -279,7 +279,7 @@ async fn verify_keyless(
         || tlog::unix_seconds(cert.tbs_certificate.validity.not_before),
         |entry| entry.integrated_time,
     );
-    let bundle = sidecar_bundle(&cert, leaf_der, chain_ders, payload, signature, anchor)?;
+    let bundle = cosign_tag_bundle(&cert, leaf_der, chain_ders, payload, signature, anchor)?;
 
     // `offline: true`: `logged_entry` already checked the entry, and the synthesized one carries no evidence.
     if let Err(error) = verify
@@ -304,7 +304,7 @@ async fn verify_keyless(
         // Skip the window check rather than feed it `notBefore`, against which it can never fail.
         None if verify.allow_unlogged => {
             tracing::debug!(
-                "accepting a keyless sidecar with no transparency-log evidence (--allow-unlogged-signature)"
+                "accepting a keyless cosign tag with no transparency-log evidence (--allow-unlogged-signature)"
             );
         }
         // Refused last, so a wrong identity still reports `identity_mismatch`.
@@ -330,7 +330,7 @@ async fn verify_keyless(
 /// fetched.
 pub(super) async fn logged_entry(
     layer: &Descriptor,
-    verify: &SidecarVerification<'_>,
+    verify: &CosignTagVerification<'_>,
 ) -> Result<Option<LoggedEntry>, VerifyErrorKind> {
     let Some(raw) = annotation(layer, ANNOTATION_COSIGN_BUNDLE) else {
         return Ok(None);
@@ -415,7 +415,7 @@ struct OfflineBundleAnnotationPayload {
     log_id: String,
 }
 
-/// The certificate chain plus the one synthesized log entry both sidecar bundles hand `CheckedBundle`.
+/// The certificate chain plus the one synthesized log entry both cosign tag bundles hand `CheckedBundle`.
 ///
 /// The entry is not evidence: its body is whatever the caller synthesized and `integrated_time` anchors the library's
 /// time checks.
@@ -446,11 +446,11 @@ pub(super) fn synthesized_material(
     }
 }
 
-/// The Sigstore bundle a sidecar layer's material describes, so [`Verifier`] runs the bundle path's keyless gate.
+/// The Sigstore bundle a cosign tag layer's material describes, so [`Verifier`] runs the bundle path's keyless gate.
 ///
 /// Its one log entry is synthesized to satisfy `CheckedBundle` and is not evidence; `integrated_time` anchors the
 /// library's time checks.
-fn sidecar_bundle(
+fn cosign_tag_bundle(
     cert: &x509_cert::Certificate,
     leaf_der: &[u8],
     chain_ders: Vec<Vec<u8>>,
@@ -568,7 +568,7 @@ mod tests {
     //! `test/sigstore`, so every keyless assertion here runs fully offline with
     //! no container.
     use super::*;
-    use crate::verify::pipeline::fetch_sidecar_manifests;
+    use crate::verify::pipeline::fetch_cosign_tag_manifests;
     use crate::verify::trust_root::TrustRoot;
     use ocx_oci::client::sibling_tag_reference;
     use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
@@ -586,7 +586,7 @@ mod tests {
     /// G0's keyless golden bundle, borrowed for its **transparency-log entry**
     /// alone: a real `integratedTime`, `logIndex`, `logID` and
     /// `canonicalizedBody` under a Signed Entry Timestamp the committed trust
-    /// root's Rekor key actually verifies. No sidecar fixture carries a
+    /// root's Rekor key actually verifies. No cosign tag fixture carries a
     /// `dev.sigstore.cosign/bundle` annotation (cosign v3.1.1 writes none), so
     /// this is the only committed material a positive SET assertion can be
     /// built from — and a positive one is what makes the tampered half mean
@@ -623,7 +623,11 @@ mod tests {
 
     fn layer_of(manifest: &str) -> Descriptor {
         let parsed: ImageManifest = serde_json::from_str(manifest).expect("manifest parses");
-        parsed.layers.into_iter().next().expect("the sidecar carries one layer")
+        parsed
+            .layers
+            .into_iter()
+            .next()
+            .expect("the cosign tag carries one layer")
     }
 
     fn verifier() -> Verifier {
@@ -650,8 +654,8 @@ mod tests {
         policies: &'a [CompiledPolicy],
         root: &'a TrustRoot,
         rekor_url: &'a Url,
-    ) -> SidecarVerification<'a> {
-        SidecarVerification {
+    ) -> CosignTagVerification<'a> {
+        CosignTagVerification {
             verifier,
             policies,
             trust_root: root,
@@ -705,7 +709,7 @@ mod tests {
     /// that both identity fields are absent because there is no certificate to
     /// read them from.
     #[tokio::test]
-    async fn a_cosign_key_mode_sidecar_layer_verifies_against_a_pinned_key() {
+    async fn a_cosign_key_mode_cosign_tag_layer_verifies_against_a_pinned_key() {
         let layer = layer_of(KEY_MANIFEST);
         let subject = golden_subject(KEY_PAYLOAD);
         let policies = [key_policy(COSIGN_PUBLIC_KEY_PEM)];
@@ -715,7 +719,7 @@ mod tests {
             KEY_PAYLOAD,
             &subject,
             &gate(&verifier(), &policies, &trust_root(), &rekor_url()),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await
         .expect("cosign's key-mode simplesigning layer verifies")
@@ -754,7 +758,7 @@ mod tests {
             KEY_PAYLOAD,
             &subject,
             &gate(&verifier(), &[key_policy(&other_pem)], &trust_root(), &rekor_url()),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await;
 
@@ -783,7 +787,7 @@ mod tests {
     /// gate never ran. Its sibling below is the other half — the opt-out has to
     /// bring this exact layer back, or the flag is one nobody can use.
     #[tokio::test]
-    async fn a_cosign_keyless_sidecar_layer_with_no_tlog_material_is_refused() {
+    async fn a_cosign_keyless_cosign_tag_layer_with_no_tlog_material_is_refused() {
         let layer = layer_of(KEYLESS_MANIFEST);
         let subject = golden_subject(KEYLESS_PAYLOAD);
         let policies = [keyless_policy(GOLDEN_IDENTITY, GOLDEN_ISSUER)];
@@ -800,13 +804,13 @@ mod tests {
             KEYLESS_PAYLOAD,
             &subject,
             &gate(&verifier(), &policies, &trust_root(), &rekor_url()),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await;
 
         assert!(
             matches!(verdict, Err(VerifyErrorKind::SignatureInvalid)),
-            "a keyless sidecar with no transparency-log evidence must be refused: {verdict:?}"
+            "a keyless cosign tag with no transparency-log evidence must be refused: {verdict:?}"
         );
     }
 
@@ -816,7 +820,7 @@ mod tests {
     /// requirement lifted.
     ///
     /// The pair is what makes either half mean anything. Alone, the refusal
-    /// above is satisfied by a gate that refuses every keyless sidecar; alone,
+    /// above is satisfied by a gate that refuses every keyless cosign tag; alone,
     /// this one is satisfied by a gate that refuses none.
     ///
     /// Both absences are asserted too. Nothing timestamped this signature, so
@@ -824,7 +828,7 @@ mod tests {
     /// acceptance *and* invented a signing instant would be worse than the
     /// contract it replaced.
     #[tokio::test]
-    async fn the_opt_out_brings_back_the_sidecar_the_evidence_gate_refuses() {
+    async fn the_opt_out_brings_back_the_cosign_tag_the_evidence_gate_refuses() {
         let layer = layer_of(KEYLESS_MANIFEST);
         let subject = golden_subject(KEYLESS_PAYLOAD);
         let policies = [keyless_policy(GOLDEN_IDENTITY, GOLDEN_ISSUER)];
@@ -835,7 +839,7 @@ mod tests {
             &layer,
             KEYLESS_PAYLOAD,
             &subject,
-            &SidecarVerification {
+            &CosignTagVerification {
                 verifier: &verifier(),
                 policies: &policies,
                 trust_root: &root,
@@ -844,10 +848,10 @@ mod tests {
                 allow_unlogged: true,
                 rekor_keys: RekorKeyMemo::default(),
             },
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await
-        .expect("--allow-unlogged-signature accepts a keyless sidecar with no log entry")
+        .expect("--allow-unlogged-signature accepts a keyless cosign tag with no log entry")
         .result;
 
         // Read back off the certificate that just passed the chain, the SCT and
@@ -886,7 +890,7 @@ mod tests {
                 &trust_root(),
                 &rekor_url(),
             ),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await;
         assert!(
@@ -904,7 +908,7 @@ mod tests {
                 &trust_root(),
                 &rekor_url(),
             ),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await;
         assert!(
@@ -922,7 +926,7 @@ mod tests {
     /// genuine one, so nothing downstream of the chain check can be what
     /// refuses it — the identity gate would accept this certificate.
     #[tokio::test]
-    async fn a_sidecar_certificate_outside_the_fulcio_root_is_refused() {
+    async fn a_cosign_tag_certificate_outside_the_fulcio_root_is_refused() {
         let layer = layer_of(UNTRUSTED_CA_MANIFEST);
         let subject = golden_subject(KEYLESS_PAYLOAD);
         let policies = [keyless_policy(GOLDEN_IDENTITY, GOLDEN_ISSUER)];
@@ -943,7 +947,7 @@ mod tests {
             KEYLESS_PAYLOAD,
             &subject,
             &gate(&verifier(), &policies, &trust_root(), &rekor_url()),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await;
         assert!(
@@ -964,7 +968,7 @@ mod tests {
             &layer,
             KEYLESS_PAYLOAD,
             &subject,
-            &SidecarVerification {
+            &CosignTagVerification {
                 verifier: &verifier(),
                 policies: &policies,
                 trust_root: &root,
@@ -973,7 +977,7 @@ mod tests {
                 allow_unlogged: true,
                 rekor_keys: RekorKeyMemo::default(),
             },
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await;
         assert!(
@@ -989,7 +993,7 @@ mod tests {
     /// one delegated `sigstore` call, so only two fixtures that break different
     /// halves of it can tell the halves apart.
     #[tokio::test]
-    async fn a_tampered_sidecar_signature_is_refused() {
+    async fn a_tampered_cosign_tag_signature_is_refused() {
         let layer = layer_of(TAMPERED_SIGNATURE_MANIFEST);
         let genuine = layer_of(KEYLESS_MANIFEST);
         assert_eq!(
@@ -1012,7 +1016,7 @@ mod tests {
                 &trust_root(),
                 &rekor_url(),
             ),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await;
         assert!(
@@ -1048,7 +1052,7 @@ mod tests {
                 &trust_root(),
                 &rekor_url(),
             ),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await;
         assert!(
@@ -1129,7 +1133,7 @@ mod tests {
                 &trust_root(),
                 &rekor_url(),
             ),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await
         .expect("a signature over the served bytes verifies")
@@ -1150,7 +1154,7 @@ mod tests {
                 &trust_root(),
                 &rekor_url(),
             ),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await;
         assert!(
@@ -1159,49 +1163,49 @@ mod tests {
         );
     }
 
-    // ── S-013: the sidecar tag ──────────────────────────────────────────────
+    // ── S-013: the cosign tag ──────────────────────────────────────────────
 
-    /// **S-013.** A subject with no sidecar tag reads as `Ok(None)` — "no
-    /// sidecar", never an error, because a subject cosign never touched is the
+    /// **S-013.** A subject with no cosign tag reads as `Ok(None)` — "no
+    /// cosign tag", never an error, because a subject cosign never touched is the
     /// overwhelmingly common case and a 404 says exactly that.
     ///
-    /// The two sweeps that used to live here — one over every `SidecarKind`
+    /// The two sweeps that used to live here — one over every `CosignTagKind`
     /// asserting the suffix and its tag reservation, one seeding the same
-    /// manifest under each suffix — were deleted with `SidecarKind::Sbom`: both
+    /// manifest under each suffix — were deleted with `CosignTagKind::Sbom`: both
     /// iterated a `.sbom` variant nothing reads, which is how a documented gap
     /// came to look covered. Tag reservation for all three suffixes is pinned
     /// where it belongs, in `package::tag`'s own tests and `tests/tag_verdicts.rs`.
     #[tokio::test]
-    async fn a_missing_sidecar_tag_reads_as_no_sidecar() {
+    async fn a_missing_cosign_tag_reads_as_no_cosign_tag() {
         let image: native::Reference = "localhost:5000/golden/simplesigning-key:1.0"
             .parse()
             .expect("test reference");
         let unsigned = Digest::try_from("sha256:0000000000000000000000000000000000000000000000000000000000000002")
             .expect("a well-formed digest");
 
-        let absent = fetch_sidecar_manifests(
+        let absent = fetch_cosign_tag_manifests(
             &StubTransport::new(StubTransportData::new()),
             &image,
             &unsigned,
-            sidecar_tag(&unsigned, SidecarKind::Signature),
+            cosign_tag(&unsigned, CosignTagKind::Signature),
             MAX_SIGNATURE_CANDIDATES,
         )
         .await
-        .expect("a missing sidecar tag is not an error");
+        .expect("a missing cosign tag is not an error");
         assert!(absent.is_empty());
     }
 
-    /// **S-013, the positive half.** A `.sig` sidecar seeded at exactly the tag
-    /// [`sidecar_tag`] derives is found, and its layer verifies through the same
+    /// **S-013, the positive half.** A `.sig` cosign tag seeded at exactly the tag
+    /// [`cosign_tag`] derives is found, and its layer verifies through the same
     /// claim logic the referrer door uses.
     ///
-    /// Restored from the `SidecarKind::ALL` sweep deleted with the `.sbom`
+    /// Restored from the `CosignTagKind::ALL` sweep deleted with the `.sbom`
     /// variant: that sweep's one irreplaceable assertion was that
-    /// the tag reader reaches a sidecar which *exists*. Its sibling above
+    /// the tag reader reaches a cosign tag which *exists*. Its sibling above
     /// asserts only `Ok(None)`, which a reader that addressed the wrong tag —
     /// or the wrong suffix — would satisfy just as well.
     #[tokio::test]
-    async fn a_seeded_signature_sidecar_tag_is_found_and_read() {
+    async fn a_seeded_signature_cosign_tag_is_found_and_read() {
         let subject = golden_subject(KEY_PAYLOAD);
         let layer = layer_of(KEY_MANIFEST);
         let image: native::Reference = "localhost:5000/golden/simplesigning-key:1.0"
@@ -1211,7 +1215,7 @@ mod tests {
         let data = StubTransportData::new();
         {
             let mut inner = data.write();
-            let target = sibling_tag_reference(&image, sidecar_tag(&subject, SidecarKind::Signature));
+            let target = sibling_tag_reference(&image, cosign_tag(&subject, CosignTagKind::Signature));
             inner.manifests.insert(
                 target.to_string(),
                 (
@@ -1223,21 +1227,21 @@ mod tests {
         }
         let policies = [key_policy(COSIGN_PUBLIC_KEY_PEM)];
         let transport = StubTransport::new(data);
-        let tag = sidecar_tag(&subject, SidecarKind::Signature);
-        let manifests = fetch_sidecar_manifests(&transport, &image, &subject, tag, MAX_SIGNATURE_CANDIDATES)
+        let tag = cosign_tag(&subject, CosignTagKind::Signature);
+        let manifests = fetch_cosign_tag_manifests(&transport, &image, &subject, tag, MAX_SIGNATURE_CANDIDATES)
             .await
-            .expect("the seeded sidecar reads");
+            .expect("the seeded cosign tag reads");
         let [(_, bytes)] = manifests.as_slice() else {
-            panic!("a seeded sidecar tag is found, not reported absent: {manifests:?}");
+            panic!("a seeded cosign tag is found, not reported absent: {manifests:?}");
         };
 
-        let scan = read_sidecar_manifest(
+        let scan = read_cosign_tag_manifest(
             &transport,
             &image,
             bytes,
             &subject,
             &gate(&verifier(), &policies, &trust_root(), &rekor_url()),
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         )
         .await
         .expect("the seeded manifest reads");
@@ -1246,11 +1250,11 @@ mod tests {
         assert_eq!(scan.verified.len(), 1);
         assert_eq!(scan.verified[0].result.referrer_digest.to_string(), layer.digest);
         assert_eq!(scan.verified[0].result.key_backend, KeyBackendKind::File);
-        assert_eq!(scan.verified[0].result.discovery_method, DiscoveryMethod::SidecarTag);
+        assert_eq!(scan.verified[0].result.discovery_method, DiscoveryMethod::CosignTag);
         assert_eq!(scan.verified[0].result.signature_format, SignatureFormat::Simplesigning);
     }
 
-    /// A layer of another media type is skipped, and a sidecar with no
+    /// A layer of another media type is skipped, and a cosign tag with no
     /// simplesigning layer contributes no candidates without failing.
     #[tokio::test]
     async fn non_simplesigning_layers_are_skipped_rather_than_refused() {
@@ -1264,7 +1268,7 @@ mod tests {
         }
         let bytes = serde_json::to_vec(&manifest).expect("manifest re-serializes");
 
-        let scan = read_sidecar_manifest(
+        let scan = read_cosign_tag_manifest(
             &StubTransport::new(StubTransportData::new()),
             &image,
             &bytes,
@@ -1278,7 +1282,7 @@ mod tests {
             DiscoveryMethod::ReferrersApi,
         )
         .await
-        .expect("a sidecar carrying no simplesigning layer is not an error");
+        .expect("a cosign tag carrying no simplesigning layer is not an error");
         assert!(scan.verified.is_empty());
         assert!(scan.refused.is_empty());
     }
@@ -1286,15 +1290,15 @@ mod tests {
     // ── The transparency-log evidence, checked directly ──────────────────────
     //
     // Neither `bind_logged_body` nor `logged_entry`'s SET branch is reachable
-    // from a sidecar fixture: no committed sidecar carries a
+    // from a cosign tag fixture: no committed cosign tag carries a
     // `dev.sigstore.cosign/bundle` annotation, and the tests that mutate a
-    // keyless sidecar flip the *signature* annotation, which `verifier.verify`
+    // keyless cosign tag flip the *signature* annotation, which `verifier.verify`
     // refuses first. Driven through `verify_layer` both functions would be
     // green in every state, so they are driven directly here instead.
 
     /// A `hashedrekord` body in Rekor's own wire spelling.
     ///
-    /// A JSON literal rather than the `hashedrekord::Spec` value `sidecar_bundle`
+    /// A JSON literal rather than the `hashedrekord::Spec` value `cosign_tag_bundle`
     /// builds: a body constructed from the producer's types agrees with the
     /// reader by construction, and would keep agreeing if both sides drifted off
     /// the schema together.
@@ -1317,7 +1321,7 @@ mod tests {
 
     /// The splice guard. A **real** Rekor entry — valid SET, `integratedTime`
     /// inside the leaf's window — for artifact *A*, spliced onto artifact *B*'s
-    /// otherwise-valid keyless sidecar, passes every check the SET can make:
+    /// otherwise-valid keyless cosign tag, passes every check the SET can make:
     /// membership proves nothing about *B* without this binding.
     ///
     /// Four bodies over the same committed material, differing in one field

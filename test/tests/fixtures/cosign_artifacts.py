@@ -33,10 +33,10 @@ Two descriptors cannot be replayed verbatim, and neither is read by the verifier
   pretty-printed, so it does not hash to the digest cosign's referrer names.
   The referrer is rebuilt around the bytes actually pushed. The DSSE signature
   covers the base64 `payload` *inside* the bundle, never the file's whitespace.
-* **The sidecar config descriptor.** `simplesigning_*_manifest.json` names a
+* **The cosign tag config descriptor.** `simplesigning_*_manifest.json` names a
   233-byte OCI image config whose bytes were not captured, and a registry
   refuses a manifest whose config blob is absent. It is repointed at `{}`.
-  `simplesigning_read.rs` reads a sidecar's *layers* and never its config.
+  `simplesigning_read.rs` reads a cosign tag's *layers* and never its config.
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ TRUST_ROOT = SIGSTORE_DIR
 #: Rekor it would fail here, instead of silently depending on a running stack.
 DEAD_REKOR_URL = "http://localhost:1"
 
-#: An empty OCI image config. Two bytes, and the substitute for the sidecar
+#: An empty OCI image config. Two bytes, and the substitute for the cosign tag
 #: config blob cosign wrote but the capture did not keep.
 _EMPTY_CONFIG = b"{}"
 
@@ -109,7 +109,7 @@ def bundle_bytes(label: str, *, corrupt: bool = False) -> bytes:
     corruption is then one reviewable line, and the branch that does *not*
     corrupt is asserted byte-identical to cosign's file — so the flipped byte is
     provably the only difference between the cell that must pass and the cell
-    that must fail. (The sidecar negatives are committed instead; that shape has
+    that must fail. (The cosign tag negatives are committed instead; that shape has
     a standing rule, see `simplesigning/README.md`.)
     """
     raw = (GOLDEN / f"{label}_bundle.json").read_bytes()
@@ -184,8 +184,8 @@ def push_fallback_index(registry: str, repo: str, subject_digest: str, referrer:
     return tag
 
 
-def push_sidecar(registry: str, repo: str, subject_digest: str, manifest_path: Path) -> tuple[str, str]:
-    """Push a cosign `sha256-<hex>.sig` sidecar and the payload layer it names.
+def push_cosign_tag(registry: str, repo: str, subject_digest: str, manifest_path: Path) -> tuple[str, str]:
+    """Push a `sha256-<hex>.sig` cosign tag and the payload layer it names.
 
     Returns ``(tag, layer_digest)``. The payload always comes from the golden
     capture: every negative under `simplesigning/` changes the *manifest* and
@@ -213,7 +213,7 @@ def served_bundle_signature(registry: str, repo: str, blob_digest: str) -> str:
     return bundle["dsseEnvelope"]["signatures"][0]["sig"]
 
 
-def served_sidecar_signature(registry: str, repo: str, tag: str) -> str:
+def served_cosign_tag_signature(registry: str, repo: str, tag: str) -> str:
     """The simplesigning signature annotation the registry now serves."""
     manifest = reg.get_manifest(registry, repo, tag)
     return manifest["layers"][0]["annotations"][SIGNATURE_ANNOTATION]
@@ -224,7 +224,7 @@ def golden_bundle_signature(label: str) -> str:
     return golden(f"{label}_bundle.json")["dsseEnvelope"]["signatures"][0]["sig"]
 
 
-def golden_sidecar_signature(label: str) -> str:
+def golden_cosign_tag_signature(label: str) -> str:
     """The simplesigning signature annotation as cosign wrote it."""
     annotations = golden(f"simplesigning_{label}_manifest.json")["layers"][0]["annotations"]
     return annotations[SIGNATURE_ANNOTATION]

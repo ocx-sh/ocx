@@ -145,9 +145,9 @@ pub struct PackageVerify {
     #[clap(long = "type", value_name = "TYPE", requires = "attestation")]
     predicate_type: Option<PredicateType>,
 
-    /// Accept a keyless cosign sidecar that carries no transparency-log entry.
+    /// Accept a keyless cosign tag that carries no transparency-log entry.
     #[arg(long_help = "\
-        Accept a keyless cosign sidecar that carries no transparency-log entry.\n\n\
+        Accept a keyless cosign tag that carries no transparency-log entry.\n\n\
         A keyless `sha256-<hex>.sig` or `sha256-<hex>.att` proves nothing about *when* it was \
         signed unless its layer carries a `dev.sigstore.cosign/bundle` annotation: the Fulcio \
         certificate it names lived about ten minutes, so without an entry a long-expired \
@@ -418,7 +418,7 @@ mod tests {
             certificate_oidc_issuer: Some("http://dex:5556/dex".into()),
             signed_at: Some(1_787_969_275),
             signature_format: SignatureFormat::Simplesigning,
-            discovery_method: DiscoveryMethod::SidecarTag,
+            discovery_method: DiscoveryMethod::CosignTag,
             rekor_log_index: Some(11),
             source: Default::default(),
         };
@@ -429,7 +429,7 @@ mod tests {
         // a row can never describe a different signature from the one that
         // passed.
         assert_eq!(row["signature_format"], "simplesigning");
-        assert_eq!(row["discovery_method"], "sidecar_tag");
+        assert_eq!(row["discovery_method"], "cosign_tag");
         assert_eq!(row["key_backend"], "keyless");
         assert_eq!(row["referrer_digest"], format!("sha256:{}", "b".repeat(64)));
         assert_eq!(row["certificate_identity"], "ocx-test@example.com");

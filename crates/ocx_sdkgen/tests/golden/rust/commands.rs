@@ -780,8 +780,9 @@ pub struct ConfigPushArgs {
     identity_token_stdin: Option<Secret>,
     /// Suppress the interactive browser `OAuth` fallback (CI / headless)
     no_tty: bool,
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
@@ -882,8 +883,9 @@ impl ConfigPushArgs {
         self
     }
 
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     #[must_use]
     pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
         self.signature_format = Some(value);
@@ -2668,8 +2670,9 @@ pub struct PackageAttestArgs {
     no_tty: bool,
     /// Bypass the referrers-capability cache for this invocation
     no_cache: bool,
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
@@ -2762,8 +2765,9 @@ impl PackageAttestArgs {
         self
     }
 
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     #[must_use]
     pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
         self.signature_format = Some(value);
@@ -4450,8 +4454,9 @@ pub struct PackagePushArgs {
     fulcio_url: Option<String>,
     /// Rekor transparency-log endpoint \[config: `sigstore.{name}.rekor_url`\]
     rekor_url: Option<String>,
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
@@ -4583,8 +4588,9 @@ impl PackagePushArgs {
         self
     }
 
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     #[must_use]
     pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
         self.signature_format = Some(value);
@@ -4980,8 +4986,9 @@ pub struct PackageSignArgs {
     no_tty: bool,
     /// Bypass the referrers-capability cache for this invocation
     no_cache: bool,
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
@@ -5068,8 +5075,9 @@ impl PackageSignArgs {
         self
     }
 
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     #[must_use]
     pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
         self.signature_format = Some(value);
@@ -5516,7 +5524,7 @@ pub struct PackageVerifyArgs {
     attestation: bool,
     /// Restrict to one predicate type (for example cyclonedx or spdx); requires `--attestation`
     predicate_type: Option<String>,
-    /// Accept a keyless cosign sidecar that carries no transparency-log entry
+    /// Accept a keyless cosign tag that carries no transparency-log entry
     allow_unlogged_signature: bool,
     /// Bypass the referrers-capability cache for this invocation
     no_cache: bool,
@@ -5608,7 +5616,7 @@ impl PackageVerifyArgs {
         self
     }
 
-    /// Accept a keyless cosign sidecar that carries no transparency-log entry
+    /// Accept a keyless cosign tag that carries no transparency-log entry
     #[must_use]
     pub fn with_allow_unlogged_signature(mut self, value: bool) -> Self {
         self.allow_unlogged_signature = value;
@@ -5778,8 +5786,9 @@ pub struct PatchPushArgs {
     identity_token_stdin: Option<Secret>,
     /// Suppress the interactive browser `OAuth` fallback (CI / headless)
     no_tty: bool,
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     signature_format: Option<SignatureFormatChoice>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     key: Option<String>,
@@ -5881,8 +5890,9 @@ impl PatchPushArgs {
         self
     }
 
-    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
-    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    /// Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer
+    /// to the cosign tag, never replacing one; `attest` with no signing identity refuses it (exit
+    /// 64)
     #[must_use]
     pub fn with_signature_format(mut self, value: SignatureFormatChoice) -> Self {
         self.signature_format = Some(value);

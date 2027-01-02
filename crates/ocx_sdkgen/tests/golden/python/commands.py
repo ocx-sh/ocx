@@ -315,8 +315,8 @@ class ConfigPushArgs:
     no_tty: bool = False
     """Suppress the interactive browser OAuth fallback (CI / headless)"""
     signature_format: SignatureFormatChoice | None = None
-    """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
-    `attest` with no signing identity refuses it (exit 64)
+    """Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag,
+    never replacing one; `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
@@ -1089,8 +1089,8 @@ class PackageAttestArgs:
     no_cache: bool = False
     """Bypass the referrers-capability cache for this invocation"""
     signature_format: SignatureFormatChoice | None = None
-    """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
-    `attest` with no signing identity refuses it (exit 64)
+    """Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag,
+    never replacing one; `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
@@ -1767,8 +1767,8 @@ class PackagePushArgs:
     rekor_url: str | None = None
     """Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]"""
     signature_format: SignatureFormatChoice | None = None
-    """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
-    `attest` with no signing identity refuses it (exit 64)
+    """Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag,
+    never replacing one; `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
@@ -1969,8 +1969,8 @@ class PackageSignArgs:
     no_cache: bool = False
     """Bypass the referrers-capability cache for this invocation"""
     signature_format: SignatureFormatChoice | None = None
-    """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
-    `attest` with no signing identity refuses it (exit 64)
+    """Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag,
+    never replacing one; `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
@@ -2186,7 +2186,7 @@ class PackageVerifyArgs:
     predicate_type: str | None = None
     """Restrict to one predicate type (for example cyclonedx or spdx); requires `--attestation`"""
     allow_unlogged_signature: bool = False
-    """Accept a keyless cosign sidecar that carries no transparency-log entry"""
+    """Accept a keyless cosign tag that carries no transparency-log entry"""
     no_cache: bool = False
     """Bypass the referrers-capability cache for this invocation"""
     trusted_root: StrPath | None = None
@@ -2290,8 +2290,8 @@ class PatchPushArgs:
     no_tty: bool = False
     """Suppress the interactive browser OAuth fallback (CI / headless)"""
     signature_format: SignatureFormatChoice | None = None
-    """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
-    `attest` with no signing identity refuses it (exit 64)
+    """Signature wire format: bundle (default), simplesigning, or both. Signing again adds a layer to the cosign tag,
+    never replacing one; `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""

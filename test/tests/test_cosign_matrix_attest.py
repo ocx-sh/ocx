@@ -15,15 +15,15 @@ so a green proves *discovery plus content*, not content alone.
 | A-02 | `ocx package attest` -> `cosign verify-attestation` | registry:2, fallback tag | keyless bundle |
 | A-03 | `cosign attest` -> `ocx package verify --attestation` | zot, Referrers API | keyless bundle |
 | A-04 | `cosign attest` -> `ocx package verify --attestation` | registry:2, fallback tag | keyless bundle |
-| A-05 | `cosign attach attestation` -> `ocx package verify --attestation` | `sha256-<hex>.att` sidecar tag | key, simplesigning |
-| A-06 | `ocx package attest --signature-format simplesigning` -> `cosign verify-attestation` | `sha256-<hex>.att` sidecar tag | key, simplesigning |
-| A-07 | `cosign attach sbom` -> `ocx package sbom` | `sha256-<hex>.sbom` sidecar tag | unsigned |
+| A-05 | `cosign attach attestation` -> `ocx package verify --attestation` | `sha256-<hex>.att` cosign tag | key, simplesigning |
+| A-06 | `ocx package attest --signature-format simplesigning` -> `cosign verify-attestation` | `sha256-<hex>.att` cosign tag | key, simplesigning |
+| A-07 | `cosign attach sbom` -> `ocx package sbom` | `sha256-<hex>.sbom` cosign tag | unsigned |
 
 **A-01..A-04 are keyless, and that is a scope decision rather than a gap** (plan
 §"Attest and SBOM"): for a *bundle* attestation the key model changes nothing
 that M-03/M-11 do not already prove, so the shape only differs on the discovery
 axis. A-05 and A-06 are key-mode for the opposite reason — it is the only model
-the `.att` sidecar has at all, for which see "The sidecar half" below.
+the `.att` cosign tag has at all, for which see "The cosign tag half" below.
 
 Every cell follows C-002 — produce, prove exactly one candidate is
 discoverable, accept, corrupt, prove the corruption reached the wire, prove it
@@ -35,19 +35,19 @@ single-candidate proof are its, not this file's. An attestation referrer carries
 the same `application/vnd.dev.sigstore.bundle.v0.3+json` artifactType as a
 signature referrer and wraps the same `dsseEnvelope`, so `corrupt_signature`
 applies unchanged to A-01..A-04 and no attestation-specific tamper helper is
-needed for them. The two sidecar cells are the exception, and it is a shape
+needed for them. The two cosign tag cells are the exception, and it is a shape
 difference rather than a convenience: `corrupt_signature`'s `simplesigning` arm
 rewrites the
 `dev.cosignproject.cosign/signature` layer annotation, which is where a `.sig`
 claim's *detached* signature lives, while a `.att` layer is a DSSE envelope
 carrying its signature inside the blob. Aimed here that arm would rewrite an
 annotation nothing reads and leave the checked signature intact, so the driver
-grew `corrupt_attestation_sidecar` alongside it.
+grew `corrupt_attestation_cosign_tag` alongside it.
 
-## The sidecar half: what `.att` costs, and what is left unwritten
+## The cosign tag half: what `.att` costs, and what is left unwritten
 
 The spec asks for each cell "also exercised for `sign`, `attest` and SBOM attach
-where the shape differs". The `.att` **sidecar tag** is where it differs. Both
+where the shape differs". The `.att` **cosign tag** is where it differs. Both
 of its key-mode directions are written — A-05 and A-06 — and the two keyless
 ones are absent by decision rather than by omission.
 
@@ -55,7 +55,7 @@ ones are absent by decision rather than by omission.
 signs nothing — it prints "Attaching SBOMs this way does not sign them" — and no
 cosign command signs the `sha256-<hex>.sbom` tag afterwards, so there is no
 keyless/key split to write and no reverse direction either: OCX has no writer
-for an unsigned sidecar and deliberately does not grow one (a modern SBOM is
+for an unsigned cosign tag and deliberately does not grow one (a modern SBOM is
 attested, which is A-01..A-04's shape). What A-07 asserts instead is the pair
 the two `ocx package sbom` modes make on one artifact — listed `verified: false`
 under `--no-verify`, refused `unsigned_rejected_by_policy` (77) under
@@ -63,27 +63,27 @@ under `--no-verify`, refused `unsigned_rejected_by_policy` (77) under
 type OCX reads and never writes.
 
 **There is an OCX reader, and A-05 exercises it.**
-`crates/ocx_sign/src/verify/attestation_sidecar.rs` is the `.att` reader;
+`crates/ocx_sign/src/verify/attestation_cosign_tag.rs` is the `.att` reader;
 `verify/pipeline.rs` opens that door on any run whose `--signature-format` is
 not pinned to `bundle` and whose content mode is `Attestation`. An earlier
 revision of this docstring recorded the opposite, quoting
 `verify/simplesigning_read.rs` to the effect that no such reader existed — that
 citation is superseded: the same module now says "`.att` is a tag-only shape and
-`super::attestation_sidecar` is its reader". A-05 is the cell that premise was
+`super::attestation_cosign_tag` is its reader". A-05 is the cell that premise was
 blocking.
 
 **A-06 exists because writing this row found a shipped defect.** The first time
 the reverse direction was measured, `cosign verify-attestation` refused every
-sidecar `ocx package attest --signature-format simplesigning` had ever written:
+cosign tag `ocx package attest --signature-format simplesigning` had ever written:
 
     Error: no matching attestations: signature layer sha256:... is missing
     "dev.cosignproject.cosign/signature" annotation
 
-`SidecarLayer::attestation` (`crates/ocx_sign/src/sign/simplesigning_write.rs`)
+`CosignTagLayer::attestation` (`crates/ocx_sign/src/sign/simplesigning_write.rs`)
 omitted that annotation, reasoning that an empty value would claim material that
 is not there. Measurement contradicted it in both halves: cosign's own `attach
 attestation` writes the key **empty** — pinned in
-`fixtures/golden/attestation_sidecar_key_manifest.json`, whose one layer carries
+`fixtures/golden/attestation_cosign_tag_key_manifest.json`, whose one layer carries
 `{"dev.cosignproject.cosign/signature": ""}` — and cosign's reader treats the
 key's *absence*, never its emptiness, as fatal. On a `.att` layer the key is a
 presence marker, not a place to put a signature; the signature is inside the
@@ -103,7 +103,7 @@ can be attached; and `cosign attest --help` carries no
 legacy tag writer, which is why A-01/A-03 find a `SIGSTORE_BUNDLE_V03` referrer
 where an `.att` tag would once have been. OCX's own keyless `.att` arm is
 therefore covered where a fixture for it exists — unit tests in
-`attestation_sidecar.rs` built from the cosign-authored `keyless_bundle.json` —
+`attestation_cosign_tag.rs` built from the cosign-authored `keyless_bundle.json` —
 and not here, because an interop cell with only one implementation on the wire
 is not an interop cell.
 
@@ -172,10 +172,10 @@ COSIGN_CLAIMS_VALIDATED = "The cosign claims were validated"
 OCX_WRONG_TYPE_EXIT = 79
 OCX_WRONG_TYPE_DETAIL = "attestation_not_found"
 
-#: `cosign verify-attestation --key` on a corrupted key-mode `.att` sidecar,
+#: `cosign verify-attestation --key` on a corrupted key-mode `.att` cosign tag,
 #: verified WITH `--insecure-ignore-tlog` (A-06's coordinate). Measured on that
 #: exact shape. Deliberately NOT the driver's `cosign_refusal(cell)`: that
-#: selector answers :data:`cosign_matrix.COSIGN_SIDECAR_KEY_REFUSAL` for
+#: selector answers :data:`cosign_matrix.COSIGN_TAG_KEY_REFUSAL` for
 #: `(simplesigning, key)` — "invalid signature when validating ASN.1 encoded
 #: signature", which is what `cosign verify` says about a flipped `.sig`
 #: annotation. A `.att` layer's signature lives inside the DSSE envelope, so
@@ -183,7 +183,7 @@ OCX_WRONG_TYPE_DETAIL = "attestation_not_found"
 #: entirely. Nor is it the driver's :data:`COSIGN_BUNDLE_KEY_REFUSAL`, which
 #: carries a "failed to verify signature: could not verify envelope: " middle
 #: this shape does not print.
-COSIGN_SIDECAR_KEY_ATTESTATION_REFUSAL = (
+COSIGN_TAG_KEY_ATTESTATION_REFUSAL = (
     "no matching attestations: accepted signatures do not match threshold, Found: 0, Expected 1"
 )
 
@@ -210,12 +210,12 @@ _DOOR = {True: "referrers_api", False: "fallback_index"}
 _OCX_DISCOVERY_METHOD = {True: "referrers_api", False: "fallback_tag"}
 
 #: What A-05's accepted attestation must report, as one tuple. Measured against
-#: the cosign-written `.att` sidecar, not derived: `simplesigning` because a
-#: `.att` layer is the sidecar wire shape rather than a bundle, `sidecar_tag`
+#: the cosign-written `.att` cosign tag, not derived: `simplesigning` because a
+#: `.att` layer is the cosign tag wire shape rather than a bundle, `cosign_tag`
 #: because the manifest carries neither `artifactType` nor `subject` and so is
 #: reachable through no listing, and `file` because `cosign attach attestation`
 #: takes no certificate and the envelope is signed by the committed key pair.
-A_05_ACCEPTED = ("simplesigning", "sidecar_tag", "file")
+A_05_ACCEPTED = ("simplesigning", "cosign_tag", "file")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -262,7 +262,7 @@ def _ocx_attest(
     default, and the two values are two different artifacts: `bundle` writes the
     OCI 1.1 referrer A-01/A-02 discover (which door it lands behind is then the
     registry's choice, not a flag's — that is what those two split on), and
-    `simplesigning` writes the `sha256-<hex>.att` sidecar tag A-06 discovers.
+    `simplesigning` writes the `sha256-<hex>.att` cosign tag A-06 discovers.
     """
     args = [
         "package", "attest",
@@ -665,11 +665,11 @@ def test_ocx_verifies_a_cosign_attestation_through_the_fallback_tag(
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# A-05 — cosign attaches a `.att` sidecar, ocx verifies it
+# A-05 — cosign attaches a `.att` cosign tag, ocx verifies it
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def _assert_one_attestation_behind_the_sidecar_tag(cell: Cell, repo: str, subject_digest: str) -> None:
+def _assert_one_attestation_behind_the_cosign_tag(cell: Cell, repo: str, subject_digest: str) -> None:
     """C-008 for A-05, plus the door the one candidate has to be behind.
 
     :func:`_assert_one_candidate_behind_the_named_door`'s twin, and separate
@@ -684,8 +684,8 @@ def _assert_one_attestation_behind_the_sidecar_tag(cell: Cell, repo: str, subjec
     """
     matrix.assert_single_attestation_candidate(cell, cell.registry, repo, subject_digest)
     doors = matrix.discoverable_attestation_candidates(cell.registry, repo, subject_digest)
-    assert len(doors[matrix.ATTESTATION_SIDECAR_DOOR]) == 1, (
-        f"{cell} expects its one attestation behind the `{matrix.ATTESTATION_SIDECAR_DOOR}` "
+    assert len(doors[matrix.ATTESTATION_COSIGN_TAG_DOOR]) == 1, (
+        f"{cell} expects its one attestation behind the `{matrix.ATTESTATION_COSIGN_TAG_DOOR}` "
         f"door, found {doors}"
     )
 
@@ -701,7 +701,7 @@ def _cosign_attach_attestation(
     """`attest-blob` -> `attach attestation`: the ONLY `.att` route in v3.1.1.
 
     **Raises if either step fails**, the contract `cosign_matrix.cosign_sign`
-    states: a half-attached sidecar is not a shape a cell should then assert
+    states: a half-attached cosign tag is not a shape a cell should then assert
     against. The returned process is the `attach` step.
 
     Two things here are load-bearing rather than incidental, and both are
@@ -751,26 +751,26 @@ def _cosign_attach_attestation(
     return attached
 
 
-def test_ocx_verifies_a_cosign_attestation_sidecar_tag(
+def test_ocx_verifies_a_cosign_attestation_cosign_tag(
     ocx: OcxRunner,
     unique_repo: str,
     sigstore_stack: SigstoreStack,
     tmp_path: Path,
 ) -> None:
-    """A-05: `ocx package verify --attestation` reads cosign's `.att` sidecar.
+    """A-05: `ocx package verify --attestation` reads the `.att` cosign tag.
 
     The third discovery path an attestation can arrive on, and the one A-01..A-04
     cannot reach: the `sha256-<hex>.att` tag carries neither `artifactType` nor
     `subject`, so no listing finds it and the fallback index does not hold it
     either — the tag is the whole discovery story. The reader is
-    `crates/ocx_sign/src/verify/attestation_sidecar.rs`, and this cell is
+    `crates/ocx_sign/src/verify/attestation_cosign_tag.rs`, and this cell is
     what proves it agrees with cosign's writer on the wire rather than only with
     the committed capture its own unit tests replay.
 
     Key mode, because it is the only model this shape has: `attach attestation`
     accepts no certificate and `attest` no longer writes the tag, so a keyless
     `.att` is not producible by any cosign v3.1.1 command (module doc, "The
-    sidecar half"). The DSSE envelope carries its own signature, checked against
+    cosign tag half"). The DSSE envelope carries its own signature, checked against
     the committed public key — no trusted root is spelled, because a `.att` tag
     carries no transparency material for one to be about.
 
@@ -795,14 +795,14 @@ def test_ocx_verifies_a_cosign_attestation_sidecar_tag(
         subject_manifest=reg.fetch_manifest_raw(cell.registry, pkg.repo, subject_digest)[0],
         predicate=predicate,
     )
-    _assert_one_attestation_behind_the_sidecar_tag(cell, pkg.repo, subject_digest)
+    _assert_one_attestation_behind_the_cosign_tag(cell, pkg.repo, subject_digest)
 
     accepted = matrix.ocx_verify(
         runner, cell, ref, stack=sigstore_stack,
         pin_format="simplesigning",
         extra_args=("--attestation", "--type", PREDICATE_TYPE),
     )
-    entry = matrix.accepted_signature(accepted, f"an intact cosign attestation sidecar for {cell}")
+    entry = matrix.accepted_signature(accepted, f"an intact cosign attestation cosign tag for {cell}")
     assert (entry["signature_format"], entry["discovery_method"], entry["key_backend"]) == A_05_ACCEPTED, entry
 
     mismatched = matrix.ocx_verify(
@@ -824,31 +824,31 @@ def test_ocx_verifies_a_cosign_attestation_sidecar_tag(
     # being credited as the cause of the refusal below. The door check that
     # follows is the other half — the corruption must have replaced the
     # candidate, not added one beside it.
-    matrix.corrupt_attestation_sidecar(cell.registry, pkg.repo, subject_digest)
-    _assert_one_attestation_behind_the_sidecar_tag(cell, pkg.repo, subject_digest)
+    matrix.corrupt_attestation_cosign_tag(cell.registry, pkg.repo, subject_digest)
+    _assert_one_attestation_behind_the_cosign_tag(cell, pkg.repo, subject_digest)
 
     refused = matrix.ocx_verify(
         runner, cell, ref, stack=sigstore_stack,
         pin_format="simplesigning",
         extra_args=("--attestation", "--type", PREDICATE_TYPE),
     )
-    matrix.assert_ocx_refusal(refused, cell, f"a corrupted attestation sidecar for {cell}")
+    matrix.assert_ocx_refusal(refused, cell, f"a corrupted attestation cosign tag for {cell}")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# A-06 — ocx writes a `.att` sidecar, cosign verifies it
+# A-06 — ocx writes a `.att` cosign tag, cosign verifies it
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_cosign_verifies_an_ocx_attestation_sidecar_tag(
+def test_cosign_verifies_an_ocx_attestation_cosign_tag(
     ocx: OcxRunner,
     unique_repo: str,
     sigstore_stack: SigstoreStack,
     tmp_path: Path,
 ) -> None:
-    """A-06: `cosign verify-attestation` reads the `.att` sidecar ocx wrote.
+    """A-06: `cosign verify-attestation` reads the `.att` cosign tag ocx wrote.
 
-    A-05's mirror image, and the cell that closes the sidecar row: A-05 proved
+    A-05's mirror image, and the cell that closes the cosign tag row: A-05 proved
     ocx reads what cosign's `attach attestation` writes, this one proves cosign
     reads what `ocx package attest --signature-format simplesigning` writes. Both
     directions on one shape is what makes it interop rather than two independent
@@ -858,14 +858,14 @@ def test_cosign_verifies_an_ocx_attestation_sidecar_tag(
     is not the envelope — it is the presence of a
     `dev.cosignproject.cosign/signature` annotation, which on a `.att` layer
     cosign writes **empty** because the DSSE envelope carries its signature
-    inside. `SidecarLayer::attestation` used to omit the key on exactly that
+    inside. `CosignTagLayer::attestation` used to omit the key on exactly that
     reasoning, and cosign refuses a layer without it ("signature layer sha256:…
     is missing …"), so every `.att` ocx published was unverifiable by any cosign
     release while the intact-artifact half of this row went untested. This cell
     is what makes re-omitting it red.
 
     Key mode, because it is the only model this shape has (module doc, "The
-    sidecar half"), and `--insecure-ignore-tlog=true` because a key-mode `.att`
+    cosign tag half"), and `--insecure-ignore-tlog=true` because a key-mode `.att`
     uploads nothing to Rekor by default — asserted rather than assumed, via
     :data:`COSIGN_ATTESTATION_NO_TLOG_ENTRY`, so the flag is not quietly hiding
     a different failure.
@@ -886,20 +886,20 @@ def test_cosign_verifies_an_ocx_attestation_sidecar_tag(
         f"ocx resolved `--type {PREDICATE_TYPE}` to something other than {PREDICATE_TYPE_URI}, "
         f"so cosign's --type assertion below would be about a different document: {attested.stdout}"
     )
-    # The sidecar leg, and only it. A `--signature-format simplesigning` attest
+    # The cosign tag leg, and only it. A `--signature-format simplesigning` attest
     # writes no referrer at all, so a report naming one would mean this cell is
     # about to verify a bundle through a door it never meant to open — which the
     # C-008 proof below would then have to catch instead.
-    assert report.get("sidecar_digest") and not report.get("referrer_digest"), (
+    assert report.get("cosign_tag_digest") and not report.get("referrer_digest"), (
         f"{cell} expects the `.att` leg alone; ocx reported {report}"
     )
-    _assert_one_attestation_behind_the_sidecar_tag(cell, pkg.repo, subject_digest)
+    _assert_one_attestation_behind_the_cosign_tag(cell, pkg.repo, subject_digest)
 
     work = tmp_path / "cosign"
     work.mkdir()
     accepted = _cosign_verify_attestation(work, cell, ref, stack=sigstore_stack, ignore_tlog=True)
     assert accepted.returncode == 0, (
-        f"cosign rejected an intact ocx attestation sidecar for {cell}\n"
+        f"cosign rejected an intact ocx attestation cosign tag for {cell}\n"
         f"stdout: {accepted.stdout}\nstderr: {accepted.stderr}"
     )
     assert COSIGN_CLAIMS_VALIDATED in accepted.stderr, (
@@ -918,7 +918,7 @@ def test_cosign_verifies_an_ocx_attestation_sidecar_tag(
         f"{unlogged.returncode}\nstdout: {unlogged.stdout}\nstderr: {unlogged.stderr}"
     )
     assert COSIGN_ATTESTATION_NO_TLOG_ENTRY in unlogged.stderr, (
-        f"cosign refused the unlogged key-mode sidecar for some reason other than the missing "
+        f"cosign refused the unlogged key-mode cosign tag for some reason other than the missing "
         f"Rekor entry, so `ignore_tlog=True` is covering for something else\n"
         f"stderr: {unlogged.stderr}"
     )
@@ -938,17 +938,17 @@ def test_cosign_verifies_an_ocx_attestation_sidecar_tag(
         f"predicate type, so this controls for the wrong thing\nstderr: {mismatched.stderr}"
     )
 
-    matrix.corrupt_attestation_sidecar(cell.registry, pkg.repo, subject_digest)
-    _assert_one_attestation_behind_the_sidecar_tag(cell, pkg.repo, subject_digest)
+    matrix.corrupt_attestation_cosign_tag(cell.registry, pkg.repo, subject_digest)
+    _assert_one_attestation_behind_the_cosign_tag(cell, pkg.repo, subject_digest)
 
     refused = _cosign_verify_attestation(work, cell, ref, stack=sigstore_stack, ignore_tlog=True)
     assert refused.returncode == COSIGN_REFUSAL_EXIT, (
-        f"expected exit {COSIGN_REFUSAL_EXIT} for a corrupted attestation sidecar, got "
+        f"expected exit {COSIGN_REFUSAL_EXIT} for a corrupted attestation cosign tag, got "
         f"{refused.returncode}\nstdout: {refused.stdout}\nstderr: {refused.stderr}"
     )
-    assert COSIGN_SIDECAR_KEY_ATTESTATION_REFUSAL in refused.stderr, (
+    assert COSIGN_TAG_KEY_ATTESTATION_REFUSAL in refused.stderr, (
         f"cosign refused {cell} for a different reason than the corrupted DSSE signature; "
-        f"expected {COSIGN_SIDECAR_KEY_ATTESTATION_REFUSAL!r}\n"
+        f"expected {COSIGN_TAG_KEY_ATTESTATION_REFUSAL!r}\n"
         f"stdout: {refused.stdout}\nstderr: {refused.stderr}"
     )
 
@@ -981,7 +981,7 @@ def _sbom_flags(stack: SigstoreStack, *, verify: bool) -> tuple[str, ...]:
     """`ocx package sbom` flags for one of its two modes.
 
     The identity flags are what *resolve* demand mode, not what it then checks:
-    a `.sbom` sidecar is unsigned by construction, so the refusal lands before
+    a `.sbom` cosign tag is unsigned by construction, so the refusal lands before
     any certificate is looked at and the stack's material is never exercised.
     They are still the stack's rather than invented strings — `--verify` with no
     identity source is a usage error (64), and a cell asserting 77 must not be
@@ -1004,7 +1004,7 @@ def _attach_sbom(work: Path, ref: str, document: bytes, *, sbom_type: str) -> No
 
     Deprecated and still functional in v3.1.1: `cosign attach` prints "attach
     will be removed in v4.0.0" and `attach sbom` adds its own 2024 notice. Both
-    are the reason to cover it — the `.sbom` sidecars already sitting in
+    are the reason to cover it — the `.sbom` cosign tags already sitting in
     registries outlive the command that wrote them.
     """
     name = cosign.stage(work, f"sbom.{sbom_type}.json", document)
@@ -1045,10 +1045,10 @@ def _assert_the_tag_is_the_only_door(
     raw, served = reg.fetch_manifest_raw(cell.registry, repo, tag)
     manifest = json.loads(raw)
     assert "subject" not in manifest, (
-        "a `.sbom` sidecar is not a referrer — a subject here means cosign started writing "
+        "a `.sbom` cosign tag is not a referrer — a subject here means cosign started writing "
         f"one and the listing above would have found it: {manifest}"
     )
-    assert "artifactType" not in manifest, f"a `.sbom` sidecar declares no artifactType: {manifest}"
+    assert "artifactType" not in manifest, f"a `.sbom` cosign tag declares no artifactType: {manifest}"
     assert len(manifest["layers"]) == 1, f"`attach sbom` writes exactly one layer: {manifest}"
     assert manifest["layers"][0]["mediaType"] == expected_layer_type, (
         f"cosign must type the layer by the document; expected {expected_layer_type}, "
@@ -1057,20 +1057,20 @@ def _assert_the_tag_is_the_only_door(
     return served
 
 
-def test_ocx_lists_a_cosign_sbom_sidecar_tag(
+def test_ocx_lists_a_cosign_sbom_cosign_tag(
     ocx: OcxRunner,
     unique_repo: str,
     registry: str,
     sigstore_stack: SigstoreStack,
     tmp_path: Path,
 ) -> None:
-    """A-07: `ocx package sbom` reads cosign's `sha256-<hex>.sbom` sidecar.
+    """A-07: `ocx package sbom` reads the `sha256-<hex>.sbom` cosign tag.
 
     The third tag-only cosign shape, and the one that is not a signature. Its
-    reader is `pipeline.rs`'s `read_sbom_sidecar_tag` on the permissive listing
-    path — not a fourth `SidecarKind` — because an `.sbom` layer keeps the SBOM
+    reader is `pipeline.rs`'s `read_sbom_cosign_tag` on the permissive listing
+    path — not a fourth `CosignTagKind` — because an `.sbom` layer keeps the SBOM
     document's own media type, so a simplesigning or DSSE reader aimed at this
-    tag returns an empty scan for every sidecar that exists.
+    tag returns an empty scan for every cosign tag that exists.
 
     `cell.key_mode` and `cell.fmt` are inert here and named only because `Cell`
     requires them: **nothing in this cell is signed**. `cosign attach sbom`
@@ -1127,7 +1127,7 @@ def test_ocx_lists_a_cosign_sbom_sidecar_tag(
         "package", "sbom", *_sbom_flags(sigstore_stack, verify=False), pkg.short, check=False,
     )
     assert listed.returncode == 0, (
-        f"ocx must list a cosign `.sbom` sidecar\nstdout: {listed.stdout}\nstderr: {listed.stderr}"
+        f"ocx must list a `.sbom` cosign tag\nstdout: {listed.stdout}\nstderr: {listed.stderr}"
     )
     data = json.loads(listed.stdout)
     assert data["verification"] == "unverified"
@@ -1155,7 +1155,7 @@ def test_ocx_lists_a_cosign_sbom_sidecar_tag(
         "package", "sbom", *_sbom_flags(sigstore_stack, verify=True), pkg.short, check=False,
     )
     assert refused.returncode == 77, (
-        "an unsigned sidecar must be refused by a demanded scan, not listed and not reported "
+        "an unsigned cosign tag must be refused by a demanded scan, not listed and not reported "
         f"as absent; got exit {refused.returncode}\nstdout: {refused.stdout}\nstderr: {refused.stderr}"
     )
     assert json.loads(refused.stdout)["error"]["detail"] == "unsigned_rejected_by_policy", refused.stdout

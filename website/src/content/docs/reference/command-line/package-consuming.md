@@ -316,7 +316,7 @@ List or extract the SBOM attestations a published package carries.
 
 The read-side counterpart to `ocx package attest`. A manifest can carry a signed attestation (a DSSE bundle with a Fulcio certificate and a Rekor entry behind it).
 
-It can also carry an unsigned attach with no signature over it. Either is found as a referrer (what `oras attach` writes) or as the cosign `sha256-<hex>.sbom` sidecar tag.
+It can also carry an unsigned attach with no signature over it. Either is found as a referrer (what `oras attach` writes) or as the `sha256-<hex>.sbom` cosign tag.
 
 No referrer listing reaches that tag, so it is read by name.
 
@@ -421,11 +421,11 @@ Offline verification needs a pinned Rekor key from `--sigstore-trusted-root` (or
 
 With no trust root from any rung and no cache entry, verify fetches the public-good root over TUF. `--sigstore-trusted-root` pins a self-hosted deployment's own.
 
-A keyless cosign sidecar (`sha256-<hex>.sig`, or `.att` under `--attestation`) needs transparency-log evidence of its own. Its layer must carry a `dev.sigstore.cosign/bundle` annotation.
+A keyless cosign tag (`sha256-<hex>.sig`, or `.att` under `--attestation`) needs transparency-log evidence of its own. Its layer must carry a `dev.sigstore.cosign/bundle` annotation.
 
 The annotation's Signed Entry Timestamp must verify against the log key, and its logged body must bind to that signature or envelope. A Fulcio certificate lives about ten minutes, so without an entry nothing shows the signature was made while it was live.
 
-The sidecar is therefore refused (exit 65, `signature_invalid`).
+The cosign tag is therefore refused (exit 65, `signature_invalid`).
 
 `cosign attach signature` writes no such annotation and needs `--insecure-ignore-tlog` here; `ocx package sign --signature-format simplesigning` does write one. `--allow-unlogged-signature` is the opt-out for air-gapped CI.
 
@@ -455,7 +455,7 @@ ocx package verify [OPTIONS] <PACKAGE>
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--allow-unlogged-signature` |  | Accept a keyless cosign sidecar that carries no transparency-log entry |
+| `--allow-unlogged-signature` |  | Accept a keyless cosign tag that carries no transparency-log entry |
 | `--attestation` |  | Verify a signed in-toto attestation instead of an artifact signature |
 | `--certificate-identity` | `IDENTITY` | Expected certificate SAN (exact match) |
 | `--certificate-oidc-issuer` | `URL` | Expected certificate OIDC issuer (exact match) |

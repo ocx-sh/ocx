@@ -86,18 +86,18 @@ COSIGN_BUNDLE_KEYLESS_REFUSAL = (
     "transparency log signature does not match"
 )
 
-#: Keyless `sha256-<hex>.sig` sidecar, signature annotation flipped. An OCX
-#: keyless sidecar carries `dev.sigstore.cosign/bundle`, so cosign compares the
+#: Keyless `sha256-<hex>.sig` cosign tag, signature annotation flipped. An OCX
+#: keyless cosign tag carries `dev.sigstore.cosign/bundle`, so cosign compares the
 #: annotation against the signature the offline bundle recorded and stops there.
-COSIGN_SIDECAR_KEYLESS_REFUSAL = (
+COSIGN_TAG_KEYLESS_REFUSAL = (
     "no matching signatures: error verifying bundle: "
     "signature in bundle does not match signature being verified"
 )
 
-#: Key-mode sidecar, signature annotation flipped, verified WITH
+#: Key-mode cosign tag, signature annotation flipped, verified WITH
 #: `--insecure-ignore-tlog`. No offline bundle to cross-check, so the flipped
 #: bytes reach the ECDSA verifier as a malformed ASN.1 signature.
-COSIGN_SIDECAR_KEY_REFUSAL = "no matching signatures: invalid signature when validating ASN.1 encoded signature"
+COSIGN_TAG_KEY_REFUSAL = "no matching signatures: invalid signature when validating ASN.1 encoded signature"
 
 #: THE TRAP (C-006). A key-mode artifact carries no Rekor entry, so
 #: `cosign verify` without `--insecure-ignore-tlog` fails at the transparency-log
@@ -105,21 +105,21 @@ COSIGN_SIDECAR_KEY_REFUSAL = "no matching signatures: invalid signature when val
 #: "the message is not a discovery error" is therefore not a safe filter, which
 #: is why every cell pins the exact string it expects instead.
 #:
-#: SIDECAR SHAPE ONLY. The plan's error table gives one row for "no Rekor entry,
+#: COSIGN TAG SHAPE ONLY. The plan's error table gives one row for "no Rekor entry,
 #: key mode"; measurement splits it in two, because cosign reaches a different
 #: check first per format — see :data:`COSIGN_NO_TLOG_ENTRY_BUNDLE`.
 COSIGN_NO_TLOG_ENTRY = "no matching signatures: signature not found in transparency log"
 
-#: The exit code that accompanies :data:`COSIGN_NO_TLOG_ENTRY`. Sidecar only.
+#: The exit code that accompanies :data:`COSIGN_NO_TLOG_ENTRY`. Cosign tag only.
 COSIGN_NO_TLOG_EXIT = 12
 
 #: The same missing Rekor entry, reached through a key-mode **bundle**: cosign
 #: counts verified log entries rather than searching for one, so both the
-#: sentence and the exit code differ from the sidecar's. Measured, not inferred.
+#: sentence and the exit code differ from the cosign tag's. Measured, not inferred.
 #:
 #: CONSUMER: `test_cosign_matrix_extras.py`'s M-03/M-04 rework, which pins the
 #: bundle half of "a key signature records a Rekor entry only when asked" the
-#: way M-01/M-02 already pin the sidecar half through
+#: way M-01/M-02 already pin the cosign tag half through
 #: :data:`COSIGN_NO_TLOG_ENTRY` / :data:`COSIGN_NO_TLOG_EXIT`. Until that lands
 #: these two are a measurement no test reads — kept, because re-measuring them
 #: costs a container run, but not to be mistaken for an asserted pin.
@@ -291,7 +291,7 @@ def ocx_verify_args(cell: Cell, *, stack: SigstoreStack, pin_format: str | None 
         # A `sha256-<hex>.sig` carries no transparency material at all, so there
         # is no SET to check and the flag is inert. It is withheld there rather
         # than spelled harmlessly, so M-15/M-16's claim stays literally true: a
-        # committed public key is the whole trust story for a key-mode sidecar.
+        # committed public key is the whole trust story for a key-mode cosign tag.
         args += ["--key", str(COSIGN_PUB)]
         if cell.fmt == "bundle":
             args += ["--sigstore-trusted-root", str(stack.trust_root)]
@@ -387,7 +387,7 @@ def cosign_sign(
     stack: SigstoreStack,
     identity_token: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """`cosign sign <ref>` — always a bundle, never a sidecar (probe P2).
+    """`cosign sign <ref>` — always a bundle, never a cosign tag (probe P2).
 
     **Raises if the signing fails**, the same contract as
     :func:`cosign_attach_simplesigning`: the two are interchangeable at the one
@@ -424,10 +424,10 @@ def cosign_attach_simplesigning(
     stack: SigstoreStack,
     identity_token: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """`generate` -> `sign-blob` -> `attach signature`: the ONLY sidecar route (P2).
+    """`generate` -> `sign-blob` -> `attach signature`: the ONLY cosign tag route (P2).
 
     **Raises if any step fails**, the same contract as :func:`cosign_sign`,
-    because a half-attached sidecar is not a shape any cell should then go on to
+    because a half-attached cosign tag is not a shape any cell should then go on to
     assert against. The returned process is the `attach` step, so a caller that
     wants to look at what cosign printed can.
 
@@ -517,7 +517,7 @@ def cosign_refusal(cell: Cell) -> str:
     artifact too — so that shape used to raise out of here instead.
     """
     if cell.fmt == "simplesigning":
-        return COSIGN_SIDECAR_KEY_REFUSAL if cell.key_mode == "key" else COSIGN_SIDECAR_KEYLESS_REFUSAL
+        return COSIGN_TAG_KEY_REFUSAL if cell.key_mode == "key" else COSIGN_TAG_KEYLESS_REFUSAL
     if cell.key_mode == "key":
         return COSIGN_BUNDLE_KEY_REFUSAL
     return COSIGN_BUNDLE_KEYLESS_REFUSAL
@@ -584,7 +584,7 @@ def corrupt_signature(cell: Cell, registry: str, repo: str, subject_digest: str)
     candidate behind (C-008).
     """
     if cell.fmt == "simplesigning":
-        before, after = _corrupt_sidecar(registry, repo, subject_digest)
+        before, after = _corrupt_cosign_tag(registry, repo, subject_digest)
     elif cell.referrers:
         before, after = _corrupt_bundle_over_referrers(registry, repo, subject_digest)
     else:
@@ -661,8 +661,8 @@ def _corrupt_bundle_in_fallback_index(registry: str, repo: str, subject_digest: 
     return before, after
 
 
-def _corrupt_sidecar(registry: str, repo: str, subject_digest: str) -> tuple[bytes, bytes]:
-    """Flip the signature ANNOTATION on the sidecar's layer descriptor.
+def _corrupt_cosign_tag(registry: str, repo: str, subject_digest: str) -> tuple[bytes, bytes]:
+    """Flip the signature ANNOTATION on the cosign tag's layer descriptor.
 
     Deliberately not the payload blob: that would trip `verify_layer`'s claim
     check and red as a subject mismatch rather than `signature_invalid`, so the
@@ -675,13 +675,13 @@ def _corrupt_sidecar(registry: str, repo: str, subject_digest: str) -> tuple[byt
     serving the original annotation and the pair reds by itself.
     """
     tag = reg.referrers_fallback_tag(subject_digest) + ".sig"
-    before_b64 = cosign_artifacts.served_sidecar_signature(registry, repo, tag)
+    before_b64 = cosign_artifacts.served_cosign_tag_signature(registry, repo, tag)
 
     manifest = reg.get_manifest(registry, repo, tag)
     _one_layer(manifest)["annotations"][cosign_artifacts.SIGNATURE_ANNOTATION] = _flip_base64(before_b64)
     reg.push_manifest(registry, repo, manifest, reference=tag)
 
-    after_b64 = cosign_artifacts.served_sidecar_signature(registry, repo, tag)
+    after_b64 = cosign_artifacts.served_cosign_tag_signature(registry, repo, tag)
     return base64.b64decode(before_b64), base64.b64decode(after_b64)
 
 
@@ -777,9 +777,9 @@ def discoverable_candidates(registry: str, repo: str, subject_digest: str) -> di
 
     Three doors on this one subject, because verification uses three against a
     subject: the OCI 1.1 Referrers API, the `sha256-<hex>` tag-schema fallback
-    index, and the `sha256-<hex>.sig` simplesigning sidecar tag. `pipeline.rs`
+    index, and the `sha256-<hex>.sig` simplesigning cosign tag. `pipeline.rs`
     fires the third whenever the bundle match set comes back empty, so the
-    sidecar is reachable even in a cell that never meant to publish one.
+    cosign tag is reachable even in a cell that never meant to publish one.
 
     **There is a fourth, and it is deliberately not here.** `pipeline.rs` opens
     the `sha256-<hex>.att` tag too, but only for an *attestation* run — the
@@ -805,7 +805,7 @@ def discoverable_candidates(registry: str, repo: str, subject_digest: str) -> di
     filtering it out here would hide exactly the extra artifact this function
     exists to find.
     """
-    doors: dict[str, list[str]] = {"referrers_api": [], "fallback_index": [], "sidecar_tag": []}
+    doors: dict[str, list[str]] = {"referrers_api": [], "fallback_index": [], "cosign_tag": []}
 
     status, index = reg.list_referrers(registry, repo, subject_digest)
     if status == 200 and index is not None:
@@ -818,9 +818,9 @@ def discoverable_candidates(registry: str, repo: str, subject_digest: str) -> di
     if fallback is not None:
         doors["fallback_index"] = [entry["digest"] for entry in fallback.get("manifests") or []]
 
-    sidecar = _manifest_if_present(registry, repo, f"{tag}.sig")
-    if sidecar is not None:
-        doors["sidecar_tag"] = [layer["digest"] for layer in sidecar.get("layers") or []]
+    cosign_tag = _manifest_if_present(registry, repo, f"{tag}.sig")
+    if cosign_tag is not None:
+        doors["cosign_tag"] = [layer["digest"] for layer in cosign_tag.get("layers") or []]
 
     return doors
 
@@ -828,15 +828,15 @@ def discoverable_candidates(registry: str, repo: str, subject_digest: str) -> di
 #: The key :func:`discoverable_attestation_candidates` reports the `.att` door
 #: under. Named rather than spelled at each site so a cell asserting "behind
 #: THIS door" and the function filling it cannot drift into two strings.
-ATTESTATION_SIDECAR_DOOR = "attestation_sidecar_tag"
+ATTESTATION_COSIGN_TAG_DOOR = "attestation_cosign_tag"
 
 
-def attestation_sidecar_tag(subject_digest: str) -> str:
-    """`sha256-<hex>.att` — the only address a cosign attestation sidecar has.
+def attestation_cosign_tag(subject_digest: str) -> str:
+    """`sha256-<hex>.att` — the only address a cosign attestation cosign tag has.
 
     Not a referrer under any spelling: the `.att` manifest cosign writes
     carries neither `artifactType` nor `subject`
-    (`golden/attestation_sidecar_key_manifest.json` pins both absences), so no
+    (`golden/attestation_cosign_tag_key_manifest.json` pins both absences), so no
     listing can reach it and the tag is the whole discovery story.
     """
     return reg.referrers_fallback_tag(subject_digest) + ".att"
@@ -861,8 +861,8 @@ def discoverable_attestation_candidates(registry: str, repo: str, subject_digest
     that is exactly what C-008 exists to catch.
     """
     doors = discoverable_candidates(registry, repo, subject_digest)
-    sidecar = _manifest_if_present(registry, repo, attestation_sidecar_tag(subject_digest))
-    doors[ATTESTATION_SIDECAR_DOOR] = [layer["digest"] for layer in sidecar.get("layers") or []] if sidecar else []
+    cosign_tag = _manifest_if_present(registry, repo, attestation_cosign_tag(subject_digest))
+    doors[ATTESTATION_COSIGN_TAG_DOOR] = [layer["digest"] for layer in cosign_tag.get("layers") or []] if cosign_tag else []
     return doors
 
 
@@ -871,7 +871,7 @@ def assert_single_attestation_candidate(cell: Cell, registry: str, repo: str, su
 
     :func:`assert_single_candidate`'s twin, and it exists because that one
     cannot see the `.att` tag: aimed at a cell whose only artifact is an
-    attestation sidecar it would report a total of **zero** and fail every
+    attestation cosign tag it would report a total of **zero** and fail every
     cell for the absence of a shape those cells never publish.
     """
     doors = discoverable_attestation_candidates(registry, repo, subject_digest)
@@ -882,7 +882,7 @@ def assert_single_attestation_candidate(cell: Cell, registry: str, repo: str, su
     )
 
 
-def corrupt_attestation_sidecar(registry: str, repo: str, subject_digest: str) -> tuple[bytes, bytes]:
+def corrupt_attestation_cosign_tag(registry: str, repo: str, subject_digest: str) -> tuple[bytes, bytes]:
     """Flip the DSSE signature INSIDE a `.att` layer; re-push; prove it landed.
 
     :func:`corrupt_signature`'s recipe for the one shape it does not reach.
@@ -907,7 +907,7 @@ def corrupt_attestation_sidecar(registry: str, repo: str, subject_digest: str) -
     otherwise indistinguishable from one that did. The `.att` tag is the door,
     so both reads already walk it and no re-resolution is needed.
     """
-    tag = attestation_sidecar_tag(subject_digest)
+    tag = attestation_cosign_tag(subject_digest)
     before = _served_envelope_signature(registry, repo, tag)
 
     manifest = reg.get_manifest(registry, repo, tag)
@@ -926,7 +926,7 @@ def corrupt_attestation_sidecar(registry: str, repo: str, subject_digest: str) -
     after = _served_envelope_signature(registry, repo, tag)
     if before == after:
         raise AssertionError(
-            f"the attestation-sidecar corruption did not land: {repo}@{subject_digest} still serves "
+            f"the attestation cosign tag corruption did not land: {repo}@{subject_digest} still serves "
             f"the same DSSE signature through {tag} after the rewrite. Any refusal a caller now "
             "observes would be about something other than the signature (C-002 step 4)."
         )
@@ -944,7 +944,7 @@ def assert_single_candidate(cell: Cell, registry: str, repo: str, subject_digest
     """Exactly one signature is discoverable across the three doors ON THIS SUBJECT (C-008).
 
     Without this, a corruption that *empties* the bundle match set can be
-    rescued by an untouched sidecar — `pipeline.rs` falls through to the sidecar
+    rescued by an untouched cosign tag — `pipeline.rs` falls through to the cosign tag
     door precisely then — and the cell's negative half would go green while the
     consumer accepted a different signature entirely. Run before and after the
     corruption: the first call proves nothing else was ever reachable, the
@@ -973,7 +973,7 @@ def _manifest_if_present(registry: str, repo: str, reference: str) -> dict[str, 
     every other status propagates.
 
     Both manifest media types are offered, the way `fetch_manifest_raw` does it:
-    the fallback index is an image index and the sidecar an image manifest, and
+    the fallback index is an image index and the cosign tag an image manifest, and
     a registry may 404 a manifest whose media type the request never accepted.
     """
     url = f"http://{registry}/v2/{repo}/manifests/{reference}"

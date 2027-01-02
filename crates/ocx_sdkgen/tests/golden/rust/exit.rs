@@ -510,6 +510,7 @@ impl ErrorDetail {
             | Self::BindingNotSelected
             | Self::BotIdentity
             | Self::ConfigPushPlatformRequiresLegacy
+            | Self::CosignTagRequiresSignature
             | Self::DeleteNeedsTag
             | Self::DestinationNotADirectory
             | Self::DestinationNotEmpty
@@ -557,7 +558,6 @@ impl ErrorDetail {
             | Self::RekorUploadRequiredForKeyless
             | Self::RemovedSpelling
             | Self::SelfForkRefused
-            | Self::SidecarRequiresSignature
             | Self::SymlinkRequiresTag
             | Self::TerminalOutputRefused
             | Self::UnknownGroup

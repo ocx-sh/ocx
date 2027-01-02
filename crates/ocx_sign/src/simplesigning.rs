@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! The cosign *simplesigning* claim — the payload a `sha256-<hex>.sig` sidecar layer carries,
+//! The cosign *simplesigning* claim — the payload a `sha256-<hex>.sig` cosign tag layer carries,
 //! shaped by cosign 3.1.1's bytes in `test/tests/fixtures/golden/simplesigning_*`.
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// The one `critical.type` value cosign writes and accepts.
 pub const SIMPLESIGNING_CLAIM_TYPE: &str = "cosign container image signature";
 
-/// The cosign simplesigning claim — the bytes a `.sig` sidecar signs.
+/// The cosign simplesigning claim — the bytes a `.sig` cosign tag signs.
 ///
 /// Field order is wire order: the SHA-256 of cosign's bytes is the layer's registry address.
 /// Verify over the raw layer bytes; a re-serialized parsed claim is a silent verification bypass.

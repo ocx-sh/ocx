@@ -61,7 +61,7 @@ public final class SignatureEntry extends Model {
     }
 
     /**
-     * Digest of the referrer manifest or sidecar layer carrying it. A <code>Digest</code>.
+     * Digest of the referrer manifest or cosign tag layer carrying it. A <code>Digest</code>.
      */
     public String getReferrerDigest() {
         return referrerDigest;

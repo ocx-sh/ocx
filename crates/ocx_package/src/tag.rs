@@ -115,7 +115,7 @@ mod tests {
     use super::*;
     use ocx_oci::{
         Digest,
-        tag::{referrer_fallback_tag, sbom_sidecar_tag},
+        tag::{referrer_fallback_tag, sbom_cosign_tag},
     };
 
     fn hex(len: usize) -> String {
@@ -305,7 +305,7 @@ mod tests {
     }
 
     /// `.sbom` joins `.sig` and `.att`. Previously the boundary-case test above
-    /// asserted the opposite — an `.sbom` sidecar tag read back as an ordinary
+    /// asserted the opposite — an `.sbom` cosign tag read back as an ordinary
     /// tag, and so as a candidate package version.
     #[test]
     fn tag_classifies_dash_form_sbom_suffix_as_reserved() {
@@ -315,7 +315,7 @@ mod tests {
         assert!(tag.is_reserved(), "'{raw}' should be reserved");
     }
 
-    /// The tag the SBOM sidecar reader asks for is the exact string this
+    /// The tag the SBOM cosign tag reader asks for is the exact string this
     /// module refuses to read back as a version.
     ///
     /// The classifier and the reader are the two halves of one contract, and
@@ -327,12 +327,12 @@ mod tests {
     /// as a package version.
     ///
     /// The literal is spelled out rather than derived: deriving it from
-    /// `sbom_sidecar_tag` would make the test agree with the writer by
+    /// `sbom_cosign_tag` would make the test agree with the writer by
     /// construction, which is the one thing it must not do.
     #[test]
-    fn the_sbom_sidecar_tag_is_the_string_the_classifier_reserves() {
+    fn the_sbom_cosign_tag_is_the_string_the_classifier_reserves() {
         let digest = Digest::Sha256("a".repeat(64));
-        let tag = sbom_sidecar_tag(&digest);
+        let tag = sbom_cosign_tag(&digest);
 
         assert_eq!(tag, format!("sha256-{}.sbom", "a".repeat(64)));
         assert!(

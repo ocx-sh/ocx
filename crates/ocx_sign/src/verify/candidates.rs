@@ -9,7 +9,7 @@ use super::DiscoveryMethod;
 use super::dsse::is_cosign_image_signature;
 use super::identity::{oidc_issuer, parse_certificate, subject_identity};
 use super::pipeline::{MAX_REFERRER_MANIFEST_BYTES, MAX_SIGNATURE_CANDIDATES, pull_referrer_manifest_raw};
-use super::simplesigning_read::{SidecarKind, sidecar_tag};
+use super::simplesigning_read::{CosignTagKind, cosign_tag};
 use crate::sign::bundle::{MAX_BUNDLE_SIZE_BYTES, parse_bundle};
 use ocx_oci::client::CappedManifest;
 use ocx_oci::client::error::ClientError;
@@ -24,7 +24,7 @@ use ocx_oci::referrer::media_types::{COSIGN_SIG_ARTIFACT_TYPE, SIGSTORE_BUNDLE_V
 #[non_exhaustive]
 pub struct SignerCandidate {
     pub discovery: DiscoveryMethod,
-    /// The referrer or sidecar manifest digest.
+    /// The referrer or cosign tag manifest digest.
     pub digest: ocx_oci::Digest,
     pub artifact_type: Option<String>,
     /// Certificate SAN, for a keyless signature. **Unvalidated.**
@@ -85,9 +85,9 @@ impl SignerCandidate {
     }
 }
 
-/// Lists the signature candidates attached to `subject` (referrers plus the `.sig` sidecar), verifying none.
+/// Lists the signature candidates attached to `subject` (referrers plus the `.sig` cosign tag), verifying none.
 ///
-/// A `.sig` sidecar, or a referrer whose bytes do not parse, yields a candidate with every identity field `None`.
+/// A `.sig` cosign tag, or a referrer whose bytes do not parse, yields a candidate with every identity field `None`.
 ///
 /// Not `.att` or `.sbom`: both attach to unsigned subjects, so counting them makes a backfill skip what it must sign.
 ///
@@ -132,8 +132,8 @@ pub async fn list_signature_candidates(
         });
     }
 
-    if let Some(sidecar) = read_signature_sidecar(transport, image, subject).await? {
-        found.push(sidecar);
+    if let Some(cosign_tag) = read_signature_cosign_tag(transport, image, subject).await? {
+        found.push(cosign_tag);
     }
     Ok(found)
 }
@@ -145,25 +145,25 @@ fn is_signature_artifact_type(artifact_type: Option<&str>) -> bool {
     artifact_type.is_some_and(|declared| declared == SIGSTORE_BUNDLE_V03 || declared == COSIGN_SIG_ARTIFACT_TYPE)
 }
 
-/// The `.sig` sidecar, if the tag exists; any failure but a missing tag propagates, never reading as unsigned.
-async fn read_signature_sidecar(
+/// The `.sig` cosign tag, if the tag exists; any failure but a missing tag propagates, never reading as unsigned.
+async fn read_signature_cosign_tag(
     transport: &dyn OciTransport,
     image: &ocx_oci::native::Reference,
     subject: &ocx_oci::Digest,
 ) -> Result<Option<SignerCandidate>, ClientError> {
-    let target = sibling_tag_reference(image, sidecar_tag(subject, SidecarKind::Signature));
+    let target = sibling_tag_reference(image, cosign_tag(subject, CosignTagKind::Signature));
     let digest = match pull_referrer_manifest_raw(transport, &target).await {
         Ok(CappedManifest::Body(_bytes, digest)) => digest,
         Ok(CappedManifest::OverCap { .. }) => {
             return Err(ClientError::InvalidManifest(format!(
-                "signature sidecar manifest of {target} exceeds {MAX_REFERRER_MANIFEST_BYTES} bytes"
+                "signature cosign tag manifest of {target} exceeds {MAX_REFERRER_MANIFEST_BYTES} bytes"
             )));
         }
         Err(ClientError::ManifestNotFound(_)) => return Ok(None),
         Err(other) => return Err(other),
     };
     Ok(Some(SignerCandidate {
-        discovery: DiscoveryMethod::SidecarTag,
+        discovery: DiscoveryMethod::CosignTag,
         // Transport-computed, so a parse failure is our bug and propagates.
         digest: ocx_oci::Digest::try_from(digest.as_str())
             .map_err(|error| ClientError::InvalidManifest(error.to_string()))?,

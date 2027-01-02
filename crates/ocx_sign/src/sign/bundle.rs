@@ -44,13 +44,13 @@ pub struct SignedBundle {
     pub public_key_hint: Option<String>,
     /// The Rekor log index; `None` is legal under a key (`--rekor-upload` is opt-in), never keyless.
     pub transparency_log_index: Option<u64>,
-    /// The DSSE envelope's own bytes, which a `.att` sidecar layer holds verbatim.
+    /// The DSSE envelope's own bytes, which a `.att` cosign tag layer holds verbatim.
     ///
-    /// Carried, never dug back out of [`Self::bytes`], so the sidecar publishes the same signature.
+    /// Carried, never dug back out of [`Self::bytes`], so the cosign tag publishes the same signature.
     pub envelope_json: Vec<u8>,
-    /// PEM leaf certificate for the sidecar's `dev.sigstore.cosign/certificate` annotation; keyless only.
+    /// PEM leaf certificate for the cosign tag's `dev.sigstore.cosign/certificate` annotation; keyless only.
     pub certificate_pem: Option<String>,
-    /// The offline Rekor bundle for the sidecar's `dev.sigstore.cosign/bundle` annotation.
+    /// The offline Rekor bundle for the cosign tag's `dev.sigstore.cosign/bundle` annotation.
     pub rekor_bundle: Option<String>,
 }
 
@@ -119,7 +119,7 @@ fn assemble(
     let bytes = serde_json::to_vec(&bundle).map_err(|e| SignErrorKind::Internal(Box::new(e)))?;
     let digest = Algorithm::Sha256.hash(&bytes);
 
-    // One match, so the sidecar annotation and the bundle can never name different certificates.
+    // One match, so the cosign tag annotation and the bundle can never name different certificates.
     let (certificate_identity, certificate_oidc_issuer, key_backend, public_key_hint, certificate_pem) = match material
     {
         // The verify side's own extractors, so sign and verify cannot disagree about one cert.

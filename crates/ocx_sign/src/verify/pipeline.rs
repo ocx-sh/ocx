@@ -17,12 +17,12 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use super::DiscoveryMethod;
-use super::attestation_sidecar;
+use super::attestation_cosign_tag;
 use super::dsse::{self, VerifiedAttestation, VerifiedEnvelope};
 use super::error::{TrustRootLoadReason, VerifyError, VerifyErrorKind};
 use super::identity::{self, matching_policies, oidc_issuer, parse_certificate, subject_identity};
 use super::signing_instant::SigningInstant;
-use super::simplesigning_read::{self, SidecarKind, SidecarScan};
+use super::simplesigning_read::{self, CosignTagKind, CosignTagScan};
 use super::tlog;
 use super::trust_cache::TrustRootCache;
 use super::trust_root::TrustRoot;
@@ -161,10 +161,10 @@ pub struct VerifyContext<'a> {
     pub content: VerifyContentMode,
     /// Whether this run demands verification; inert for [`VerifyContentMode::Signature`].
     pub verification: VerificationMode,
-    /// The cosign wire shape this run pins; `None` prefers a bundle, falling back to a sidecar only when no bundle
+    /// The cosign wire shape this run pins; `None` prefers a bundle, falling back to a cosign tag only when no bundle
     /// candidate matched or was refused. A pinned shape never discovers the other.
     pub signature_format: Option<SignatureFormat>,
-    /// Accept a keyless simplesigning sidecar with **no** transparency-log evidence (`--allow-unlogged-signature`).
+    /// Accept a keyless simplesigning cosign tag with **no** transparency-log evidence (`--allow-unlogged-signature`).
     ///
     /// Inert for bundles, whose evidence stays mandatory under keyless and optional under a key.
     pub allow_unlogged_signature: bool,
@@ -409,11 +409,11 @@ impl VerifyPipeline {
         // The first (user-named) pass's verdict wins the empty-scan ladder below.
         let mut scan_failure = None;
         // Deferred: it may neither fail a run that verifies nor be spent silently as "nothing attached".
-        let mut sidecar_fault = None;
+        let mut cosign_tag_fault = None;
         for pass in passes() {
             let (pass_refused, pass_fault) = Self::refuse_unsigned(client, &ctx, pass).await?;
             unsigned_refused.extend(pass_refused);
-            sidecar_fault = sidecar_fault.or(pass_fault);
+            cosign_tag_fault = cosign_tag_fault.or(pass_fault);
             match Self::scan(client, &ctx, pass, ScanArity::All, &mut budget).await {
                 Ok(outcome) => {
                     for (verify, attestation) in outcome.matches {
@@ -439,7 +439,7 @@ impl VerifyPipeline {
         if matches.is_empty() {
             // Ladder: unsigned-attachment refusal, then `.sbom` probe fault, then the scan's own verdict.
             let kind = scan_failure.unwrap_or(VerifyErrorKind::AttestationNotFound);
-            return Err(best_failure(unsigned_refused).or(sidecar_fault).unwrap_or(kind));
+            return Err(best_failure(unsigned_refused).or(cosign_tag_fault).unwrap_or(kind));
         }
 
         let mut refused = signed_refused;
@@ -524,14 +524,14 @@ impl VerifyPipeline {
             });
         }
 
-        // The `.sbom` sidecar tag, which no listing reaches: read even when the listing found SBOMs,
+        // The `.sbom` cosign tag, which no listing reaches: read even when the listing found SBOMs,
         // but never once a bound stopped the pass.
         if budget.stop.is_none() {
-            let tag = ocx_oci::tag::sbom_sidecar_tag(&target.subject_digest);
+            let tag = ocx_oci::tag::sbom_cosign_tag(&target.subject_digest);
             let limit = budget.remaining().max(1);
             // One more than may be read, so that one left over is seen and reported as a truncation.
             let asked = limit.saturating_add(1);
-            match fetch_sidecar_manifests(transport, &target.image, &target.subject_digest, tag, asked).await {
+            match fetch_cosign_tag_manifests(transport, &target.image, &target.subject_digest, tag, asked).await {
                 Ok(mut manifests) => {
                     if let Some((digest, _)) = manifests.get(limit) {
                         refused.push(RefusedCandidate {
@@ -545,7 +545,7 @@ impl VerifyPipeline {
                     }
                     for (digest, bytes) in manifests {
                         budget.examined();
-                        match Self::read_sbom_sidecar(transport, ctx, budget, target, &digest, &bytes).await {
+                        match Self::read_sbom_cosign_tag(transport, ctx, budget, target, &digest, &bytes).await {
                             Ok(sboms) => found.extend(sboms),
                             Err(reason) => refused.push(RefusedCandidate {
                                 referrer_digest: digest.to_string(),
@@ -566,8 +566,8 @@ impl VerifyPipeline {
         Ok((found, refused))
     }
 
-    /// Read **every** layer of a manifest behind cosign's `sha256-<hex>.sbom` sidecar tag; empty for a `--type` miss.
-    async fn read_sbom_sidecar(
+    /// Read **every** layer of a manifest behind the `sha256-<hex>.sbom` cosign tag; empty for a `--type` miss.
+    async fn read_sbom_cosign_tag(
         transport: &dyn OciTransport,
         ctx: &VerifyContext<'_>,
         budget: &mut ScanBudget,
@@ -802,14 +802,14 @@ impl VerifyPipeline {
             .map(|descriptor| descriptor.digest)
             .collect();
         // The `.sbom` tag is fetched on every `Demand` run: no listing reports it, so skipping hides an unsigned
-        // sidecar.
-        let mut sidecar_fault = None;
-        let tag = ocx_oci::tag::sbom_sidecar_tag(subject_digest);
+        // cosign tag.
+        let mut cosign_tag_fault = None;
+        let tag = ocx_oci::tag::sbom_cosign_tag(subject_digest);
         let limit = ctx.content.caps().candidates;
-        match fetch_sidecar_manifests(transport, image, subject_digest, tag, limit).await {
+        match fetch_cosign_tag_manifests(transport, image, subject_digest, tag, limit).await {
             Ok(manifests) => digests.extend(manifests.iter().map(|(digest, _)| digest.to_string())),
             // Deferred: a transient fault here must not fail a run the signed pass would pass.
-            Err(kind) => sidecar_fault = Some(kind),
+            Err(kind) => cosign_tag_fault = Some(kind),
         }
         digests.sort();
         Ok((
@@ -821,7 +821,7 @@ impl VerifyPipeline {
                     reason: VerifyErrorKind::UnsignedRejectedByPolicy,
                 })
                 .collect(),
-            sidecar_fault,
+            cosign_tag_fault,
         ))
     }
 
@@ -940,7 +940,7 @@ impl VerifyPipeline {
         let discover_bundles = ctx.signature_format != Some(SignatureFormat::Simplesigning);
         let discover_simplesigning = ctx.signature_format != Some(SignatureFormat::Bundle)
             && matches!(ctx.content, VerifyContentMode::Signature);
-        let discover_attestation_sidecar = ctx.signature_format != Some(SignatureFormat::Bundle)
+        let discover_attestation_cosign_tag = ctx.signature_format != Some(SignatureFormat::Bundle)
             && matches!(ctx.content, VerifyContentMode::Attestation { .. });
 
         // A server-side hint only; the client-side re-filter below is the real one.
@@ -951,23 +951,23 @@ impl VerifyPipeline {
         } = Self::list_signature_referrers(transport, image, subject_digest, server_filter).await?;
         tracing::debug!("signature referrers discovered via {via}");
         let mut candidates: Vec<ocx_oci::Descriptor> = Vec::new();
-        let mut sidecar_referrers: Vec<ocx_oci::Descriptor> = Vec::new();
+        let mut cosign_tag_referrers: Vec<ocx_oci::Descriptor> = Vec::new();
         for descriptor in referrers {
             // Keep an absent artifactType: some registries omit the echo, and the bundle parse fail-closes anyway.
             let artifact_type = descriptor.artifact_type.as_deref();
             let bundle_shaped = artifact_type.is_none_or(|declared| declared == SIGSTORE_BUNDLE_V03);
-            let sidecar_shaped = artifact_type
+            let cosign_tag_shaped = artifact_type
                 .is_some_and(|declared| declared == COSIGN_SIG_ARTIFACT_TYPE || declared == COSIGN_SBOM_ARTIFACT_TYPE);
             if discover_bundles && bundle_shaped {
                 candidates.push(descriptor);
-            } else if discover_simplesigning && sidecar_shaped {
-                sidecar_referrers.push(descriptor);
+            } else if discover_simplesigning && cosign_tag_shaped {
+                cosign_tag_referrers.push(descriptor);
             }
         }
         if candidates.is_empty()
-            && sidecar_referrers.is_empty()
+            && cosign_tag_referrers.is_empty()
             && !discover_simplesigning
-            && !discover_attestation_sidecar
+            && !discover_attestation_cosign_tag
         {
             // Before the trust-root gate: "not signed" is the thing to report, not a missing trust root.
             return Err(VerifyErrorKind::NoSignaturesFound);
@@ -991,7 +991,7 @@ impl VerifyPipeline {
             })
         })?;
 
-        let anything_listed = !candidates.is_empty() || !sidecar_referrers.is_empty();
+        let anything_listed = !candidates.is_empty() || !cosign_tag_referrers.is_empty();
         let mut total_candidates = candidates.len();
         let mut refused: Vec<RefusedCandidate> = Vec::new();
         let mut matches: Vec<(VerifyResult, Option<VerifiedAttestation>)> = Vec::new();
@@ -1083,25 +1083,25 @@ impl VerifyPipeline {
             }
         }
 
-        // `refused.is_empty()`: a refused bundle must exit with its own code, never be answered by a weaker sidecar.
+        // `refused.is_empty()`: a refused bundle must exit with its own code, never be answered by a weaker cosign tag.
         if discover_simplesigning && matches.is_empty() && refused.is_empty() {
-            let (sidecar, examined) = Self::scan_simplesigning(
+            let (cosign_tag, examined) = Self::scan_simplesigning(
                 transport,
                 ctx,
                 &verifier,
                 target,
-                sidecar_referrers,
+                cosign_tag_referrers,
                 via,
                 budget,
                 &rekor_keys,
             )
             .await?;
             total_candidates = total_candidates.saturating_add(examined);
-            refused.extend(sidecar.refused);
-            if !sidecar.verified.is_empty() {
-                cache_sidecar_trust_material(ctx, &rekor_keys).await;
+            refused.extend(cosign_tag.refused);
+            if !cosign_tag.verified.is_empty() {
+                cache_cosign_tag_trust_material(ctx, &rekor_keys).await;
             }
-            for signature in sidecar.verified {
+            for signature in cosign_tag.verified {
                 let key = signature.dedup_key();
                 if seen.contains(&key) {
                     continue;
@@ -1121,7 +1121,8 @@ impl VerifyPipeline {
         let mut examined_anything = anything_listed;
         // `stop_reason`, never `may_examine`, which stamps a truncation onto a run that spent exactly its slots;
         // kept before `refused` so `a_spent_last_candidate_slot_is_not_reported_as_a_truncation` can red.
-        if discover_attestation_sidecar && matches.is_empty() && budget.stop_reason().is_none() && refused.is_empty() {
+        if discover_attestation_cosign_tag && matches.is_empty() && budget.stop_reason().is_none() && refused.is_empty()
+        {
             // Without `refused.is_empty()` a tampered current bundle opens this door onto a stale signed `.att` at exit
             // 0.
             let predicate_type = match &ctx.content {
@@ -1136,7 +1137,7 @@ impl VerifyPipeline {
                 subject_bytes
             };
             let remaining = caps.total_bytes.saturating_sub(budget.spent);
-            let verify = simplesigning_read::SidecarVerification {
+            let verify = simplesigning_read::CosignTagVerification {
                 verifier: &verifier,
                 policies: ctx.policies,
                 trust_root: ctx.trust_root,
@@ -1145,7 +1146,7 @@ impl VerifyPipeline {
                 allow_unlogged: ctx.allow_unlogged_signature,
                 rekor_keys: rekor_keys.clone(),
             };
-            if let Some(sidecar) = attestation_sidecar::read_attestation_sidecar_tag(
+            if let Some(cosign_tag) = attestation_cosign_tag::read_attestation_cosign_tag(
                 transport,
                 image,
                 subject_digest,
@@ -1159,21 +1160,21 @@ impl VerifyPipeline {
             .await?
             {
                 examined_anything = true;
-                for _ in 1..sidecar.manifests {
+                for _ in 1..cosign_tag.manifests {
                     total_candidates = total_candidates.saturating_add(1);
                     budget.examined();
                 }
-                budget.charge(sidecar.bytes_read);
-                if !sidecar.matches.is_empty() {
-                    cache_sidecar_trust_material(ctx, &rekor_keys).await;
+                budget.charge(cosign_tag.bytes_read);
+                if !cosign_tag.matches.is_empty() {
+                    cache_cosign_tag_trust_material(ctx, &rekor_keys).await;
                 }
-                // Carry the reader's stop across, or a truncated sidecar read reports a partial list as complete.
-                if let Some(stop) = sidecar.stop {
+                // Carry the reader's stop across, or a truncated cosign tag read reports a partial list as complete.
+                if let Some(stop) = cosign_tag.stop {
                     budget.record_stop(stop);
                 }
-                refused.extend(sidecar.refused);
+                refused.extend(cosign_tag.refused);
                 // Dedup, or one layer descriptor repeated N times yields N rows off a single blob.
-                for found in sidecar.matches {
+                for found in cosign_tag.matches {
                     let key = found.verified.dedup_key();
                     if seen.contains(&key) {
                         continue;
@@ -1183,7 +1184,7 @@ impl VerifyPipeline {
                 }
             }
         }
-        if discover_attestation_sidecar && !examined_anything {
+        if discover_attestation_cosign_tag && !examined_anything {
             return Err(VerifyErrorKind::NoSignaturesFound);
         }
         let mut outcome = Self::finish_scan(ctx, caps, total_candidates, budget, matches, refused)?;
@@ -1191,13 +1192,13 @@ impl VerifyPipeline {
         Ok(outcome)
     }
 
-    /// Scan both cosign sidecar doors (OCI 1.1 referrer, then the `.sig` tag).
+    /// Scan both simplesigning doors (OCI 1.1 referrer, then the `.sig` tag).
     ///
     /// Returns the slots spent so `total_candidates` and `budget.considered` stay in step:
     /// `aggregate_failure` reads their difference as truncation.
     #[expect(
         clippy::too_many_arguments,
-        reason = "both sidecar doors, their shared budget, and the run-scoped Rekor key memo"
+        reason = "both simplesigning doors, their shared budget, and the run-scoped Rekor key memo"
     )]
     async fn scan_simplesigning(
         transport: &dyn OciTransport,
@@ -1208,13 +1209,13 @@ impl VerifyPipeline {
         via: DiscoveryMethod,
         budget: &mut ScanBudget,
         rekor_keys: &RekorKeyMemo,
-    ) -> Result<(SidecarScan, usize), VerifyErrorKind> {
+    ) -> Result<(CosignTagScan, usize), VerifyErrorKind> {
         let ScanTarget {
             image, subject_digest, ..
         } = target;
-        let mut scan = SidecarScan::default();
+        let mut scan = CosignTagScan::default();
         let mut examined = 0usize;
-        let verify = simplesigning_read::SidecarVerification {
+        let verify = simplesigning_read::CosignTagVerification {
             verifier,
             policies: ctx.policies,
             trust_root: ctx.trust_root,
@@ -1251,7 +1252,7 @@ impl VerifyPipeline {
                 }
             };
             budget.charge(manifest_bytes.len() as u64);
-            match simplesigning_read::read_sidecar_manifest(
+            match simplesigning_read::read_cosign_tag_manifest(
                 transport,
                 image,
                 &manifest_bytes,
@@ -1282,10 +1283,10 @@ impl VerifyPipeline {
         // Door 2: the `sha256-<hex>.sig` tag. Only an absent tag is `Ok(None)`; any other transport
         // fault must propagate, or "could not finish looking" reads as "not signed".
         if budget.may_examine() {
-            let tag = simplesigning_read::sidecar_tag(subject_digest, SidecarKind::Signature);
+            let tag = simplesigning_read::cosign_tag(subject_digest, CosignTagKind::Signature);
             // One more than may be examined, so that one left over is seen and reported as a truncation.
             let limit = budget.remaining().saturating_add(1);
-            let manifests = fetch_sidecar_manifests(transport, image, subject_digest, tag, limit).await?;
+            let manifests = fetch_cosign_tag_manifests(transport, image, subject_digest, tag, limit).await?;
             if manifests.is_empty() {
                 examined = examined.saturating_add(1);
                 budget.examined();
@@ -1297,9 +1298,16 @@ impl VerifyPipeline {
                 }
                 examined = examined.saturating_add(1);
                 budget.examined();
-                let via = DiscoveryMethod::SidecarTag;
-                match simplesigning_read::read_sidecar_manifest(transport, image, &bytes, subject_digest, &verify, via)
-                    .await
+                let via = DiscoveryMethod::CosignTag;
+                match simplesigning_read::read_cosign_tag_manifest(
+                    transport,
+                    image,
+                    &bytes,
+                    subject_digest,
+                    &verify,
+                    via,
+                )
+                .await
                 {
                     Ok(found) => {
                         scan.verified.extend(found.verified.into_iter().map(|mut signature| {
@@ -2204,14 +2212,14 @@ fn is_unsigned_sbom_artifact_type(artifact_type: &str) -> bool {
     sbom_predicate_type_uri(artifact_type).is_some() || artifact_type == COSIGN_SBOM_ARTIFACT_TYPE
 }
 
-/// Fetch what the sidecar `tag` of `subject` beside `image` names: at most one manifest from a registry, up to
+/// Fetch what the cosign tag `tag` of `subject` beside `image` names: at most one manifest from a registry, up to
 /// `limit` from a store that kept what several places answered. Empty for an absent tag.
 ///
 /// # Errors
 ///
 /// A body over [`MAX_REFERRER_MANIFEST_BYTES`], refused before it is parsed, and a transport failure. Beside a
 /// manifest that could be read, neither is an error: it must not hide the good one.
-pub(super) async fn fetch_sidecar_manifests(
+pub(super) async fn fetch_cosign_tag_manifests(
     transport: &dyn OciTransport,
     image: &native::Reference,
     subject: &Digest,
@@ -2296,7 +2304,7 @@ struct ParsedBundle {
 struct ScanOutcome {
     matches: Vec<(VerifyResult, Option<VerifiedAttestation>)>,
     refused: Vec<RefusedCandidate>,
-    /// `referrer_created_at` of each verified referrer manifest, by referrer digest; a sidecar door has none.
+    /// `referrer_created_at` of each verified referrer manifest, by referrer digest; a cosign tag door has none.
     created: std::collections::BTreeMap<String, u64>,
 }
 
@@ -2552,7 +2560,7 @@ fn failure_tiebreak(kind: &VerifyErrorKind) -> u8 {
 /// Cache the trust material a **simplesigning** verify used, at the exits the bundle path caches at.
 ///
 /// Reads the key from the run's memo; silent when it resolved none or two ([`RekorKeyMemo::single_key`]).
-async fn cache_sidecar_trust_material(ctx: &VerifyContext<'_>, rekor_keys: &RekorKeyMemo) {
+async fn cache_cosign_tag_trust_material(ctx: &VerifyContext<'_>, rekor_keys: &RekorKeyMemo) {
     if ctx.offline {
         return;
     }
@@ -5949,7 +5957,7 @@ mod tests {
     }
 
     /// [`drive_sbom_scan`] over a transport the caller assembled — the door for
-    /// a subject carrying a `sha256-<hex>.sbom` sidecar, which is a property of
+    /// a subject carrying a `sha256-<hex>.sbom` cosign tag, which is a property of
     /// the registry rather than of the referrer list.
     async fn drive_sbom_scan_over_transport(
         transport: SbomTransport,
@@ -6613,24 +6621,24 @@ mod tests {
 
     // ── D-5: the discovery merge, its dedup, and D9's preference + pin ──────
 
-    /// cosign's key-mode `.sig` sidecar, the same committed capture
+    /// cosign's key-mode `.sig` cosign tag, the same committed capture
     /// `simplesigning_read`'s own tests read. Key mode on purpose: it carries
     /// **no** transparency entry, so it exercises D6's fallback dedup tuple
     /// rather than the Rekor-log-index branch — which is exactly where double
     /// discovery is most likely, since `cosign sign --key` uploads nothing.
-    const SIDECAR_MANIFEST: &str =
+    const COSIGN_TAG_MANIFEST: &str =
         include_str!("../../../../test/tests/fixtures/golden/simplesigning_key_manifest.json");
-    const SIDECAR_PAYLOAD: &[u8] =
+    const COSIGN_TAG_PAYLOAD: &[u8] =
         include_bytes!("../../../../test/tests/fixtures/golden/simplesigning_key_payload.json");
 
     /// The registry reference every merge test addresses.
     const SCAN_IMAGE: &str = "registry.example/repo:latest";
 
-    /// The subject the sidecar payload binds, read out of the committed bytes
+    /// The subject the cosign tag payload binds, read out of the committed bytes
     /// rather than transcribed — a transcribed digest is a second source of
     /// truth, and the claim check would then be asserting against itself.
-    fn sidecar_subject() -> Digest {
-        let parsed: serde_json::Value = serde_json::from_slice(SIDECAR_PAYLOAD).expect("the payload is JSON");
+    fn cosign_tag_subject() -> Digest {
+        let parsed: serde_json::Value = serde_json::from_slice(COSIGN_TAG_PAYLOAD).expect("the payload is JSON");
         Digest::try_from(
             parsed
                 .pointer("/critical/image/docker-manifest-digest")
@@ -6640,20 +6648,20 @@ mod tests {
         .expect("the subject is an OCI digest")
     }
 
-    /// The sidecar manifest's one simplesigning layer descriptor.
-    fn sidecar_layer() -> ocx_oci::Descriptor {
+    /// The cosign tag manifest's one simplesigning layer descriptor.
+    fn cosign_tag_layer() -> ocx_oci::Descriptor {
         let manifest: ocx_oci::ImageManifest =
-            serde_json::from_str(SIDECAR_MANIFEST).expect("the sidecar manifest parses");
+            serde_json::from_str(COSIGN_TAG_MANIFEST).expect("the cosign tag manifest parses");
         manifest
             .layers
             .into_iter()
             .next()
-            .expect("the sidecar carries one layer")
+            .expect("the cosign tag carries one layer")
     }
 
     /// A referrer descriptor pointing at an already-seeded manifest, typed with
     /// `artifact_type`. Unlike [`referrer_with`] this does not build the
-    /// manifest — the sidecar shape is a plain OCI image manifest the caller
+    /// manifest — the cosign tag shape is a plain OCI image manifest the caller
     /// seeds verbatim.
     fn referrer_descriptor(manifest_bytes: &[u8], artifact_type: &str) -> ocx_oci::Descriptor {
         ocx_oci::Descriptor {
@@ -6693,7 +6701,7 @@ mod tests {
     /// [`drive_scan`] with the content mode as a parameter.
     ///
     /// The mode is what decides which discovery doors `scan` opens — the
-    /// simplesigning sidecar in signature mode, the `.att` sidecar in
+    /// simplesigning cosign tag in signature mode, the `.att` cosign tag in
     /// attestation mode — so a test of that gate has to be able to vary it.
     async fn drive_scan_in_mode(
         data: ocx_oci::client::test_transport::StubTransportData,
@@ -6802,11 +6810,11 @@ mod tests {
         VerifyPipeline::scan(client, &ctx, &target, arity, budget).await
     }
 
-    /// Seed one subject with the cosign sidecar reachable through **both**
+    /// Seed one subject with a simplesigning manifest reachable through **both**
     /// doors: an OCI 1.1 referrer typed `COSIGN_SIG_ARTIFACT_TYPE`, and the
-    /// `sha256-<hex>.sig` sidecar tag. Same manifest, same layer, same
+    /// `sha256-<hex>.sig` cosign tag. Same manifest, same layer, same
     /// signature bytes — one signature, two ways to find it.
-    fn seed_sidecar_through_both_doors(
+    fn seed_cosign_tag_through_both_doors(
         subject: &Digest,
         via_referrer: bool,
         via_tag: bool,
@@ -6815,14 +6823,14 @@ mod tests {
         use ocx_oci::client::test_transport::{StubTransportData, referrers_key};
 
         let image: native::Reference = SCAN_IMAGE.parse().expect("stub reference");
-        let manifest_bytes = SIDECAR_MANIFEST.as_bytes().to_vec();
+        let manifest_bytes = COSIGN_TAG_MANIFEST.as_bytes().to_vec();
         let descriptor = referrer_descriptor(&manifest_bytes, COSIGN_SIG_ARTIFACT_TYPE);
-        let layer = sidecar_layer();
+        let layer = cosign_tag_layer();
 
         let data = StubTransportData::new();
         {
             let mut inner = data.write();
-            inner.blobs.insert(layer.digest.clone(), SIDECAR_PAYLOAD.to_vec());
+            inner.blobs.insert(layer.digest.clone(), COSIGN_TAG_PAYLOAD.to_vec());
             if via_referrer {
                 inner
                     .referrers
@@ -6838,7 +6846,7 @@ mod tests {
             if via_tag {
                 let tag_ref = sibling_tag_reference(
                     &image,
-                    super::simplesigning_read::sidecar_tag(subject, SidecarKind::Signature),
+                    super::simplesigning_read::cosign_tag(subject, CosignTagKind::Signature),
                 );
                 inner
                     .manifests
@@ -6860,8 +6868,13 @@ mod tests {
     }
 
     /// Stores `manifest` under `root` and lists it for `subject`, behind the cosign tag of `tagged` if any.
-    fn store_listed(root: &std::path::Path, subject: &Digest, manifest: &[u8], tagged: Option<SidecarKind>) -> Digest {
-        let tag = tagged.map(|kind| super::simplesigning_read::sidecar_tag(subject, kind));
+    fn store_listed(
+        root: &std::path::Path,
+        subject: &Digest,
+        manifest: &[u8],
+        tagged: Option<CosignTagKind>,
+    ) -> Digest {
+        let tag = tagged.map(|kind| super::simplesigning_read::cosign_tag(subject, kind));
         store_behind(root, subject, manifest, tag)
     }
 
@@ -6923,23 +6936,23 @@ mod tests {
     ) -> Result<ScanOutcome, VerifyErrorKind> {
         let (_key, cert) = self_signed_cert();
         let root = trust_root_of(&[&cert]);
-        drive_local_scan(dir, &sidecar_subject(), &root, VerifyContentMode::Signature, budget).await
+        drive_local_scan(dir, &cosign_tag_subject(), &root, VerifyContentMode::Signature, budget).await
     }
 
     #[tokio::test]
     async fn a_bad_manifest_behind_a_stored_tag_does_not_hide_the_good_one() {
         let dir = tempfile::TempDir::new().expect("blob dir");
-        let subject = sidecar_subject();
-        let good = SIDECAR_MANIFEST.as_bytes();
+        let subject = cosign_tag_subject();
+        let good = COSIGN_TAG_MANIFEST.as_bytes();
         let good_digest = ocx_oci::Algorithm::Sha256.hash(good);
         // The bad one sorts first, so it is the one tried first.
         let bad = (0..)
             .map(unusable_manifest)
             .find(|bytes| ocx_oci::Algorithm::Sha256.hash(bytes) < good_digest)
             .expect("some digest sorts first");
-        store(dir.path(), SIDECAR_PAYLOAD);
-        store_listed(dir.path(), &subject, &bad, Some(SidecarKind::Signature));
-        store_listed(dir.path(), &subject, good, Some(SidecarKind::Signature));
+        store(dir.path(), COSIGN_TAG_PAYLOAD);
+        store_listed(dir.path(), &subject, &bad, Some(CosignTagKind::Signature));
+        store_listed(dir.path(), &subject, good, Some(CosignTagKind::Signature));
         let mut budget = ScanBudget::new(VerifyContentMode::Signature.caps());
 
         let outcome = drive_local_signature_scan(dir.path(), &mut budget)
@@ -6948,7 +6961,7 @@ mod tests {
 
         assert_eq!(outcome.matches.len(), 1);
         let found = &outcome.matches[0].0;
-        assert_eq!(found.discovery_method, DiscoveryMethod::SidecarTag);
+        assert_eq!(found.discovery_method, DiscoveryMethod::CosignTag);
         let (digest, bytes) = found.source.manifest.as_ref().expect("the manifest it was read from");
         assert_eq!((digest, bytes.as_slice()), (&good_digest, good));
         assert_eq!(outcome.refused.len(), 1, "{:?}", outcome.refused);
@@ -6963,7 +6976,7 @@ mod tests {
             dir.path(),
             &subject,
             ATT_MANIFEST.as_bytes(),
-            Some(SidecarKind::Attestation),
+            Some(CosignTagKind::Attestation),
         );
         let root =
             TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
@@ -6994,14 +7007,14 @@ mod tests {
     #[tokio::test]
     async fn manifests_behind_a_stored_tag_count_against_the_candidate_limit() {
         let dir = tempfile::TempDir::new().expect("blob dir");
-        let subject = sidecar_subject();
+        let subject = cosign_tag_subject();
         let caps = VerifyContentMode::Signature.caps();
         for nonce in 0..=caps.candidates {
             store_listed(
                 dir.path(),
                 &subject,
                 &unusable_manifest(nonce),
-                Some(SidecarKind::Signature),
+                Some(CosignTagKind::Signature),
             );
         }
         let mut budget = ScanBudget::new(caps);
@@ -7024,7 +7037,7 @@ mod tests {
                 dir.path(),
                 &subject,
                 &unusable_manifest(nonce),
-                Some(SidecarKind::Attestation),
+                Some(CosignTagKind::Attestation),
             );
         }
         let root =
@@ -7047,7 +7060,7 @@ mod tests {
             let dir = tempfile::TempDir::new().expect("blob dir");
             let subject = indirection_subject_digest();
             for nonce in 0..stored {
-                let tag = ocx_oci::tag::sbom_sidecar_tag(&subject);
+                let tag = ocx_oci::tag::sbom_cosign_tag(&subject);
                 store_behind(dir.path(), &subject, &unusable_manifest(nonce), Some(tag));
             }
 
@@ -7059,29 +7072,29 @@ mod tests {
         }
     }
 
-    // ── §WP5: the `.sbom` sidecar tag, and the cosign OCI 1.1 SBOM referrer ──
+    // ── §WP5: the `.sbom` cosign tag, and the cosign OCI 1.1 SBOM referrer ──
 
     /// cosign v3.1.1's own `sha256-<hex>.sbom` manifest and the CycloneDX
     /// document its one layer holds — the committed capture, not a
     /// reconstruction.
     ///
     /// The manifest is served verbatim under the tag, which it can be for any
-    /// subject: a `.sbom` sidecar declares no `subject` field, so nothing in it
+    /// subject: a `.sbom` cosign tag declares no `subject` field, so nothing in it
     /// names the image it hangs off. That absence is the shape under test and is
-    /// pinned by `golden/generate.py`'s `_check_sbom_sidecar`.
-    const SBOM_SIDECAR_MANIFEST: &[u8] =
-        include_bytes!("../../../../test/tests/fixtures/golden/sbom_sidecar_manifest.json");
-    const SBOM_SIDECAR_DOCUMENT: &[u8] =
-        include_bytes!("../../../../test/tests/fixtures/golden/sbom_sidecar_document.json");
+    /// pinned by `golden/generate.py`'s `_check_sbom_cosign_tag`.
+    const SBOM_COSIGN_TAG_MANIFEST: &[u8] =
+        include_bytes!("../../../../test/tests/fixtures/golden/sbom_cosign_tag_manifest.json");
+    const SBOM_COSIGN_TAG_DOCUMENT: &[u8] =
+        include_bytes!("../../../../test/tests/fixtures/golden/sbom_cosign_tag_document.json");
 
-    /// A transport serving cosign's committed `.sbom` sidecar and nothing else
+    /// A transport serving cosign's committed `.sbom` cosign tag and nothing else
     /// — no referrer of any kind, so a document that comes back can only have
     /// arrived through the tag.
-    fn sbom_sidecar_transport() -> SbomTransport {
-        sbom_transport(Vec::new()).with_sidecar(SBOM_SIDECAR_MANIFEST, &[SBOM_SIDECAR_DOCUMENT])
+    fn sbom_cosign_tag_transport() -> SbomTransport {
+        sbom_transport(Vec::new()).with_cosign_tag(SBOM_COSIGN_TAG_MANIFEST, &[SBOM_COSIGN_TAG_DOCUMENT])
     }
 
-    async fn drive_sidecar_scan(
+    async fn drive_cosign_tag_scan(
         transport: SbomTransport,
         predicate_type: Option<PredicateType>,
         verification: VerificationMode,
@@ -7219,12 +7232,12 @@ mod tests {
     /// the layer is opaque bytes, so a read path that re-serialized it would be
     /// reporting something the registry never served.
     #[tokio::test]
-    async fn a_permissive_scan_lists_a_cosign_sbom_sidecar_tag() {
+    async fn a_permissive_scan_lists_a_cosign_sbom_cosign_tag() {
         let (outcome, transport, _state) =
-            drive_sidecar_scan(sbom_sidecar_transport(), None, VerificationMode::Permissive).await;
+            drive_cosign_tag_scan(sbom_cosign_tag_transport(), None, VerificationMode::Permissive).await;
 
         let scan = outcome.expect("the `.sbom` tag is the whole discovery story for this subject");
-        assert!(scan.matches.is_empty(), "an unsigned sidecar verifies nothing");
+        assert!(scan.matches.is_empty(), "an unsigned cosign tag verifies nothing");
         assert_eq!(
             scan.unverified.len(),
             1,
@@ -7233,7 +7246,7 @@ mod tests {
         );
         let listed = &scan.unverified[0];
         assert_eq!(
-            listed.document, SBOM_SIDECAR_DOCUMENT,
+            listed.document, SBOM_COSIGN_TAG_DOCUMENT,
             "the document must be the bytes the registry served, verbatim",
         );
         assert_eq!(
@@ -7242,7 +7255,7 @@ mod tests {
         );
         assert_eq!(
             listed.referrer_digest.to_string(),
-            ocx_oci::Algorithm::Sha256.hash(SBOM_SIDECAR_MANIFEST).to_string(),
+            ocx_oci::Algorithm::Sha256.hash(SBOM_COSIGN_TAG_MANIFEST).to_string(),
             "the row must name the manifest the registry answered the tag with",
         );
         assert!(
@@ -7260,9 +7273,9 @@ mod tests {
     /// second `attach sbom` *replaces* the tag's manifest. That is the point —
     /// the tag is generic OCI, addressed by name, and the reader does not get to
     /// assume the registry's answer came from cosign.
-    fn sbom_sidecar_manifest_of(documents: &[&[u8]]) -> Vec<u8> {
+    fn sbom_cosign_tag_manifest_of(documents: &[&[u8]]) -> Vec<u8> {
         let mut manifest: serde_json::Value =
-            serde_json::from_slice(SBOM_SIDECAR_MANIFEST).expect("cosign's sidecar manifest is JSON");
+            serde_json::from_slice(SBOM_COSIGN_TAG_MANIFEST).expect("cosign tag manifest is JSON");
         let template = manifest["layers"][0].clone();
         let layers: Vec<serde_json::Value> = documents
             .iter()
@@ -7274,7 +7287,7 @@ mod tests {
             })
             .collect();
         manifest["layers"] = serde_json::Value::Array(layers);
-        serde_json::to_vec(&manifest).expect("the rebuilt sidecar manifest serializes")
+        serde_json::to_vec(&manifest).expect("the rebuilt cosign tag manifest serializes")
     }
 
     /// **S-007 / C-020.** A `.sbom` tag carrying two layers lists two documents,
@@ -7288,12 +7301,13 @@ mod tests {
     /// Both documents are asserted by content: a reader that listed the first
     /// one twice would satisfy a length check.
     #[tokio::test]
-    async fn a_multi_layer_sbom_sidecar_tag_lists_every_document() {
+    async fn a_multi_layer_sbom_cosign_tag_lists_every_document() {
         const SECOND_DOCUMENT: &[u8] = br#"{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"name":"b"}]}"#;
-        let manifest = sbom_sidecar_manifest_of(&[SBOM_SIDECAR_DOCUMENT, SECOND_DOCUMENT]);
-        let transport = sbom_transport(Vec::new()).with_sidecar(&manifest, &[SBOM_SIDECAR_DOCUMENT, SECOND_DOCUMENT]);
+        let manifest = sbom_cosign_tag_manifest_of(&[SBOM_COSIGN_TAG_DOCUMENT, SECOND_DOCUMENT]);
+        let transport =
+            sbom_transport(Vec::new()).with_cosign_tag(&manifest, &[SBOM_COSIGN_TAG_DOCUMENT, SECOND_DOCUMENT]);
 
-        let (outcome, transport, _state) = drive_sidecar_scan(transport, None, VerificationMode::Permissive).await;
+        let (outcome, transport, _state) = drive_cosign_tag_scan(transport, None, VerificationMode::Permissive).await;
 
         let scan = outcome.expect("the `.sbom` tag is the whole discovery story for this subject");
         let documents: Vec<&[u8]> = scan
@@ -7303,7 +7317,7 @@ mod tests {
             .collect();
         assert_eq!(
             documents,
-            vec![SBOM_SIDECAR_DOCUMENT, SECOND_DOCUMENT],
+            vec![SBOM_COSIGN_TAG_DOCUMENT, SECOND_DOCUMENT],
             "every layer the tag declares is a document, in manifest order",
         );
         assert_eq!(
@@ -7315,7 +7329,7 @@ mod tests {
     }
 
     /// The subject that carries no `.sbom` tag is unaffected: a 404 is "no
-    /// sidecar", never an error.
+    /// cosign tag", never an error.
     ///
     /// The overwhelmingly common case, and the one a new door is most likely to
     /// break — every `ocx package sbom --no-verify` run now opens it. Paired
@@ -7325,7 +7339,7 @@ mod tests {
     #[tokio::test]
     async fn a_subject_with_no_sbom_tag_is_unchanged_by_the_new_door() {
         let (outcome, _transport, _state) =
-            drive_sidecar_scan(sbom_transport(Vec::new()), None, VerificationMode::Permissive).await;
+            drive_cosign_tag_scan(sbom_transport(Vec::new()), None, VerificationMode::Permissive).await;
 
         let Err(error) = outcome else {
             panic!("a subject with neither a referrer nor a `.sbom` tag carries no SBOM");
@@ -7339,7 +7353,7 @@ mod tests {
         );
     }
 
-    /// A sidecar document lists **beside** a referrer, not instead of it.
+    /// A cosign tag document lists **beside** a referrer, not instead of it.
     ///
     /// The reason this door is unconditional where `.att`'s is a fallback:
     /// `ocx package sbom` is collect-all, so a document found through the
@@ -7347,46 +7361,47 @@ mod tests {
     /// `found.is_empty()` — the obvious way to write it — passes every other
     /// test in this section and fails only here.
     #[tokio::test]
-    async fn a_sidecar_document_is_listed_beside_a_referrer_not_instead_of_it() {
+    async fn a_cosign_tag_document_is_listed_beside_a_referrer_not_instead_of_it() {
         let referrer = StubReferrer::sbom("application/spdx+json", RAW_SPDX);
-        let transport = sbom_transport(vec![referrer]).with_sidecar(SBOM_SIDECAR_MANIFEST, &[SBOM_SIDECAR_DOCUMENT]);
+        let transport =
+            sbom_transport(vec![referrer]).with_cosign_tag(SBOM_COSIGN_TAG_MANIFEST, &[SBOM_COSIGN_TAG_DOCUMENT]);
 
-        let (outcome, _transport, _state) = drive_sidecar_scan(transport, None, VerificationMode::Permissive).await;
+        let (outcome, _transport, _state) = drive_cosign_tag_scan(transport, None, VerificationMode::Permissive).await;
 
         let scan = outcome.expect("both doors are open");
         let mut documents: Vec<&[u8]> = scan.unverified.iter().map(|sbom| sbom.document.as_slice()).collect();
         documents.sort_unstable();
-        let mut expected: Vec<&[u8]> = vec![RAW_SPDX.as_bytes(), SBOM_SIDECAR_DOCUMENT];
+        let mut expected: Vec<&[u8]> = vec![RAW_SPDX.as_bytes(), SBOM_COSIGN_TAG_DOCUMENT];
         expected.sort_unstable();
         assert_eq!(documents, expected, "both documents must be listed");
     }
 
-    /// `--type` narrows a sidecar entry exactly as it narrows a referrer one.
+    /// `--type` narrows a cosign tag entry exactly as it narrows a referrer one.
     ///
     /// Both arms, because either alone is satisfiable by a reader that does not
     /// narrow at all (the CycloneDX arm) or by one that never opens the door
     /// (the SPDX arm).
     #[tokio::test]
-    async fn type_narrowing_applies_to_the_sidecar_document() {
-        let cyclonedx = drive_sidecar_scan(
-            sbom_sidecar_transport(),
+    async fn type_narrowing_applies_to_the_cosign_tag_document() {
+        let cyclonedx = drive_cosign_tag_scan(
+            sbom_cosign_tag_transport(),
             Some(PredicateType::CycloneDx),
             VerificationMode::Permissive,
         )
         .await
         .0
-        .expect("the sidecar document is CycloneDX");
+        .expect("the cosign tag document is CycloneDX");
         assert_eq!(cyclonedx.unverified.len(), 1, "the requested type is the one attached");
 
-        let spdx = drive_sidecar_scan(
-            sbom_sidecar_transport(),
+        let spdx = drive_cosign_tag_scan(
+            sbom_cosign_tag_transport(),
             Some(PredicateType::SpdxJson),
             VerificationMode::Permissive,
         )
         .await
         .0;
         let Err(_error) = spdx else {
-            panic!("a CycloneDX sidecar must not answer a request for SPDX");
+            panic!("a CycloneDX cosign tag must not answer a request for SPDX");
         };
     }
 
@@ -7398,13 +7413,13 @@ mod tests {
     /// bytes, and without the refusal a `.sbom` tag could carry an executable
     /// and be listed as an SBOM.
     #[tokio::test]
-    async fn a_sidecar_layer_outside_the_sbom_set_is_refused_by_name() {
-        let mutated = String::from_utf8(SBOM_SIDECAR_MANIFEST.to_vec())
+    async fn a_cosign_tag_layer_outside_the_sbom_set_is_refused_by_name() {
+        let mutated = String::from_utf8(SBOM_COSIGN_TAG_MANIFEST.to_vec())
             .expect("the committed manifest is UTF-8")
             .replace("application/vnd.cyclonedx+json", "application/octet-stream");
-        let transport = sbom_transport(Vec::new()).with_sidecar(mutated.as_bytes(), &[SBOM_SIDECAR_DOCUMENT]);
+        let transport = sbom_transport(Vec::new()).with_cosign_tag(mutated.as_bytes(), &[SBOM_COSIGN_TAG_DOCUMENT]);
 
-        let (outcome, transport, _state) = drive_sidecar_scan(transport, None, VerificationMode::Permissive).await;
+        let (outcome, transport, _state) = drive_cosign_tag_scan(transport, None, VerificationMode::Permissive).await;
 
         let Err(error) = outcome else {
             panic!("a layer typed outside the SBOM set must not be listed as an SBOM");
@@ -7420,13 +7435,13 @@ mod tests {
         );
     }
 
-    /// **The demand-mode half.** `--verify` refuses a `.sbom` sidecar as an
+    /// **The demand-mode half.** `--verify` refuses a `.sbom` cosign tag as an
     /// unsigned attachment, and refuses it without reading the document.
     ///
     /// 77, not 79, and the same code an unsigned *referrer* already gets: the
     /// document is plainly there — the permissive test above lists it — and
     /// what happened is that a policy demanded a signer this shape cannot have.
-    /// A `.sbom` sidecar is unsigned by construction (`cosign attach sbom`
+    /// A `.sbom` cosign tag is unsigned by construction (`cosign attach sbom`
     /// prints "does not sign them"), so this is the whole of its demand-mode
     /// behaviour; there is no third mode in which it verifies.
     ///
@@ -7434,14 +7449,14 @@ mod tests {
     /// `VerifyErrorKind` and there is no row to name the refused attachment in.
     /// The digest half of the contract lives where a report exists to carry it
     /// — see
-    /// [`a_refused_sbom_sidecar_is_reported_by_its_manifest_digest`].
+    /// [`a_refused_sbom_cosign_tag_is_reported_by_its_manifest_digest`].
     #[tokio::test]
-    async fn a_demanded_scan_refuses_a_sbom_sidecar_without_reading_it() {
+    async fn a_demanded_scan_refuses_a_sbom_cosign_tag_without_reading_it() {
         let (outcome, transport, _state) =
-            drive_sidecar_scan(sbom_sidecar_transport(), None, VerificationMode::Demand).await;
+            drive_cosign_tag_scan(sbom_cosign_tag_transport(), None, VerificationMode::Demand).await;
 
         let Err(error) = outcome else {
-            panic!("an unsigned sidecar is not an answer to a demanded scan");
+            panic!("an unsigned cosign tag is not an answer to a demanded scan");
         };
         assert!(
             matches!(error.kind, VerifyErrorKind::UnsignedRejectedByPolicy),
@@ -7455,14 +7470,14 @@ mod tests {
     }
 
     /// Seed one subject with **both** shapes `cosign attest` + `cosign attach
-    /// sbom` leave on an image: the signed `sha256-<hex>.att` sidecar, and an
-    /// unsigned `sha256-<hex>.sbom` sidecar beside it.
+    /// sbom` leave on an image: the signed `sha256-<hex>.att` cosign tag, and an
+    /// unsigned `sha256-<hex>.sbom` cosign tag beside it.
     ///
     /// Addressed at the repository [`verify_id`] names rather than
     /// `SCAN_IMAGE`, because this fixture is driven through
     /// [`VerifyPipeline::run_attestations`] — which resolves its own image
     /// through the index — not through `scan`, which is handed one.
-    fn seed_signed_attestation_beside_an_unsigned_sbom_sidecar(
+    fn seed_signed_attestation_beside_an_unsigned_sbom_cosign_tag(
         subject: &Digest,
     ) -> ocx_oci::client::test_transport::StubTransportData {
         use ocx_oci::client::sibling_tag_reference;
@@ -7479,7 +7494,7 @@ mod tests {
             inner.blobs.insert(layer.digest.clone(), ATT_ENVELOPE.to_vec());
             let att_tag = sibling_tag_reference(
                 &image,
-                super::simplesigning_read::sidecar_tag(subject, SidecarKind::Attestation),
+                super::simplesigning_read::cosign_tag(subject, CosignTagKind::Attestation),
             );
             inner.manifests.insert(
                 att_tag.to_string(),
@@ -7489,12 +7504,12 @@ mod tests {
             // answer is the only name this door can ever be reported under —
             // seeded as the real hash so the assertion below is about what the
             // pipeline carried, not about a literal invented here.
-            let sbom_tag = sibling_tag_reference(&image, ocx_oci::tag::sbom_sidecar_tag(subject));
+            let sbom_tag = sibling_tag_reference(&image, ocx_oci::tag::sbom_cosign_tag(subject));
             inner.manifests.insert(
                 sbom_tag.to_string(),
                 (
-                    SBOM_SIDECAR_MANIFEST.to_vec(),
-                    ocx_oci::Algorithm::Sha256.hash(SBOM_SIDECAR_MANIFEST).to_string(),
+                    SBOM_COSIGN_TAG_MANIFEST.to_vec(),
+                    ocx_oci::Algorithm::Sha256.hash(SBOM_COSIGN_TAG_MANIFEST).to_string(),
                 ),
             );
             let pinned = image.clone_with_digest(subject.to_string());
@@ -7556,7 +7571,7 @@ mod tests {
         .await
     }
 
-    /// **The digest half of the `.sbom` refusal contract.** A refused sidecar
+    /// **The digest half of the `.sbom` refusal contract.** A refused cosign tag
     /// is reported by the manifest digest the registry answered its tag with.
     ///
     /// The sibling above cannot assert this and no test can assert it on that
@@ -7574,11 +7589,11 @@ mod tests {
     /// tag-addressed door, so an unnamed row would tell an operator only that
     /// *something* was refused.
     #[tokio::test]
-    async fn a_refused_sbom_sidecar_is_reported_by_its_manifest_digest() {
+    async fn a_refused_sbom_cosign_tag_is_reported_by_its_manifest_digest() {
         let subject = ocx_oci::Algorithm::Sha256.hash(GOLDEN_SUBJECT_MANIFEST.as_bytes());
 
         let scan = drive_attestations_run(
-            seed_signed_attestation_beside_an_unsigned_sbom_sidecar(&subject),
+            seed_signed_attestation_beside_an_unsigned_sbom_cosign_tag(&subject),
             &subject,
         )
         .await
@@ -7599,7 +7614,7 @@ mod tests {
             named,
             vec![
                 ocx_oci::Algorithm::Sha256
-                    .hash(SBOM_SIDECAR_MANIFEST)
+                    .hash(SBOM_COSIGN_TAG_MANIFEST)
                     .to_string()
                     .as_str()
             ],
@@ -7627,11 +7642,11 @@ mod tests {
         use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
 
         let subject = ocx_oci::Algorithm::Sha256.hash(GOLDEN_SUBJECT_MANIFEST.as_bytes());
-        let data = seed_signed_attestation_beside_an_unsigned_sbom_sidecar(&subject);
+        let data = seed_signed_attestation_beside_an_unsigned_sbom_cosign_tag(&subject);
         let client = Client::with_transport(Box::new(StubTransport::new(StubTransportData::new())));
         let sbom_tag = sibling_tag_reference(
             &client.transport_reference(&verify_physical()),
-            ocx_oci::tag::sbom_sidecar_tag(&subject),
+            ocx_oci::tag::sbom_cosign_tag(&subject),
         );
         data.write()
             .manifest_errors
@@ -7639,7 +7654,7 @@ mod tests {
 
         let scan = drive_attestations_run(data, &subject)
             .await
-            .expect("a fault on the sidecar probe may not fail a verified attestation");
+            .expect("a fault on the cosign tag probe may not fail a verified attestation");
 
         assert_eq!(scan.matches.len(), 1, "the attestation still verifies");
         assert!(
@@ -7672,7 +7687,7 @@ mod tests {
                 (GOLDEN_SUBJECT_MANIFEST.as_bytes().to_vec(), subject.to_string()),
             );
             inner.manifest_errors.insert(
-                sibling_tag_reference(&image, ocx_oci::tag::sbom_sidecar_tag(&subject)).to_string(),
+                sibling_tag_reference(&image, ocx_oci::tag::sbom_cosign_tag(&subject)).to_string(),
                 "503 the registry is having a moment".into(),
             );
         }
@@ -7737,21 +7752,21 @@ mod tests {
         );
     }
 
-    // ── §WP5: the `.att` sidecar door, and the mode gate on it ─────────────
+    // ── §WP5: the `.att` cosign tag door, and the mode gate on it ─────────────
 
-    /// cosign's key-mode `.att` sidecar and the DSSE envelope its one layer
-    /// holds — the same committed capture `attestation_sidecar`'s own tests
+    /// cosign's key-mode `.att` cosign tag and the DSSE envelope its one layer
+    /// holds — the same committed capture `attestation_cosign_tag`'s own tests
     /// read. The reader is tested there; what is tested *here* is that `scan`
     /// opens the door at all, which no unit test of the reader can observe.
     const ATT_MANIFEST: &str =
-        include_str!("../../../../test/tests/fixtures/golden/attestation_sidecar_key_manifest.json");
+        include_str!("../../../../test/tests/fixtures/golden/attestation_cosign_tag_key_manifest.json");
     const ATT_ENVELOPE: &[u8] =
-        include_bytes!("../../../../test/tests/fixtures/golden/attestation_sidecar_key_envelope.json");
+        include_bytes!("../../../../test/tests/fixtures/golden/attestation_cosign_tag_key_envelope.json");
 
     /// Seed the `sha256-<hex>.att` tag, its envelope blob, and the subject
     /// manifest the keyless arm would need — no referrer listing anywhere, so a
     /// match can only have come through the tag door.
-    fn seed_attestation_sidecar_tag(subject: &Digest) -> ocx_oci::client::test_transport::StubTransportData {
+    fn seed_attestation_cosign_tag(subject: &Digest) -> ocx_oci::client::test_transport::StubTransportData {
         use ocx_oci::client::sibling_tag_reference;
         use ocx_oci::client::test_transport::StubTransportData;
 
@@ -7765,7 +7780,7 @@ mod tests {
             inner.blobs.insert(layer.digest.clone(), ATT_ENVELOPE.to_vec());
             let tag_ref = sibling_tag_reference(
                 &image,
-                super::simplesigning_read::sidecar_tag(subject, SidecarKind::Attestation),
+                super::simplesigning_read::cosign_tag(subject, CosignTagKind::Attestation),
             );
             inner.manifests.insert(
                 tag_ref.to_string(),
@@ -7789,14 +7804,14 @@ mod tests {
     /// — and that `scan` does not bail out at its "no candidates" early return
     /// before getting there.
     #[tokio::test]
-    async fn an_attestation_run_finds_a_cosign_att_sidecar_by_tag() {
+    async fn an_attestation_run_finds_a_cosign_att_cosign_tag_by_tag() {
         let subject = ocx_oci::Algorithm::Sha256.hash(GOLDEN_SUBJECT_MANIFEST.as_bytes());
         let policies = [key_policy(GOLDEN_PUBLIC_KEY_PEM)];
         let trust_root =
             TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
 
         let outcome = drive_scan_in_mode(
-            seed_attestation_sidecar_tag(&subject),
+            seed_attestation_cosign_tag(&subject),
             &subject,
             &policies,
             &trust_root,
@@ -7805,11 +7820,11 @@ mod tests {
             VerifyContentMode::Attestation { predicate_type: None },
         )
         .await
-        .expect("the `.att` sidecar verifies");
+        .expect("the `.att` cosign tag verifies");
 
         assert_eq!(outcome.matches.len(), 1);
         let (result, attestation) = &outcome.matches[0];
-        assert_eq!(result.discovery_method, DiscoveryMethod::SidecarTag);
+        assert_eq!(result.discovery_method, DiscoveryMethod::CosignTag);
         assert_eq!(
             attestation
                 .as_ref()
@@ -7824,7 +7839,7 @@ mod tests {
     /// **C-022, the trust half.** Two logs, two pinned keys, and the memo
     /// answers each log id with its own.
     ///
-    /// `log_id_hex` arrives from an untrusted sidecar manifest, and
+    /// `log_id_hex` arrives from an untrusted cosign tag manifest, and
     /// [`TrustRoot::rekor_public_key_pem_for`] answers *per log* — so a memo
     /// keyed on nothing would hand the first entry's key to every entry after
     /// it, and a rotated trust root's second log would have its SET checked
@@ -7876,7 +7891,7 @@ mod tests {
     /// **C-022, the refetch half (#374, #319).** One log id is fetched once,
     /// however many candidates ask for it.
     ///
-    /// Every simplesigning layer of a cosign sidecar and every candidate on the
+    /// Every simplesigning layer of a cosign tag and every candidate on the
     /// bundle path resolved the log key independently, so an unpinned run made
     /// one `/api/v1/log/publicKey` request per entry.
     ///
@@ -8087,9 +8102,9 @@ mod tests {
         );
     }
 
-    // ── C-023: a sidecar verify populates the offline trust cache ──────────
+    // ── C-023: a cosign tag verify populates the offline trust cache ──────────
 
-    /// **C-023, the mechanism.** The one Rekor key a sidecar verify resolved is
+    /// **C-023, the mechanism.** The one Rekor key a cosign tag verify resolved is
     /// written to the trust-root cache, and nothing is written when there is no
     /// single key to write.
     ///
@@ -8097,7 +8112,7 @@ mod tests {
     /// implementation: "always writes" passes the first, "never writes" passes
     /// the last two.
     #[tokio::test]
-    async fn a_sidecar_verify_caches_the_one_rekor_key_it_resolved() {
+    async fn a_cosign_tag_verify_caches_the_one_rekor_key_it_resolved() {
         async fn cached_pem(offline: bool, log_ids: &[&str]) -> Option<String> {
             let trust_root = TrustRoot::from_material(
                 Vec::new(),
@@ -8142,7 +8157,7 @@ mod tests {
                     .expect("the log is pinned");
             }
 
-            cache_sidecar_trust_material(&ctx, &memo).await;
+            cache_cosign_tag_trust_material(&ctx, &memo).await;
 
             TrustRootCache::from_cache(&crate::verify::trust_cache::cache_key_for_rekor(&rekor_url), &state)
                 .await
@@ -8159,7 +8174,7 @@ mod tests {
         assert_eq!(
             cached_pem(false, &[]).await,
             None,
-            "a key-mode sidecar resolves no log key, so there is nothing to cache",
+            "a key-mode cosign tag resolves no log key, so there is nothing to cache",
         );
         assert_eq!(
             cached_pem(false, &["aa", "bb"]).await,
@@ -8174,7 +8189,7 @@ mod tests {
     }
 
     /// The golden keyless bundle's own DSSE envelope, re-serialized as the layer
-    /// body an `.att` sidecar carries.
+    /// body an `.att` cosign tag carries.
     fn golden_dsse_envelope() -> Vec<u8> {
         let bundle: serde_json::Value =
             serde_json::from_str(GOLDEN_KEYLESS_BUNDLE).expect("the golden keyless bundle is JSON");
@@ -8209,7 +8224,7 @@ mod tests {
     ///
     /// Nothing is minted: the body, the instant, the log index, the log id and
     /// the Signed Entry Timestamp are all read out of the committed capture, so
-    /// the SET this sidecar carries is one the committed trust root's Rekor key
+    /// the SET this cosign tag carries is one the committed trust root's Rekor key
     /// actually verifies.
     fn golden_offline_bundle_annotation() -> String {
         use base64::Engine as _;
@@ -8240,14 +8255,14 @@ mod tests {
         .to_string()
     }
 
-    /// The keyless `.att` sidecar layer cosign 2.x wrote: the golden bundle's
+    /// The keyless `.att` cosign tag layer cosign 2.x wrote: the golden bundle's
     /// own envelope as the layer body, its own Fulcio leaf as the certificate
     /// annotation, and its own transparency-log entry as the bundle annotation.
     ///
-    /// The same construction `attestation_sidecar`'s tests use, repeated here
+    /// The same construction `attestation_cosign_tag`'s tests use, repeated here
     /// rather than shared: a test fixture that reaches across module boundaries
     /// couples two suites that are meant to fail independently.
-    fn keyless_att_sidecar() -> (String, Vec<u8>) {
+    fn keyless_att_cosign_tag() -> (String, Vec<u8>) {
         use ocx_oci::referrer::media_types::{
             ANNOTATION_COSIGN_BUNDLE, ANNOTATION_COSIGN_CERTIFICATE, DSSE_ENVELOPE_MEDIA_TYPE,
         };
@@ -8326,27 +8341,27 @@ mod tests {
         (outcome, temp, rekor_url)
     }
 
-    /// **C-023 / S-008, the wiring.** A keyless sidecar verify populates
+    /// **C-023 / S-008, the wiring.** A keyless cosign tag verify populates
     /// `state/trust_root/<authority>.json`, so the next `--offline` verify of
     /// the same subject has the material it needs.
     ///
-    /// The bundle path has always cached here; the sidecar doors never did,
+    /// The bundle path has always cached here; the cosign tag doors never did,
     /// because the log key is resolved several frames down in
     /// `simplesigning_read::logged_entry` and nothing it returns carries the key
     /// back out (#374). The mechanism is asserted by
-    /// `a_sidecar_verify_caches_the_one_rekor_key_it_resolved`; what this adds
+    /// `a_cosign_tag_verify_caches_the_one_rekor_key_it_resolved`; what this adds
     /// is that a real scan reaches it — a test of the helper alone stays green
     /// with the call site deleted.
     ///
     /// The cached key is compared against the trust root's own pinned key rather
     /// than a transcription, so a cache written from the wrong material reds.
     #[tokio::test]
-    async fn a_keyless_sidecar_verify_writes_the_offline_trust_cache() {
+    async fn a_keyless_cosign_tag_verify_writes_the_offline_trust_cache() {
         use ocx_oci::client::sibling_tag_reference;
         use ocx_oci::client::test_transport::StubTransportData;
 
         let subject = ocx_oci::Algorithm::Sha256.hash(GOLDEN_SUBJECT_MANIFEST.as_bytes());
-        let (manifest, envelope) = keyless_att_sidecar();
+        let (manifest, envelope) = keyless_att_cosign_tag();
         let image: native::Reference = SCAN_IMAGE.parse().expect("stub reference");
         let layer = {
             let parsed: ocx_oci::ImageManifest =
@@ -8359,7 +8374,7 @@ mod tests {
             inner.blobs.insert(layer.digest.clone(), envelope.clone());
             let tag_ref = sibling_tag_reference(
                 &image,
-                super::simplesigning_read::sidecar_tag(&subject, SidecarKind::Attestation),
+                super::simplesigning_read::cosign_tag(&subject, CosignTagKind::Attestation),
             );
             inner.manifests.insert(
                 tag_ref.to_string(),
@@ -8393,14 +8408,14 @@ mod tests {
         )
         .await;
 
-        let scan = outcome.expect("the keyless `.att` sidecar verifies against the committed trust root");
+        let scan = outcome.expect("the keyless `.att` cosign tag verifies against the committed trust root");
         assert_eq!(scan.matches.len(), 1, "one attestation: {:?}", scan.refused);
 
         let state = SigningStatePaths::new(temp.path());
         let cached = TrustRootCache::from_cache(&crate::verify::trust_cache::cache_key_for_rekor(&rekor_url), &state)
             .await
             .expect("the cache reads")
-            .expect("a sidecar verify leaves the trust material behind for the next offline run");
+            .expect("a cosign tag verify leaves the trust material behind for the next offline run");
         let bundle: serde_json::Value =
             serde_json::from_str(GOLDEN_KEYLESS_BUNDLE).expect("the golden keyless bundle is JSON");
         let log_id = {
@@ -8432,10 +8447,10 @@ mod tests {
     /// `refused.is_empty()`.
     ///
     /// A subject can carry a current SLSA provenance as a bundle referrer
-    /// *and* a stale but validly-signed `.att` sidecar. Corrupting the bundle
+    /// *and* a stale but validly-signed `.att` cosign tag. Corrupting the bundle
     /// — one flipped byte, no forgery — empties `matches` exactly as a missing
     /// bundle would, and a door gated on `matches.is_empty()` alone then
-    /// promotes the sidecar, which passes on its own merits and is reported at
+    /// promotes the cosign tag, which passes on its own merits and is reported at
     /// exit 0 as the subject's provenance. That is an attacker *choosing*
     /// which signed attestation OCX answers with by breaking the others, and
     /// `budget.stop_reason()` does not catch it: a cryptographic refusal
@@ -8443,10 +8458,10 @@ mod tests {
     ///
     /// Two runs over the same seeded registry, differing only in whether the
     /// refused bundle is listed. The control comes first and is the same
-    /// sidecar seed: without it a sidecar that had stopped verifying would
+    /// cosign tag seed: without it a cosign tag that had stopped verifying would
     /// satisfy the refusal half vacuously.
     #[tokio::test]
-    async fn a_refused_bundle_does_not_open_the_attestation_sidecar_door() {
+    async fn a_refused_bundle_does_not_open_the_attestation_cosign_tag_door() {
         use ocx_oci::client::test_transport::referrers_key;
 
         let subject = ocx_oci::Algorithm::Sha256.hash(GOLDEN_SUBJECT_MANIFEST.as_bytes());
@@ -8455,7 +8470,7 @@ mod tests {
             TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
 
         let seed = |with_refused_bundle: bool| {
-            let data = seed_attestation_sidecar_tag(&subject);
+            let data = seed_attestation_cosign_tag(&subject);
             if with_refused_bundle {
                 let image: native::Reference = SCAN_IMAGE.parse().expect("stub reference");
                 // Refused from its descriptor alone — a declared size past the
@@ -8489,9 +8504,9 @@ mod tests {
 
         let control = run(false)
             .await
-            .expect("with nothing refused the `.att` door opens and the sidecar verifies");
+            .expect("with nothing refused the `.att` door opens and the cosign tag verifies");
         assert_eq!(control.matches.len(), 1);
-        assert_eq!(control.matches[0].0.discovery_method, DiscoveryMethod::SidecarTag);
+        assert_eq!(control.matches[0].0.discovery_method, DiscoveryMethod::CosignTag);
         assert!(
             control.refused.is_empty(),
             "the control must refuse nothing, or it proves nothing about the other half: {:?}",
@@ -8506,7 +8521,7 @@ mod tests {
         assert!(
             matches!(suppressed, Err(VerifyErrorKind::BundleParseFailed)),
             "a rejected bundle must carry its own verdict out, never be answered around \
-             with the sidecar sitting beside it: {suppressed:?}",
+             with the cosign tag sitting beside it: {suppressed:?}",
         );
     }
 
@@ -8517,13 +8532,13 @@ mod tests {
     /// discriminated as `CandidateOutcome::ModeMismatch` before any crypto
     /// runs — nothing about an attestation was rejected there — so it spends a
     /// slot and records nothing, and a subject whose only bundle is a
-    /// signature must still reach its `.att` sidecar. This is the carve-out
+    /// signature must still reach its `.att` cosign tag. This is the carve-out
     /// the `.sig` gate documents: gating on `candidates.is_empty()` instead of
     /// `refused.is_empty()` would refuse such a subject, and it would pass the
     /// test above, whose seed makes `candidates` and `refused` non-empty
     /// together. Only the pair separates the two spellings.
     #[tokio::test]
-    async fn a_mode_mismatched_bundle_still_leaves_the_attestation_sidecar_door_open() {
+    async fn a_mode_mismatched_bundle_still_leaves_the_attestation_cosign_tag_door_open() {
         use ocx_oci::client::test_transport::referrers_key;
 
         let subject = ocx_oci::Algorithm::Sha256.hash(GOLDEN_SUBJECT_MANIFEST.as_bytes());
@@ -8531,7 +8546,7 @@ mod tests {
         let trust_root =
             TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
 
-        let data = seed_attestation_sidecar_tag(&subject);
+        let data = seed_attestation_cosign_tag(&subject);
         let blob = serde_json::to_vec(&into_signature_bundle(message_bundle(true, true)))
             .expect("the signature bundle serializes");
         let blob_digest = ocx_oci::Algorithm::Sha256.hash(&blob);
@@ -8568,8 +8583,8 @@ mod tests {
             "a mode mismatch records no refusal, or this proves nothing: {:?}",
             outcome.refused,
         );
-        assert_eq!(outcome.matches.len(), 1, "the `.att` sidecar must still verify");
-        assert_eq!(outcome.matches[0].0.discovery_method, DiscoveryMethod::SidecarTag);
+        assert_eq!(outcome.matches.len(), 1, "the `.att` cosign tag must still verify");
+        assert_eq!(outcome.matches[0].0.discovery_method, DiscoveryMethod::CosignTag);
     }
 
     /// The mode gate, asserted from the other side. The **same** seeded
@@ -8581,14 +8596,14 @@ mod tests {
     /// unconditionally passes the first and fails this one, and only the pair
     /// shows the gate tracks the content mode.
     #[tokio::test]
-    async fn a_signature_run_never_reads_the_att_sidecar() {
+    async fn a_signature_run_never_reads_the_att_cosign_tag() {
         let subject = ocx_oci::Algorithm::Sha256.hash(GOLDEN_SUBJECT_MANIFEST.as_bytes());
         let policies = [key_policy(GOLDEN_PUBLIC_KEY_PEM)];
         let trust_root =
             TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
 
         let verdict = drive_scan(
-            seed_attestation_sidecar_tag(&subject),
+            seed_attestation_cosign_tag(&subject),
             &subject,
             &policies,
             &trust_root,
@@ -8636,7 +8651,7 @@ mod tests {
             inner.blobs.insert(layer_digest.clone(), ATT_ENVELOPE.to_vec());
             let tag_ref = sibling_tag_reference(
                 &image,
-                super::simplesigning_read::sidecar_tag(subject, SidecarKind::Attestation),
+                super::simplesigning_read::cosign_tag(subject, CosignTagKind::Attestation),
             );
             inner
                 .manifests
@@ -8674,7 +8689,7 @@ mod tests {
             VerifyContentMode::Attestation { predicate_type: None },
         )
         .await
-        .expect("the `.att` sidecar verifies");
+        .expect("the `.att` cosign tag verifies");
 
         assert_eq!(
             outcome.matches.len(),
@@ -8699,7 +8714,7 @@ mod tests {
     /// verifies, one past it refuses. Either alone is satisfied by a gate that
     /// always refuses, or by one that never does.
     #[tokio::test]
-    async fn an_att_sidecar_over_the_candidate_cap_is_refused_rather_than_truncated() {
+    async fn an_att_cosign_tag_over_the_candidate_cap_is_refused_rather_than_truncated() {
         let subject = ocx_oci::Algorithm::Sha256.hash(GOLDEN_SUBJECT_MANIFEST.as_bytes());
         let policies = [key_policy(GOLDEN_PUBLIC_KEY_PEM)];
         let trust_root =
@@ -8721,7 +8736,7 @@ mod tests {
         let at_cap = scan(MAX_ATTESTATION_CANDIDATES).await;
         assert_eq!(
             at_cap
-                .expect("a sidecar exactly at the cap is not truncated")
+                .expect("a cosign tag exactly at the cap is not truncated")
                 .matches
                 .len(),
             1,
@@ -8740,7 +8755,7 @@ mod tests {
 
     /// **S-017 through the door, not just inside the reader.** `--type` is
     /// threaded into the `.att` gate: a run asking for SPDX must not be handed
-    /// the sidecar's CycloneDX document.
+    /// the cosign tag's CycloneDX document.
     ///
     /// The reader's own test covers the narrowing rule; this one covers the
     /// wiring, which is invisible to it — dropping `predicate_type` at the gate
@@ -8759,7 +8774,7 @@ mod tests {
 
         let scan = async |predicate_type: Option<PredicateType>| {
             drive_scan_in_mode(
-                seed_attestation_sidecar_tag(&subject),
+                seed_attestation_cosign_tag(&subject),
                 &subject,
                 &policies,
                 &trust_root,
@@ -8772,7 +8787,7 @@ mod tests {
 
         let found = scan(Some(PredicateType::CycloneDx))
             .await
-            .expect("the sidecar carries exactly this predicateType");
+            .expect("the cosign tag carries exactly this predicateType");
         assert_eq!(found.matches.len(), 1, "the accepting half: the type it does carry");
 
         let narrowed = scan(Some(PredicateType::SpdxJson)).await;
@@ -8890,7 +8905,7 @@ mod tests {
             budget.examined = already_examined;
             budget.considered = already_examined;
             drive_scan_with_budget(
-                seed_attestation_sidecar_tag(&subject),
+                seed_attestation_cosign_tag(&subject),
                 &subject,
                 &policies,
                 &trust_root,
@@ -8905,7 +8920,7 @@ mod tests {
         let fresh = run(0)
             .await
             .expect("the accepting half: a fresh budget reads the `.att` tag and verifies it");
-        assert_eq!(fresh.matches.len(), 1, "the sidecar carries exactly one attestation");
+        assert_eq!(fresh.matches.len(), 1, "the cosign tag carries exactly one attestation");
 
         let exhausted = run(caps.candidates).await;
         assert!(
@@ -8916,21 +8931,21 @@ mod tests {
     }
 
     /// **S-009.** One signature reachable through the OCI 1.1 referrer door and
-    /// the cosign sidecar-tag door contributes **one** row, not two.
+    /// the cosign tag door contributes **one** row, not two.
     ///
     /// The premise is asserted first: each door alone finds the signature. Only
     /// then does "both doors, still one" mean the dedup ran, rather than one
     /// door having quietly found nothing.
     #[tokio::test]
     async fn the_same_signature_through_two_doors_is_reported_once() {
-        let subject = sidecar_subject();
+        let subject = cosign_tag_subject();
         let policies = [key_policy(GOLDEN_PUBLIC_KEY_PEM)];
         let trust_root =
             TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
 
-        for (referrer, tag, door) in [(true, false, "referrer"), (false, true, "sidecar tag")] {
+        for (referrer, tag, door) in [(true, false, "referrer"), (false, true, "cosign tag")] {
             let outcome = drive_scan(
-                seed_sidecar_through_both_doors(&subject, referrer, tag),
+                seed_cosign_tag_through_both_doors(&subject, referrer, tag),
                 &subject,
                 &policies,
                 &trust_root,
@@ -8943,7 +8958,7 @@ mod tests {
         }
 
         let both = drive_scan(
-            seed_sidecar_through_both_doors(&subject, true, true),
+            seed_cosign_tag_through_both_doors(&subject, true, true),
             &subject,
             &policies,
             &trust_root,
@@ -8962,7 +8977,7 @@ mod tests {
         assert_eq!(result.signature_format, SignatureFormat::Simplesigning);
         assert_eq!(
             result.rekor_log_index, None,
-            "a sidecar carries no verified transparency evidence, so the dedup ran on the material tuple",
+            "a cosign tag carries no verified transparency evidence, so the dedup ran on the material tuple",
         );
     }
 
@@ -9004,13 +9019,13 @@ mod tests {
             b"subject one",
             b"the same signature bytes",
             None,
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         );
         let other_subject = candidate(
             b"subject two",
             b"the same signature bytes",
             None,
-            DiscoveryMethod::SidecarTag,
+            DiscoveryMethod::CosignTag,
         );
         assert_ne!(one.result.subject_digest, other_subject.result.subject_digest);
         assert_ne!(
@@ -9031,7 +9046,7 @@ mod tests {
 
         // And the Rekor branch wins when present, so two doors onto one logged
         // signature collapse even where nothing else about them matched.
-        let logged = candidate(b"subject one", b"one", Some(7), DiscoveryMethod::SidecarTag);
+        let logged = candidate(b"subject one", b"one", Some(7), DiscoveryMethod::CosignTag);
         let logged_elsewhere = candidate(b"subject two", b"two", Some(7), DiscoveryMethod::ReferrersApi);
         assert_eq!(logged.dedup_key(), logged_elsewhere.dedup_key());
     }
@@ -9041,13 +9056,13 @@ mod tests {
     /// pins the shape away and the same subject answers "no signatures found".
     #[tokio::test]
     async fn the_simplesigning_fallback_fires_only_when_no_pin_excludes_it() {
-        let subject = sidecar_subject();
+        let subject = cosign_tag_subject();
         let policies = [key_policy(GOLDEN_PUBLIC_KEY_PEM)];
         let trust_root =
             TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
 
         let unpinned = drive_scan(
-            seed_sidecar_through_both_doors(&subject, false, true),
+            seed_cosign_tag_through_both_doors(&subject, false, true),
             &subject,
             &policies,
             &trust_root,
@@ -9055,13 +9070,13 @@ mod tests {
             ScanArity::FirstMatch,
         )
         .await
-        .expect("no bundle verified, so the sidecar fallback must fire");
+        .expect("no bundle verified, so the cosign tag fallback must fire");
         assert_eq!(unpinned.matches.len(), 1);
         assert_eq!(unpinned.matches[0].0.signature_format, SignatureFormat::Simplesigning);
-        assert_eq!(unpinned.matches[0].0.discovery_method, DiscoveryMethod::SidecarTag);
+        assert_eq!(unpinned.matches[0].0.discovery_method, DiscoveryMethod::CosignTag);
 
         let pinned_to_bundle = drive_scan(
-            seed_sidecar_through_both_doors(&subject, true, true),
+            seed_cosign_tag_through_both_doors(&subject, true, true),
             &subject,
             &policies,
             &trust_root,
@@ -9071,11 +9086,11 @@ mod tests {
         .await;
         assert!(
             matches!(pinned_to_bundle, Err(VerifyErrorKind::NoSignaturesFound)),
-            "a bundle pin must not fall back to a sidecar it was told to ignore: {pinned_to_bundle:?}",
+            "a bundle pin must not fall back to a cosign tag it was told to ignore: {pinned_to_bundle:?}",
         );
     }
 
-    /// **Truncation is not a third door onto the sidecar.** The fallback gate
+    /// **Truncation is not a third door onto the cosign tag.** The fallback gate
     /// asks `matches.is_empty() && refused.is_empty()`, and a bundle loop that
     /// `break`s on a spent budget satisfies both — it records neither a match
     /// nor a refusal. What keeps that from promoting the weaker shape is not
@@ -9091,11 +9106,11 @@ mod tests {
     /// every other scan test stays green.
     ///
     /// The control comes first and is the same subject through the same seed:
-    /// without it a broken sidecar seed would satisfy the spent-budget half
+    /// without it a broken cosign tag seed would satisfy the spent-budget half
     /// vacuously.
     #[tokio::test]
-    async fn a_truncated_bundle_scan_does_not_promote_the_sidecar() {
-        let subject = sidecar_subject();
+    async fn a_truncated_bundle_scan_does_not_promote_the_cosign_tag() {
+        let subject = cosign_tag_subject();
         let policies = [key_policy(GOLDEN_PUBLIC_KEY_PEM)];
         let trust_root =
             TrustRoot::load_trusted_root_json(GOLDEN_TRUSTED_ROOT.as_bytes()).expect("the committed trust root loads");
@@ -9103,7 +9118,7 @@ mod tests {
 
         let mut fresh = ScanBudget::new(caps);
         let control = drive_scan_with_budget(
-            seed_sidecar_through_both_doors(&subject, false, true),
+            seed_cosign_tag_through_both_doors(&subject, false, true),
             &subject,
             &policies,
             &trust_root,
@@ -9113,7 +9128,7 @@ mod tests {
             &mut fresh,
         )
         .await
-        .expect("with bounds to spare the sidecar door opens and the signature verifies");
+        .expect("with bounds to spare the cosign tag door opens and the signature verifies");
         assert_eq!(control.matches.len(), 1);
         assert_eq!(control.matches[0].0.signature_format, SignatureFormat::Simplesigning);
         assert_eq!(
@@ -9127,7 +9142,7 @@ mod tests {
         let mut spent = ScanBudget::new(caps);
         spent.charge(caps.total_bytes);
         let truncated = drive_scan_with_budget(
-            seed_sidecar_through_both_doors(&subject, false, true),
+            seed_cosign_tag_through_both_doors(&subject, false, true),
             &subject,
             &policies,
             &trust_root,
@@ -9139,7 +9154,7 @@ mod tests {
         .await;
         assert!(
             truncated.is_err(),
-            "a scan with no bounds left must not verify the sidecar it could not afford to examine: {truncated:?}",
+            "a scan with no bounds left must not verify the cosign tag it could not afford to examine: {truncated:?}",
         );
         assert_eq!(
             spent.stop,
@@ -9389,7 +9404,7 @@ mod tests {
     // ── D-6: C-008, the index-membership gate ──────────────────────────────
 
     /// The platform manifest a D-6 fixture pins. Any digest that is not
-    /// [`sidecar_subject`] will do — what matters is that the sidecar's payload
+    /// [`cosign_tag_subject`] will do — what matters is that the cosign tag's payload
     /// binds the *index*, not this.
     fn membership_child_digest() -> Digest {
         Digest::Sha256("1".repeat(64))
@@ -9502,24 +9517,24 @@ mod tests {
         assert!(matches!(error, VerifyErrorKind::NoSignaturesFound), "{error:?}");
     }
 
-    /// The sidecar seeded on `subject`, in the repository `verify_id()` names —
+    /// The cosign tag seeded on `subject`, in the repository `verify_id()` names —
     /// the one the D-6 runs address, unlike the D-5 merge fixtures which use
     /// `SCAN_IMAGE`.
-    fn seed_sidecar_on(subject: &Digest) -> ocx_oci::client::test_transport::StubTransportData {
+    fn seed_cosign_tag_on(subject: &Digest) -> ocx_oci::client::test_transport::StubTransportData {
         use ocx_oci::client::test_transport::{StubTransportData, referrers_key};
 
         let client = Client::with_transport(Box::new(ocx_oci::client::test_transport::StubTransport::new(
             StubTransportData::new(),
         )));
         let image = client.transport_reference(&verify_physical());
-        let manifest_bytes = SIDECAR_MANIFEST.as_bytes().to_vec();
+        let manifest_bytes = COSIGN_TAG_MANIFEST.as_bytes().to_vec();
         let descriptor = referrer_descriptor(&manifest_bytes, COSIGN_SIG_ARTIFACT_TYPE);
-        let layer = sidecar_layer();
+        let layer = cosign_tag_layer();
 
         let data = StubTransportData::new();
         {
             let mut inner = data.write();
-            inner.blobs.insert(layer.digest.clone(), SIDECAR_PAYLOAD.to_vec());
+            inner.blobs.insert(layer.digest.clone(), COSIGN_TAG_PAYLOAD.to_vec());
             inner
                 .referrers
                 .entry(referrers_key(&image, subject))
@@ -9549,14 +9564,14 @@ mod tests {
     ///   subject is reported unsigned rather than assumed to be a member.
     #[tokio::test]
     async fn an_index_signature_verifies_the_platform_manifest_the_index_lists() {
-        let index_digest = sidecar_subject();
+        let index_digest = cosign_tag_subject();
         let child = membership_child_digest();
         let requested: Platform = "linux/amd64".parse().expect("test platform parses");
 
         // Membership proved: the reference resolved to the index, `--platform`
         // narrowed into the child, and the child is one the index lists.
         let verified = drive_run(
-            seed_sidecar_on(&index_digest),
+            seed_cosign_tag_on(&index_digest),
             Some((index_digest.clone(), image_index_of(&[("linux/amd64", &child)]))),
             Some(&requested),
         )
@@ -9575,7 +9590,7 @@ mod tests {
         // reference resolved straight to the child. There is no index in hand,
         // so the index's signature is not considered at all.
         let refused = drive_run(
-            seed_sidecar_on(&index_digest),
+            seed_cosign_tag_on(&index_digest),
             Some((
                 child.clone(),
                 ocx_oci::Manifest::Image(ocx_oci::ImageManifest::default()),
@@ -9597,7 +9612,7 @@ mod tests {
     #[tokio::test]
     async fn an_unfetchable_index_resolves_to_nothing_rather_than_assuming_membership() {
         let outcome = drive_run(
-            seed_sidecar_on(&sidecar_subject()),
+            seed_cosign_tag_on(&cosign_tag_subject()),
             None,
             Some(&"linux/amd64".parse::<Platform>().expect("test platform parses")),
         )
@@ -9692,12 +9707,12 @@ mod tests {
             ocx_oci::client::test_transport::StubTransportData::new(),
         )))
         .transport_reference(&verify_physical());
-        let index_digest = sidecar_subject();
+        let index_digest = cosign_tag_subject();
         let child = membership_child_digest();
 
         // Member: the index lists the child, so the index's signature counts.
         let verified = drive_index_fallback(
-            seed_sidecar_on(&index_digest),
+            seed_cosign_tag_on(&index_digest),
             ScanTarget {
                 image: image.clone(),
                 subject_digest: child.clone(),
@@ -9712,7 +9727,7 @@ mod tests {
         // Not a member: same index digest, same signature — and refused,
         // because nothing proved this subject is one of its children.
         let refused = drive_index_fallback(
-            seed_sidecar_on(&index_digest),
+            seed_cosign_tag_on(&index_digest),
             ScanTarget {
                 image,
                 subject_digest: child.clone(),
@@ -9737,7 +9752,7 @@ mod tests {
     #[tokio::test]
     async fn a_platform_request_against_a_bare_manifest_is_refused() {
         let outcome = drive_run(
-            seed_sidecar_on(&sidecar_subject()),
+            seed_cosign_tag_on(&cosign_tag_subject()),
             Some((
                 membership_child_digest(),
                 ocx_oci::Manifest::Image(ocx_oci::ImageManifest::default()),

@@ -18,8 +18,8 @@ pub enum DiscoveryMethod {
     /// The `sha256-<hex>` fallback referrers index a registry without the
     /// Referrers API gets instead.
     FallbackTag,
-    /// The cosign `sha256-<hex>.sig` / `.att` / `.sbom` sidecar tag.
-    SidecarTag,
+    /// The `sha256-<hex>.sig` / `.att` / `.sbom` cosign tag.
+    CosignTag,
 }
 
 impl DiscoveryMethod {
@@ -28,7 +28,7 @@ impl DiscoveryMethod {
         match self {
             Self::ReferrersApi => "referrers_api",
             Self::FallbackTag => "fallback_tag",
-            Self::SidecarTag => "sidecar_tag",
+            Self::CosignTag => "cosign_tag",
         }
     }
 }
@@ -50,7 +50,7 @@ mod tests {
         let frozen = [
             (DiscoveryMethod::ReferrersApi, "referrers_api"),
             (DiscoveryMethod::FallbackTag, "fallback_tag"),
-            (DiscoveryMethod::SidecarTag, "sidecar_tag"),
+            (DiscoveryMethod::CosignTag, "cosign_tag"),
         ];
 
         for (method, slug) in frozen {
@@ -58,7 +58,7 @@ mod tests {
             // new variant stops this test compiling, where a hand-maintained
             // list would just go stale beside the enum it claims to mirror.
             match method {
-                DiscoveryMethod::ReferrersApi | DiscoveryMethod::FallbackTag | DiscoveryMethod::SidecarTag => {}
+                DiscoveryMethod::ReferrersApi | DiscoveryMethod::FallbackTag | DiscoveryMethod::CosignTag => {}
             }
             let value = serde_json::to_value(method).expect("DiscoveryMethod serializes");
             assert_eq!(value, serde_json::Value::String(slug.to_owned()));

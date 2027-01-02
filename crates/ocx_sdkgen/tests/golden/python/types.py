@@ -1054,10 +1054,10 @@ class AttestationOutcome:
     """Whether the attestation was published."""
     referrer_digest: "Digest | None" = None
     """Digest of the published OCI referrer manifest. Absent under `--signature-format simplesigning`, which publishes
-    the `sha256-<hex>.att` sidecar alone and no referrer.
+    the `sha256-<hex>.att` cosign tag alone and no referrer.
     """
-    sidecar_digest: "Digest | None" = None
-    """Digest of the `sha256-<hex>.att` sidecar manifest, when `--signature-format` asked for one. Spelled as in the
+    cosign_tag_digest: "Digest | None" = None
+    """Digest of the `sha256-<hex>.att` cosign tag manifest, when `--signature-format` asked for one. Spelled as in the
     `ocx package attest` report, so one vocabulary names both addresses.
     """
     predicate_type: str | None = None
@@ -1090,8 +1090,8 @@ class AttestationOutcome:
         out["status"] = _dump(self.status)
         if self.referrer_digest is not None:
             out["referrer_digest"] = _dump(self.referrer_digest)
-        if self.sidecar_digest is not None:
-            out["sidecar_digest"] = _dump(self.sidecar_digest)
+        if self.cosign_tag_digest is not None:
+            out["cosign_tag_digest"] = _dump(self.cosign_tag_digest)
         if self.predicate_type is not None:
             out["predicate_type"] = _dump(self.predicate_type)
         out["signed"] = _dump(self.signed)
@@ -1103,7 +1103,7 @@ def _decode_AttestationOutcome(value: JsonValue) -> AttestationOutcome:
     return AttestationOutcome(
         status=get(obj, "status", _decode_AttestationStatus),
         referrer_digest=get_optional(obj, "referrer_digest", expect_str),
-        sidecar_digest=get_optional(obj, "sidecar_digest", expect_str),
+        cosign_tag_digest=get_optional(obj, "cosign_tag_digest", expect_str),
         predicate_type=get_optional(obj, "predicate_type", expect_str),
         signed=get(obj, "signed", expect_bool),
     )
@@ -1114,8 +1114,8 @@ class AttestationReport:
     """Summary of a successful keyless attestation.
 
     Digests are always full in JSON. `payload_digest` and `referrer_digest` describe the OCI 1.1 referrer and are
-    absent under `--signature-format simplesigning`, which publishes only the `sha256-<hex>.att` sidecar that
-    `sidecar_digest` names. `predicate_type` is the **resolved** URI, not the `--type` spelling passed: alias
+    absent under `--signature-format simplesigning`, which publishes only the `sha256-<hex>.att` cosign tag that
+    `cosign_tag_digest` names. `predicate_type` is the **resolved** URI, not the `--type` spelling passed: alias
     resolution decides what is published, annotated and hashed, and echoing it keeps that resolution visible.
     """
 
@@ -1137,8 +1137,8 @@ class AttestationReport:
     """
     referrer_digest: "Digest | None" = None
     """Digest of the published OCI referrer manifest wrapping the payload."""
-    sidecar_digest: "Digest | None" = None
-    """Digest of the `sha256-<hex>.att` sidecar manifest, when `--signature-format` asked for one."""
+    cosign_tag_digest: "Digest | None" = None
+    """Digest of the `sha256-<hex>.att` cosign tag manifest, when `--signature-format` asked for one."""
     signed: bool
     """Whether the referrer carries a signature. `false` means the document was attached as-is, with no identity behind
     it — the two certificate fields below are then absent rather than empty.
@@ -1192,8 +1192,8 @@ class AttestationReport:
             out["payload_digest"] = _dump(self.payload_digest)
         if self.referrer_digest is not None:
             out["referrer_digest"] = _dump(self.referrer_digest)
-        if self.sidecar_digest is not None:
-            out["sidecar_digest"] = _dump(self.sidecar_digest)
+        if self.cosign_tag_digest is not None:
+            out["cosign_tag_digest"] = _dump(self.cosign_tag_digest)
         out["signed"] = _dump(self.signed)
         if self.certificate_identity is not None:
             out["certificate_identity"] = _dump(self.certificate_identity)
@@ -1218,7 +1218,7 @@ def _decode_AttestationReport(value: JsonValue) -> AttestationReport:
         predicate_type=get(obj, "predicate_type", expect_str),
         payload_digest=get_optional(obj, "payload_digest", expect_str),
         referrer_digest=get_optional(obj, "referrer_digest", expect_str),
-        sidecar_digest=get_optional(obj, "sidecar_digest", expect_str),
+        cosign_tag_digest=get_optional(obj, "cosign_tag_digest", expect_str),
         signed=get(obj, "signed", expect_bool),
         certificate_identity=get_optional(obj, "certificate_identity", expect_str),
         certificate_oidc_issuer=get_optional(obj, "certificate_oidc_issuer", expect_str),
@@ -4051,10 +4051,10 @@ class CopyReport:
     """Digest-named `__ocx.keep.<algorithm>-<hex>` tags written, one per distinct manifest."""
     copied_referrer_count: int
     """Referrer manifests carried over — signatures, SBOMs, attestations."""
-    copied_sidecar_count: int
-    """cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over."""
-    sidecar_conflicts: Sequence[str]
-    """Sidecar tags the target already held under a different manifest, and this copy therefore refused to overwrite.
+    copied_cosign_tag_count: int
+    """`<algorithm>-<hex>.{sig,att,sbom}` cosign tags carried over."""
+    cosign_tag_conflicts: Sequence[str]
+    """Cosign tags the target already held under a different manifest, and this copy therefore refused to overwrite.
     Non-empty means exit 65.
     """
     blob_counts: BlobCounts
@@ -4092,8 +4092,8 @@ class CopyReport:
         out["rolling_tags_written"] = _dump(self.rolling_tags_written)
         out["keep_tags_written"] = _dump(self.keep_tags_written)
         out["copied_referrer_count"] = _dump(self.copied_referrer_count)
-        out["copied_sidecar_count"] = _dump(self.copied_sidecar_count)
-        out["sidecar_conflicts"] = _dump(self.sidecar_conflicts)
+        out["copied_cosign_tag_count"] = _dump(self.copied_cosign_tag_count)
+        out["cosign_tag_conflicts"] = _dump(self.cosign_tag_conflicts)
         out["blob_counts"] = _dump(self.blob_counts)
         if self.description_status is not None:
             out["description_status"] = _dump(self.description_status)
@@ -4110,8 +4110,8 @@ def _decode_CopyReport(value: JsonValue) -> CopyReport:
         rolling_tags_written=get(obj, "rolling_tags_written", lambda value: items(value, expect_str)),
         keep_tags_written=get(obj, "keep_tags_written", lambda value: items(value, expect_str)),
         copied_referrer_count=get(obj, "copied_referrer_count", expect_int),
-        copied_sidecar_count=get(obj, "copied_sidecar_count", expect_int),
-        sidecar_conflicts=get(obj, "sidecar_conflicts", lambda value: items(value, expect_str)),
+        copied_cosign_tag_count=get(obj, "copied_cosign_tag_count", expect_int),
+        cosign_tag_conflicts=get(obj, "cosign_tag_conflicts", lambda value: items(value, expect_str)),
         blob_counts=get(obj, "blob_counts", _decode_BlobCounts),
         description_status=get_optional(obj, "description_status", _decode_DescriptionOutcome),
     )
@@ -4528,8 +4528,8 @@ class DiscoveryMethod(Enum):
     """`GET /v2/<name>/referrers/<digest>` — the OCI 1.1 Referrers API."""
     FALLBACK_TAG = "fallback_tag"
     """The `sha256-<hex>` fallback referrers index a registry without the Referrers API gets instead."""
-    SIDECAR_TAG = "sidecar_tag"
-    """The cosign `sha256-<hex>.sig` / `.att` / `.sbom` sidecar tag."""
+    COSIGN_TAG = "cosign_tag"
+    """The `sha256-<hex>.sig` / `.att` / `.sbom` cosign tag."""
 
     @classmethod
     def from_value(cls, value: str) -> "DiscoveryMethod | Unknown[str]":
@@ -5592,6 +5592,8 @@ class ErrorDetail(Enum):
     """A platform was given for a config document; drop it or push with --legacy"""
     CONFIG_REQUIRES_NEWER_OCX = "config_requires_newer_ocx"
     """A config document requires a newer OCX; upgrade OCX"""
+    COSIGN_TAG_REQUIRES_SIGNATURE = "cosign_tag_requires_signature"
+    """A cosign tag signature format was requested without a signing identity"""
     CREDENTIAL_HELPER_FAILED = "credential_helper_failed"
     """The credential helper failed to supply credentials"""
     CREDENTIAL_HELPER_INVALID_JSON = "credential_helper_invalid_json"
@@ -6399,8 +6401,6 @@ class ErrorDetail(Enum):
     """The package's interface names cannot be enumerated"""
     SHORT_BLOB_READ = "short_blob_read"
     """The registry ended a blob download early"""
-    SIDECAR_REQUIRES_SIGNATURE = "sidecar_requires_signature"
-    """A sidecar signature format was requested without a signing identity"""
     SIGNATURE_INVALID = "signature_invalid"
     """The signature does not verify over the subject digest"""
     SIGSTORE_AUTHORITY_INVALID = "sigstore_authority_invalid"
@@ -13428,7 +13428,7 @@ class SbomEntry:
     """What carried the document — **not always a manifest**.
 
     Almost always the OCI referrer manifest's digest; the **layer** blob's digest in exactly one case, a verified
-    attestation read off a cosign `sha256-<hex>.att` sidecar tag (one layer is one document), where `GET
+    attestation read off a cosign `sha256-<hex>.att` cosign tag (one layer is one document), where `GET
     /v2/<name>/manifests/<digest>` 404s. This row carries no discriminator: to address the digest, read the same
     subject through `ocx --format json package verify --attestation`, whose `signatures[]` rows carry
     `signature_format`.
@@ -14483,7 +14483,7 @@ class SignatureEntry:
     key_backend: KeyBackendKind | Unknown[str]
     """What produced it: `keyless`, `file`, or a key-backend scheme."""
     referrer_digest: Digest
-    """Digest of the referrer manifest or sidecar layer carrying it."""
+    """Digest of the referrer manifest or cosign tag layer carrying it."""
     certificate_identity: str | None = None
     """Certificate SAN (identity) embedded in the Fulcio cert. Absent under a key — a legal shape, not malformed input.
     Registry-served, so it is untrusted input.
@@ -14566,7 +14566,7 @@ class SignatureFormat(Enum):
     against a registry that implements the Referrers API.
     """
     SIMPLESIGNING = "simplesigning"
-    """The cosign `sha256-<hex>.sig` sidecar tag, whose layers carry simplesigning payloads."""
+    """The `sha256-<hex>.sig` cosign tag, whose layers carry simplesigning payloads."""
     BOTH = "both"
     """Write both shapes.
 
@@ -14606,8 +14606,8 @@ class SignatureLegReport:
     `simplesigning`. Absent when the leg failed.
     """
     manifest_digest: Digest | None = None
-    """Digest of the manifest the payload hangs from — the OCI referrer under `bundle`, the `sha256-<hex>.sig` sidecar
-    under `simplesigning`.
+    """Digest of the manifest the payload hangs from — the OCI referrer under `bundle`, the `sha256-<hex>.sig` cosign
+    tag under `simplesigning`.
     """
     message: str | None = None
     """Why the leg failed, when it did. `None` means it was written."""
@@ -17124,7 +17124,7 @@ class VerificationReport:
 
     The OCI referrer manifest's digest for a Sigstore bundle; the **layer** blob's digest for a cosign simplesigning
     signature, however it was found (one layer is one signature). Discriminate on `signatures[].signature_format`,
-    never `discovery_method`: a simplesigning sidecar found via the Referrers API still reports a layer digest.
+    never `discovery_method`: a simplesigning cosign tag found via the Referrers API still reports a layer digest.
     Addressable as `GET /v2/<name>/manifests/<digest>` only under `signature_format == "bundle"`.
     """
     certificate_identity: str | None = None

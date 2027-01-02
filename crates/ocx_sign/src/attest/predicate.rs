@@ -232,7 +232,7 @@ mod tests {
     /// layer it uploads, over the full `--type` × `--input-format` cross
     /// product.
     ///
-    /// This is the parity surface for reading a `sha256-<hex>.sbom` sidecar and
+    /// This is the parity surface for reading a `sha256-<hex>.sbom` cosign tag and
     /// a cosign OCI 1.1 SBOM referrer. Only two rows overlap OCX's own three
     /// spellings, and `--type spdx` — cosign's DEFAULT — is not one of them, so
     /// a map that covers only what OCX writes refuses cosign's most common

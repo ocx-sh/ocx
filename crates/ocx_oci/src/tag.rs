@@ -91,29 +91,30 @@ pub fn referrer_fallback_tag(digest: &Digest) -> String {
     format!("{algorithm}-{encoded}")
 }
 
-/// Cosign sidecar tag suffixes, shared by the classifier and the readers so the two cannot drift.
-pub const SIG_SIDECAR_SUFFIX: &str = ".sig";
-pub const ATT_SIDECAR_SUFFIX: &str = ".att";
-pub(crate) const SBOM_SIDECAR_SUFFIX: &str = ".sbom";
+/// Cosign tag suffixes, shared by the classifier and the readers so the two cannot drift.
+pub const SIG_COSIGN_TAG_SUFFIX: &str = ".sig";
+pub const ATT_COSIGN_TAG_SUFFIX: &str = ".att";
+pub(crate) const SBOM_COSIGN_TAG_SUFFIX: &str = ".sbom";
 
-/// Every cosign sidecar suffix, in a fixed sweep order.
-pub(crate) const SIDECAR_SUFFIXES: [&str; 3] = [SIG_SIDECAR_SUFFIX, ATT_SIDECAR_SUFFIX, SBOM_SIDECAR_SUFFIX];
+/// Every cosign tag suffix, in a fixed sweep order.
+pub(crate) const COSIGN_TAG_SUFFIXES: [&str; 3] =
+    [SIG_COSIGN_TAG_SUFFIX, ATT_COSIGN_TAG_SUFFIX, SBOM_COSIGN_TAG_SUFFIX];
 
-/// `<algorithm>-<hex><suffix>` — the cosign sidecar tag naming an attachment of `subject`.
-pub fn sidecar_tag(subject: &Digest, suffix: &str) -> String {
+/// `<algorithm>-<hex><suffix>` — the cosign tag naming an attachment of `subject`.
+pub fn cosign_tag(subject: &Digest, suffix: &str) -> String {
     let mut tag = referrer_fallback_tag(subject);
     tag.push_str(suffix);
     tag
 }
 
-/// The cosign `sha256-<hex>.sbom` sidecar tag; a second `cosign attach sbom` replaces its manifest.
-pub fn sbom_sidecar_tag(subject: &Digest) -> String {
-    sidecar_tag(subject, SBOM_SIDECAR_SUFFIX)
+/// The `sha256-<hex>.sbom` cosign tag; a second `cosign attach sbom` replaces its manifest.
+pub fn sbom_cosign_tag(subject: &Digest) -> String {
+    cosign_tag(subject, SBOM_COSIGN_TAG_SUFFIX)
 }
 
 /// The three cosign tags of `subject`.
 pub fn cosign_tags(subject: &Digest) -> [String; 3] {
-    SIDECAR_SUFFIXES.map(|suffix| sidecar_tag(subject, suffix))
+    COSIGN_TAG_SUFFIXES.map(|suffix| cosign_tag(subject, suffix))
 }
 
 /// Matches the OCI Referrers fallback tag `<algorithm>-<hex>` and its cosign suffixes.
@@ -121,9 +122,9 @@ pub fn cosign_tags(subject: &Digest) -> [String; 3] {
 /// The set only grows: narrowing it accepts as a version a tag once refused as one.
 pub fn is_referrer_fallback_tag(value: &str) -> bool {
     let base = value
-        .strip_suffix(SIG_SIDECAR_SUFFIX)
-        .or_else(|| value.strip_suffix(ATT_SIDECAR_SUFFIX))
-        .or_else(|| value.strip_suffix(SBOM_SIDECAR_SUFFIX))
+        .strip_suffix(SIG_COSIGN_TAG_SUFFIX)
+        .or_else(|| value.strip_suffix(ATT_COSIGN_TAG_SUFFIX))
+        .or_else(|| value.strip_suffix(SBOM_COSIGN_TAG_SUFFIX))
         .unwrap_or(value);
     Algorithm::ALL.iter().any(|algorithm| {
         base.strip_prefix(algorithm.prefix())
