@@ -256,7 +256,7 @@ mod tests {
     /// `Version::parse` at step 3, *ahead* of both digest arms, and
     /// `<prefix>-<digits>` is a shape it will happily try. Today an all-digit
     /// body always loses, but only by arithmetic: every `hex_len()` is 64, 96
-    /// or 128, and a number that long overflows the `u32` the version parser
+    /// or 128, and a number that long overflows the `u64` the version parser
     /// wants. Add a shorter-digest algorithm and `shaN-12345678` would parse as
     /// a version and escape reservation silently — no test would say so.
     #[test]

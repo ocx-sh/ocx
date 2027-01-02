@@ -6,7 +6,8 @@
 //! Lives here, not in the binary's crates, so a satellite that links only ecosystem crates answers the same
 //! as `ocx` on the same host.
 
-use crate::version_spec::{VersionSpec, parse_candidate};
+use crate::version::Version;
+use crate::version_spec::VersionSpec;
 use ocx_config::document::{GateRefusal, Requires, RequiresGate};
 
 /// Gates a document on the version of the running binary.
@@ -36,7 +37,7 @@ impl RequiresGate for OcxRequiresGate {
         let Some(requirement) = requires.ocx.as_deref() else {
             return Ok(());
         };
-        let Some(running) = parse_candidate(&self.running) else {
+        let Some(running) = Version::parse(&self.running) else {
             return Err(GateRefusal::UnparseableRunningVersion {
                 running: self.running.clone(),
             });

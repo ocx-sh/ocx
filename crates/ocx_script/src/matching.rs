@@ -10,7 +10,8 @@ use std::sync::Arc;
 use ocx_oci::Digest;
 use ocx_util::glob::glob_match_chars;
 
-use ocx_package::version_spec::{DECLARATIVE_REASON_MAX_BYTES, VersionSpec, parse_candidate, render_reason};
+use ocx_package::version::Version;
+use ocx_package::version_spec::{DECLARATIVE_REASON_MAX_BYTES, VersionSpec, render_reason};
 
 /// Values per matcher (§ 13.2).
 pub const MAX_VALUES_PER_MATCHER: usize = 256;
@@ -301,7 +302,7 @@ impl CompiledMatcher {
             MatcherPlan::Present => true,
             MatcherPlan::Literal => values.iter().any(|v| v == value),
             MatcherPlan::Glob(patterns) => patterns.iter().any(|pattern| glob_match_chars(pattern, value)),
-            MatcherPlan::Version(spec) => parse_candidate(value).is_some_and(|candidate| spec.admits_any(&candidate)),
+            MatcherPlan::Version(spec) => Version::parse(value).is_some_and(|candidate| spec.admits_any(&candidate)),
         })
     }
 
@@ -359,7 +360,7 @@ impl CompiledMatcher {
                     &format!("{label} \"{value}\" does not match any of {}", quoted_list(values)),
                 ),
             },
-            MatcherPlan::Version(spec) => match parse_candidate(value) {
+            MatcherPlan::Version(spec) => match Version::parse(value) {
                 None => verdict(false, &format!("\"{value}\" is not an OCX version")),
                 Some(candidate) => {
                     let outcome = spec.admits(&candidate);

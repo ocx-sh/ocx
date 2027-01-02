@@ -807,7 +807,7 @@ mod tests {
         let writes: Vec<PlannedWrite> = (0..count)
             .map(|minor| {
                 planned_write(
-                    AliasTag::Version(Version::new_minor(3, u32::try_from(minor).unwrap())),
+                    AliasTag::Version(Version::new_minor(3, u64::try_from(minor).unwrap())),
                     &children,
                 )
             })

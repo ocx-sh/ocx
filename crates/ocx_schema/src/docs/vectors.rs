@@ -98,9 +98,9 @@ pub(super) const VERSION_VECTORS: &[(&str, &str, &str, &str)] = &[
     ("`17.0.9_9`", "`17.0.9+9`", "yes", "`+` reads as the build separator"),
     (
         "`17`",
-        "`17.99999999999`",
+        "`17.99999999999999999999`",
         "no",
-        "a component beyond `u32` is not a version",
+        "a component beyond `u64` is not a version",
     ),
     (
         "`>=0.6.6_20261112175442`",

@@ -24,7 +24,6 @@ use starlark::values::{
 use super::MatchOutcome;
 use crate::matching::{AnnotationView, Field, Kind, MatchSubject, evaluate_matcher};
 use crate::sl_error::fail;
-use ocx_package::version_spec::parse_candidate;
 
 /// The fact name the builtins read their `value` argument through.
 const VALUE_FACT: &str = "value";
@@ -98,7 +97,7 @@ const VERSION_ATTRS: [&str; 6] = ["variant", "major", "minor", "patch", "prerele
 impl<'v> StarlarkValue<'v> for VersionValue {
     fn get_attr(&self, attr: &str, heap: Heap<'v>) -> Option<Value<'v>> {
         let text = |s: Option<String>| s.map_or_else(Value::new_none, |s| heap.alloc_str(&s).to_value());
-        let number = |n: Option<u32>| n.map_or_else(Value::new_none, |n| heap.alloc(n));
+        let number = |n: Option<u64>| n.map_or_else(Value::new_none, |n| heap.alloc(n));
         Some(match attr {
             "variant" => text(self.0.variant().map(str::to_owned)),
             "major" => heap.alloc(self.0.major()),
@@ -146,7 +145,7 @@ pub(super) fn match_builtins(builder: &mut GlobalsBuilder) {
 
     /// Parses an OCX version; `None` when `text` is not one.
     fn parse_version(text: &str) -> starlark::Result<NoneOr<VersionValue>> {
-        Ok(parse_candidate(text).map_or(NoneOr::None, |v| NoneOr::Other(VersionValue(v))))
+        Ok(Version::parse(text).map_or(NoneOr::None, |v| NoneOr::Other(VersionValue(v))))
     }
 }
 
@@ -260,7 +259,7 @@ mod tests {
         ("dotted_build_longer_is_newer",         &[">=17.0.9_9"], "17.0.9_9.1", Yes),
         ("numeric_build_below_text_build",       &[">=17.0.9_1a"], "17.0.9_9", No),
         ("plus_reads_as_build_separator",        &["17.0.9_9"], "17.0.9+9", Yes),
-        ("component_beyond_u32_is_not_a_version",&["17"], "17.99999999999", No),
+        ("component_beyond_u64_is_not_a_version",&["17"], "17.99999999999999999999", No),
         ("build_digit_run_compared_numerically", &[">=0.6.6_20261112175442"], "0.6.6_20261112175443", Yes),
         ("timestamp_build_is_valid_version",     &["0.6.6_20261112175442"], "0.6.6_20261112175442", Yes),
         ("requires_prerelease_of_line_passes",   &[">=0.7.0"], "0.7.0-rc1", Yes),

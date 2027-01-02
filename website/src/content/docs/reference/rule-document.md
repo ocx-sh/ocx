@@ -183,7 +183,7 @@ The test vectors every implementation must reproduce:
 | `>=17.0.9_9` | `17.0.9_9.1` | yes | equal start, so the longer build is newer |
 | `>=17.0.9_1a` | `17.0.9_9` | no | a number is lower than text |
 | `17.0.9_9` | `17.0.9+9` | yes | `+` reads as the build separator |
-| `17` | `17.99999999999` | no | a component beyond `u32` is not a version |
+| `17` | `17.99999999999999999999` | no | a component beyond `u64` is not a version |
 | `>=0.6.6_20261112175442` | `0.6.6_20261112175443` | yes | a build's digit run is compared numerically at any length |
 | `0.6.6_20261112175442` | `0.6.6_20261112175442` | yes | a timestamp build is a valid version |
 | `>=0.7.0` (`requires.ocx`) | OCX `0.7.0-rc1` | yes | compared on (0,7,0): a prerelease of the line passes its gate |

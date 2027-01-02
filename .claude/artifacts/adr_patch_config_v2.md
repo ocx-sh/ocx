@@ -509,7 +509,7 @@ Nothing else: no `~`, `^`, `!=`, `||`, `,`, `*`, `=`. A list of entries is OR. T
 
 #### 7.5.2 Comparison
 
-1. Parse the candidate with `Version::parse`. Failure → no (`"<text>" is not an OCX version`). A major, minor or patch beyond `u32` is a failure too: `Version::parse` drops such a minor or patch and returns the shorter version `[S]`, so the spec checks those three digit runs itself before it calls the parser. Prerelease and build text are never read as integers (rule 4), so a build such as `20261112175442` is valid. Entries are not trimmed: leading or trailing whitespace makes the entry `invalid_value`.
+1. Parse the candidate with `Version::parse`. Failure → no (`"<text>" is not an OCX version`). A major, minor or patch beyond `u64` is a failure too. Prerelease and build text are never read as integers (rule 4), so a build such as `20261112175442` is valid. Entries are not trimmed: leading or trailing whitespace makes the entry `invalid_value`.
 2. **Variant**: the candidate's variant must equal the entry's variant (both absent, or the same name). Otherwise no (`variant "debug" differs`). Every comparator of one range entry must state the same variant, else the entry is `invalid_value`. Comparison then ignores the variant. `ocx package push` writes the version annotation without the variant, so variant-specific rules use the identifier or another annotation.
 3. **Candidate padding**: a missing minor or patch reads as `0` (`"3.28"` ≡ `3.28.0`).
 4. **Component keys**, in order: `major`, `minor`, `patch` (numeric), `prerelease`, `build`. Order inside a triple: a prerelease sorts before the release; a bare release sorts before its builds (`17.0.9-rc1 < 17.0.9-rc1_5 < 17.0.9 < 17.0.9_1`). Prerelease and build ids compare in the shared identifier order (amended 2027-01-02, `adr_version_build_separator.md` § Identifier order): dotted parts left to right, an all-digit part before any other; within other parts, split into digit and non-digit runs; digit runs compare numerically at any length (leading zeros stripped, then by length, then by bytes; never through a fixed-width integer), other runs by ASCII bytes; a digit run sorts before a text run; a shorter run sequence with an equal prefix sorts first (`rc2 < rc10`, `alpha < beta < rc`).
@@ -570,7 +570,7 @@ Consequence, stated once: a bound denotes its whole line. `>=17` admits `17.0.0-
 | `>=17.0.9_9` | `17.0.9_9.1` | yes | equal start, so the longer build is newer |
 | `>=17.0.9_1a` | `17.0.9_9` | no | a number is lower than text |
 | `17.0.9_9` | `17.0.9+9` | yes | `+` reads as the build separator |
-| `17` | `17.99999999999` | no | a component beyond `u32` is not a version |
+| `17` | `17.99999999999999999999` | no | a component beyond `u64` is not a version |
 | `>=0.6.6_20261112175442` | `0.6.6_20261112175443` | yes | a build's digit run is compared numerically at any length |
 | `0.6.6_20261112175442` | `0.6.6_20261112175442` | yes | a timestamp build is a valid version |
 | `>=0.7.0` (`requires.ocx`) | OCX `0.7.0-rc1` | yes | compared on (0,7,0): a prerelease of the line passes its gate |
@@ -1303,8 +1303,6 @@ pub mod version_spec {
     pub struct SpecVerdict { pub admitted: bool, pub reason: String }
     /// The matcher-owned order on stated components (§ 7.5.2 step 4); never `Version::cmp`.
     pub fn compare_stated(candidate: &ocx_package::Version, bound: &ocx_package::Version) -> std::cmp::Ordering;
-    /// § 7.5.2 step 1: `Version::parse` plus the refusal of a major, minor or patch beyond `u32`.
-    pub fn parse_candidate(text: &str) -> Option<ocx_package::Version>;
 }
 
 pub mod matching {
