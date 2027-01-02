@@ -38,3 +38,10 @@ Captured: `captured_*`. Synthetic mutation cases:
 | `synthetic_unknown_error_detail` | `captured_error_lock_stale` | `error.kind` and `error.detail` set to unregistered values |
 | `synthetic_error_without_detail` | `captured_error_invalid_command_line` | `error.detail` removed; some failures (an I/O error) carry no discriminant |
 | `synthetic_index_list_no_match` | `captured_index_list_unknown_package` | a package the index knows, filtered to no tag: one `items` row with `tags` empty, exit 0 (not captured: an empty `OCX_HOME` offline knows no package) |
+
+## Rule cases
+
+Two directories hold no `expect.json`, so a walk over the decode cases skips them. Each has one `cases.json` whose `description` says how to read it:
+
+- `spawn/`: the environment an SDK passes to the `ocx` it starts.
+- `version/`: how a version tag parses, which of two versions is newer, and which rolling tags a push moves. For every tool that reads OCX tags, SDK or not. The results are written by hand, never copied from a run.
