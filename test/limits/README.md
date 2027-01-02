@@ -6,13 +6,17 @@ the count the merged acceptance job measured, so the file cannot carry the run i
 The per-command success floor of `scripts/conformance_floor.py` fails a run on the default profile (`test/`) only; a
 platform profile prints the report leaves it did not observe, since its host skips cases it cannot run.
 
-Read the numbers off the `accept floor:` line of the merged acceptance job of a `verify-deep.yml` run. A change to a
-ceiling updates its row in the same commit.
+Read the numbers off the `accept floor:` line of the merged acceptance job: of a `verify-deep.yml` run, or of a
+`release-readiness.yml` run for a `*-release` profile. A change to a ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
 | `macos` | 602 | 4 | `verify-deep.yml` run 53172088228, `Acceptance (macOS) / merged`: 597 skipped, plus 5 cases added since |
 | `windows` | 2415 | 2 | `verify-deep.yml` run 53172088228, `Acceptance (Windows) / merged`: 2399 skipped, plus 16 cases added since |
+| `linux-release` | 1313 | 5 | `release-readiness.yml` run 53226155078: 1310 skipped on x64, 1311 on arm64, plus 2 cases added since |
+| `macos-release` | 1611 | 4 | the same run: 1606 skipped on arm64, 1605 on x64, plus 5 cases added since |
+| `windows-release` | 3350 | 2 | the same run, x64: 3341 skipped, plus 9 cases added since |
+| `windows-arm64-release` | 3701 | 2 | the same run, arm64: 3474 skipped, plus 227 cases added since |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -136,5 +140,14 @@ POSIX lock, so they skip on `win32`. The `windows` and `windows-release` ceiling
 ceilings and the `macos` and `macos-release` ceilings each rose by three.
 
 Windows arm64 has its own release profile, `windows-arm64-release`, because signing cases skip there: `cosign` has no build
-for that platform. `release-readiness.yml` run 51627422696 skipped 2711 cases on arm64 and 2578 on x64, so its ceiling is
-the `windows-release` ceiling plus 133. The release numbers are not measured by a run.
+for that platform.
+
+`release-readiness.yml` run 53226155078 measured the four release ceilings. Its numbers replace the counted release numbers
+above, except for the cases of `test_publisher_trust_offline.py`, `test_referrer_storage.py` and
+`test_referrer_storage_mixed.py`, which are newer than the run. The head of that run is `11b201fb`. The `verify-deep.yml` run
+53226152198 on the same commit skipped 599 cases on macOS and 2408 on Windows x64. The release run skipped the same cases,
+plus 1007 and 933 that drive a testing seam, which release bytes lack. No case skips for another reason.
+
+Two newer cases of `test_use_version.py` drive a testing seam, so the four release ceilings each rose by two. On Windows
+arm64, 225 newer cases of the publisher trust, referrer storage and offline verify modules sign with a `cosign` key pair, so
+they skip there. Seven of them are the cases that skip on every Windows host.
