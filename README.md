@@ -46,6 +46,10 @@ Invoke-RestMethod 'https://setup.ocx.sh/pwsh' | Invoke-Expression
 
 See the [installation guide][installation] for all options including manual downloads and updating.
 
+## Stability
+
+From 0.7.0 on, the command line, exit codes, `--format json` reports and file formats are stable: 0.7.x only adds, and a stable item breaks at 1.0 at the earliest. A few commands are still marked `(experimental)` in their help. The [stability policy][stability] lists them and states what is covered.
+
 ## Documentation
 
 - [User Guide][user-guide] — architecture, versioning, locking, authentication
@@ -92,3 +96,4 @@ OCX is licensed under the [Apache License, Version 2.0][license].
 [user-guide]: https://ocx.sh/docs/user-guide
 [command-line]: https://ocx.sh/docs/reference/command-line
 [faq]: https://ocx.sh/docs/faq
+[stability]: https://ocx.sh/docs/stability

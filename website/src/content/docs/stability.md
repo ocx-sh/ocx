@@ -3,7 +3,9 @@ title: "Stability"
 ---
 <!-- doc_type: explanation -->
 
-What OCX promises not to change, which commands are still moving, and how a removal is announced.
+The OCX command line is stable from 0.7.0 on. Scripts, CI jobs and tools can build on it: a stable item does not break before 1.0.
+
+This page states what the promise covers, which few commands are still experimental, and how a removal is announced.
 
 ## Release line {#release-line}
 

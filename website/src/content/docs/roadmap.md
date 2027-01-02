@@ -66,7 +66,7 @@ First-class integrations with the tools and platforms where developers already w
 
 ## Hardening
 
-Stabilizing the CLI interface and package metadata format for long-term reliability. Improved error messages, better documentation, and a commitment to backwards compatibility.
+The command line is stable from 0.7.0 on, and published packages keep resolving in later releases. The remaining work is validation and API documentation.
 
 | Feature | Status | Link |
 |---|---|---|
