@@ -973,7 +973,7 @@ impl StateStore {
 - It exists only when three things are true: the digest was confirmed to belong to `ocx.sh/ocx/cli`, the package is complete, and the program answered the version query.
 - It is a cache. Missing, unreadable or another `v` means that the slow path runs again. Unknown fields are ignored. Other users of the same home can read it (it holds no secret), so the helper gets a variant for that.
 - A call can create a record for any version. So a project choice uses a record only when `record.version` equals `[self] version` and passes the lower limit. Otherwise the result is 65 or 78, as after a version query.
-- When [ocx-sh/ocx#902](https://github.com/ocx-sh/ocx/issues/902) adds the signature check, it writes records under a new name. Every version is then checked again, also one that was used before.
+- It says nothing about signatures. They are checked when a version is unpacked, for a locked version too since [ocx-sh/ocx#907](https://github.com/ocx-sh/ocx/pull/907). So the record keeps its name, and a version that is already unpacked is not checked again.
 
 **C-009 Ensure a version.** Owner: `ocx_package_manager`, new file `crates/ocx_package_manager/src/tasks/use_version.rs`.
 
@@ -992,7 +992,7 @@ pub enum Lookup { Ordinary, Live }
   1. A tag row of `ocx.sh/ocx/cli` has the digest as its content, in the root document that this process fetched from the configured package index.
   2. The registry itself confirms the digest: `probe_manifest_digest_addressed` (existing, `crates/ocx_oci/src/client.rs`), with the repository that this fetched document names, `ReadAddressing::Canonical`, and an answer that equals the digest.
 - No proof: content in the store, the local copy of the index, a directory from `--index` or `OCX_INDEX` (also when a parent OCX passed it down), an imported package, the answer of a registry mirror. An index mirror from the user's, the system's or the managed config is the configured index. Without a configured index for `ocx.sh` nothing can be proven, and the result is 79.
-- The install goes through the manager with `with_auto_verify`, so the publisher check that every package tag has today applies to OCX too: it uses the entries that the saved and the fetched publisher list share, and refuses when none is left. For a tag the check is asked with the tag, because a request that holds a digest reads only the saved list. After the check has passed the row of the chosen tag is saved, as for a package tag. A saved publisher list is never replaced, and nothing is saved under `--frozen`.
+- The install goes through the manager with `with_auto_verify`, so the publisher check of every package applies to OCX too. It runs when the version is unpacked, and a tag, a digest and a locked version get the same answer. It uses the entries that the saved and the fetched publisher list share, and refuses when none is left. After the install the row of the chosen tag is saved, as for a package tag. A saved publisher list is never replaced, and nothing is saved under `--frozen`.
 - `Lookup::Ordinary` is used for a call choice and for drift: local index first, as for every package tag. `Lookup::Live` is used for `ocx update`: ask the network.
 
 | Option | Tag to digest | Proof of origin | Download |
@@ -1394,7 +1394,7 @@ A project file is data from someone else. Until now it could choose tools, which
 | The user's account | A project file is planted in a parent directory that others can write | As for `ocx.toml` today: `OCX_CEILING_PATH`, `OCX_NO_PROJECT`, the stop at `.git` | More than today: `ocx version` in such a directory starts an OCX release of the planter's choice. This design adds no check of the file owner, because containers often mount a checkout that belongs to another user |
 | The user's account | A published OCX release has a defect and is withdrawn | New resolves skip it, as for every package | A project that pins its digest keeps it, as for every package. The operator uses `requires.ocx` |
 | Logs and terminals | Text from a project file is printed | `[self] version` has to be a version, and all such text is escaped (C-003) | None known |
-| Integrity of the program | The registry or a mirror sends other bytes | Every layer is checked against the digest. Mirrors come from user, system or managed config only, `ocx.toml` has no such keys | Locked installs do not check signatures until [ocx-sh/ocx#902](https://github.com/ocx-sh/ocx/issues/902). Until then the digest in the lock is trusted as written |
+| Integrity of the program | The registry or a mirror sends other bytes | Every layer is checked against the digest, and the signature against the listed publishers when the version is unpacked, for a locked version too ([ocx-sh/ocx#907](https://github.com/ocx-sh/ocx/pull/907)). Mirrors come from user, system or managed config only, `ocx.toml` has no such keys | When the index lists no publisher for OCX and no trust policy covers it, no signature is checked and the digest in the lock is trusted as written. `signatures = "required"` refuses such a version. A version that is already unpacked is not checked again |
 | Tools of the project | A project sets `OCX_USE_VERSION` through its own variables | Every surface for project and package variables refuses names that start with `OCX_` or `__OCX_` (existing) | None known |
 | The user's account | `$OCX_HOME` lies inside a checkout, so a commit can bring a package and a record | None. The home is trusted, as for every package today | The docs say that the home belongs outside the checkout |
 | Availability | An endless chain of processes | The marker, then the depth limit of 32 | None known. See the proof |
@@ -1511,7 +1511,7 @@ Three independent checks. None replaces another.
 | Update moves exactly the listed entries | S-023 |
 | Offline names the version; the hook makes no request | S-036, S-038, S-029 |
 | Launchers still start after update and clean | S-020, S-048 |
-| A version signed by nobody on the list is refused | S-051 for tags. For locked installs outside this work, needs [ocx-sh/ocx#902](https://github.com/ocx-sh/ocx/issues/902) |
+| A version signed by nobody on the list is refused | S-051 for tags, `UV::test_a_locked_version_is_checked` for a locked version |
 | Other repositories against a project with the key | P4.1, by hand, result written here |
 | Time of a handover | P2.2 on three systems, written here |
 
@@ -1568,7 +1568,7 @@ None. The name of the flag pair is decided under pin K18, and the owner can over
 ## Links
 
 - [ocx-sh/ocx#897](https://github.com/ocx-sh/ocx/issues/897), the request
-- [ocx-sh/ocx#902](https://github.com/ocx-sh/ocx/issues/902), signature check of locked installs, outside this work
+- [ocx-sh/ocx#902](https://github.com/ocx-sh/ocx/issues/902), signature check of locked installs, done in [ocx-sh/ocx#907](https://github.com/ocx-sh/ocx/pull/907)
 - [ocx-sh/ocx#896](https://github.com/ocx-sh/ocx/issues/896), a key that older versions cannot parse
 - [System design](./system_design_ocx_version_selection.md)
 - [Codebase recon](./research_ocx_version_selection_codebase_recon.md), [prior art](./research_ocx_version_selection_prior_art.md)
@@ -1593,3 +1593,4 @@ None. The name of the flag pair is decided under pin K18, and the owner can over
 | 2026-12-31 | hex-execute | After the rebase onto the cache limits. C-009: which config values do not stop a download, `read_only` during the download, and that a start never prunes the cache while a command that fetches an OCX for `[self]` does. Rules for a later release: the keys that may get a new form |
 | 2026-12-31 | hex-execute | After the third review. C-021: the hint for a version whose program cannot be started names the way out again; the second review had taken it from the text of that error. S-074 also counts the notice about a variable. New rows S-086 and S-087 |
 | 2026-12-31 | hex-execute | Times of a handover on macOS and Windows, and the validation list is ticked. S-048 ran red on Windows once, because its test started the launcher without `SYSTEMROOT` |
+| 2027-01-02 | session, for the owner | After [ocx-sh/ocx#907](https://github.com/ocx-sh/ocx/pull/907): C-008, C-009, the security table, the validation list and the links say that a locked version is checked too, when it is unpacked |
